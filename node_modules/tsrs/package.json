@@ -1,0 +1,111 @@
+{
+  "name": "tsrs",
+  "version": "7.1.0-beta.tsrs4",
+  "license": "Apache-2.0",
+  "description": "A Rust port of the TypeScript 7 compiler (tsc), language server, and JavaScript API",
+  "keywords": [
+    "TypeScript",
+    "typecheck",
+    "tsc",
+    "rust",
+    "compiler",
+    "api"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oxc-project/tsrs.git"
+  },
+  "type": "module",
+  "preferUnplugged": true,
+  "engines": {
+    "node": ">=16.20.0"
+  },
+  "files": [
+    "bin",
+    "tsdk",
+    "lib",
+    "schemas",
+    "dist",
+    "vendor",
+    "UPSTREAM.json",
+    "NOTICE.txt"
+  ],
+  "bin": {
+    "tsrs": "./bin/tsrs",
+    "tsrs-lint": "./bin/tsrs-lint"
+  },
+  "exports": {
+    "./package.json": "./package.json",
+    "./schemas/tsconfig.schema.json": "./schemas/tsconfig.schema.json",
+    "./schemas/jsconfig.schema.json": "./schemas/jsconfig.schema.json",
+    ".": {
+      "types": "./lib/version.d.cts",
+      "default": "./lib/version.cjs"
+    },
+    "./vscode": {
+      "default": "./dist/vscode/extensionApi.js"
+    },
+    "./sync": {
+      "default": "./dist/api/sync/api.js"
+    },
+    "./async": {
+      "default": "./dist/api/async/api.js"
+    },
+    "./fs": {
+      "default": "./dist/api/fs.js"
+    },
+    "./path": {
+      "default": "./dist/api/typedPaths.js"
+    },
+    "./proto": {
+      "default": "./dist/api/proto.js"
+    },
+    "./ast": {
+      "default": "./dist/ast/index.js"
+    },
+    "./ast/is": {
+      "default": "./dist/ast/is.js"
+    },
+    "./ast/factory": {
+      "default": "./dist/ast/factory.generated.js"
+    },
+    "./ast/utils": {
+      "default": "./dist/ast/utils.js"
+    },
+    "./ast/scanner": {
+      "default": "./dist/ast/scanner.js"
+    },
+    "./ast/visitor": {
+      "default": "./dist/ast/visitor.js"
+    },
+    "./ast/clone": {
+      "default": "./dist/ast/clone.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "latest"
+  },
+  "imports": {
+    "#getExePath": "./lib/getExePath.js",
+    "#enums/*": {
+      "types": "./dist/enums/*.enum.d.ts",
+      "default": "./dist/enums/*.js"
+    },
+    "#vscode-jsonrpc/node": "./vendor/vscode-jsonrpc/lib/node/main.js"
+  },
+  "tsrs": {
+    "typescriptVersion": "7.1.0-beta",
+    "typescriptCommit": "3e9236361fa97a9e6c685f4833ac457ae2d8c50a"
+  },
+  "optionalDependencies": {
+    "@tsrs/darwin-arm64": "7.1.0-beta.tsrs4",
+    "@tsrs/win32-arm64": "7.1.0-beta.tsrs4",
+    "@tsrs/linux-arm64-gnu": "7.1.0-beta.tsrs4",
+    "@tsrs/linux-arm64-musl": "7.1.0-beta.tsrs4",
+    "@tsrs/darwin-x64": "7.1.0-beta.tsrs4",
+    "@tsrs/win32-x64": "7.1.0-beta.tsrs4",
+    "@tsrs/linux-x64-gnu": "7.1.0-beta.tsrs4",
+    "@tsrs/linux-x64-musl": "7.1.0-beta.tsrs4"
+  }
+}

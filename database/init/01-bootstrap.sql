@@ -1,5 +1,5 @@
 -- Core MKT PostgreSQL 16+ Bootstrap (ADR-02 / EM-35)
--- Executed automatically on first initialization of the local dev container.
+-- Executed automatically on first initialization of the local dev container and CI.
 -- For production/VPS deployments, rotate passwords and run with superuser once.
 
 -- 1. Lock down public schema: zero tables may be created in `public`.
@@ -29,8 +29,10 @@ BEGIN
 END
 $$;
 
--- 3. Allow connecting to the database
+-- 3. Allow connecting to the database; allow erp_migrator to create module/pack schemas (mod_*, pack_*)
+--    while keeping `public` locked down and `erp_app` strictly DML-only.
 GRANT CONNECT ON DATABASE core_mkt TO erp_migrator, erp_app;
+GRANT CREATE ON DATABASE core_mkt TO erp_migrator;
 
 -- 4. Governed schemas owned by erp_migrator
 CREATE SCHEMA IF NOT EXISTS framework AUTHORIZATION erp_migrator;
