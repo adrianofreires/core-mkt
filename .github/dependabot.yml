@@ -11,6 +11,13 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # Keep @types/node aligned with CI/runtime Node 22 LTS
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # Hold TypeScript major jumps until vite-plus type-aware lint explicitly supports them
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"

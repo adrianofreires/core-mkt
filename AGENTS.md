@@ -1,48 +1,101 @@
-# Laravel for Go Application
+# AGENTS.md — Core MKT Engineering & AI Agent Guide
 
-This is a full-stack Laravel for Go application with an Inertia + React + TypeScript + Tailwind frontend.
+This repository is **Core MKT** (`github.com/adrianofreires/core-mkt`), an open-source (AGPL-3.0), multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture.
 
-## Project Layout
+**Read this file completely before planning, editing, or generating any code.**
 
-- `bootstrap/app.go` — Application options (`bootstrap.Options()`), routes, middleware, database drivers, migrations, seeders, commands, schedule, listeners, jobs, and services.
-- `routes/` — Route definitions (`web.go`, `api.go`, `channels.go`).
-- `handlers/` — Request handler packages organized by resource.
-- `models/` — Database models (and `CurrentUser`).
-- `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`.
-- `commands/` — Console commands and scheduled tasks.
-- `jobs/` — Queued jobs.
-- `events/` & `listeners/` — Application events and listeners.
-- `database/` — Migrations, seeders, and factories.
-- `resources/js/pages/` — Inertia React page components.
-- `tests/feature/` — Feature and direct component tests using `tests.New(t)`.
+---
 
-## Commands
+## 1. Mandatory Reading Order (Source of Truth)
 
-- Run tests: `go test ./...` (filter by name, e.g. `go test ./tests/feature -run Posts`)
-- Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `go run . <command>` if the `laravel` CLI is not installed
-- Vet Go: `go vet ./...`
-- Format Go: `gofmt -w .`
-- Typecheck frontend: `npm run types:check`
-- Lint/format frontend: `npm run check` / `npm run check:fix`
-- Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+Before implementing any feature, UI screen, migration, or module, inspect the relevant authoritative documents in this repository:
 
-## Conventions
+1. **Architecture Index & Decisions (`v1.2`):** [`docs/adr/README.md`](./docs/adr/README.md)
+   - [`docs/adr/ADR_01.md`](./docs/adr/ADR_01.md) — Domain-based tenancy (`both` / `agency_only` / `portal_only`), global identity, RBAC, `Data Scope`, Client Portal transparency (**logical AND**), Portal Preview, Guest Links (`/g/*`)
+   - [`docs/adr/ADR_02.md`](./docs/adr/ADR_02.md) — PostgreSQL 16+ schema isolation (`framework`, `core`, `mod_*`, `pack_*`), 26 core tables, Forced RLS (`set_config`), topological migrations, Outbox, Attachments, Notifications
+   - [`docs/adr/ADR_03.md`](./docs/adr/ADR_03.md) — ERP Module SDK (`sdk/`), `module.json`, `modules.yaml`, Level 2A runtime bridge, 7 Certification Gates
+   - [`docs/adr/ADR_04.md`](./docs/adr/ADR_04.md) — 3 Official Shells, 7 Declarative UI Archetypes, Extension Slots, Design System tokens, Level 2A/2B widgets, i18n (ICU) & RTL
+   - [`docs/adr/ADR_05.md`](./docs/adr/ADR_05.md) — Docker multi-role topology, CI/CD, `EM-37` architectural regression suite, AGPL-3.0 + CLA governance
+   - [`docs/adr/ADR_06.md`](./docs/adr/ADR_06.md) — Public API (`/api/v1/*`, OpenAPI 3.1, `Idempotency-Key`), `api_client`, Outbound Webhooks (anti-SSRF + `Data Scope`), Inbound Webhooks (`/webhooks/in/*`), Level 2B `iframe sandbox`
+   - [`docs/adr/ADR_07.md`](./docs/adr/ADR_07.md) — Tenant Secrets Vault (AEAD envelope encryption), active media XSS defense, `user_sessions`/Step-Up/SSO, white-label email, quotas, PgBouncer pooling
+   - [`docs/adr/amendments-log.md`](./docs/adr/amendments-log.md) — Amendments `EM-01` through `EM-37`
+2. **Design System (`v1.0` — "Calma Operacional"):** [`docs/design-system.md`](./docs/design-system.md)
+3. **Laravel Go Framework Skills:** `.agents/skills/` contains framework-specific skills for Laravel Go (`v0.4.0`). **Precedence rule:** Whenever a generic Laravel Go starter convention conflicts with Core MKT's ADRs or `docs/design-system.md` (e.g., `public` schema vs. `framework`/`core`, RLS, visual tokens, English-first naming), **Core MKT ADRs and `docs/design-system.md` always win**.
 
-- Check the installed framework docs first. Never guess Laravel for Go APIs from Laravel PHP or other Go frameworks—use the `writing-laravel-go-apps` skill to locate and read the exact Markdown docs for the installed `go.laravel.com` version.
-- Check sibling files before adding new code and match the application's existing patterns. Be disciplined about creating new folders—organize cleanly by domain, keep a model's authorization policy alongside the model (or in `policies/` if the project uses one), and group small sets of events or listeners together rather than splitting every type into its own file.
-- Keep handlers lean and resource-oriented, using standard CRUD actions (`Index`, `Show`, `Create`, `Store`, `Edit`, `Update`, `Destroy`). When an operation doesn't fit those verbs, create a focused sub-resource handler package rather than adding custom verb functions to an existing resource.
-- Write expressive, direct, idiomatic Go. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
-- Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`client.Get`, `client.Post`, etc.) with subsystem fakes (`queuetest.New`, `mailtest.New`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
+---
 
-## Skills
+## 2. Current Repository State (Milestone 0 Complete)
 
-Load the relevant skill under `.agents/skills/` when working on these areas:
+Milestone 0 (Governance, Architecture, Bootstrap & CI) is merged and green on `main`:
 
-- `writing-laravel-go-apps` — Locating version-matched framework docs, application structure, resource handlers, action functions, and Go style.
-- `database-and-models` — Models, queries, relationships, forward-only migrations, schema builder, and factories.
-- `validation-and-input` — Typed request bodies (`r.Validate`), query structs (`r.Query`), `validation.For` rules, and custom rules.
-- `auth-and-authorization` — Session/request authentication, `models.CurrentUser`, `auth.Ability` policies, and permission checks.
-- `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
-- `testing-laravel-go-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
-- `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
-- `upgrading-laravel-go` — Upgrading `go.laravel.com` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
+- **Pinned Stack:** Go + `go.laravel.com v0.4.0`, PostgreSQL 16+ (`github.com/jackc/pgx/v5`), React + TypeScript + Inertia (`@inertiajs/react` 3.12, `@inertiajs/vite` 3.12) + Vite (`vite-plus`), Tailwind CSS.
+- **Already Implemented:**
+  - `sdk/` — `TenantContext`, `ActorType`, `DataScope`, `Visibility`, `IsPreview(ctx)`, `Manifest` validator, SDK interfaces (`Module`, `AttachmentAuthorizer`, `GuestResourceResolver`, `SearchProvider`, `TaxCalculator`, `InboundWebhookVerifier`, `TenantDataExporter`), deterministic `BIGINT` money helpers (`Prorate`, `Allocate`).
+  - `internal/core/rls/rls.go` — `WithTenantTx` injecting all 7 transaction-scoped RLS variables via `SELECT set_config($1, $2, true)`.
+  - `internal/core/migrator/` — Topological DAG module sorter (`requires` beats inverted timestamps; cycles rejected) + `pg_advisory_lock` runner pinned via `db.Conn(ctx)`.
+  - `internal/core/branding/oklch.go` — Server-side OKLCH white-label contrast engine (`L >= 0.72` threshold, WCAG 2.1 AA calibration, zero-FOUC CSS variables).
+  - `internal/core/runtimebridge/runtime.go` — Same-origin ESM shims (`/runtime/react.js`, `/runtime/jsx-runtime.js`, `/runtime/ui-kit.js`).
+  - `web/ui-kit/tokens.css` & `web/ui-kit/runtime-host.ts` — Full "Calma Operacional" semantic token contract + `window.__ERP_HOST__` bridge.
+  - `database/init/01-bootstrap.sql` & `docker-compose.yml` — Least-privilege DB roles (`erp_migrator`, `erp_app`), `public` revoked, `framework`/`core` schemas, `ALTER DEFAULT PRIVILEGES`, `search_path=framework`.
+  - `tests/arch/regression_test.go`, `scripts/check-boundaries.sh`, `scripts/check-design-system.sh`, `.github/workflows/ci.yml` — Automated CI gates on real PostgreSQL 16.
+
+---
+
+## 3. Non-Negotiable Engineering Invariants
+
+CI will block merges that violate these rules. Do not bypass, relax, or work around them:
+
+### Backend, Tenancy & Database
+1. **SDK Single Gate (ADR-03):** Code in `sdk/` or `modules/` must **never** import `github.com/adrianofreires/core-mkt/internal/core/...`. Only Core interacts with unrestricted framework internals.
+2. **Framework Baseline Pin (`EM-37`):** Keep `go.laravel.com v0.4.0` pinned in `go.mod`. Never upgrade the framework opportunistically inside a feature PR.
+3. **RLS Context Injection (`EM-34`):** Never execute `SET LOCAL app.current_tenant_id = $1` (breaks `pgx` extended query prepared statements). Always use `rls.WithTenantTx` / `SELECT set_config($1, $2, true)`.
+4. **Schema Isolation & Least Privilege (`EM-35`):**
+   - Zero tables in `public`. Framework tables live in `framework`; Core tables in `core`; module tables in `mod_<slug>` or `pack_<region>`.
+   - Runtime (`app`, `worker`) connects strictly as `erp_app` (`NOBYPASSRLS`, zero DDL). Migrations run exclusively as `erp_migrator` using `db.Conn(ctx)` + `pg_advisory_lock` on a direct Postgres connection.
+   - Every tenant-owned table must enable `ENABLE ROW LEVEL SECURITY` **and** `FORCE ROW LEVEL SECURITY` with both `USING` and `WITH CHECK` policies.
+5. **No Cross-Module SQL Joins (ADR-02 / ADR-03):** Modules communicate via SDK service interfaces, `core.entity_links`, or `core.outbox_events`.
+6. **Portal Security & Anti-Leak (ADR-01 / `EM-04` / `EM-10`):**
+   - Exposure requires **logical AND**: `active module` AND `portal policy enabled` AND `role permission` (or guest `allowed_actions`) AND `visibility = 'client_visible'` (including all ancestors).
+   - Unauthorized or `internal_only` records must return **`404 Not Found`** (never `403`).
+   - Mutations are strictly forbidden when `is_preview = true` (middleware + RLS restrictive policy), and preview must never emit read receipts, `last_seen`, notifications, or webhooks.
+   - Guest Links (`/g/*`) must never expose client metadata or consume `use_count` on `GET` (anti-unfurling neutral gate first, `POST` human confirmation to establish session).
+7. **Money & IDs (ADR-02):** Use UUIDv7 for business PKs, `BIGINT` minor units + ISO 4217 currency (never `FLOAT`/`DOUBLE`), UTC `TIMESTAMPTZ` for instants, `DATE` for civil dates, and keyset (cursor) pagination.
+
+### Frontend, Design System & Security
+1. **Calma Operacional Tokens Only (`docs/design-system.md` / ADR-04):**
+   - Never hardcode `#hex`, `rgb()`, `rgba()`, `hsl()`, or `oklch()` outside `web/ui-kit/tokens.css`.
+   - Never use `!important` in `web/` or `modules/`.
+   - Base surfaces are strictly pure neutral achromatic grays (`--surface-canvas`, `--surface-base`, `--surface-subtle`, `--surface-elevated`).
+   - `--status-portal` (indigo/violet) is **exclusively** reserved for the Agency <-> Client visibility boundary and Portal Preview bar. Never use indigo/violet in `core.tags` (use the 8 closed `--tag-*` tokens).
+   - Respect the **4-Level Attention Budget**: silence by default for normal states (`internal_only` has no badge in lists; zero red notification dots on routine sidebar counters; max 1 primary button per screen/drawer/modal).
+2. **Icons & Fonts:** Use **Lucide** (`stroke-width: 1.5`) and self-hosted **Inter** + **JetBrains Mono** (`tabular-nums` on all tables, money, dates, counters).
+3. **Structural RTL + Physical Surface (`EM-08`):** Always use logical CSS/Tailwind properties (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`, `text-start`, `text-end`). Physical classes (`ml-*`, `mr-*`, `left-*`, `right-*`, `text-left`, `text-right`, `border-l-*`, `border-r-*`) are blocked by CI unless explicitly isolated inside `.rtl-physical-surface` (`dir="ltr"`) for creative media, coordinate pins, money, sequential codes, OTP inputs, and time-series chart axes.
+4. **Strict CSP & Level 2A Runtime (`EM-36`):** Never add inline `<script type="importmap">` or `'unsafe-inline'`. Keep `build.rollupOptions.external: [/^\/vendor\//]` in `vite.config.ts` and serve shared runtime via `/runtime/*.js` backed by `window.__ERP_HOST__`.
+5. **English-First Codebase & i18n:** All Go/TS identifiers, comments, commits (Conventional Commits), PRs, and source translation keys (`en`, ICU MessageFormat, `<module>.<area>.<key>`) must be in **English**. Regional translations (e.g., `pt-BR`) belong strictly in `lang/` i18n files.
+
+---
+
+## 4. Milestone 1 Roadmap (Core Foundation)
+
+Implement Milestone 1 in clean, independently testable vertical slices:
+
+- **M1.1 — Core Schema Migrations & RLS Foundation:** Implement initial `core.*` tables (`tenants`, `tenant_domains`, `tenant_modules`, `users`, `roles`, `permissions`, `role_permissions`, `memberships`, `parties`, `portal_policy_definitions`, `portal_policy_values`, `audit_logs`, `outbox_events`, `user_sessions`) via `internal/core/migrator` with forced RLS and PostgreSQL 16 isolation tests.
+- **M1.2 — Domain Tenancy & Request Context Middleware:** Host resolution (`both`, `agency_only`, `portal_only`), anti-spoofing `404`, out-of-scope route blocking, reserved routes, and `TenantContext` + `WithTenantTx` wiring.
+- **M1.3 — Identity, RBAC, `Data Scope` & Portal Preview:** Auth + `core.user_sessions` revocation, logical-AND Portal Transparency enforcement, `core.handoff_tokens` cross-domain preview bridge, and read-only enforcement (`is_preview = true`).
+- **M1.4 — Secrets Vault (AEAD) & Guest Links (`/g/*`):** Envelope encryption in `core.tenant_secrets` (with `(tenant_id, namespace, secret_key)` AAD), write-only config contract, and `core.guest_links` anti-unfurling + optional OTP flow.
+- **M1.5 — 3 Official Shells & SSR White-Label (`@core-mkt/ui-kit`):** Wire `web/ui-kit/tokens.css`, `registerErpHostRuntime`, SSR OKLCH CSS injection in `resources/views/app.html` (zero FOUC), and build the **Agency Shell**, **Client Portal Shell** (with multi-brand confirmation & Portal Preview bar), and **Guest View Shell** replacing the starter `Welcome.tsx`. (Expand `scripts/check-design-system.sh` to cover `resources/js/` once starter pages are replaced.)
+
+---
+
+## 5. Mandatory Verification Before Committing
+
+Run these checks locally before proposing or finalizing any commit:
+
+```bash
+make lint                                                  # Boundaries + Design System/RTL + go vet
+go test -race -v -count=1 ./sdk/... ./internal/core/...    # Unit tests with race detector
+go test -race -v -count=1 ./tests/arch/...                 # Full EM-37 suite (run `make test-arch` when Postgres 16 is up)
+npm run build                                              # Frontend bundle & /vendor/ externalization check
+```
+
+Keep commits small, atomic, and formatted with [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`).
