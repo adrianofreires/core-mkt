@@ -5,7 +5,7 @@ go 1.27
 ignore ./node_modules
 
 require (
-	github.com/jackc/pgx/v5 v5.12.0
+	github.com/jackc/pgx/v5 v5.13.0
 	go.laravel.com v0.4.0
 )
 
