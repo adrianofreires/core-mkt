@@ -1,0 +1,55 @@
+-- Core MKT PostgreSQL 16+ Bootstrap (ADR-02 / EM-35)
+-- Executed automatically on first initialization of the local dev container.
+-- For production/VPS deployments, rotate passwords and run with superuser once.
+
+-- 1. Lock down public schema: zero tables may be created in `public`.
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+
+-- 2. Least-privilege roles (migrator vs. runtime app)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_migrator') THEN
+    CREATE ROLE erp_migrator
+      LOGIN
+      PASSWORD 'erp_migrator_dev_only'
+      NOSUPERUSER
+      NOCREATEDB
+      NOCREATEROLE;
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
+    CREATE ROLE erp_app
+      LOGIN
+      PASSWORD 'erp_app_dev_only'
+      NOSUPERUSER
+      NOCREATEDB
+      NOCREATEROLE
+      NOBYPASSRLS;
+  END IF;
+END
+$$;
+
+-- 3. Allow connecting to the database
+GRANT CONNECT ON DATABASE core_mkt TO erp_migrator, erp_app;
+
+-- 4. Governed schemas owned by erp_migrator
+CREATE SCHEMA IF NOT EXISTS framework AUTHORIZATION erp_migrator;
+CREATE SCHEMA IF NOT EXISTS core AUTHORIZATION erp_migrator;
+
+-- 5. Runtime usage grants (zero DDL for erp_app)
+GRANT USAGE ON SCHEMA framework, core TO erp_app;
+
+-- 6. Automatic DML inheritance for future tables/sequences created by erp_migrator (EM-35)
+ALTER DEFAULT PRIVILEGES FOR ROLE erp_migrator IN SCHEMA framework
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO erp_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE erp_migrator IN SCHEMA framework
+  GRANT USAGE, SELECT ON SEQUENCES TO erp_app;
+
+ALTER DEFAULT PRIVILEGES FOR ROLE erp_migrator IN SCHEMA core
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO erp_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE erp_migrator IN SCHEMA core
+  GRANT USAGE, SELECT ON SEQUENCES TO erp_app;
+
+-- 7. Pin default search_path to framework as defense-in-depth alongside DSN search_path=framework
+ALTER ROLE erp_migrator SET search_path = framework;
+ALTER ROLE erp_app SET search_path = framework;

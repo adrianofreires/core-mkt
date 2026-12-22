@@ -1,0 +1,188 @@
+/*
+ * Core MKT Design System — "Calma Operacional" (v1.0)
+ * Central semantic token contract (docs/design-system.md).
+ * Hardcoded color literals are forbidden outside this file (ADR-04 CI Gate 1).
+ */
+
+:root {
+  /* Surfaces, borders & text — Pure Neutral Achromatic Grays (Light) */
+  --surface-canvas: #F6F6F6;
+  --surface-base: #FFFFFF;
+  --surface-subtle: #F0F0F0;
+  --surface-elevated: #FFFFFF;
+
+  --border-subtle: rgba(0, 0, 0, 0.07);
+  --border-strong: rgba(0, 0, 0, 0.15);
+
+  --text-primary: #171717;
+  --text-secondary: #616161;
+  --text-tertiary: #8F8F8F;
+
+  /* Default Achromatic Accent (overridden server-side by OKLCH engine in app.html) */
+  --accent-solid: #171717;
+  --accent-on-solid: #FFFFFF;
+  --accent-soft: rgba(23, 23, 23, 0.08);
+  --accent-text: #171717;
+
+  /* Semantic Statuses (4-Level Attention Budget) */
+  --status-positive: #15803D;
+  --status-positive-soft: rgba(21, 128, 61, 0.10);
+  --status-warning: #B45309;
+  --status-warning-soft: rgba(180, 83, 9, 0.10);
+  --status-danger: #B91C1C;
+  --status-danger-soft: rgba(185, 28, 28, 0.10);
+  --status-info: #1D4ED8;
+  --status-info-soft: rgba(29, 78, 216, 0.10);
+
+  /* Exclusive Client-Visibility & Portal Preview Boundary (Indigo/Violet reserved) */
+  --status-portal: #4F46E5;
+  --status-portal-on-solid: #FFFFFF;
+  --status-portal-soft: rgba(79, 70, 229, 0.10);
+
+  /* Closed 8-Token Tag & Chart Palette (core.tags — zero indigo/violet) */
+  --tag-neutral-bg: #F0F0F0;
+  --tag-neutral-fg: #404040;
+  --tag-blue-bg: #EEF4FB;
+  --tag-blue-fg: #1D4E89;
+  --tag-teal-bg: #EAF6F5;
+  --tag-teal-fg: #115E59;
+  --tag-amber-bg: #FAF3E6;
+  --tag-amber-fg: #854D0E;
+  --tag-orange-bg: #FBF0EA;
+  --tag-orange-fg: #9A3412;
+  --tag-rose-bg: #FAEEF0;
+  --tag-rose-fg: #9F1239;
+  --tag-green-bg: #ECF6EF;
+  --tag-green-fg: #166534;
+  --tag-brown-bg: #F4EFEA;
+  --tag-brown-fg: #5C4033;
+
+  /* Typography (Self-Hosted Inter & JetBrains Mono) */
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Spacing Base (4px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radius Preset: balanced (default) */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  /* Density Preset: comfortable (default Agency Shell) */
+  --row-height: 44px;
+  --section-gap: 16px;
+
+  /* Elevation (Light mode only: 2 subtle levels) */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.12);
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --duration-normal: 180ms;
+  --ease-calm: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-theme="dark"] {
+  --surface-canvas: #111111;
+  --surface-base: #181818;
+  --surface-subtle: #202020;
+  --surface-elevated: #242424;
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --text-primary: #F2F2F2;
+  --text-secondary: #A3A3A3;
+  --text-tertiary: #737373;
+
+  --accent-solid: #F2F2F2;
+  --accent-on-solid: #111111;
+  --accent-soft: rgba(242, 242, 242, 0.14);
+  --accent-text: #F2F2F2;
+
+  --status-positive: #4ADE80;
+  --status-positive-soft: rgba(74, 222, 128, 0.14);
+  --status-warning: #FBBF24;
+  --status-warning-soft: rgba(251, 191, 36, 0.14);
+  --status-danger: #F87171;
+  --status-danger-soft: rgba(248, 113, 113, 0.14);
+  --status-info: #60A5FA;
+  --status-info-soft: rgba(96, 165, 250, 0.14);
+
+  --status-portal: #818CF8;
+  --status-portal-on-solid: #111111;
+  --status-portal-soft: rgba(129, 140, 248, 0.16);
+
+  --tag-neutral-bg: #2A2A2A;
+  --tag-neutral-fg: #D4D4D4;
+  --tag-blue-bg: #18293D;
+  --tag-blue-fg: #93C5FD;
+  --tag-teal-bg: #132E2D;
+  --tag-teal-fg: #7DD3C8;
+  --tag-amber-bg: #332712;
+  --tag-amber-fg: #FCD34D;
+  --tag-orange-bg: #351F15;
+  --tag-orange-fg: #FDBA74;
+  --tag-rose-bg: #351920;
+  --tag-rose-fg: #FDA4AF;
+  --tag-green-bg: #152D1E;
+  --tag-green-fg: #86EFAC;
+  --tag-brown-bg: #2E241E;
+  --tag-brown-fg: #D6BBA6;
+
+  --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 12px rgba(0, 0, 0, 0.40);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, 0.10), 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+
+[data-radius="sharp"] {
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+}
+
+[data-radius="soft"] {
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+}
+
+[data-density="compact"] {
+  --row-height: 36px;
+  --section-gap: 12px;
+}
+
+[data-density="editorial"] {
+  --row-height: 52px;
+  --section-gap: 24px;
+}
+
+/* Global numeric precision & calm focus ring */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-solid);
+  outline-offset: 2px;
+}
+
+/* rtl-physical-surface: creative media, coordinate pins, money, codes, OTP & time-series charts */
+.rtl-physical-surface {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+  }
+}
