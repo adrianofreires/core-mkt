@@ -3,23 +3,23 @@ package rls
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-// TxFunc executes domain queries inside a PostgreSQL transaction bound to a verified TenantContext.
+// TxFunc executes domain queries inside a PostgreSQL transaction bound to a verified isolation context.
 type TxFunc func(ctx context.Context, tx *sql.Tx) error
 
 // WithTenantTx opens a PostgreSQL transaction and injects all ADR-01/ADR-02 RLS session variables
 // strictly scoped to the transaction via `SELECT set_config($1, $2, true)` (EM-34).
 //
-// Why set_config(..., true) instead of `SET LOCAL ... = $1`:
-// PostgreSQL's extended query protocol (used by pgx prepared statements) rejects positional
-// parameters ($1) in SET commands. `set_config(key, val, true)` preserves exact SET LOCAL
-// semantics—variables automatically expire on COMMIT/ROLLBACK and stay fail-closed (0 rows)
-// across pooled connections and PgBouncer transaction pooling.
+// Using set_config(key, val, true) guarantees pgx extended-query prepared statement compatibility
+// while preserving transaction-local expiration on COMMIT/ROLLBACK (fail-closed across pooled
+// connections and PgBouncer transaction pooling).
 func WithTenantTx(ctx context.Context, db *sql.DB, opts *sql.TxOptions, fn TxFunc) error {
 	tc, err := sdk.MustTenantContext(ctx)
 	if err != nil {
@@ -56,6 +56,61 @@ func WithTenantTx(ctx context.Context, db *sql.DB, opts *sql.TxOptions, fn TxFun
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("rls: commit tx: %w", err)
+	}
+	return nil
+}
+
+// WithHostLookupTx opens a read-only PostgreSQL transaction scoped strictly to resolving a single
+// incoming HTTP Host header against core.tenant_domains and core.tenants before tenant context exists.
+func WithHostLookupTx(ctx context.Context, db *sql.DB, hostname string, fn TxFunc) error {
+	normalized := strings.ToLower(strings.TrimSpace(hostname))
+	if normalized == "" {
+		return errors.New("rls: hostname cannot be empty for host lookup")
+	}
+
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("rls: begin host lookup tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.lookup_hostname', $1, true)`, normalized); err != nil {
+		return fmt.Errorf("rls: set_config app.lookup_hostname: %w", err)
+	}
+
+	if err := fn(ctx, tx); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("rls: commit host lookup tx: %w", err)
+	}
+	return nil
+}
+
+// WithControlPlaneTx opens a PostgreSQL transaction for explicit Core control-plane operations
+// such as provisioning a new tenant or audited tenant offboarding. Never exposed via sdk/.
+func WithControlPlaneTx(ctx context.Context, db *sql.DB, opts *sql.TxOptions, fn TxFunc) error {
+	tx, err := db.BeginTx(ctx, opts)
+	if err != nil {
+		return fmt.Errorf("rls: begin control plane tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.control_plane', 'true', true)`); err != nil {
+		return fmt.Errorf("rls: set_config app.control_plane: %w", err)
+	}
+
+	if err := fn(ctx, tx); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("rls: commit control plane tx: %w", err)
 	}
 	return nil
 }
