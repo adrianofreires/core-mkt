@@ -20,13 +20,13 @@ Este diretório documenta as decisões arquiteturais fundamentais do **Core MKT*
 
 | ID | Título | Escopo | Versão | Status |
 | --- | --- | --- | --- | --- |
-| [ADR-01](./0001-tenancy-identity-and-client-portal.md) | Tenancy por Domínio, Identidade Global e Portal do Cliente | `tenancy`, `identity`, `portal`, `rbac`, `guest_links` | `v1.2` | Accepted |
-| [ADR-02](./0002-core-data-model.md) | Modelo de Dados do Core (`core`) | PostgreSQL 16+, schemas, RLS, migrations, outbox, anexos | `v1.2` | Accepted |
-| [ADR-03](./0003-module-sdk-and-build-pipeline.md) | Contrato de Módulos, SDK e Build Docker (`modules.yaml`) | Extensibilidade, `sdk/`, `module.json`, `EM-25`/`26`/`32`/`36`, certificação | `v1.2` | Accepted |
-| [ADR-04](./0004-ui-architecture-design-system-and-i18n.md) | Arquitetura de UI, Design System Blindado, Slots de Extensão e i18n/RTL | React, Inertia, `@core-mkt/ui-kit`, tokens, `/runtime/*.js`, i18n/RTL | `v1.2` | Accepted |
-| [ADR-05](./0005-docker-cicd-and-agpl-governance.md) | Infraestrutura Docker, CI/CD e Governança Open Source (AGPL-3.0 + CLA) | Docker, GitHub Actions, regressão do Spike, AGPL-3.0, CLA | `v1.2` | Accepted |
-| [ADR-06](./0006-public-api-webhooks-and-external-apps.md) | API Pública, Webhooks e Apps Externos | `/api/v1/*`, `api_client`, OpenAPI, webhooks saída/entrada, Nível 2B | `v1.2` | Accepted |
-| [ADR-07](./0007-tenant-secrets-active-media-email-and-operations.md) | Segredos por Tenant, Mídia Ativa, E-mail White-Label e Operação Multi-Tenant | Cofre AEAD, XSS/PDF/HTML5, sessões/SSO, e-mail, quotas, PgBouncer | `v1.2` | Accepted |
+| [ADR-01](./ADR_01.md) | Tenancy por Domínio, Identidade Global e Portal do Cliente | `tenancy`, `identity`, `portal`, `rbac`, `guest_links` | `v1.2` | Accepted |
+| [ADR-02](./ADR_02.md) | Modelo de Dados do Core (`core`) | PostgreSQL 16+, schemas, RLS, migrations, outbox, anexos | `v1.2` | Accepted |
+| [ADR-03](./ADR_03.md) | Contrato de Módulos, SDK e Build Docker (`modules.yaml`) | Extensibilidade, `sdk/`, `module.json`, `EM-25`/`26`/`32`/`36`, certificação | `v1.2` | Accepted |
+| [ADR-04](./ADR_04.md) | Arquitetura de UI, Design System Blindado, Slots de Extensão e i18n/RTL | React, Inertia, `@core-mkt/ui-kit`, tokens, `/runtime/*.js`, i18n/RTL | `v1.2` | Accepted |
+| [ADR-05](./ADR_05.md) | Infraestrutura Docker, CI/CD e Governança Open Source (AGPL-3.0 + CLA) | Docker, GitHub Actions, regressão do Spike, AGPL-3.0, CLA | `v1.2` | Accepted |
+| [ADR-06](./ADR_06.md) | API Pública, Webhooks e Apps Externos | `/api/v1/*`, `api_client`, OpenAPI, webhooks saída/entrada, Nível 2B | `v1.2` | Accepted |
+| [ADR-07](./ADR_07.md) | Segredos por Tenant, Mídia Ativa, E-mail White-Label e Operação Multi-Tenant | Cofre AEAD, XSS/PDF/HTML5, sessões/SSO, e-mail, quotas, PgBouncer | `v1.2` | Accepted |
 | [Log](./amendments-log.md) | Registro de Emendas (`EM-01` a `EM-37`) | Rastreabilidade das Rodadas 1, 2 e Spike Técnico (`v1.2`) | `v1.2` | Applied |
 
 ## Como Propor um Novo ADR
