@@ -1,0 +1,80 @@
+# ADR-03: Contrato de Módulos, SDK e Build Docker (`modules.yaml`)
+
+- **Status:** Accepted (`v1.2`)
+- **Date:** 2026-12-22
+- **Scope:** Extensibility, Go Package Architecture, `sdk/`, Docker Build
+- **Related ADRs:** ADR-01, ADR-02, ADR-04, ADR-05, ADR-06, ADR-07
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`
+
+## Context
+
+O ERP usa Laravel Go (binário Go compilado estaticamente) e será aberto a contribuições no GitHub. Expor diretamente o registrador nativo de pacotes do framework para módulos de terceiros permitiria que plugins alterassem middlewares globais, criassem rotas sem isolamento de tenant ou injetassem HTML/CSS fora do Design System.
+
+## Decisions
+
+### 1. Três Níveis de Confiança para Extensões
+| Categoria | Execução | Instalação | Acesso |
+| --- | --- | --- | --- |
+| **Módulo de Domínio** (Oficial, Comunidade, Country Pack) | Pacote Go compilado no binário via `sdk/` | `modules.yaml` + ativação por tenant | Apenas a API restrita do **ERP Module SDK** |
+| **App / Integração Externa** | Processo independente via REST/OpenAPI + Webhooks | Cada agência no painel (sem rebuild Docker) | Escopos OAuth/API por tenant + eventos Outbox + *iframe sandbox* |
+| **Driver de Infraestrutura** | Pacote nativo Laravel Go no bootstrap | Operador do servidor (DevOps) | E-mail, fila, cache, sessão, observabilidade e ações de Slack |
+
+### 2. O ERP Module SDK como "Portão Único"
+Apenas o `core/` conversa diretamente com o registrador irrestrito do Laravel Go. Todo módulo de domínio implementa o contrato público do `sdk/`, que impõe automaticamente:
+- **Rotas:** declaradas nos escopos `agency` ou `portal`; o Core aplica prefixos (`host_scope`), autenticação, tenant/RLS, bloqueio em *Preview* e checagem de módulo ativo.
+- **Banco de Dados:** migrations restritas ao schema `mod_<slug>` (ou `pack_<regiao>`) com RLS forçado.
+- **Comunicação entre Módulos:** leitura síncrona apenas via interfaces públicas de serviço registradas no contexto (proibido `JOIN` SQL entre schemas); reação assíncrona via `core.outbox_events`.
+- **Jobs, Listeners e Schedule:** envelopados para exigir `tenant_id`, reidratar RLS e pular tenants com o módulo desativado (**descarte limpo sem retry nem alerta de erro**, `EM-07`).
+- **Feature Flags e Transparência:** namespace `<slug>.`, padrão fechado no portal, persistidos no `FeatureStore` multi-tenant do Core.
+- **Canais em Tempo Real:** prefixo obrigatório de `tenant_id`, separação por escopo (`agency` vs. `portal` vs. `guest`) e bloqueio de presença no modo *Preview*.
+- **Proibições:** módulos de domínio não podem alterar a pilha global de middlewares, interceptar logs globais nem servir views HTML livres fora do Shell Inertia.
+- **Fail-Fast e Idempotência:** erros de contrato ou colisões impedem o boot; o registro do módulo precisa ser idempotente.
+
+### 3. Contratos e Utilitários Opcionais do SDK
+- **`IsPreview(ctx)` (`EM-07`):** permite que o módulo iniba contadores internos e eventos próprios de visualização durante o modo *Portal Preview*.
+- **`AttachmentAuthorizer` (`EM-01`, `EM-26`):** consultado pelo Core antes de emitir URL pré-assinada (`private, no-store`, TTL curto), suportando todos os atores — inclusive **`actor_type = 'api_client'`** (`EM-26`). Valida módulo ativo, estado da entidade pai, `party_id`, `visibility`, `Data Scope`, `scan_status = 'clean'` e, em uploads multipart, **`core.tenant_quotas`** + tamanho máximo assinado na policy S3/MinIO antes de emitir a URL.
+- **`GuestResourceResolver` (`EM-02`):** valida se um recurso ainda aceita `guest_token` e traduz o `resource_id` na rota/arquétipo do *Guest View Shell*.
+- **`InboundWebhookVerifier` (`EM-25`):** contrato opcional para módulos e *Country Packs* registrarem verificação criptográfica de assinatura e janela anti-replay na rota reservada `/webhooks/in/{provider_or_module}/{endpoint_or_tenant_id}`, consumindo segredos de `core.tenant_secrets` (ou segredo global de infra) antes da deduplicação e do enfileiramento `202 Accepted` pelo Core.
+- **`SearchProvider` (`EM-12`):** interface federada para a *Command Palette* buscar registros com timeout curto e respeito ao RLS/`Data Scope` da sessão.
+- **`TaxCalculator` (`EM-21`):** interface plugável para que módulos neutros consultem *Country Packs* (valor líquido, moeda, `country_code` origem/destino) degradando graciosamente quando nenhum *pack* está ativo.
+- **`TenantDataExporter` (`EM-32`):** contrato opcional para o pipeline assíncrono de portabilidade de tenant, permitindo que o módulo exporte e importe seus dados de `mod_<slug>` em arquivos JSONL padronizados sem expor segredos cifrados.
+- **Dinheiro e Arredondamento (`EM-19`):** utilitário oficial de arredondamento determinístico e alocação de centavos residuais para *proration*, descontos e parcelas.
+- **Agendamento por Fuso do Tenant (`EM-22`):** helper que varre em UTC filtrando apenas tenants cuja data/hora local atingiu a janela alvo, garantindo execução idempotente.
+- **Revalidação em Notificações (`EM-17`):** workers de envio revalidam a regra de **E lógico** (`EM-04`) e a `visibility` atual antes de disparar e-mail/Slack/SMS, evitando vazar itens recolhidos para `internal_only`.
+- **Ganchos de Offboarding (`EM-15`):** reação a `core.party.deactivated.v1` e `core.membership.deactivated.v1` + checagem opcional pré-desativação para alertar pendências e orientar anonimização LGPD.
+
+### 4. Manifesto Obrigatório (`module.json`)
+Todo módulo embute um `module.json` validado contra JSON Schema no CI, no build Docker e na inicialização:
+- **Identidade:** `id`, `version` (SemVer), `core_sdk_version`, `kind` (`domain_module` | `country_pack`), `license`, `db_schema`.
+- **Dependências (`EM-14`):** `requires` (**DAG rígido sem ciclos**, define ordem topológica das migrations) e `enhances` (integrações opcionais, **ciclos mútuos permitidos**).
+- **Segurança:** `permissions.agency`, `permissions.portal`, `portal_policies` (padrão fechado), **`supports_guest_links`** e **`guest_allowed_actions`** (`EM-02`).
+- **Configuração por Tenant e Segredos *Write-Only* (ADR-07):** `tenant_config_schema` (JSON Schema usado pelo Core para gerar automaticamente a tela de configurações do módulo em `core.tenant_modules.config`). Campos sensíveis marcados como **`write-only`** são roteados automaticamente pelo Core para o cofre cifrado (`core.tenant_secrets`), nunca persistidos em texto puro nem retornados em props, API ou `audit_logs`.
+- **UI:** `ui_mode` (`declarative` | `hybrid`), itens de menu, abas em `ResourceDetail` e widgets usando apenas `label_key` e slots oficiais.
+- **Eventos e i18n:** eventos versionados (`emits`/`subscribes`) e diretório `lang/` embutido com `en` como idioma-fonte obrigatório.
+
+### 5. Ciclo de Vida por Tenant
+1. **Instalado na Instância:** compilado no binário; migrations e catálogos sincronizados com padrão fechado.
+2. **Ativo no Tenant (`enabled = true`):** dispara gancho idempotente `OnTenantEnable` para provisionamento inicial.
+3. **Pausado por Segredos Ausentes (`paused_missing_secrets`, `EM-32`):** após importação portátil de um tenant em outra instância, módulos que declaram campos obrigatórios `write-only` entram automaticamente nesse estado explícito — sem quebrar o boot nem gerar falsos alertas — até que o administrador conclua o checklist guiado de reconfiguração.
+4. **Desativado no Tenant (`enabled = false`):** rotas respondem `404`, menus somem, jobs/agendamentos são descartados sem retry (`EM-07`); **dados históricos permanecem intactos**.
+5. **Exportação e Expurgo (*Offboarding*):** remoção definitiva somente por fluxo administrativo explícito e auditado (LGPD/GDPR).
+
+### 6. Build Docker Extensível (`modules.yaml`) (`EM-36`)
+1. Lê `modules.yaml` (ou `modules.dev.yaml` em desenvolvimento local).
+2. Baixa os módulos Go, valida manifestos/compatibilidade/dependências (DAG em `requires`) e gera o arquivo de registro em `bootstrap/`.
+3. Compila apenas o frontend do Core com Node/Vite. Módulos híbridos (`ui_mode: "hybrid"`) já entregam `dist/` pré-compilado em formato ESM (`//go:embed`, servido em `/vendor/<namespace>/`), externalizando `react`, `react/jsx-runtime` e `@erp/ui-kit` via `rollupOptions.output.paths` apontando para os shims de mesma origem `/runtime/*.js` (`EM-36`, ADR-04).
+4. Gera o binário Go estático único e o empacota em imagem final mínima.
+
+### 7. Os 7 Portões de Certificação de Módulos (`laraveltest`)
+1. Conformidade do `module.json`, DAG de `requires` e ausência de colisões.
+2. Idempotência de boot/registro repetido.
+3. Fronteira de banco (apenas `mod_<slug>`) e RLS forçado em 100% das tabelas.
+4. Isolamento multi-tenant e intra-agência (`Data Scope`, `EM-11`) em rotas, serviços, broadcast e jobs.
+5. Isolamento de portal (`internal_only` oculto, `404` anti-vazamento, `IsPreview(ctx)`, bloqueio de escrita em `is_preview = true` e `guest_token`).
+6. Completude de i18n (chaves válidas no idioma-fonte `en` e zero strings soltas).
+7. Blindagem de Design System e CSP para widgets híbridos Nível 2A (tokens semânticos, zero React duplicado, imports via `/runtime/*.js` sob `script-src 'self'`, `EM-36`).
+
+### 8. Boas Práticas Obrigatórias do Guia do SDK
+- **Provas formais imutáveis (`EM-09`):** decisões críticas (aprovações, aceites, aditivos) devem ser persistidas em tabela própria imutável com snapshot e hash SHA-256 — nunca depender apenas de `core.audit_logs`.
+- **Integridade financeira (`EM-23`):** competências e lançamentos faturados nunca são apagados ou sobrescritos (correções via estorno/crédito imutável) e eventos financeiros propagam `idempotency_key` obrigatória.
+- **Concorrência (`EM-13`):** movimentações sujeitas a edição simultânea (ex.: cards de Kanban) usam *optimistic locking* (`version`/`ETag`) e ordenação fracionária.

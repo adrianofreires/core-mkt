@@ -1,0 +1,98 @@
+# ADR-02: Modelo de Dados do Core (`core`)
+
+- **Status:** Accepted (`v1.2`)
+- **Date:** 2026-12-21
+- **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
+- **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`
+
+## Context
+
+O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento fiscal/regional no núcleo), auditável e blindada para multi-tenancy, escopo intra-agência, Portal do Cliente e links convidados antes do desenvolvimento do primeiro módulo de negócio.
+
+## Decisions
+
+### 1. Separação de Schemas no PostgreSQL (`EM-35`)
+| Schema | Dono | Conteúdo | Regra de Acesso |
+| --- | --- | --- | --- |
+| `framework` | `erp_migrator` (Laravel Go) | Controle de migrations, fila nativa (`jobs`, `failed_jobs`), sessões (`sessions`), usuários base e cache em banco | Isolado via `search_path=framework` nas DSNs; `public` permanece bloqueado (`REVOKE CREATE ON SCHEMA public FROM PUBLIC`); nenhum módulo consulta diretamente |
+| `core` | `erp_migrator` (Casca do ERP) | Tenants, domínios, identidade, RBAC, `parties`, `entity_links`, `guest_links`, `notifications`, políticas de portal, anexos, sequências, auditoria e outbox | Módulos leem via SDK; FKs apenas para chaves estáveis autorizadas |
+| `mod_<slug>` | `erp_migrator` (Módulo específico) | Tabelas de domínio do módulo | Proibido `JOIN` direto ou FK cruzada entre módulos distintos |
+| `pack_<regiao>` | `erp_migrator` (Country Pack) | Regras fiscais, documentos locais e campos regulatórios | Opcional; nunca acopla o `core` a um país |
+
+### 2. Convenções Globais de Dados
+- **IDs e Códigos:** chaves primárias de negócio em **UUIDv7**. Códigos legíveis (`PRJ-2026-0042`, `APR-2026-0087`) ficam em coluna `code` separada gerada atomicamente por `core.sequences`.
+- **Envelope padrão:** `tenant_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at` (*soft delete* lógico). Entidades expostas ao portal incluem `visibility` com default `'internal_only'`.
+- **Dinheiro e Moeda:** proibido `FLOAT`/`DOUBLE`. Valores monetários em `BIGINT` (menor unidade) ou `NUMERIC` exato (taxas/câmbio), sempre acompanhados de moeda **ISO 4217**.
+- **Regra Multi-moeda (`EM-20`):** dashboards e métricas agrupam valores **sempre por moeda** por padrão. Conversões gerenciais aproximadas usam opcionalmente `core.exchange_rates` com indicação explícita da data de referência.
+- **Datas e Fusos:** instantes exatos em **UTC** (`TIMESTAMPTZ`); datas civis sem hora em `DATE`.
+- **FKs Compostas Multi-Tenant:** tabelas-pai críticas expõem chave única `(tenant_id, id)` para impedir referências cruzadas entre agências no nível do banco.
+- **Paginação e Filtros (`EM-16`):** listagens e colunas sob RLS priorizam **paginação por cursor (*keyset*)** e contagens limitadas (ex.: `99+`). Filtros salvos em `core.user_preferences` são validados contra o schema atual, descartando chaves obsoletas silenciosamente.
+- **Internacionalização:** códigos/chaves de sistema em inglês; documentos e endereços neutros (`country_code` ISO 3166-1 alpha-2, `tax_id`, `tax_id_type`).
+
+### 3. Entidades Mínimas do Schema `core` (26 tabelas base)
+
+#### Bloco A — Multi-tenancy, Domínios e Módulos
+- `core.tenants`: `slug`, `display_name`, `status` (`active`, `suspended`, `pending_deletion`), `default_locale`, `default_timezone`, `default_currency`, `branding` (JSONB), `primary_agency_domain_id`, `primary_portal_domain_id`.
+- `core.tenant_domains`: `hostname` (único global lowercase/IDNA), `host_scope` (`both`, `agency_only`, `portal_only`), `kind` (`platform_subdomain`, `custom_domain`), `verification_status`, `verification_token`, `verified_at`, `tls_status`.
+- `core.tenant_modules`: `module_id`, `enabled`, `installed_version`, `config` (JSONB validado pelo manifesto), `enabled_at`.
+
+#### Bloco B — Identidade Global, RBAC, Escopo Interno e Pontes Seguras
+- `core.users`: `email` (único case-insensitive), `password_hash`, `full_name`, `avatar_attachment_id`, `email_verified_at`, `mfa_enabled`, `preferred_locale`, `preferred_timezone`, `status`.
+- `core.roles`: `slug`, `name_key` / `custom_name`, `actor_scope` (`agency` | `portal`), `default_data_scope` (`EM-11`), `is_system`.
+- `core.permissions`: catálogo global (`key`, `module_id`, `actor_scope`, `description_key`, `is_dangerous`).
+- `core.role_permissions`: associação `role_id` ↔ `permission_key` com trava impedindo misturar escopos `agency` e `portal`.
+- `core.memberships`: `user_id`, `tenant_id`, `actor_type` (`agency_member` | `client_user`), `party_id`, `role_id`, `data_scope` (`all`, `assigned_accounts`, `assigned_records`, `own_only` — `EM-11`), `status`.
+- `core.invitations`: `email`, `actor_type`, `party_id`, `role_id`, `token_hash`, `expires_at`, `accepted_at`, `revoked_at`.
+- `core.handoff_tokens`: `purpose` (`portal_preview` | `workspace_switch`), `token_hash`, `impersonator_user_id`, `target_party_id`, `target_membership_id`, `expires_at`, `consumed_at`.
+- `core.guest_links` (`EM-02`): `party_id`, `module_id`, `resource_type`, `resource_id`, `label`, `token_hash` (apenas hash), `allowed_actions`, `require_email_otp`, `recipient_email`, `recipient_name`, `max_uses`, `use_count`, `expires_at`, `revoked_at`, `last_accessed_at`, `created_by`.
+
+#### Bloco C — Cadastros Base Unificados e Vínculos (*Master Data*)
+- `core.parties`: entidade única de organização ou pessoa (`kind`, `display_name`, `legal_name`, `country_code`, `tax_id`, `tax_id_type`, `primary_email`, `primary_phone`, `locale`, `timezone`, `default_currency`, `custom_fields` JSONB).
+- `core.party_roles`: `party_id`, `role_type` (`client`, `supplier`, `contractor`, `partner`, `lead`), `active`, `metadata` JSONB.
+- `core.party_relationships`: `source_party_id`, `target_party_id`, `relation_type` (`contact_of`, `subsidiary_of`, `billing_entity_for`), vigência.
+- `core.party_addresses`: `label`, `line1`, `line2`, `city`, `region`, `postal_code`, `country_code`, `is_primary`.
+- `core.catalog_items`: `code`, `kind` (`service`, `retainer`, `expense`, `product`), `name`, `unit_code`, `default_price_amount`, `currency`, `visibility`.
+- `core.tags` e `core.tag_links`: classificação transversal com `color_token` (token semântico, não hex livre) e `visibility`.
+- `core.entity_links` (`EM-14`): grafo neutro entre registros de módulos distintos (`source_module`, `source_type`, `source_id`, `target_module`, `target_type`, `target_id`, `relation_type`, `visibility`), eliminando necessidade de `JOIN` cruzado entre schemas. Exige validação via autorizador antes de expor destinos no portal.
+- `core.exchange_rates` (`EM-20`, opcional): `base_currency`, `quote_currency`, `rate` (`NUMERIC`), `effective_date` (`DATE`), `source`.
+
+#### Bloco D — Transparência do Portal
+- `core.portal_policy_definitions`: catálogo global (`policy_key`, `module_id`, `default_enabled`, `description_key`), incluindo `core.guest_links.enabled` (`EM-02`).
+- `core.portal_policy_values`: `policy_key`, `party_id` (nulo = padrão da agência; preenchido = exceção da conta), `enabled`, `config` JSONB.
+
+#### Bloco E — Serviços Transversais
+- `core.attachments` (`EM-01`, `EM-06`): `disk`, `object_key`, `original_name`, `mime_type`, `size_bytes`, `checksum_sha256`, **`party_id`** (opcional/nulo para arquivos internos sem cliente), `visibility`, `owner_module`, `owner_entity_type`, `owner_entity_id`, `scan_status` (`pending` | `clean` | `quarantined` — apenas `clean` é servível ao portal), **`parent_attachment_id`** e **`variant_kind`** (`original` | `thumbnail` | `poster` | `web_preview` — variantes herdam `visibility` do pai). Upload de arquivos grandes usa **upload direto multipart pré-assinado** para S3/MinIO.
+- `core.sequences` (`EM-18`): `scope_key` (suporta escopo composto, ex.: `projects.task:<project_id>`), `period_key`, `prefix_template`, `next_value`, `padding`. Códigos emitidos são **imutáveis**; atualizar ao final da transação reduz *lock contention*.
+- `core.notifications` (`EM-17`): caixa unificada in-app (`recipient_user_id`, `module_id`, `kind`, `title_key`, `payload` JSONB, `action_url`, `read_at`) + `core.notification_preferences` (canais por usuário/agência).
+- `core.user_preferences`: preferências de UI por usuário/tenant (JSONB).
+
+#### Bloco F — Auditoria e Eventos Confiáveis
+- `core.audit_logs`: *append-only* (`occurred_at`, `actor_type`, `actor_user_id`, `guest_link_id`, `impersonator_user_id`, `is_preview`, `action`, `module_id`, `entity_type`, `entity_id`, `request_id`, `ip_address`, `diff_redacted` JSONB). Projetada para particionamento mensal.
+- `core.outbox_events`: `event_name` versionado (ex.: `contracts.retainer.activated.v1`, `core.party.deactivated.v1` [`EM-15`], `core.membership.deactivated.v1` [`EM-15`]), `module_id`, `aggregate_type`, `aggregate_id`, `payload` JSONB, `status`, `available_at`, `attempts`, `last_error`.
+
+### 4. Roles de Banco e Row-Level Security (RLS) (`EM-34`, `EM-35`)
+- **`erp_migrator`:** proprietário dos schemas (`framework`, `core`, `mod_*`, `pack_*`); executa exclusivamente migrations e sincronização de catálogos, sem `SUPERUSER`.
+- **`erp_app`:** usado pela aplicação HTTP e workers; sem `SUPERUSER`, sem `BYPASSRLS` e sem permissão de DDL. Recebe privilégios DML (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) e `USAGE`/`SELECT` em sequences automaticamente via `ALTER DEFAULT PRIVILEGES FOR ROLE erp_migrator` em cada schema (`EM-35`).
+- **Isolamento de `search_path` (`EM-35`):** tanto `DATABASE_MIGRATION_URL` (`erp_migrator`) quanto `DATABASE_URL` (`erp_app`) fixam `search_path=framework`, isolando tabelas nativas do Laravel Go fora de `public`.
+- **Injeção segura de contexto por transação (`EM-34`):** o Core **não** executa `SET LOCAL app.current_tenant_id = $1` diretamente (pois o protocolo *extended query* do `pgx` rejeita parâmetros posicionais em `SET`). Toda transação tenant-scoped aplica o contexto via:
+  ```sql
+  SELECT set_config('app.current_tenant_id', $1, true);
+  ```
+  O terceiro argumento (`is_local = true`) mantém estritamente o escopo da transação corrente (*fail-closed* após `COMMIT`/`ROLLBACK` e seguro para connection pooling), aplicando: `app.current_tenant_id`, `app.actor_type`, `app.current_membership_id`, `app.current_party_id`, `app.is_preview`, `app.current_resource_id` e `app.guest_module_id`.
+- Camadas de política:
+  1. Isolamento permissivo por `app.current_tenant_id`.
+  2. Escopo intra-agência (`EM-11`) quando `actor_type = 'agency_member'` e o módulo aplica restrição por conta/projeto.
+  3. Restrição de leitura para `client_user` (exige `party_id` igual ao cliente ativo e `visibility = 'client_visible'`, respeitando hierarquia ancestral `EM-10`).
+  4. Restrição adicional para `guest_token` (`EM-02`): exige `resource_id = app.current_resource_id` e `visibility = 'client_visible'`.
+  5. Bloqueio restritivo de escrita (`INSERT`/`UPDATE`/`DELETE`) quando `app.is_preview = true`.
+
+### 5. Fila Nativa vs. Transactional Outbox
+- **Fila nativa (`jobs`):** tarefas diretas e pontuais na mesma transação (e-mails, thumbnails, PDFs).
+- **Outbox (`core.outbox_events`):** fatos de domínio entre módulos e integrações externas. Um relay no `worker` consome eventos com `SKIP LOCKED` e faz *fan-out* para listeners inscritos (entrega *at-least-once*, exigindo consumidores idempotentes).
+
+### 6. Ordem de Migrations e Atualizações Seguras (`EM-35`)
+- **Execução em fases:** `framework` → `core` → módulos em **ordem topológica** (respeitando `requires` no `module.json` — grafo sem ciclos / DAG). Timestamps ordenam apenas migrations internas do mesmo módulo.
+- **Advisory lock com sessão fixada (`EM-35`):** como `pg_advisory_lock` é vinculado à sessão TCP no PostgreSQL, o runner de migrations **deve** adquirir uma conexão dedicada com `conn, err := db.Conn(ctx)` antes de chamar `pg_advisory_lock`, executando `pg_advisory_unlock` na mesma conexão via `defer` antes de `conn.Close()`.
+- **Schema vs. Data migration:** alterações estruturais rápidas rodam no job `migrate`; *backfills* pesados em tabelas grandes rodam como jobs idempotentes no `worker`.
+- **Expand & Contract:** mudanças destrutivas acontecem em duas releases consecutivas. O `app` valida a versão mínima compatível de schema antes de aceitar tráfego.

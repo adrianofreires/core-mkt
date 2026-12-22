@@ -1,0 +1,84 @@
+# ADR-01: Tenancy por Domínio, Identidade Global e Portal do Cliente
+
+- **Status:** Accepted (`v1.2`)
+- **Date:** 2026-12-21
+- **Scope:** Core (`tenancy`, `identity`, `portal`, `rbac`, `guest_links`)
+- **Related ADRs:** ADR-02, ADR-03, ADR-04, ADR-05
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`
+
+## Context
+
+O ERP é voltado para agências de marketing em modelo multi-tenant e open source (`AGPL-3.0`), exigindo:
+- Isolamento rígido entre agências (`tenants`), entre clientes (`party_id`) e dentro da própria equipe da agência (`Data Scope`).
+- Suporte a white-label por subdomínio e domínio próprio.
+- Um Portal do Cliente ("por trás das cortinas") com controle granular do que cada conta cliente pode visualizar.
+- Suporte a links convidados sem senha (*capability tokens*) para aprovações e aceites pontuais.
+- Capacidade de um profissional ou cliente participar de múltiplas agências sem duplicar contas.
+
+## Decisions
+
+### 1. Endereçamento e Resolução de Tenant por Domínio
+O Core não fixa uma URL única por agência. Cada `tenant` possui domínios verificados em `core.tenant_domains`, cada um com um `host_scope` explícito:
+
+- **`both` (Modo Unificado):** serve equipe da agência e clientes no mesmo host, separados por caminho (`/app/*` e `/portal/*`).
+- **`agency_only` (Modo Separado — Agência):** atende exclusivamente membros internos da agência.
+- **`portal_only` (Modo Separado — Portal):** atende exclusivamente usuários do Portal do Cliente e links convidados, **servindo as rotas do portal diretamente na raiz** (ex.: `portal.agenciax.com/approvals`).
+
+Regras de borda e roteamento:
+- **Rotas reservadas no Core:** `/auth/*`, `/api/*`, `/vendor/*`, **`/runtime/*`** (`EM-36`), `/preview/*`, **`/g/*`** (`EM-02`), `/up`, **`/ready`**, `/account/*` e `/settings/*`.
+- **Domínios canônicos:** cada agência mantém dois ponteiros obrigatórios (`primary_agency_domain` e `primary_portal_domain`) usados para gerar links em e-mails, convites, webhooks e notificações fora do ciclo HTTP.
+- **Anti-spoofing de Host:** qualquer `Host` não ativo/verificado recebe `404` genérico.
+- **Rota fora do escopo:** acessar `/app/*` em um host `portal_only` (ou vice-versa) responde `404 Not Found` imediatamente, antes de qualquer checagem de permissão.
+- **Cookies *host-only*:** sessões e tokens CSRF nunca usam wildcard de subdomínio; a sessão fica estritamente presa ao host atual.
+- **Control Plane:** em deployments SaaS multi-tenant, um host reservado (ex.: `admin.seu-erp.com`) opera fora da tabela de tenants para provisionamento e observabilidade da instância.
+
+### 2. Identidade Global, Vínculos (`Memberships`) e Ator Convidado (`EM-02`, `EM-11`)
+Autenticação e vínculo organizacional são desacoplados, reconhecendo três tipos de ator (`actor_type`):
+1. **`agency_member`:** membro interno da agência vinculado a um `Membership` sem `party_id` obrigatório.
+2. **`client_user`:** contato externo autenticado vinculado obrigatoriamente a uma `party_id` dentro da agência.
+3. **`guest_token` (`EM-02`):** ator restrito por *capability token* de escopo mínimo para um único recurso (`tenant_id`, `party_id`, `module_id`, `resource_type`, `resource_id`), sem abrir o Portal do Cliente inteiro.
+
+Estrutura de acesso:
+- **`User` (global):** credenciais (e-mail/senha ou Social Login), 2FA, verificação de e-mail, idioma e fuso preferidos.
+- **`Membership` (por tenant):** liga `user_id` + `tenant_id` + `actor_type` + `party_id` + `role_id` + **`data_scope`** (`EM-11`).
+- **`Role` e `Permission`:** cada papel e permissão carrega um escopo explícito (`agency` ou `portal`). É estruturalmente impossível atribuir uma permissão interna da agência a um papel de portal.
+- **Escopo de acesso intra-agência (`Data Scope`, `EM-11`):** para suportar freelancers, squads dedicados e projetos confidenciais dentro da própria agência, cada papel ou vínculo interno define um escopo: `all` (toda a carteira), `assigned_accounts` (apenas contas clientes alocadas), `assigned_records` (apenas projetos/registros alocados) ou `own_only`.
+
+### 3. Links Convidados sem Senha (`guest_token`, `EM-02`)
+Permite aprovações ou aceites pontuais (ex.: link enviado no WhatsApp) sem obrigar o convidado a criar senha:
+- **Trava por conta cliente:** política global `core.guest_links.enabled` (padrão `false`). Contas que exigem login/2FA podem desativar links convidados individualmente.
+- **Troca segura do token bruto:** `GET /g/{token}` exibe apenas uma tela neutra de abertura (sem metadados do cliente e sem consumir `use_count` ou disparar OTP, defendendo contra *link unfurling* de WhatsApp/Slack/scanners). Apenas o `POST` de confirmação humana cria a sessão restrita em cookie *host-only* (`HttpOnly`, `Secure`, `SameSite=Lax`) e redireciona para `/g/s/{link_id}`.
+- **OTP opcional por link:** para ações sensíveis (como `approve` ou aceite contratual), a agência pode exigir verificação por código temporário enviado ao `recipient_email`.
+- **Proteções de borda:** `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` e *rate limiting* por IP e hash do token.
+
+### 4. Matriz de Transparência do Portal (Regra de **E Lógico**, `EM-04`, `EM-10`)
+Qualquer dado ou ação só é exposto/executado no Portal do Cliente quando **todas** as condições abaixo forem verdadeiras simultaneamente:
+
+> **`módulo ativo no tenant`** **E** **`política de portal habilitada` (`core.portal_policy_values`)** **E** **`permissão do papel concedida` (ou ação em `allowed_actions` no `guest_token`)** **E** **`registro = 'client_visible'`** (com hierarquia ancestral igualmente visível).
+
+Regras adicionais:
+- **Consistência hierárquica e agregações (`EM-10`):** nenhum registro filho `client_visible` (subtarefa, comentário, anexo) pode vazar no portal quando seu registro-pai estiver `internal_only`. Contadores e barras de progresso do portal são calculados exclusivamente sobre o conjunto visível ao cliente.
+- **Troca confirmada em links multi-marca (`EM-03`):** quando um contato com acesso a múltiplas marcas (ex.: Marcas A e B) está logado na Marca A e abre um link direto da Marca B, o Core exibe uma tela intermediária explícita de confirmação de troca de marca (nunca troca silenciosamente e nunca retorna `404` seco).
+- **Anti-vazamento de existência:** quando o usuário não tem acesso ao registro em nenhuma marca (ou o registro é `internal_only`), o sistema responde **`404 Not Found`** (nunca `403 Forbidden`).
+
+### 5. Modo "Ver como Cliente" (*Portal Preview*)
+Permite que gestores com permissão `core.portal.impersonate` validem a visão real do cliente (ou de um link convidado):
+- **Modos:** simular perfil padrão da **Conta Cliente**, simular um **Contato Específico** ou pré-visualizar um **Link Convidado** (sem consumir `use_count`).
+- **Ponte segura entre domínios:** o painel da agência gera um token criptográfico efêmero (uso único, TTL ~30s) em `core.handoff_tokens`. O `primary_portal_domain` consome e invalida o token, abrindo uma sessão temporária dedicada (~30 min) sem afetar a sessão original do gestor.
+- **Somente leitura real:** requisições mutáveis (`POST`, `PUT`, `PATCH`, `DELETE`) em rotas de módulos são recusadas automaticamente pelo middleware do Core e por política restritiva no PostgreSQL quando `is_preview = true`.
+- **Fidelidade RLS e auditoria oculta:** o banco executa sob `actor_type = 'client_user'` e `client_account_id` do alvo, enquanto `impersonator_user_id` trafega apenas em metadados ocultos para `core.audit_logs`.
+- **Blindagem contra efeitos colaterais:** nenhuma navegação no preview gera recibos de leitura, atualiza `last_seen_at`, dispara notificações/webhooks de atividade ou inclui o gestor em canais de presença.
+
+### 6. Ciclo de Vida do Contexto e Isolamento em Profundidade
+- **HTTP:** o middleware do Core resolve `Host` → autenticação/`guest_token` → `membership`/`data_scope` → escopo (`agency` vs. `portal` vs. `guest`) → módulo ativo → permissão, gravando tudo em chave privada de `context.Context`.
+- **Banco (PostgreSQL RLS, `EM-34`):** o Core aplica as variáveis de contexto por transação exclusivamente via **`SELECT set_config(..., $1, true)`** (com `is_local = true`, evitando `SET LOCAL` parametrizado que é rejeitado pelo protocolo `pgx`): `app.current_tenant_id`, `app.actor_type`, **`app.current_membership_id`** (`EM-11`), `app.current_party_id`, `app.is_preview`, e **`app.current_resource_id` / `app.guest_module_id`** (`EM-02`).
+- **Filas e Logs:** `tenant_id`, `actor_type` e `client_account_id` são propagados para logs estruturados e jobs; `impersonator_user_id` vai apenas nos metadados ocultos. Workers recusam executar jobs sem escopo de tenant (exceto rotinas explícitas do Core).
+- **Navegador (Inertia):** histórico criptografado por padrão, com limpeza imediata no logout, na troca de empresa cliente e ao encerrar o *Portal Preview*.
+
+## Security Invariants
+1. `tenant_id` e `client_account_id` jamais são lidos do input do cliente; vêm exclusivamente do contexto resolvido pelo Core.
+2. Padrão fechado (*Secure by Default*): tabelas com RLS forçado, anexos como `internal_only`, links convidados e políticas de portal desativados até ativação explícita.
+3. Respostas do portal e de links convidados nunca serializam diretamente a entidade completa do banco; passam por projeção/DTO explícito.
+4. Anexos são entregues apenas via URLs pré-assinadas curtas (`private, no-store`) após validação das travas de visibilidade, `scan_status = 'clean'` e `AttachmentAuthorizer`.
+5. Canais em tempo real exigem prefixo de `tenant_id`, separação por escopo (`agency` vs. `portal` vs. `guest`) e revalidação de acesso ao registro.
+6. Consultas autenticadas sem escopo de tenant falham imediatamente em vez de retornar dados vazios ou globais.

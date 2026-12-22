@@ -1,0 +1,72 @@
+# ADR-07: Segredos por Tenant, Mídia Ativa, E-mail White-Label e Operação Multi-Tenant
+
+- **Status:** Accepted (`v1.2`)
+- **Date:** 2026-12-21
+- **Scope:** Secrets Management, Active Media Security, Session Hardening, White-Label Email, Multi-Tenant Operations, Backup & Observability
+- **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-05, ADR-06
+- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`
+
+## Context
+
+Para operar com segurança tanto em instalações *self-hosted* de agência única quanto em operação SaaS multi-tenant, o ERP precisa proteger credenciais sensíveis por tenant, neutralizar riscos de XSS em arquivos de mídia enviados por clientes, garantir entregabilidade de e-mails críticos (incluindo OTPs de links convidados) e evitar degradação por *noisy neighbor*.
+
+## Decisions
+
+### 1. Cofre de Segredos por Tenant e Criptografia em Repouso
+Credenciais sensíveis (tokens de anúncios, chaves de gateways, senhas SMTP, segredos de webhook de entrada/saída, chaves MFA e credenciais OAuth/SSO) **nunca** são armazenadas em texto puro em `core.tenant_modules.config`:
+- **Tabela `core.tenant_secrets` (com RLS forçado):** `tenant_id`, `namespace` (`core` ou `module_id`), `secret_key`, `key_version`, `encrypted_dek`, `ciphertext`, `nonce`, `rotated_at`, `updated_by`.
+- **Criptografia por Envelope (*Envelope Encryption*):**
+  - Chave mestra da instância (**KEK**, via ambiente ou KMS externo, versionada por `key_id`) protege chaves de dados (**DEK**) por registro/tenant.
+  - Cifragem autenticada (AEAD, ex.: AES-256-GCM ou XChaCha20-Poly1305) vinculando `(tenant_id, namespace, secret_key)` como **AAD**, impedindo cópia cruzada entre tenants no banco.
+  - **Rotação sem indisponibilidade:** job em background reencapsula apenas as DEKs ao introduzir nova KEK.
+- **Contrato *Write-Only* no SDK e na UI:** campos sensíveis no `tenant_config_schema` são marcados como `write-only` e jamais retornam em props do Inertia, API, diffs do `core.audit_logs` ou exportações padrão de tenant.
+
+### 2. Segurança de Mídia Ativa e Endurecimento de Sessão
+
+#### A. Defesa contra XSS em arquivos enviados por clientes e designers (`EM-29`)
+Agências manipulam regularmente **`.svg`, `.pdf`, banners `.html` (HTML5), fontes e vídeos**:
+- **Isolamento de origem no storage:** URLs pré-assinadas para `core.attachments` apontam sempre para um **domínio/origem separado da aplicação** (endpoint dedicado de S3/R2/MinIO), impedindo execução de scripts no contexto de cookies/sessão do painel ou do portal.
+- **Política de entrega e pré-visualização por tipo MIME (`EM-29`):**
+  - Cabeçalho `X-Content-Type-Options: nosniff` obrigatório.
+  - Formatos executáveis (`.svg`, `.html`, `.xml`, `.js`) são servidos para download com `Content-Disposition: attachment`, usando *thumbnails* rasterizados (PNG/WebP gerados pelo worker de mídia do `EM-06`) como prévia padrão.
+  - **PDFs:** visualizados no `ApprovalWorkspace` sem execução de JavaScript embutido (renderizador seguro ou páginas rasterizadas pelo worker de mídia).
+  - **Banners HTML5:** pré-visualização interativa permitida apenas em `iframe` hospedado na **origem isolada de storage** com `sandbox` rígido (sem `allow-same-origin` nem `allow-top-navigation`).
+- **Fronteira explícita do Nível 2A:** bundles Vite em `/vendor/<namespace>/` compartilham a **mesma origem e DOM** do Shell React; portanto, ficam restritos a módulos auditados (`Core`, `Official` e `Verified Community`), nunca substituindo o `iframe sandbox` (Nível 2B) para extensões não confiáveis.
+
+#### B. Ciclo de vida de sessão, *Step-Up* e SSO/OIDC (`EM-30`)
+- **Registro de sessões ativas (`core.user_sessions`):** permite listar dispositivos e **revogar sessões imediatamente** ao trocar senha, redefinir 2FA, acionar *"Encerrar todas as sessões"* ou ao disparar **`core.membership.deactivated.v1`** (revogando simultaneamente sessões web e tokens OAuth daquele usuário naquela agência — `EM-30`).
+- **Reautenticação (*Step-Up Auth*):** ações de alto impacto (alterar domínios customizados, conceder papel de administrador, gerar/rotacionar API keys, alterar SSO ou iniciar exportação/exclusão de tenant) exigem confirmação recente de senha, 2FA ou *passkey* (~10 minutos).
+- **Proteção contra abuso em bordas públicas:** *rate limiting* em camadas (por IP, por e-mail/hash de token e por tenant) + desafio antibot plugável (Turnstile/hCaptcha configurável por driver) em `/auth/*` e `/g/*`.
+- **SSO / OIDC por tenant (`core.tenant_sso_providers`, `EM-30`):** suporte a Google Workspace, Microsoft Entra e provedores OIDC corporativos, com opção de exigir SSO para `agency_member`, mecanismo auditado de emergência (*break-glass*) para o proprietário e **janela máxima de revalidação/inatividade** para sessões SSO (prevendo OIDC *Back-Channel Logout*).
+
+### 3. E-mail Transacional White-Label e Entregabilidade (`EM-25`, `EM-28`)
+O Core separa **prioridade** e **identidade de envio**:
+- **Duas classes de disparo:**
+  - **E-mail Crítico de Segurança (Core):** OTP de link convidado, verificação de e-mail, reset de senha, convites e alertas de segurança — fila prioritária `critical-auth`, não silenciável.
+  - **E-mail Operacional (Módulos):** comentários, menções, lembretes e resumos — fila `default`, respeitando `core.notifications` (`EM-17`) e incluindo `List-Unsubscribe`.
+- **Três níveis de envio por agência (`core.tenant_mail_senders`):**
+  1. **Padrão da Plataforma:** envia pelo domínio da instância com nome da agência e `Reply-To`.
+  2. **Domínio Próprio Verificado:** SPF/DKIM/DMARC autenticados via DNS sobre o provedor transacional da instância.
+  3. **SMTP / Provedor Próprio (*BYO-SMTP*):** credenciais em `core.tenant_secrets`, sem uso silencioso de credenciais de outro tenant.
+- **Fallback controlado e visibilidade de supressões (`EM-28`):**
+  - Política configurável por agência em caso de falha do *BYO-SMTP*: *falha explícita* ou *fallback controlado para o domínio da plataforma* exclusivamente para a fila `critical-auth` (alertando imediatamente o administrador).
+  - Ingestão de *hard bounces* e reclamações de spam via **Inbound Webhooks (`EM-25`)** alimentando `core.email_suppressions`. O status `bounced`/`suppressed` aparece diretamente nas telas de convites, links convidados e ficha do contato, com ação auditada de liberação após correção do endereço.
+
+### 4. Operação Multi-Tenant: Modos de Implantação, Quotas e Pooling (`EM-34`, `EM-35`)
+- **Dois modos oficiais de implantação:**
+  - **`single_tenant` (Self-Hosted):** Control Plane (`admin.*`) desabilitado (gestão via CLI/painel local); exige apenas 1 domínio principal (+ 1 `portal_only` opcional), sem wildcard DNS obrigatório.
+  - **`multi_tenant` (SaaS / Holding):** Control Plane ativo em host reservado; wildcard de subdomínios + On-Demand TLS para domínios customizados; lista de subdomínios reservados bloqueados no Core (`www`, `api`, `admin`, `app`, `portal`, `mail`, `auth`, `static`, `cdn`, `status`, `assets`, `billing`, `docs`).
+- **Quotas e proteção contra *Noisy Neighbor* (`core.tenant_quotas`, `EM-26`, `EM-31`):** limites configuráveis por agência (cota total de storage validada *antes* da emissão de URL multipart + tamanho máximo assinado na policy S3/MinIO, requisições/minuto na API pública, concorrência/taxa por endpoint de webhook e exportações simultâneas).
+- **Separação de filas no `worker`:** no mínimo cinco classes com prioridades e limites por tenant: `critical-auth`, `default`, `webhooks`, `media-heavy` e `bulk-exports`.
+- **Compatibilidade com PgBouncer e rota de `migrate` (`EM-34`, `EM-35`):**
+  - Tanto `DATABASE_URL` (`erp_app`) quanto `DATABASE_MIGRATION_URL` (`erp_migrator`) fixam `search_path=framework`.
+  - Consultas de `erp_app` usando `SELECT set_config(..., $1, true)` por transação são integralmente compatíveis com PgBouncer em modo *transaction pooling*.
+  - Já o job `migrate` (`erp_migrator` com `db.Conn(ctx)` + `pg_advisory_lock`), recursos baseados em sessão (`LISTEN/NOTIFY`) e o **lock distribuído do `scheduler`** (caso use *advisory lock* do Postgres em vez de Redis) utilizam obrigatoriamente **conexão direta** ao PostgreSQL (ou *session pooling*), nunca *transaction pooling*.
+
+### 5. Backup Consistente, Portabilidade e Observabilidade (`EM-32`)
+- **Backup coordenado (Banco + Storage):** alinhar a retenção de versões/exclusão lógica no S3/R2/MinIO com a janela de *Point-in-Time Recovery* (WAL/PITR) do PostgreSQL, garantindo integridade referencial de `core.attachments` em restaurações. Anexos removidos logicamente só sofrem expurgo físico após o vencimento dessa janela.
+- **Portabilidade de Tenant e estado pós-importação (`EM-32`):** pipeline assíncrono de exportação de tenant (manifesto + arquivos JSONL por schema via contrato opcional no SDK + índice/pacote de anexos, excluindo segredos cifrados por padrão). Ao importar um tenant em uma nova instância, módulos, *BYO-SMTP* e webhooks dependentes de segredos entram no estado explícito **`paused_missing_secrets`**, exibindo um checklist guiado de reconfiguração ao administrador sem quebrar o boot nem gerar alertas falsos.
+- **Sondas de saúde e telemetria mínima:**
+  - **`/up` (*Liveness*):** confirma apenas que o processo está vivo (sem depender de Postgres/Redis).
+  - **`/ready` (*Readiness*):** valida PostgreSQL, Redis e compatibilidade da versão mínima do schema antes de receber tráfego.
+  - **Métricas obrigatórias:** atraso/volume de `core.outbox_events`, profundidade e idade das filas por classe, webhooks em DLQ, erros por `module_id`, saturação do pool de banco e picos de falhas de autenticação/RLS.

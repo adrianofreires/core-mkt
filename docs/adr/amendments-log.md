@@ -1,0 +1,74 @@
+# Registro de Emendas dos ADRs (`amendments-log`)
+
+Este documento rastreia todas as emendas arquiteturais identificadas durante os testes de mesa dos módulos pilotos e o Spike Técnico, com IDs imutáveis para garantir que nenhuma decisão se perca na evolução dos ADRs.
+
+## Rodada 1 — Piloto 1: `creative_approvals` (Aprovação de Criativos)
+
+| ID | Prioridade | Resumo da mudança | ADRs afetados | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **EM-01** | P0 | Adicionar `party_id` (nulo p/ internos) em `core.attachments`, definir bloqueio para `scan_status` ≠ `clean`, TTL curto em URLs pré-assinadas (`private, no-store`) e contrato `AttachmentAuthorizer` no SDK | ADR-02, ADR-03 | **Aprovado** |
+| **EM-02** | P0 | Links Convidados sem senha (`guest_token`, `core.guest_links`, `/g/*`, OTP opcional, anti-bot contra *unfurling*, `GuestResourceResolver`, `Guest View Shell` e trava `core.guest_links.enabled`) | ADR-01, ADR-02, ADR-03, ADR-04, ADR-05 | **Aprovado** |
+| **EM-03** | P0 | Confirmação explícita de troca de marca para contatos multi-marca ao abrir links diretos (sem troca silenciosa e sem `404` seco) | ADR-01, ADR-04 | **Aprovado** |
+| **EM-04** | P0 | Regra booleana explícita de **E lógico**: *módulo ativo* **E** *política de portal* **E** *permissão do papel* **E** *visibilidade `client_visible`* | ADR-01 | **Aprovado** |
+| **EM-05** | P0 | Separação obrigatória de canais Broadcast / `Live Props` (`agency` vs. `portal` vs. `guest`) para evitar vazamento lateral de atividade interna | ADR-04, ADR-05 | **Aprovado** |
+| **EM-06** | P1 | Upload direto multipart para S3/MinIO, variantes derivadas (*thumbnail*, *poster*, versão web) herdando `visibility`, e processamento de mídia fora da imagem *distroless* | ADR-02, ADR-05 | **Aprovado** |
+| **EM-07** | P1 | Helper `IsPreview(ctx)` no SDK + checagem no Portão 5 do CI; descarte limpo (sem retry) em jobs de módulo desativado | ADR-03 | **Aprovado** |
+| **EM-08** | P1 | Exceção de **Superfície Física (`dir="ltr"` isolado)** para mídia/coordenadas/timers em RTL; modo lote/coleção no `ApprovalWorkspace` | ADR-04 | **Aprovado** |
+| **EM-09** | P2 | Guia SDK: padrão de tabela própria imutável com snapshot/SHA-256 para decisões formais (não depender apenas de `core.audit_logs`) | ADR-03 / Guia SDK | **Aprovado** |
+
+## Rodada 1 — Piloto 2: `projects` (Projetos / Tarefas)
+
+| ID | Prioridade | Resumo da mudança | ADRs afetados | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **EM-10** | P0 | Consistência hierárquica de visibilidade (filho `client_visible` sob pai `internal_only` não vaza) e agregações/contadores do portal calculados exclusivamente sob escopo visível | ADR-01, ADR-02, ADR-05 | **Aprovado** |
+| **EM-11** | P0 | Escopo de acesso intra-agência (`Data Scope`: `all` vs. `assigned_accounts` vs. `assigned_records`), adicionando `app.current_membership_id` ao contexto transacional RLS para cobrir freelancers e projetos privados | ADR-01, ADR-02, ADR-03, ADR-05 | **Aprovado** |
+| **EM-12** | P1 | Interface `SearchProvider` para busca global na *Command Palette* (timeout curto + RLS) e menções `@usuario` como tokens estruturados (mascarando nomes sob `show_assignees = false`) | ADR-03, ADR-04 | **Aprovado** |
+| **EM-13** | P1 | Contrato de mutação no `KanbanBoard`/`CalendarTimeline` (`allowed_transitions`, `can_reorder`, modo preview sem otimismo enganoso), *optimistic locking* (`version`/`ETag`) e ordenação fracionária | ADR-03, ADR-04 | **Aprovado** |
+| **EM-14** | P0 | Separar formalmente `requires` (DAG sem ciclos) de `enhances` (ciclo opcional permitido); criar `core.entity_links` (com autorizador contra vazamento) e generalizar slots de abas/seções em `ResourceDetail` | ADR-02, ADR-03, ADR-04 | **Aprovado** |
+| **EM-15** | P1 | Eventos de ciclo de vida do Core (`core.party.deactivated.v1`, `core.membership.deactivated.v1`) e gancho opcional pré-desativação para pendências e anonimização LGPD | ADR-02, ADR-03 | **Aprovado** |
+| **EM-16** | P1 | Paginação por cursor (*keyset*) e contagem limitada (`99+`) em `ResourceList`/colunas do `KanbanBoard`; validação e descarte gracioso de filtros salvos em `core.user_preferences` | ADR-02, ADR-04 | **Aprovado** |
+| **EM-17** | P1 | Tabela unificada `core.notifications` + preferências de canal por usuário/agência, com revalidação da regra de **E lógico** (`EM-04`) no momento do envio no `worker` | ADR-02, ADR-03, ADR-04 | **Aprovado** |
+| **EM-18** | P2 | Guia de `scope_key` composto/imutabilidade/contenção em `core.sequences`; `CalendarTimeline` respeitando primeiro dia da semana do `locale` e navegação/drag RTL no `KanbanBoard` | ADR-02, ADR-04 | **Aprovado** |
+
+## Rodada 1 — Piloto 3: `retainers` (Contratos / Recorrência)
+
+| ID | Prioridade | Resumo da mudança | ADRs afetados | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **EM-19** | P1 | Utilitário oficial de **arredondamento determinístico** e alocação de centavos residuais no SDK (para *proration*, descontos e parcelas) | ADR-03 | **Aprovado** |
+| **EM-20** | P1 | Regra multi-moeda em dashboards/métricas: **agrupar sempre por moeda** por padrão; opcionalmente prever `core.exchange_rates` para conversão gerencial informativa | ADR-02, ADR-04 | **Aprovado** |
+| **EM-21** | P1 | Contrato opcional **`TaxCalculator`** no SDK para que módulos neutros consultem *Country Packs* sem acoplar regras fiscais no Core | ADR-03 | **Aprovado** |
+| **EM-22** | P1 | Helper no SDK para **agendamento ciente de fuso horário do tenant** (varredura em UTC filtrando tenants cuja hora/data local atingiu a janela alvo) | ADR-03, ADR-05 | **Aprovado** |
+| **EM-23** | P2 | Guia SDK: padrão de **estorno/crédito imutável** (nunca apagar competência faturada) e propagação obrigatória de `idempotency_key` em eventos financeiros | ADR-03 / Guia SDK | **Aprovado** |
+
+## Rodada 2 — Delta dos 3 Pilotos × ADR-06 e ADR-07
+
+| ID | Prioridade | Resumo da mudança | ADRs afetados | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **EM-24** | P0 | Vincular `Data Scope` (contas/escopo permitido) a `core.webhook_endpoints` e aplicar o filtro antes do *fan-out* no relay do Outbox | ADR-02, ADR-06, ADR-05 | **Aprovado** |
+| **EM-25** | P0 | Definir contrato oficial de **Webhooks de Entrada (*Inbound Webhooks*)**: rota `/webhooks/in/*`, verificação de assinatura via `core.tenant_secrets`/infra, anti-replay, deduplicação por `external_event_id` e enfileiramento `202` | ADR-02, ADR-03, ADR-06, ADR-07 | **Aprovado** |
+| **EM-26** | P0 | Estender `AttachmentAuthorizer` para `actor_type = 'api_client'` e validar `core.tenant_quotas` + tamanho máximo assinado na policy S3/MinIO *antes* de emitir URL de upload multipart | ADR-02, ADR-03, ADR-06, ADR-07 | **Aprovado** |
+| **EM-27** | P0 | Especificar `core.api_idempotency_keys` com hash do payload (`409` em corrida concorrente com `Retry-After`, `422` em reuso com payload diferente e replay da resposta salva) | ADR-02, ADR-06, ADR-05 | **Aprovado** |
+| **EM-28** | P1 | Política configurável de fallback para `critical-auth` quando *BYO-SMTP* falha + exibição de status `bounced`/`suppressed` na UI de convites, links convidados e contatos (com liberação auditada) | ADR-01, ADR-07 | **Aprovado** |
+| **EM-29** | P1 | Política de pré-visualização segura para PDFs (sem JS embutido) e banners HTML5 (somente em `iframe sandbox` hospedado na origem isolada de storage, sem `allow-same-origin`) | ADR-04, ADR-07 | **Aprovado** |
+| **EM-30** | P1 | Janela máxima de revalidação/inatividade em sessões SSO/OIDC (prevendo *Back-Channel Logout* futuro) e revogação imediata de `core.user_sessions` + tokens OAuth ao disparar `core.membership.deactivated.v1` | ADR-01, ADR-07 | **Aprovado** |
+| **EM-31** | P1 | Controle de concorrência/taxa por `(tenant_id, webhook_endpoint_id)` na fila `webhooks`, tratamento de `429` + `Retry-After` sem acionar *circuit breaker* e previsão de eventos de resumo em lote | ADR-06, ADR-07 | **Aprovado** |
+| **EM-32** | P1 | Estado explícito `paused_missing_secrets` após importação portátil de tenant para módulos, *BYO-SMTP* e webhooks dependentes de credenciais, com checklist guiado de reconfiguração | ADR-03, ADR-07 | **Aprovado** |
+| **EM-33** | P1 | Governança de slots de portal para widgets Nível 2B (fechado por padrão sob `EM-04`), renovação curta de token via `postMessage` e restrição somente leitura (`GET`) para chamadas API originadas de `is_preview = true` | ADR-04, ADR-06 | **Aprovado** |
+
+## Rodada 3 — Spike Técnico (`v1.1` → `v1.2`)
+
+| ID | Prioridade | Resumo da mudança | ADRs afetados | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **EM-34** | P0 | Substituir `SET LOCAL app.current_tenant_id = $1` por `SELECT set_config('app.current_tenant_id', $1, true)` em todas as transações RLS (compatível com *prepared statements* do `pgx` mantendo escopo estrito de transação e *fail-closed* `0` linhas em reuso de conexão no pool) | ADR-01, ADR-02, ADR-06, ADR-07 | **Aprovado** |
+| **EM-35** | P0 | Fixar `search_path=framework` nas DSNs (`erp_migrator` e `erp_app`) mantendo `public` bloqueado e `ALTER DEFAULT PRIVILEGES` sem `GRANT` manual; exigir sessão TCP fixada via `db.Conn(ctx)` para `pg_advisory_lock` no runner topológico de migrations rodando sempre em conexão direta (fora de PgBouncer *transaction pooling*) | ADR-02, ADR-05, ADR-07 | **Aprovado** |
+| **EM-36** | P0 | Substituir `<script type="importmap">` inline em widgets Nível 2A pela ponte `window.__ERP_HOST__` + endpoints ESM de mesma origem (`/runtime/react.js`, `/runtime/jsx-runtime.js`, `/runtime/ui-kit.js`) via `rollupOptions.output.paths` no build do módulo, mais `build.rollupOptions.external: [/^\/vendor\//]` no `vite.config.ts` do Shell (mantendo CSP `script-src 'self'`) | ADR-03, ADR-04 | **Aprovado** |
+| **EM-37** | P1 | Travar baseline oficial do framework em `require go.laravel.com v0.4.0` em `go.mod`/`go.sum` e tornar os 4 testes do Spike (`TestRLSConcurrentIsolation`, `TestTopologicalMigrationsAndAdvisoryLock`, `TestRuntimeLeastPrivilege`, `TestWidgetLevel2ABuildAndCSP`) gate obrigatório de regressão no CI | ADR-05 | **Aprovado** |
+
+### Critérios de Verificação do Spike Técnico (`EM-34` a `EM-37`)
+
+| Emenda | Experimento | Critério de Verificação Automatizado |
+| :--- | :--- | :--- |
+| **EM-34** | Exp. 2 | 50 goroutines concorrentes sob `-race` disputando `MaxOpenConns=4`: 0 vazamentos entre tenants, 100% dos `INSERT` cruzados barrados por `WITH CHECK` e consulta fora de transação retornando `0` linhas |
+| **EM-35** | Exp. 1 e 3 | `laravel migrate` cria tabelas exclusivamente em `framework` (`0` em `public`); `laravel dev` + `queue:work` operam com `erp_app` sem `permission denied`; 2 runners concorrentes serializam (`N` vs. `0` aplicadas) com ordem topológica vencendo timestamp invertido |
+| **EM-36** | Exp. 4 | Bundle ESM do widget sem React embutido (~1–3 KB), hooks (`useState`/`useEffect`) ativos sem `Invalid hook call`, CSS custom properties reativas, *Error Boundary* isolando falhas e CSP estrito `script-src 'self'` |
+| **EM-37** | Exp. 1–4 | Workflow de CI falha o merge se qualquer dos 4 testes de regressão arquitetural quebrar ou se `erp_app` passar a exigir DDL após upgrade de framework/dependências |

@@ -1,0 +1,25 @@
+Core MKT
+Copyright (c) 2026 Adriano Freires de Souza
+
+This software is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
+A copy of the license is included in the LICENSE file at the root of this repository.
+
+Trademark & Brand Policy
+------------------------
+The AGPL-3.0 license grants rights to the source code, not to trademarks or brand assets.
+The name "Core MKT" and any associated logos, wordmarks, and brand identifiers are
+reserved by Adriano Freires de Souza.
+
+You may use the name "Core MKT" truthfully to describe unmodified distributions of this
+software or to state compatibility (e.g., "Module for Core MKT"). You may not use the
+"Core MKT" name or logos in a way that implies official endorsement, sponsorship, or
+affiliation for modified distributions, hosted services, or third-party modules without
+prior written permission.
+
+Third-Party Components
+----------------------
+This project incorporates open-source dependencies governed by their respective licenses,
+including:
+- Laravel Go (go.laravel.com)
+- Lucide Icons (ISC License)
+- Inter & JetBrains Mono fonts (SIL Open Font License 1.1)

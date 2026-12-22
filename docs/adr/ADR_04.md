@@ -1,0 +1,66 @@
+# ADR-04: Arquitetura de UI, Design System Blindado, Slots de Extensão e i18n/RTL
+
+- **Status:** Accepted (`v1.2`)
+- **Date:** 2026-12-21
+- **Scope:** Frontend (`React`, `TypeScript`, `Inertia`, `Vite`), `@erp/ui-kit`, i18n/l10n, RTL
+- **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-05
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`
+
+## Context
+
+O ERP precisa manter uma interface limpa, acessível, responsiva, white-label no Portal do Cliente (e em links convidados) e internacional (incluindo RTL) mesmo quando múltiplos módulos oficiais, híbridos da comunidade e apps externos coexistem no mesmo painel.
+
+## Decisions
+
+### 1. Três Shells Persistentes no Inertia (`EM-02`)
+- **Agency Shell (Equipe Interna):** produtividade, sidebar agrupada por domínio, sino unificado de notificações (`EM-17`), *Command Palette* (`Cmd/Ctrl + K`) federada via `SearchProvider` (`EM-12`), tema claro/escuro e badges explícitas diferenciando *Interno* vs. *Visível ao Cliente*.
+- **Client Portal Shell (Cliente Final):** clareza e baixa carga cognitiva, navegação enxuta (máx. 1 nível), seletor de marca (para grupos econômicos, com tela de confirmação explícita em links diretos multi-marca — `EM-03`) e **white-label completo** da agência.
+- **Guest View Shell (`EM-02`):** variação minimalista derivada do Portal Shell para links convidados (`/g/*`) — cabeçalho white-label, sem menu lateral, sem seletor de marcas, exibindo apenas o arquétipo do recurso autorizado e rodapé discreto de validade/escopo.
+
+Invariantes comuns: barra fixa inviolável de *Portal Preview* quando `is_preview = true`, páginas de erro (`403`, `404`, `419`, `500`) renderizadas dentro do Shell ativo e criptografia/limpeza de histórico do Inertia.
+
+### 2. Modelo Híbrido de UI (Nível 1 + Nível 2 Controlado) (`EM-36`)
+- **Nível 1 — Páginas Arquétipo Declarativas (padrão obrigatório, ~85% das telas):** o backend Go devolve via Inertia um schema estruturado e dados; o Shell React renderiza tudo usando os **7 Arquétipos Oficiais**:
+  1. `ResourceList` — com **paginação por cursor (*keyset*)**, contagem limitada (`99+`) e validação silenciosa de filtros salvos (`EM-16`).
+  2. `ResourceDetail` — com **abas e seções extensíveis** genéricas (`EM-14`) alimentadas por `core.entity_links`.
+  3. `ResourceForm` / `DrawerForm` — integrado à validação e *flash toasts* do Inertia.
+  4. `KanbanBoard` — com **contrato declarativo de mutação** (`allowed_transitions`, `can_reorder`, sem animação otimista enganosa no *Preview*), *optimistic locking* (`version`/`ETag`), ordenação fracionária (`EM-13`) e suporte a drag/teclado em RTL (`EM-18`).
+  5. `CalendarTimeline` — respeitando o primeiro dia da semana do `locale` via `Intl` (`EM-18`).
+  6. `MetricsDashboard` — agrupando valores financeiros **sempre por moeda** por padrão (`EM-20`).
+  7. `ApprovalWorkspace` — com **modo lote/coleção** (tira/grade para revisão de múltiplos itens com decisão individual e progresso do lote — `EM-08`).
+- **Nível 2A — Widgets Híbridos Nativos (`EM-36`):** módulos Go com interações ricas pré-compilam seus bundles ESM com Vite (modo biblioteca) e embutem `dist/` no pacote Go (`/vendor/<namespace>/`). Para preservar CSP estrito (`script-src 'self'`, sem `<script type="importmap">` inline), o compartilhamento de runtime segue o contrato:
+  1. **Ponte do Host:** no bootstrap do Shell (antes de `createRoot().render(...)`), o host registra a instância única em `window.__ERP_HOST__` (`React`, `jsxRuntime`, `@erp/ui-kit`, contexto de i18n e helpers do Inertia).
+  2. **Shims ESM em mesma origem:** o Core Go serve `/runtime/react.js`, `/runtime/jsx-runtime.js` e `/runtime/ui-kit.js` reexportando os símbolos de `window.__ERP_HOST__`.
+  3. **Build do módulo:** o `vite.config.ts` do widget externaliza `react`, `react/jsx-runtime` e `@erp/ui-kit` e os reescreve via `rollupOptions.output.paths` para `/runtime/*.js`.
+  4. **Build do Shell:** o `vite.config.ts` do Core declara `build.rollupOptions.external: [/^\/vendor\//]` para não tentar resolver em build os assets embutidos via `//go:embed`.
+- **Nível 2B — Widgets de Apps Externos:** serviços não auditados rodam em `iframe` com `sandbox` restrito, recebendo tokens CSS, tema, idioma e `dir` via `postMessage` tipado, sem acesso ao DOM ou cookies do ERP.
+
+### 3. Mapa Fechado de *Extension Slots*
+- **Agency Shell:** `agency.sidebar.group`, `agency.topbar.quick_actions`, `agency.command_palette.commands`, `agency.dashboard.widgets`, `agency.party.tabs`, `agency.party.summary`, `agency.resource_detail.tabs` (`EM-14`), `agency.settings.module`.
+- **Client Portal Shell:** `portal.nav.items`, `portal.dashboard.widgets`, `portal.dashboard.pending_actions`, `portal.account.tabs`, `portal.resource_detail.tabs` (`EM-14`).
+
+### 4. Design Tokens, Menções e White-Label Seguro
+- **Três camadas de tokens:** Primitivos (privados), **Semânticos** (contrato público obrigatório: `--surface-*`, `--border-subtle`, `--text-*`, `--accent-*`, `--status-*`) e de Componente (internos do `@erp/ui-kit`).
+- **Menções estruturadas (`EM-12`):** comentários e notas gravam `@usuario` como token estruturado (referência ao `membership`), resolvido na renderização para o nome real (agência) ou rótulo neutro como *"Equipe da Agência"* (portal com `show_assignees = false`).
+- **White-label curado:** agências configuram logo claro/escuro, favicon, cor primária, preset de arredondamento/densidade e estilo de neutro em `core.tenants.branding` (sem CSS livre), com cálculo automático de contraste mínimo **WCAG AA**.
+- **Zero FOUC:** a *Root View* (`app.html`) injeta `lang`, `dir`, tema e variáveis CSS de white-label no servidor antes da hidratação do React.
+
+### 5. Resiliência, Performance e Tempo Real
+- **Error Boundaries:** todo slot, aba e widget é isolado para exibir erro local discreto com `request_id` (e ação de recuperação local) sem derrubar o painel.
+- **Carregamento Progressivo:** *Deferred Props* e *WhenVisible* do Inertia com *skeletons* oficiais.
+- **Separação de canais Broadcast / Live Props (`EM-05`):** canais são estritamente separados por escopo (**`agency`**, **`portal`** e **`guest`**), impedindo que atividade interna (comentário interno, rascunho de versão) gere reload ou vazamento lateral no navegador do cliente.
+
+### 6. Internacionalização (i18n), Localização (l10n) e RTL
+- **Idioma-fonte:** inglês (`en`) obrigatório com namespace `<module>.<area>.<key>` e **ICU MessageFormat**.
+- **Cascata de idioma:** preferência do usuário → idioma da conta cliente → idioma da agência → `Accept-Language` → `en`.
+- **Cache versionado:** o `Share` do Inertia envia apenas idioma ativo, `dir`, locale regional e `i18n_version`; os dicionários são cacheados em endpoint versionado sob demanda.
+- **Formatação regional:** `Intl` nativo no cliente para moedas (`BIGINT` + ISO 4217), datas UTC (`TIMESTAMPTZ`), datas civis (`DATE`) e início de semana.
+- **RTL estrutural e Superfície Física (`EM-08`):** propriedades lógicas CSS/Tailwind (`start`/`end`) em toda a interface, com exceção oficial de **Superfície Física (`dir="ltr"` isolado)** para mídia (imagem/vídeo), canvas de coordenadas `(x, y)`, timers de player, códigos amigáveis (`PRJ-2026-0014`) e valores monetários.
+
+### 7. Travas Automatizadas no CI
+1. Lint de tokens semânticos (bloqueio de hex/RGB literais, `!important` e CSS global).
+2. Lint de propriedades lógicas CSS/Tailwind (RTL).
+3. Integridade de traduções (ICU válido, cobertura de `en`, zero strings soltas).
+4. Orçamento de bundle e conformidade CSP (`script-src 'self'`) para widgets Nível 2A (bloqueando React duplicado e exigindo imports via `/runtime/*.js`, `EM-36`).
+5. Auditoria automatizada de acessibilidade (claro, escuro e RTL).
+6. Validação JSON Schema dos payloads de Páginas Arquétipo emitidos pelo backend Go.
