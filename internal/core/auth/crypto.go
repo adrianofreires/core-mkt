@@ -1,7 +1,7 @@
 package auth
 
 import (
-	"crypto/hmac"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -100,7 +100,10 @@ func (h *PasswordHasher) Hash(password string) (string, error) {
 		return "", fmt.Errorf("auth: generate password salt: %w", err)
 	}
 
-	dk := pbkdf2HMACSHA256([]byte(password), salt, iter, defaultKeyBytes)
+	dk, err := pbkdf2.Key(sha256.New, password, salt, iter, defaultKeyBytes)
+	if err != nil {
+		return "", fmt.Errorf("auth: derive password hash: %w", err)
+	}
 	return fmt.Sprintf("$pbkdf2-sha256$i=%d$%s$%s",
 		iter,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -135,39 +138,9 @@ func (h *PasswordHasher) Verify(password, encoded string) bool {
 		return false
 	}
 
-	actualDK := pbkdf2HMACSHA256([]byte(password), salt, iter, len(expectedDK))
-	return subtle.ConstantTimeCompare(actualDK, expectedDK) == 1
-}
-
-// pbkdf2HMACSHA256 implements RFC 2898 / RFC 8018 PBKDF2 with HMAC-SHA256 using only Go stdlib.
-func pbkdf2HMACSHA256(password, salt []byte, iter, keyLen int) []byte {
-	hashLen := sha256.Size
-	numBlocks := (keyLen + hashLen - 1) / hashLen
-
-	dk := make([]byte, 0, numBlocks*hashLen)
-	var blockIndex [4]byte
-
-	for block := 1; block <= numBlocks; block++ {
-		binary.BigEndian.PutUint32(blockIndex[:], uint32(block))
-
-		prf := hmac.New(sha256.New, password)
-		prf.Write(salt)
-		prf.Write(blockIndex[:])
-		u := prf.Sum(nil)
-
-		t := make([]byte, hashLen)
-		copy(t, u)
-
-		for i := 2; i <= iter; i++ {
-			prf.Reset()
-			prf.Write(u)
-			u = prf.Sum(u[:0])
-			for j := 0; j < hashLen; j++ {
-				t[j] ^= u[j]
-			}
-		}
-		dk = append(dk, t...)
+	actualDK, err := pbkdf2.Key(sha256.New, password, salt, iter, len(expectedDK))
+	if err != nil {
+		return false
 	}
-
-	return dk[:keyLen]
+	return subtle.ConstantTimeCompare(actualDK, expectedDK) == 1
 }

@@ -1,0 +1,57 @@
+import '../../../web/ui-kit/tokens.css';
+import type { ReactNode } from 'react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { AgencyShell, Button, IconLogOut, t } from '../../../web/ui-kit';
+
+export interface SharedProps {
+  agency: { name: string; domain: string; currency: string; timeZone: string };
+  user: { name: string; email: string; timeZone: string };
+  [key: string]: unknown;
+}
+
+interface AgencyLayoutProps {
+  title: string;
+  subtitle?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}
+
+/** The Agency Shell with the signed-in person and the pages that exist. */
+export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayoutProps) {
+  const { props, url } = usePage<SharedProps>();
+  const path = url.split('?')[0];
+
+  return (
+    <AgencyShell
+      agencyName={props.agency.name}
+      workspaceDomain={props.agency.domain}
+      pageTitle={title}
+      pageSubtitle={subtitle}
+      secondaryActions={actions}
+      linkComponent={Link}
+      navItems={[
+        { id: 'home', label: t('core.nav.home'), href: '/app', active: path === '/app', icon: 'dashboard' },
+        {
+          id: 'sessions',
+          label: t('core.nav.sessions'),
+          href: '/app/sessions',
+          active: path === '/app/sessions',
+          icon: 'security',
+        },
+      ]}
+      account={
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 text-start">
+            <p className="truncate text-sm font-medium">{props.user.name}</p>
+            <p className="truncate text-xs text-[var(--text-secondary)]">{props.user.email}</p>
+          </div>
+          <Button variant="ghost" aria-label={t('core.auth.sign_out')} onClick={() => router.post('/auth/agency/logout')}>
+            <IconLogOut />
+          </Button>
+        </div>
+      }
+    >
+      {children}
+    </AgencyShell>
+  );
+}

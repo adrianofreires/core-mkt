@@ -19,7 +19,7 @@ Before implementing any feature, UI screen, migration, or module, inspect the re
    - [`docs/adr/ADR_06.md`](./docs/adr/ADR_06.md) — Public API (`/api/v1/*`, OpenAPI 3.1, `Idempotency-Key`), `api_client`, Outbound Webhooks (anti-SSRF + `Data Scope`), Inbound Webhooks (`/webhooks/in/*`), Level 2B `iframe sandbox`
    - [`docs/adr/ADR_07.md`](./docs/adr/ADR_07.md) — Tenant Secrets Vault (AEAD envelope encryption), active media XSS defense, `user_sessions`/Step-Up/SSO, white-label email, quotas, PgBouncer pooling
    - [`docs/adr/ADR_08.md`](./docs/adr/ADR_08.md) — Laravel Go version and upgrade policy
-   - [`docs/adr/amendments-log.md`](./docs/adr/amendments-log.md) — Amendments `EM-01` through `EM-47`
+   - [`docs/adr/amendments-log.md`](./docs/adr/amendments-log.md) — Amendments `EM-01` through `EM-48`
 2. **Design System (`v1.0` — "Calma Operacional"):** [`docs/design-system.md`](./docs/design-system.md)
 3. **Laravel Go Framework Skills:** `.agents/skills/` contains framework-specific skills for Laravel Go (`v0.5.0`). **Precedence rule:** Whenever a generic Laravel Go starter convention conflicts with Core MKT's ADRs or `docs/design-system.md` (e.g., `public` schema vs. `framework`/`core`, RLS, visual tokens, English-first naming), **Core MKT ADRs and `docs/design-system.md` always win**.
 
@@ -37,6 +37,7 @@ Milestone 0 (Governance, Architecture, Bootstrap & CI) is merged and green on `m
   - `commands/migrate.go` — `erp:migrate`, the only command that applies framework **and** Core migrations. It logs in with `DATABASE_MIGRATION_URL` and refuses any role that does not own the schemas.
   - `middleware/` — `SecurityHeaders` (strict CSP with a nonce), `Readiness` (`/ready`, and 503 while the database is behind), `Tenancy` (domain to agency, 404 otherwise), `RequestLog` (route pattern and `tenant_id`, never the path).
   - `commands/create_agency.go` + `internal/core/provisioning/` — `agency:create`, the operator's only way to create an agency. It needs `DATABASE_CONTROL_URL`.
+  - `handlers/signin/`, `handlers/sessions/`, `middleware/session.go` + `internal/core/auth/signin.go` — sign-in per agency, sign-out, and the list of sessions (`EM-48`). Pages of the team go in the `RequireSignIn` group of `routes/web.go`, render with `page.Render`, and use `AgencyLayout`. `commands/set_password.go` — `user:password`.
   - `lang/core/<locale>.json` + `internal/core/i18n/` + `middleware/locale.go` — ICU catalogs of every text (`EM-47`). Screens use `t()` and the `Intl` helpers of `web/ui-kit`; the browser loads its catalog from `/i18n/<version>/<locale>.json`. `lang/pt_BR.json` holds only the framework's own messages.
   - `Dockerfile` + `scripts/check-image.sh` — one distroless image for every role, exercised in CI.
   - `internal/core/branding/oklch.go` — Server-side OKLCH white-label contrast engine (`L >= 0.72` threshold, WCAG 2.1 AA calibration, zero-FOUC CSS variables).
@@ -103,7 +104,7 @@ Run these checks locally before proposing or finalizing any commit:
 
 ```bash
 make lint                                                  # Boundaries + Design System/RTL + go vet
-go test -race -v -count=1 ./sdk/... ./internal/core/...    # Unit tests with race detector
+go test -race -v -count=1 ./sdk/... ./internal/core/... ./handlers/...  # Unit tests with race detector
 make test-feature                                          # Application tests as erp_app on throwaway databases
 go test -race -v -count=1 ./tests/arch/...                 # Full EM-37 suite (run `make test-arch` when Postgres 16 is up)
 npm run types:check                                        # TypeScript

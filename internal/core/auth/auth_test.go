@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -189,71 +188,54 @@ func TestSanitizePortalReturnPath(t *testing.T) {
 	}
 }
 
-type stubAuthenticator struct {
-	principals map[string]*Principal
-}
-
-func (s *stubAuthenticator) AuthenticateSession(_ context.Context, tenantID, hostname, rawToken string) (*Principal, error) {
-	p, ok := s.principals[rawToken]
-	if !ok || p.TenantID != tenantID {
-		return nil, ErrUnauthenticated
-	}
-	if p.Hostname != hostname {
-		return nil, ErrHostnameMismatch
-	}
-	return p, nil
-}
-
-func TestSessionAndPreviewMiddlewares(t *testing.T) {
+func TestPreviewPermissionAndStepUpMiddlewares(t *testing.T) {
 	now := time.Now().UTC()
 	recentStepUp := now.Add(-2 * time.Minute)
 	staleStepUp := now.Add(-30 * time.Minute)
 
-	authStub := &stubAuthenticator{
-		principals: map[string]*Principal{
-			"tok-agency": {
-				SessionID:        "s-agency",
-				TenantID:         "t-1",
-				UserID:           "u-agency",
-				MembershipID:     "m-agency",
-				ActorType:        sdk.ActorAgencyMember,
-				ActorScope:       ActorScopeAgency,
-				DataScope:        DataScopeAll,
-				Hostname:         "both.alpha.test",
-				StepUpVerifiedAt: &recentStepUp,
-				Permissions: map[string]struct{}{
-					"core.tenants.manage": {},
-				},
+	principals := map[string]*Principal{
+		"tok-agency": {
+			SessionID:        "s-agency",
+			TenantID:         "t-1",
+			UserID:           "u-agency",
+			MembershipID:     "m-agency",
+			ActorType:        sdk.ActorAgencyMember,
+			ActorScope:       ActorScopeAgency,
+			DataScope:        DataScopeAll,
+			Hostname:         "both.alpha.test",
+			StepUpVerifiedAt: &recentStepUp,
+			Permissions: map[string]struct{}{
+				"core.tenants.manage": {},
 			},
-			"tok-agency-stale": {
-				SessionID:        "s-agency-stale",
-				TenantID:         "t-1",
-				UserID:           "u-agency",
-				MembershipID:     "m-agency",
-				ActorType:        sdk.ActorAgencyMember,
-				ActorScope:       ActorScopeAgency,
-				DataScope:        DataScopeAll,
-				Hostname:         "both.alpha.test",
-				StepUpVerifiedAt: &staleStepUp,
-				Permissions: map[string]struct{}{
-					"core.tenants.manage": {},
-				},
+		},
+		"tok-agency-stale": {
+			SessionID:        "s-agency-stale",
+			TenantID:         "t-1",
+			UserID:           "u-agency",
+			MembershipID:     "m-agency",
+			ActorType:        sdk.ActorAgencyMember,
+			ActorScope:       ActorScopeAgency,
+			DataScope:        DataScopeAll,
+			Hostname:         "both.alpha.test",
+			StepUpVerifiedAt: &staleStepUp,
+			Permissions: map[string]struct{}{
+				"core.tenants.manage": {},
 			},
-			"tok-preview": {
-				SessionID:          "s-preview",
-				TenantID:           "t-1",
-				UserID:             "u-client",
-				MembershipID:       "m-client",
-				ActorType:          sdk.ActorClientUser,
-				ActorScope:         ActorScopePortal,
-				PartyID:            "party-1",
-				DataScope:          DataScopeOwnOnly,
-				Hostname:           "both.alpha.test",
-				IsPreview:          true,
-				ImpersonatorUserID: "u-agency",
-				Permissions: map[string]struct{}{
-					"core.portal.access": {},
-				},
+		},
+		"tok-preview": {
+			SessionID:          "s-preview",
+			TenantID:           "t-1",
+			UserID:             "u-client",
+			MembershipID:       "m-client",
+			ActorType:          sdk.ActorClientUser,
+			ActorScope:         ActorScopePortal,
+			PartyID:            "party-1",
+			DataScope:          DataScopeOwnOnly,
+			Hostname:           "both.alpha.test",
+			IsPreview:          true,
+			ImpersonatorUserID: "u-agency",
+			Permissions: map[string]struct{}{
+				"core.portal.access": {},
 			},
 		},
 	}
@@ -267,16 +249,19 @@ func TestSessionAndPreviewMiddlewares(t *testing.T) {
 	}
 
 	wrap := func(final http.Handler) http.Handler {
-		chain := SessionMiddleware(SessionMiddlewareConfig{
-			Authenticator:     authStub,
-			AllowBearerHeader: true,
-		})(PreviewReadOnlyMiddleware(PreviewReadOnlyConfig{
+		chain := PreviewReadOnlyMiddleware(PreviewReadOnlyConfig{
 			AllowedPostPaths: []string{"/portal/preview/exit"},
-		})(final))
+		})(final)
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := tenancy.WithResolvedTenant(r.Context(), resolved)
-			ctx = tenancy.WithRouteSurface(ctx, tenancy.ClassifyRoute(r.URL.Path))
+			if p, ok := principals[r.Header.Get("X-Test-Session")]; ok {
+				if !p.AllowedOnSurface(tenancy.ClassifyRoute(r.URL.Path)) {
+					http.NotFound(w, r)
+					return
+				}
+				ctx = sdk.WithTenantContext(WithPrincipal(ctx, p), p.ToTenantContext())
+			}
 			chain.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -289,17 +274,17 @@ func TestSessionAndPreviewMiddlewares(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	// 1. Missing session token -> 401.
+	// 1. Without a session, a permission check answers 401.
 	req := httptest.NewRequest(http.MethodGet, "https://both.alpha.test/app/dashboard", nil)
 	rec := httptest.NewRecorder()
-	wrap(okHandler).ServeHTTP(rec, req)
+	wrap(RequirePermission("core.tenants.manage")(okHandler)).ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("missing token status = %d, want 401", rec.Code)
 	}
 
 	// 2. Preview session GET /portal/home succeeds with X-Portal-Preview: true.
 	req = httptest.NewRequest(http.MethodGet, "https://both.alpha.test/portal/home", nil)
-	req.Header.Set("Authorization", "Bearer tok-preview")
+	req.Header.Set("X-Test-Session", "tok-preview")
 	rec = httptest.NewRecorder()
 	wrap(okHandler).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || rec.Header().Get("X-Portal-Preview") != "true" {
@@ -308,7 +293,7 @@ func TestSessionAndPreviewMiddlewares(t *testing.T) {
 
 	// 3. Preview session POST /portal/approvals/1/approve MUST be blocked with 403.
 	req = httptest.NewRequest(http.MethodPost, "https://both.alpha.test/portal/approvals/1/approve", nil)
-	req.Header.Set("Authorization", "Bearer tok-preview")
+	req.Header.Set("X-Test-Session", "tok-preview")
 	rec = httptest.NewRecorder()
 	wrap(okHandler).ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden || rec.Header().Get("X-Portal-Preview-ReadOnly") != "true" {
@@ -317,7 +302,7 @@ func TestSessionAndPreviewMiddlewares(t *testing.T) {
 
 	// 4. Preview session explicit exit POST /portal/preview/exit MUST be allowed.
 	req = httptest.NewRequest(http.MethodPost, "https://both.alpha.test/portal/preview/exit", nil)
-	req.Header.Set("Authorization", "Bearer tok-preview")
+	req.Header.Set("X-Test-Session", "tok-preview")
 	rec = httptest.NewRecorder()
 	wrap(okHandler).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -326,7 +311,7 @@ func TestSessionAndPreviewMiddlewares(t *testing.T) {
 
 	// 5. Client/Preview session hitting /app/* MUST return 404 anti-leak.
 	req = httptest.NewRequest(http.MethodGet, "https://both.alpha.test/app/billing", nil)
-	req.Header.Set("Authorization", "Bearer tok-preview")
+	req.Header.Set("X-Test-Session", "tok-preview")
 	rec = httptest.NewRecorder()
 	wrap(okHandler).ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -335,7 +320,7 @@ func TestSessionAndPreviewMiddlewares(t *testing.T) {
 
 	// 6. Client missing permission returns 404 (not 403) per ADR-01 anti-leak.
 	req = httptest.NewRequest(http.MethodGet, "https://both.alpha.test/portal/invoices", nil)
-	req.Header.Set("Authorization", "Bearer tok-preview")
+	req.Header.Set("X-Test-Session", "tok-preview")
 	rec = httptest.NewRecorder()
 	wrap(RequirePermission("portal.invoices.read")(okHandler)).ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -346,7 +331,7 @@ func TestSessionAndPreviewMiddlewares(t *testing.T) {
 	stepUpHandler := wrap(RequireStepUp(10 * time.Minute)(okHandler))
 
 	req = httptest.NewRequest(http.MethodPost, "https://both.alpha.test/app/secrets", nil)
-	req.Header.Set("Authorization", "Bearer tok-agency")
+	req.Header.Set("X-Test-Session", "tok-agency")
 	rec = httptest.NewRecorder()
 	stepUpHandler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -354,7 +339,7 @@ func TestSessionAndPreviewMiddlewares(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodPost, "https://both.alpha.test/app/secrets", nil)
-	req.Header.Set("Authorization", "Bearer tok-agency-stale")
+	req.Header.Set("X-Test-Session", "tok-agency-stale")
 	rec = httptest.NewRecorder()
 	stepUpHandler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden || rec.Header().Get("X-Step-Up-Required") != "true" {

@@ -58,6 +58,7 @@ func (a *CreateAgency) Run(ctx context.Context, c *console.Console) error {
 	}
 
 	c.Successf("Agency created on %s.", created.Domain)
+	c.Infof("Now run user:password --domain %s --email %s to let the owner in.", created.Domain, agency.OwnerEmail)
 	if created.OwnerExisted {
 		c.Info("The owner already had an account on this installation, and keeps the same name.")
 	}

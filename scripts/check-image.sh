@@ -27,15 +27,23 @@ docker run --detach --name "$SERVER" "${FLAGS[@]}" "$IMAGE" >/dev/null
 trap 'docker rm --force "$SERVER" >/dev/null' EXIT
 curl --fail --silent --output /dev/null --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/up
 
-echo "[1/3] Refusing traffic before the migrations..."
+echo "[1/4] Refusing traffic before the migrations..."
 expect 503 http://127.0.0.1:8000/ready
 
-echo "[2/3] Migrating and creating an agency..."
+echo "[2/4] Migrating and creating an agency..."
 docker run --rm "${FLAGS[@]}" -e "DATABASE_MIGRATION_URL=$(dsn erp_migrator framework)" "$IMAGE" erp:migrate --force
 docker run --rm "${FLAGS[@]}" -e "DATABASE_CONTROL_URL=$(dsn erp_control core)" "$IMAGE" agency:create \
   --name "Demo" --domain demo.localhost --owner-name "Demo Owner" --owner-email owner@demo.test --timezone America/Sao_Paulo
 
-echo "[3/3] Serving only the domain of the agency..."
+echo "[3/4] Serving only the domain of the agency..."
 expect 200 http://127.0.0.1:8000/ready
-expect 200 http://demo.localhost:8000/
+expect 302 http://demo.localhost:8000/
+expect 200 http://demo.localhost:8000/auth/agency/login
 expect 404 http://unknown.localhost:8000/
+
+echo "[4/4] Signing in and out with a browser..."
+PASSWORD=$(docker run --rm "${FLAGS[@]}" "$IMAGE" user:password --domain demo.localhost --email owner@demo.test)
+node "$(dirname "$0")/check-browser.mjs" http://demo.localhost:8000 owner@demo.test "$PASSWORD" || {
+  docker logs "$SERVER"
+  exit 1
+}

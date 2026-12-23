@@ -1,0 +1,259 @@
+package auth
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+const (
+	// MaxPasswordBytes bounds the work that a sign-in attempt can ask for.
+	MaxPasswordBytes  = 1024
+	maxUserAgentBytes = 512
+	maxListedSessions = 100
+)
+
+// noPassword is what a sign-in is compared with when the person or the password does not exist, so
+// that the answer takes as long as for a wrong password.
+var noPassword = sync.OnceValues(func() (string, error) {
+	return NewPasswordHasher(0).Hash("no one signs in with this")
+})
+
+// SignInParams is one attempt to enter an agency with a password.
+type SignInParams struct {
+	TenantID  string
+	Hostname  string
+	Email     string
+	Password  string
+	IPAddress string
+	UserAgent string
+}
+
+// SignIn opens a session for an active team member who knows the password of this agency (EM-44).
+// Every refusal is the same ErrInvalidCredentials, after the same work, so that nobody can find out
+// who has an account. The caller limits the attempts.
+func (s *SessionStore) SignIn(ctx context.Context, params SignInParams) (string, *SessionRecord, error) {
+	stored, err := noPassword()
+	if err != nil {
+		return "", nil, err
+	}
+
+	var userID, membershipID string
+	err = rls.WithSystemTx(ctx, s.db, params.TenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
+		var hash string
+		err := tx.QueryRowContext(ctx, `
+			SELECT u.id::text, m.id::text, c.password_hash
+			FROM core.users u
+			JOIN core.memberships m ON m.user_id = u.id
+			JOIN core.user_credentials c ON c.tenant_id = m.tenant_id AND c.user_id = u.id
+			WHERE LOWER(u.email) = $1 AND u.status = 'active' AND u.deleted_at IS NULL
+			  AND m.tenant_id = $2 AND m.actor_type = 'agency_member' AND m.status = 'active' AND m.deleted_at IS NULL`,
+			normalizeEmail(params.Email), params.TenantID).Scan(&userID, &membershipID, &hash)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err == nil {
+			stored = hash
+		}
+
+		return err
+	})
+	if err != nil {
+		return "", nil, fmt.Errorf("auth: find who signs in: %w", err)
+	}
+
+	valid := len(params.Password) <= MaxPasswordBytes && NewPasswordHasher(0).Verify(params.Password, stored)
+	if !valid || userID == "" {
+		err := rls.WithSystemTx(ctx, s.db, params.TenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
+			return audit(ctx, tx, params.TenantID, "", "core.auth.sign_in_failed", "user", userID, params.IPAddress)
+		})
+		if err != nil {
+			return "", nil, fmt.Errorf("auth: record the refused sign-in: %w", err)
+		}
+
+		return "", nil, ErrInvalidCredentials
+	}
+
+	return s.CreateSession(ctx, CreateSessionParams{
+		TenantID:     params.TenantID,
+		UserID:       userID,
+		MembershipID: membershipID,
+		ActorType:    sdk.ActorAgencyMember,
+		Hostname:     params.Hostname,
+		AuthMethod:   AuthMethodPassword,
+		IPAddress:    params.IPAddress,
+		UserAgent:    cleanUserAgent(params.UserAgent),
+		precondition: func(ctx context.Context, tx *sql.Tx, sessionID string) error {
+			// The lock makes a simultaneous change of password wait, and then end this session too.
+			var unchanged bool
+			err := tx.QueryRowContext(ctx, `
+				SELECT password_hash = $3 FROM core.user_credentials
+				WHERE tenant_id = $1 AND user_id = $2 FOR SHARE`, params.TenantID, userID, stored).Scan(&unchanged)
+			if errors.Is(err, sql.ErrNoRows) || (err == nil && !unchanged) {
+				return ErrInvalidCredentials
+			}
+			if err != nil {
+				return err
+			}
+
+			return audit(ctx, tx, params.TenantID, userID, "core.auth.signed_in", "session", sessionID, params.IPAddress)
+		},
+	})
+}
+
+// SetPassword replaces a team member's password in one agency and ends the person's sessions there.
+// It returns ErrNotFound when no active member has the e-mail.
+func (s *SessionStore) SetPassword(ctx context.Context, tenantID, email, password string) error {
+	hash, err := NewPasswordHasher(0).Hash(password)
+	if err != nil {
+		return err
+	}
+
+	return rls.WithSystemTx(ctx, s.db, tenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
+		var userID string
+		err := tx.QueryRowContext(ctx, `
+			SELECT u.id::text FROM core.users u JOIN core.memberships m ON m.user_id = u.id
+			WHERE LOWER(u.email) = $1 AND u.deleted_at IS NULL
+			  AND m.tenant_id = $2 AND m.actor_type = 'agency_member' AND m.status = 'active' AND m.deleted_at IS NULL`,
+			normalizeEmail(email), tenantID).Scan(&userID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO core.user_credentials (tenant_id, user_id, password_hash) VALUES ($1, $2, $3)
+			ON CONFLICT (tenant_id, user_id)
+			DO UPDATE SET password_hash = EXCLUDED.password_hash, password_changed_at = NOW(), updated_at = NOW()`,
+			tenantID, userID, hash); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE core.user_sessions SET revoked_at = $1 WHERE tenant_id = $2 AND user_id = $3 AND revoked_at IS NULL`,
+			s.now(), tenantID, userID); err != nil {
+			return err
+		}
+
+		return audit(ctx, tx, tenantID, "", "core.auth.password_set", "user", userID, "")
+	})
+}
+
+// ActiveSession is a place where a person is signed in.
+type ActiveSession struct {
+	ID           string
+	IPAddress    string
+	UserAgent    string
+	CreatedAt    time.Time
+	LastActiveAt time.Time
+}
+
+// ActiveSessions lists where the person is signed in to this agency, the most recently used first.
+func (s *SessionStore) ActiveSessions(ctx context.Context, p *Principal) ([]ActiveSession, error) {
+	var sessions []ActiveSession
+	err := rls.WithSystemTx(ctx, s.db, p.TenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT id::text, COALESCE(HOST(ip_address), ''), COALESCE(user_agent, ''), created_at, last_active_at
+			FROM core.user_sessions
+			WHERE tenant_id = $1 AND user_id = $2 AND NOT is_preview
+			  AND revoked_at IS NULL AND expires_at > $3 AND last_active_at >= $4
+			ORDER BY last_active_at DESC, id DESC LIMIT $5`,
+			p.TenantID, p.UserID, s.now(), s.now().Add(-SessionMaxIdle), maxListedSessions)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var a ActiveSession
+			if err := rows.Scan(&a.ID, &a.IPAddress, &a.UserAgent, &a.CreatedAt, &a.LastActiveAt); err != nil {
+				return err
+			}
+			sessions = append(sessions, a)
+		}
+
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("auth: list sessions: %w", err)
+	}
+
+	return sessions, nil
+}
+
+// EndSession ends one of the person's own sessions. It returns ErrNotFound for any other.
+func (s *SessionStore) EndSession(ctx context.Context, p *Principal, sessionID string) error {
+	action := "core.auth.session_ended"
+	if sessionID == p.SessionID {
+		action = "core.auth.signed_out"
+	}
+	ended, err := s.endSessions(ctx, p, action, sessionID, `AND id::text = $4`, sessionID)
+	if err == nil && ended == 0 {
+		return ErrNotFound
+	}
+
+	return err
+}
+
+// EndOtherSessions ends every session of the person in this agency except the current one.
+func (s *SessionStore) EndOtherSessions(ctx context.Context, p *Principal) error {
+	_, err := s.endSessions(ctx, p, "core.auth.other_sessions_ended", p.SessionID, `AND id::text <> $4 AND NOT is_preview`, p.SessionID)
+
+	return err
+}
+
+func (s *SessionStore) endSessions(ctx context.Context, p *Principal, action, auditedID, condition, id string) (ended int64, err error) {
+	err = rls.WithSystemTx(ctx, s.db, p.TenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `
+			UPDATE core.user_sessions SET revoked_at = $1
+			WHERE tenant_id = $2 AND user_id = $3 AND revoked_at IS NULL `+condition, s.now(), p.TenantID, p.UserID, id)
+		if err != nil {
+			return err
+		}
+		if ended, err = result.RowsAffected(); err != nil || ended == 0 {
+			return err
+		}
+
+		return audit(ctx, tx, p.TenantID, p.UserID, action, "session", auditedID, "")
+	})
+	if err != nil {
+		return 0, fmt.Errorf("auth: end sessions: %w", err)
+	}
+
+	return ended, nil
+}
+
+// audit records an action of a team member, or of the system when userID is empty.
+func audit(ctx context.Context, tx *sql.Tx, tenantID, userID, action, entityType, entityID, ip string) error {
+	id, err := NewUUIDv7()
+	if err != nil {
+		return err
+	}
+	actor := "system"
+	if userID != "" {
+		actor = string(sdk.ActorAgencyMember)
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO core.audit_logs (id, tenant_id, actor_type, actor_user_id, action, entity_type, entity_id, ip_address)
+		VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, $6, NULLIF($7, '')::uuid, NULLIF($8, '')::inet)`,
+		id, tenantID, actor, userID, action, entityType, entityID, ip)
+
+	return err
+}
+
+func normalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
+
+func cleanUserAgent(userAgent string) string {
+	if len(userAgent) > maxUserAgentBytes {
+		userAgent = userAgent[:maxUserAgentBytes]
+	}
+
+	return strings.ToValidUTF8(userAgent, "")
+}

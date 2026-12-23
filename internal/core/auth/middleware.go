@@ -1,98 +1,22 @@
 package auth
 
 import (
-	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-// DefaultSessionCookieName is the host-locked session cookie name (no Domain attribute, Path=/).
-const DefaultSessionCookieName = "__Host-coremkt_session"
-
-// SessionMiddlewareConfig configures HTTP session authentication and surface-actor enforcement.
-type SessionMiddlewareConfig struct {
-	// Authenticator verifies session tokens against core.user_sessions. Required.
-	Authenticator Authenticator
-
-	// CookieName overrides DefaultSessionCookieName (useful in HTTP-only local dev).
-	CookieName string
-
-	// AllowBearerHeader enables extracting the session token from Authorization: Bearer <token>.
-	AllowBearerHeader bool
-
-	// UnauthorizedHandler handles missing/expired/revoked sessions. Defaults to 401 plain text.
-	UnauthorizedHandler http.Handler
-
-	// NotFoundHandler renders uniform anti-leak 404 responses for surface mismatches.
-	NotFoundHandler http.Handler
-}
-
-// SessionMiddleware authenticates the request within the tenant resolved by tenancy.Middleware,
-// enforces Agency vs. Portal actor separation, and injects both Principal and sdk.TenantContext.
-func SessionMiddleware(cfg SessionMiddlewareConfig) func(http.Handler) http.Handler {
-	cookieName := cfg.CookieName
-	if cookieName == "" {
-		cookieName = DefaultSessionCookieName
-	}
-	unauth := cfg.UnauthorizedHandler
-	if unauth == nil {
-		unauth = http.HandlerFunc(defaultUnauthorizedHandler)
-	}
-	notFound := cfg.NotFoundHandler
-	if notFound == nil {
-		notFound = http.HandlerFunc(tenancy.DefaultNotFoundHandler)
+// SessionCookieName returns the name of the cookie that holds the session token. Over HTTPS it has
+// the __Host- prefix, so the browser accepts it only from this very host, with Secure and Path=/.
+// Browsers refuse that prefix over plain HTTP, which serves local development only.
+func SessionCookieName(secure bool) string {
+	if secure {
+		return "__Host-coremkt_session"
 	}
 
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			rt, err := tenancy.MustFromContext(r.Context())
-			if err != nil {
-				notFound.ServeHTTP(w, r)
-				return
-			}
-			if cfg.Authenticator == nil {
-				writeAuthError(w, http.StatusServiceUnavailable, "service temporarily unavailable\n")
-				return
-			}
-
-			rawToken := extractSessionToken(r, cookieName, cfg.AllowBearerHeader)
-			if rawToken == "" {
-				unauth.ServeHTTP(w, r)
-				return
-			}
-
-			principal, err := cfg.Authenticator.AuthenticateSession(r.Context(), rt.TenantID, rt.Hostname, rawToken)
-			if err != nil {
-				if errors.Is(err, ErrUnauthenticated) ||
-					errors.Is(err, ErrSessionRevoked) ||
-					errors.Is(err, ErrSessionExpired) ||
-					errors.Is(err, ErrHostnameMismatch) {
-					unauth.ServeHTTP(w, r)
-					return
-				}
-				writeAuthError(w, http.StatusServiceUnavailable, "service temporarily unavailable\n")
-				return
-			}
-
-			// Enforce strict Agency vs. Client Portal surface alignment.
-			surface, ok := tenancy.SurfaceFromContext(r.Context())
-			if !ok {
-				surface = tenancy.ClassifyRoute(r.URL.Path)
-			}
-			if !isActorAllowedOnSurface(principal, surface) {
-				notFound.ServeHTTP(w, r)
-				return
-			}
-
-			ctx := WithPrincipal(r.Context(), principal)
-			ctx = sdk.WithTenantContext(ctx, principal.ToTenantContext())
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
-	}
+	return "coremkt_session"
 }
 
 // PreviewReadOnlyConfig configures the HTTP-layer Portal Preview mutation lock (ADR-01).
@@ -181,7 +105,9 @@ func RequireStepUp(maxAge time.Duration) func(http.Handler) http.Handler {
 	}
 }
 
-func isActorAllowedOnSurface(p *Principal, surface tenancy.RouteSurface) bool {
+// AllowedOnSurface keeps team members out of the Client Portal's routes and clients out of the
+// agency's (ADR-01). The caller answers 404 when it returns false.
+func (p *Principal) AllowedOnSurface(surface tenancy.RouteSurface) bool {
 	if p == nil {
 		return false
 	}
@@ -193,19 +119,6 @@ func isActorAllowedOnSurface(p *Principal, surface tenancy.RouteSurface) bool {
 	default:
 		return true
 	}
-}
-
-func extractSessionToken(r *http.Request, cookieName string, allowBearer bool) string {
-	if c, err := r.Cookie(cookieName); err == nil && strings.TrimSpace(c.Value) != "" {
-		return strings.TrimSpace(c.Value)
-	}
-	if allowBearer {
-		authz := strings.TrimSpace(r.Header.Get("Authorization"))
-		if len(authz) > 7 && strings.EqualFold(authz[:7], "Bearer ") {
-			return strings.TrimSpace(authz[7:])
-		}
-	}
-	return ""
 }
 
 func defaultUnauthorizedHandler(w http.ResponseWriter, _ *http.Request) {
