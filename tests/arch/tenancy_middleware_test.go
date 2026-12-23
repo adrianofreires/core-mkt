@@ -17,6 +17,7 @@ func TestDomainTenancyMiddlewareWithPostgresRLS(t *testing.T) {
 	migratorURL, appURL := requirePostgresURLs(t)
 	migDB := openDB(t, migratorURL, 2)
 	appDB := openDB(t, appURL, 4)
+	controlDB := openControlDB(t)
 	ctx := context.Background()
 
 	if _, err := schema.ApplyCore(ctx, migDB); err != nil {
@@ -41,13 +42,14 @@ func TestDomainTenancyMiddlewareWithPostgresRLS(t *testing.T) {
 			tctx := sdk.WithTenantContext(context.Background(), sdk.TenantContext{
 				TenantID:  tid,
 				ActorType: sdk.ActorAgencyMember,
+				DataScope: sdk.DataScopeAll,
 			})
 			_ = rls.WithTenantTx(tctx, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 				_, _ = tx.ExecContext(txCtx, `DELETE FROM core.parties WHERE tenant_id = $1`, tid)
 				return nil
 			})
 		}
-		_ = rls.WithControlPlaneTx(context.Background(), appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
+		_ = rls.WithControlPlaneTx(context.Background(), controlDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 			_, _ = tx.ExecContext(txCtx, `UPDATE core.tenants SET primary_agency_domain_id = NULL, primary_portal_domain_id = NULL WHERE id IN ($1, $2)`, tenantA, tenantB)
 			_, _ = tx.ExecContext(txCtx, `DELETE FROM core.tenant_domains WHERE tenant_id IN ($1, $2)`, tenantA, tenantB)
 			_, _ = tx.ExecContext(txCtx, `DELETE FROM core.tenants WHERE id IN ($1, $2)`, tenantA, tenantB)
@@ -58,7 +60,7 @@ func TestDomainTenancyMiddlewareWithPostgresRLS(t *testing.T) {
 	t.Cleanup(cleanup)
 
 	// Provision Tenant A (active, 5 domains across scopes/states) and Tenant B (suspended).
-	err := rls.WithControlPlaneTx(ctx, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
+	err := rls.WithControlPlaneTx(ctx, controlDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(txCtx, `
 			INSERT INTO core.tenants (id, slug, display_name, status, default_locale, default_currency, branding) VALUES
 				($1, 'm12-alpha', 'Alpha Studio', 'active',    'pt-BR', 'BRL', '{"accent":"#19EFC7"}'::jsonb),
@@ -93,7 +95,7 @@ func TestDomainTenancyMiddlewareWithPostgresRLS(t *testing.T) {
 		{tenantA, partyA, "Alpha Client"},
 		{tenantB, partyB, "Beta Client"},
 	} {
-		sctx := sdk.WithTenantContext(ctx, sdk.TenantContext{TenantID: seed.tid, ActorType: sdk.ActorAgencyMember})
+		sctx := sdk.WithTenantContext(ctx, sdk.TenantContext{TenantID: seed.tid, ActorType: sdk.ActorAgencyMember, DataScope: sdk.DataScopeAll})
 		if err := rls.WithTenantTx(sctx, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(txCtx, `INSERT INTO core.parties (id, tenant_id, kind, display_name, visibility) VALUES ($1, $2, 'organization', $3, 'client_visible')`, seed.pid, seed.tid, seed.name)
 			return err
@@ -121,7 +123,9 @@ func TestDomainTenancyMiddlewareWithPostgresRLS(t *testing.T) {
 		}
 
 		// Bind request to RLS transaction as agency_member and ensure only this tenant's party is visible.
-		txCtx := sdk.WithTenantContext(r.Context(), rt.NewTenantContext(sdk.ActorAgencyMember))
+		tc := rt.NewTenantContext(sdk.ActorAgencyMember)
+		tc.DataScope = sdk.DataScopeAll
+		txCtx := sdk.WithTenantContext(r.Context(), tc)
 		var partyCount int
 		if err := rls.WithTenantTx(txCtx, appDB, &sql.TxOptions{ReadOnly: true}, func(innerCtx context.Context, tx *sql.Tx) error {
 			return tx.QueryRowContext(innerCtx, `SELECT COUNT(*) FROM core.parties`).Scan(&partyCount)

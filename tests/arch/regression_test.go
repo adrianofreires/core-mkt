@@ -55,6 +55,16 @@ func openDB(t *testing.T, dsn string, maxOpen int) *sql.DB {
 	return db
 }
 
+// openControlDB connects as erp_control, the super admin login that the application never holds (EM-40).
+func openControlDB(t *testing.T) *sql.DB {
+	t.Helper()
+	controlURL := os.Getenv("ARCH_CONTROL_URL")
+	if controlURL == "" {
+		t.Fatal("ARCH_CONTROL_URL is required alongside ARCH_MIGRATION_URL and ARCH_APP_URL (run `make test-arch`)")
+	}
+	return openDB(t, controlURL, 2)
+}
+
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -130,6 +140,7 @@ func TestRLSConcurrentIsolation(t *testing.T) {
 			tctx := sdk.WithTenantContext(ctx, sdk.TenantContext{
 				TenantID:  own,
 				ActorType: sdk.ActorAgencyMember,
+				DataScope: sdk.DataScopeAll,
 			})
 
 			for it := 0; it < iterations; it++ {

@@ -26,6 +26,7 @@ func TestVaultAEADAndGuestLinksAntiUnfurlingPostgres(t *testing.T) {
 	migratorURL, appURL := requirePostgresURLs(t)
 	migDB := openDB(t, migratorURL, 2)
 	appDB := openDB(t, appURL, 4)
+	controlDB := openControlDB(t)
 	ctx := context.Background()
 
 	if _, err := schema.ApplyCore(ctx, migDB); err != nil {
@@ -70,6 +71,7 @@ func TestVaultAEADAndGuestLinksAntiUnfurlingPostgres(t *testing.T) {
 			tctx := sdk.WithTenantContext(context.Background(), sdk.TenantContext{
 				TenantID:  tid,
 				ActorType: sdk.ActorAgencyMember,
+				DataScope: sdk.DataScopeAll,
 			})
 			_ = rls.WithTenantTx(tctx, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 				_, _ = tx.ExecContext(txCtx, `DELETE FROM core.guest_sessions WHERE tenant_id = $1`, tid)
@@ -83,7 +85,7 @@ func TestVaultAEADAndGuestLinksAntiUnfurlingPostgres(t *testing.T) {
 				return nil
 			})
 		}
-		_ = rls.WithControlPlaneTx(context.Background(), appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
+		_ = rls.WithControlPlaneTx(context.Background(), controlDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 			_, _ = tx.ExecContext(txCtx, `UPDATE core.tenants SET primary_agency_domain_id = NULL, primary_portal_domain_id = NULL WHERE id IN ($1, $2)`, tenantA, tenantB)
 			_, _ = tx.ExecContext(txCtx, `DELETE FROM core.tenant_domains WHERE tenant_id IN ($1, $2)`, tenantA, tenantB)
 			_, _ = tx.ExecContext(txCtx, `DELETE FROM core.tenants WHERE id IN ($1, $2)`, tenantA, tenantB)
@@ -95,7 +97,7 @@ func TestVaultAEADAndGuestLinksAntiUnfurlingPostgres(t *testing.T) {
 	t.Cleanup(cleanup)
 
 	// 2. Provision tenants, domains, and users.
-	err := rls.WithControlPlaneTx(ctx, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
+	err := rls.WithControlPlaneTx(ctx, controlDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(txCtx, `
 			INSERT INTO core.tenants (id, slug, display_name, status) VALUES
 				($1, 'm14-agency-a', 'M14 Agency A', 'active'),
@@ -123,7 +125,7 @@ func TestVaultAEADAndGuestLinksAntiUnfurlingPostgres(t *testing.T) {
 		t.Fatalf("provision M1.4 fixtures: %v", err)
 	}
 
-	ctxAgencyA := sdk.WithTenantContext(ctx, sdk.TenantContext{TenantID: tenantA, ActorType: sdk.ActorAgencyMember})
+	ctxAgencyA := sdk.WithTenantContext(ctx, sdk.TenantContext{TenantID: tenantA, ActorType: sdk.ActorAgencyMember, DataScope: sdk.DataScopeAll})
 	err = rls.WithTenantTx(ctxAgencyA, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(txCtx, `
 			INSERT INTO core.roles (id, tenant_id, slug, name_key, actor_scope, is_system) VALUES

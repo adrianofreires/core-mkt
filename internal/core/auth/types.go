@@ -106,6 +106,7 @@ func (p *Principal) ToTenantContext() sdk.TenantContext {
 		ActorType:          p.ActorType,
 		UserID:             p.UserID,
 		MembershipID:       p.MembershipID,
+		DataScope:          sdk.DataScope(p.DataScope),
 		PartyID:            p.PartyID,
 		IsPreview:          p.IsPreview,
 		ImpersonatorUserID: p.ImpersonatorUserID,
