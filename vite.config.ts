@@ -15,7 +15,8 @@ export default defineConfig(({ isSsrBuild }) => ({
         singleQuote: true,
         ignorePatterns: ['**/*.md', 'resources/views/**'],
     },
-    plugins: lazyPlugins(() => [
+    // The unit tests need no plugin, and Laravel's refuses to start its server in CI.
+    plugins: process.env.VITEST ? [] : lazyPlugins(() => [
         laravel({
             input: ['resources/css/app.css', 'resources/js/app.tsx'],
             refresh: false,

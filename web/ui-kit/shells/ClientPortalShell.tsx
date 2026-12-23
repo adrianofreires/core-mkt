@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { IconBuilding, IconEye, IconLogOut } from '../icons';
+import { t } from '../i18n';
 
 export interface PortalBrandOption {
   partyId: string;
@@ -50,10 +51,10 @@ export function ClientPortalShell({
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <IconEye className="h-4 w-4 shrink-0" />
-            <span className="font-medium">Portal Preview (Read-Only)</span>
+            <span className="font-medium">{t('core.shell.preview_title')}</span>
             <span className="opacity-90 truncate">
-              Viewing as <strong>{activeBrand.displayName}</strong>
-              {previewActorLabel ? ` · ${previewActorLabel}` : ''} · Mutations and notifications are disabled
+              {t('core.shell.preview_as', { client: activeBrand.displayName })}
+              {previewActorLabel ? ` · ${previewActorLabel}` : ''}
             </span>
           </div>
           {onExitPreview && (
@@ -63,7 +64,7 @@ export function ClientPortalShell({
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md border border-current/30 text-xs font-medium hover:opacity-90 transition-opacity"
             >
               <IconLogOut className="h-3.5 w-3.5" />
-              <span>Exit Preview</span>
+              <span>{t('core.shell.exit_preview')}</span>
             </button>
           )}
         </div>
@@ -80,7 +81,7 @@ export function ClientPortalShell({
               {agencyName.slice(0, 2).toUpperCase()}
             </span>
             <div className="min-w-0">
-              <p className="text-sm font-semibold truncate">{agencyName} · Client Portal</p>
+              <p className="text-sm font-semibold truncate">{t('core.shell.client_portal', { agency: agencyName })}</p>
               <p className="text-xs text-[var(--text-tertiary)] font-mono truncate">{portalDomain}</p>
             </div>
           </div>
@@ -89,7 +90,7 @@ export function ClientPortalShell({
             <IconBuilding className="h-4 w-4 text-[var(--text-tertiary)]" />
             {availableBrands.length > 1 && onSwitchBrand ? (
               <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                <span className="sr-only">Active brand</span>
+                <span className="sr-only">{t('core.shell.active_brand')}</span>
                 <select
                   value={activeBrand.partyId}
                   onChange={(e) => onSwitchBrand(e.target.value)}

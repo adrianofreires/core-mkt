@@ -1,0 +1,44 @@
+import { currentLocale } from './i18n';
+
+// Regional formats of the page's language (ADR-04), with the browser's own Intl.
+
+/**
+ * Money arrives in minor units (ADR-02). The decimal places come from the currency, and the
+ * digits never pass through a floating point number.
+ */
+export function formatMoney(minorUnits: bigint | number, currency: string, locale = currentLocale()): string {
+  const format = new Intl.NumberFormat(locale, { style: 'currency', currency });
+  const places = format.resolvedOptions().maximumFractionDigits ?? 0;
+  const units = BigInt(minorUnits);
+  const digits = (units < 0n ? -units : units).toString().padStart(places + 1, '0');
+  const whole = digits.slice(0, digits.length - places);
+  const decimal = places > 0 ? `${whole}.${digits.slice(-places)}` : whole;
+
+  return format.format(`${units < 0n ? '-' : ''}${decimal}` as Intl.StringNumericLiteral);
+}
+
+export function formatNumber(value: number | bigint, locale = currentLocale()): string {
+  return new Intl.NumberFormat(locale).format(value);
+}
+
+/** An instant in UTC, shown in a time zone. */
+export function formatDateTime(instant: string | Date, timeZone: string, locale = currentLocale()): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(
+    new Date(instant),
+  );
+}
+
+/** A civil date, such as 2026-03-01. It has no time zone, so it is the same day everywhere. */
+export function formatDate(date: string, locale = currentLocale()): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
+    new Date(`${date}T00:00:00Z`),
+  );
+}
+
+export function currencyName(currency: string, locale = currentLocale()): string {
+  return new Intl.DisplayNames(locale, { type: 'currency' }).of(currency) ?? currency;
+}
+
+export function languageName(locale: string): string {
+  return new Intl.DisplayNames(locale, { type: 'language' }).of(locale) ?? locale;
+}

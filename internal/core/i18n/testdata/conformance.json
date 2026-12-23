@@ -1,0 +1,133 @@
+[
+  {
+    "locale": "en",
+    "message": "Hello, {name}!",
+    "values": {
+      "name": "Ana"
+    },
+    "want": "Hello, Ana!"
+  },
+  {
+    "locale": "en",
+    "message": "It's {name}'s turn",
+    "values": {
+      "name": "Ana"
+    },
+    "want": "It's Ana's turn"
+  },
+  {
+    "locale": "en",
+    "message": "{count, plural, one {# client} other {# clients}}",
+    "values": {
+      "count": 0
+    },
+    "want": "0 clients"
+  },
+  {
+    "locale": "en",
+    "message": "{count, plural, one {# client} other {# clients}}",
+    "values": {
+      "count": 1
+    },
+    "want": "1 client"
+  },
+  {
+    "locale": "en",
+    "message": "{count, plural, one {# client} other {# clients}}",
+    "values": {
+      "count": 12345
+    },
+    "want": "12,345 clients"
+  },
+  {
+    "locale": "pt-BR",
+    "message": "{count, plural, one {# cliente} other {# clientes}}",
+    "values": {
+      "count": 0
+    },
+    "want": "0 cliente"
+  },
+  {
+    "locale": "pt-BR",
+    "message": "{count, plural, one {# cliente} other {# clientes}}",
+    "values": {
+      "count": 2
+    },
+    "want": "2 clientes"
+  },
+  {
+    "locale": "pt-BR",
+    "message": "{count, plural, one {# cliente} other {# clientes}}",
+    "values": {
+      "count": 1234
+    },
+    "want": "1.234 clientes"
+  },
+  {
+    "locale": "pt-BR",
+    "message": "{count, plural, one {# cliente} other {# clientes}}",
+    "values": {
+      "count": 1000000
+    },
+    "want": "1.000.000 clientes"
+  },
+  {
+    "locale": "pt-BR",
+    "message": "{count, plural, =0 {Nenhum cliente} one {# cliente} other {# clientes}}",
+    "values": {
+      "count": 0
+    },
+    "want": "Nenhum cliente"
+  },
+  {
+    "locale": "pt-BR",
+    "message": "{kind, select, person {Pessoa} organization {Empresa} other {Outro}}",
+    "values": {
+      "kind": "organization"
+    },
+    "want": "Empresa"
+  },
+  {
+    "locale": "pt-BR",
+    "message": "{kind, select, person {Pessoa} organization {Empresa} other {Outro}}",
+    "values": {
+      "kind": "robot"
+    },
+    "want": "Outro"
+  },
+  {
+    "locale": "en",
+    "message": "{who} has {count, plural, =0 {no tasks} one {# task for {client}} other {# tasks for {client}}}",
+    "values": {
+      "who": "Ana",
+      "count": 3,
+      "client": "Acme"
+    },
+    "want": "Ana has 3 tasks for Acme"
+  },
+  {
+    "locale": "pt-BR",
+    "message": "{kind, select, person {{count, plural, one {# contato} other {# contatos}}} other {-}}",
+    "values": {
+      "kind": "person",
+      "count": 5
+    },
+    "want": "5 contatos"
+  },
+  {
+    "locale": "en",
+    "message": "Batch #4: {n}",
+    "values": {
+      "n": 1234
+    },
+    "want": "Batch #4: 1234"
+  },
+  {
+    "locale": "en",
+    "message": "a < b & <b>{name}</b>",
+    "values": {
+      "name": "<i>"
+    },
+    "want": "a < b & <b><i></b>"
+  }
+]

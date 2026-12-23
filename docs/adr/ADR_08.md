@@ -44,7 +44,7 @@ As mudanças que quebram compatibilidade na `v0.5.0` (`Mailable.Build`, `Notific
 
 - **Segurança multi-tenant:** nenhuma mudança. O isolamento está no PostgreSQL e em `internal/core/rls`, fora do framework.
 - **Portal do Cliente:** nenhuma mudança.
-- **i18n/RTL:** o framework passa a ter um formato próprio de tradução. O ADR-04 exige ICU MessageFormat. Como combinar os dois deve ser decidido antes da primeira tela traduzida.
+- **i18n/RTL:** o framework passa a ter um formato próprio de tradução. O ADR-04 exige ICU MessageFormat. Resolvido em `EM-47`: o formato do framework fica só para as mensagens dele.
 - **Migrations:** nenhuma migration nova.
 
 ## Como voltar atrás

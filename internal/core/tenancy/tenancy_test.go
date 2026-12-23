@@ -77,6 +77,7 @@ func TestClassifyRoutePreventsPathTraversal(t *testing.T) {
 		{"/webhooks/in/asaas", SurfaceWebhook},
 		{"/runtime/react.js", SurfaceRuntime},
 		{"/build/assets/app.js", SurfacePublicAsset},
+		{"/i18n/abc/pt-BR.json", SurfacePublicAsset},
 		{"/favicon.ico", SurfacePublicAsset},
 		// Traversal bypass attempts MUST resolve to their true target surface.
 		{"/portal/../app/settings", SurfaceAgency},

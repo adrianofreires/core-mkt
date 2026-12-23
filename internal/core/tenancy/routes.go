@@ -43,7 +43,7 @@ func ClassifyRoute(rawPath string) RouteSurface {
 		return SurfaceRoot
 	case hasPathPrefix(p, "/runtime"):
 		return SurfaceRuntime
-	case hasPathPrefix(p, "/build") || hasPathPrefix(p, "/assets") || p == "/favicon.ico" || p == "/robots.txt":
+	case hasPathPrefix(p, "/build") || hasPathPrefix(p, "/i18n") || hasPathPrefix(p, "/assets") || p == "/favicon.ico" || p == "/robots.txt":
 		return SurfacePublicAsset
 	case hasPathPrefix(p, "/app") || hasPathPrefix(p, "/auth/agency"):
 		return SurfaceAgency

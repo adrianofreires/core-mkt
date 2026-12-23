@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { IconDashboard, IconFolder, IconSearch, IconShield, IconUsers } from '../icons';
+import { t } from '../i18n';
 
 export interface AgencyNavItem {
   id: string;
@@ -80,13 +81,13 @@ export function AgencyShell({
           >
             <span className="inline-flex items-center gap-2">
               <IconSearch className="h-3.5 w-3.5" />
-              <span>Quick jump...</span>
+              <span>{t('core.shell.quick_jump')}</span>
             </span>
             <kbd className="font-mono text-[11px] text-[var(--text-tertiary)]">⌘K</kbd>
           </button>
         </div>
 
-        <nav className="flex-1 px-2 py-1 space-y-0.5" aria-label="Agency navigation">
+        <nav className="flex-1 px-2 py-1 space-y-0.5" aria-label={t('core.shell.agency_navigation')}>
           {navItems.map((item) => {
             const baseClass =
               'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-sm text-start transition-colors';
@@ -117,7 +118,7 @@ export function AgencyShell({
         </nav>
 
         <div className="px-4 py-3 border-t border-[var(--border-subtle)] text-xs text-[var(--text-tertiary)]">
-          Core MKT · Calma Operacional
+          Core MKT
         </div>
       </aside>
 

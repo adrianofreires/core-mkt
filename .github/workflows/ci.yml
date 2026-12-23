@@ -157,5 +157,11 @@ jobs:
       - name: Type Check
         run: npm run types:check
 
+      - name: Fixed Text Check (ADR-04, EM-47)
+        run: npm run i18n:check
+
+      - name: Unit Tests
+        run: npm test
+
       - name: Production Build
         run: npm run build
