@@ -6,7 +6,7 @@ This guide takes a clean Linux server to a working installation with HTTPS and b
 
 ## 1. Before you start
 
-- **A server** with Ubuntu 24.04 or Debian 13, 2 processors, 4 GB of memory, and 40 GB of disk. With 2 GB of memory, add 2 GB of swap, because building the image needs up to 1.6 GB. Ports 80 and 443 must be open and free: no other web server on the machine.
+- **A server** with Ubuntu 24.04 or Debian 13, 2 processors, 4 GB of memory, and 40 GB of disk. With 2 GB of memory, add 2 GB of swap, because building the image needs up to 1.6 GB. Ports 80 and 443 must be open and free: no other web server on the machine. If it already has Traefik in Docker Swarm, see [the server already has Traefik](#when-the-server-already-has-traefik).
 - **A domain** for the agency, such as `erp.example.com`. In the DNS, create an `A` record with the IPv4 address of the server. Create an `AAAA` record only if the server has IPv6: a wrong one breaks the certificate.
 - **An SMTP account** of any provider, such as Brevo, with the sender's address or domain confirmed there. You can do this part later, but until then nobody receives invitations or recovers a password.
 - **A password manager**, or another safe place outside the server, for one key.
@@ -95,6 +95,29 @@ scp -r root@erp.example.com:/opt/core-mkt/deploy/backups ./core-mkt-backups
 
 The files hold the data of your clients and are not encrypted, so choose a place that encrypts them. Nobody warns you when a backup fails: look at the date of the latest file from time to time, and try a restore on another server before you need it.
 
+## When the server already has Traefik
+
+Use this when the server runs Docker Swarm, for example with Portainer, and Traefik v3 already takes ports 80 and 443. The server must be a manager of the swarm. Follow the same guide, with another command in step 2:
+
+```bash
+git clone https://github.com/adrianofreires/core-mkt.git /opt/core-mkt
+cd /opt/core-mkt/deploy
+./core-mkt install --traefik-network network_swarm_public --domain erp.example.com
+```
+
+- `--traefik-network` is the network between Traefik and your other systems. `docker network ls --filter driver=overlay` lists the networks.
+- Add `--traefik-resolver` if the certificate resolver of your Traefik is not called `letsencryptresolver`, and `--traefik-entrypoint` if its HTTPS entry is not `websecure`. Both names are in the labels of your other systems.
+
+What is different from the rest of this guide:
+
+- **Traefik gets the certificate**, and needs to know each domain. Before you create another agency, add its domain to `DOMAINS` in `deploy/.env`, after a comma, and run `./core-mkt start`. Traefik takes up to 30 seconds to notice.
+- **In Portainer** you see the stack `core-mkt-edge`, which is only the door to Traefik, and the containers `core-mkt-server`. Change them only through `./core-mkt`.
+- **Core MKT has its own database.** It does not use the PostgreSQL that the server already has, and your other systems cannot reach it.
+- Building the image takes processor and memory from your other systems for some minutes. Install and update outside busy hours, with at least 2 GB of free memory.
+- When a page does not open, look at `docker service logs core-mkt-edge_proxy` and at the log of your Traefik, instead of `./core-mkt logs caddy`.
+
+To restore on a new server, use the command of this section if that one also has Traefik, or the one of step 2 if it is clean. The same backup works on both.
+
 ## Restoring a backup
 
 On the same server, say which file:
@@ -136,7 +159,7 @@ It makes a backup before anything else. The system is out for some seconds while
 | What you see | What to do |
 |---|---|
 | The browser says the connection is not secure or fails | Check that the DNS points to the server, that ports 80 and 443 are open at your server's company too, and that the agency was created with exactly this domain. The reason is in `./core-mkt logs caddy` |
-| `address already in use` during the installation | Another program uses port 80 or 443, such as Apache or nginx. Stop it and run `./core-mkt start` |
+| `address already in use` during the installation | Another program uses port 80 or 443, such as Apache or nginx. Stop it and run `./core-mkt start`. If it is Traefik in Docker Swarm, do not stop it: see [the server already has Traefik](#when-the-server-already-has-traefik) |
 | Error 502 | The application is starting or stopped. Look at `./core-mkt logs app` |
 | E-mails do not arrive | Run `mail:test` again, and look at `./core-mkt logs worker` and at the provider's own log |
 | `deploy/.env` was deleted, but the database is still there | Do not stop the containers: `docker inspect core-mkt-server-app-1 core-mkt-server-postgres-1` still shows the values. Write the file again with them, in the format of another installation |

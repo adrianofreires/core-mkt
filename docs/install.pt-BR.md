@@ -6,7 +6,7 @@ Este guia leva um servidor Linux limpo até uma instalação funcionando, com HT
 
 ## 1. Antes de começar
 
-- **Um servidor** com Ubuntu 24.04 ou Debian 13, 2 processadores, 4 GB de memória e 40 GB de disco. Com 2 GB de memória, crie 2 GB de swap, porque construir a imagem usa até 1,6 GB. As portas 80 e 443 precisam estar abertas e livres: nenhum outro servidor web na máquina.
+- **Um servidor** com Ubuntu 24.04 ou Debian 13, 2 processadores, 4 GB de memória e 40 GB de disco. Com 2 GB de memória, crie 2 GB de swap, porque construir a imagem usa até 1,6 GB. As portas 80 e 443 precisam estar abertas e livres: nenhum outro servidor web na máquina. Se ela já tem Traefik em Docker Swarm, veja [o servidor já tem Traefik](#quando-o-servidor-já-tem-traefik).
 - **Um domínio** para a agência, como `erp.exemplo.com.br`. No DNS, crie um registro `A` com o endereço IPv4 do servidor. Só crie um registro `AAAA` se o servidor tiver IPv6: um registro errado impede o certificado.
 - **Uma conta de SMTP** de qualquer provedor, como a Brevo, com o endereço ou o domínio do remetente confirmado lá. Você pode fazer essa parte depois, mas até lá ninguém recebe convites nem recupera a senha.
 - **Um gerenciador de senhas**, ou outro lugar seguro fora do servidor, para guardar uma chave.
@@ -95,6 +95,29 @@ scp -r root@erp.exemplo.com.br:/opt/core-mkt/deploy/backups ./backups-core-mkt
 
 Os arquivos têm os dados dos seus clientes e não são cifrados, então escolha um lugar que os cifre. Ninguém avisa quando um backup falha: olhe de vez em quando a data do último arquivo e teste uma restauração em outro servidor antes de precisar dela.
 
+## Quando o servidor já tem Traefik
+
+Use esta parte quando o servidor roda Docker Swarm, por exemplo com Portainer, e o Traefik v3 já ocupa as portas 80 e 443. O servidor precisa ser um manager do swarm. Siga o mesmo guia, com outro comando no passo 2:
+
+```bash
+git clone https://github.com/adrianofreires/core-mkt.git /opt/core-mkt
+cd /opt/core-mkt/deploy
+./core-mkt install --traefik-network network_swarm_public --domain erp.exemplo.com.br
+```
+
+- `--traefik-network` é a rede entre o Traefik e os seus outros sistemas. `docker network ls --filter driver=overlay` lista as redes.
+- Acrescente `--traefik-resolver` se o emissor de certificados do seu Traefik não se chama `letsencryptresolver`, e `--traefik-entrypoint` se a entrada HTTPS dele não é `websecure`. Os dois nomes estão nas labels dos seus outros sistemas.
+
+O que muda em relação ao resto do guia:
+
+- **Quem emite o certificado é o Traefik**, e ele precisa conhecer cada domínio. Antes de criar outra agência, acrescente o domínio dela em `DOMAINS`, no `deploy/.env`, depois de uma vírgula, e rode `./core-mkt start`. O Traefik leva até 30 segundos para perceber.
+- **No Portainer** aparecem a stack `core-mkt-edge`, que é só a porta para o Traefik, e os contêineres `core-mkt-server`. Mude-os apenas pelo `./core-mkt`.
+- **O Core MKT tem o próprio banco.** Ele não usa o PostgreSQL que o servidor já tem, e os seus outros sistemas não alcançam o banco dele.
+- Construir a imagem tira processador e memória dos seus outros sistemas por alguns minutos. Instale e atualize fora do horário de pico, com pelo menos 2 GB de memória livre.
+- Quando uma página não abrir, veja `docker service logs core-mkt-edge_proxy` e o registro do seu Traefik, em vez de `./core-mkt logs caddy`.
+
+Para restaurar em um servidor novo, use o comando desta parte se ele também tiver Traefik, ou o do passo 2 se estiver limpo. O mesmo backup serve nos dois.
+
 ## Restaurar um backup
 
 No mesmo servidor, diga qual arquivo:
@@ -136,7 +159,7 @@ O comando faz um backup antes de tudo. O sistema fica fora do ar por alguns segu
 | O que você vê | O que fazer |
 |---|---|
 | O navegador diz que a conexão não é segura ou falhou | Confira se o DNS aponta para o servidor, se as portas 80 e 443 estão abertas também na empresa do servidor e se a agência foi criada exatamente com esse domínio. O motivo aparece em `./core-mkt logs caddy` |
-| `address already in use` na instalação | Outro programa usa a porta 80 ou 443, como Apache ou nginx. Pare esse programa e rode `./core-mkt start` |
+| `address already in use` na instalação | Outro programa usa a porta 80 ou 443, como Apache ou nginx. Pare esse programa e rode `./core-mkt start`. Se for o Traefik em Docker Swarm, não pare: veja [o servidor já tem Traefik](#quando-o-servidor-já-tem-traefik) |
 | Erro 502 | A aplicação está ligando ou parou. Veja `./core-mkt logs app` |
 | Os e-mails não chegam | Rode `mail:test` de novo e veja `./core-mkt logs worker` e o registro do próprio provedor |
 | O `deploy/.env` foi apagado, mas o banco continua lá | Não pare os contêineres: `docker inspect core-mkt-server-app-1 core-mkt-server-postgres-1` ainda mostra os valores. Escreva o arquivo de novo com eles, no formato de outra instalação |
