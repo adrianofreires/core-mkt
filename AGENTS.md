@@ -18,7 +18,7 @@ Before implementing any feature, UI screen, migration, or module, inspect the re
    - [`docs/adr/ADR_05.md`](./docs/adr/ADR_05.md) — Docker multi-role topology, CI/CD, `EM-37` architectural regression suite, AGPL-3.0 + CLA governance
    - [`docs/adr/ADR_06.md`](./docs/adr/ADR_06.md) — Public API (`/api/v1/*`, OpenAPI 3.1, `Idempotency-Key`), `api_client`, Outbound Webhooks (anti-SSRF + `Data Scope`), Inbound Webhooks (`/webhooks/in/*`), Level 2B `iframe sandbox`
    - [`docs/adr/ADR_07.md`](./docs/adr/ADR_07.md) — Tenant Secrets Vault (AEAD envelope encryption), active media XSS defense, `user_sessions`/Step-Up/SSO, white-label email, quotas, PgBouncer pooling
-   - [`docs/adr/amendments-log.md`](./docs/adr/amendments-log.md) — Amendments `EM-01` through `EM-42`
+   - [`docs/adr/amendments-log.md`](./docs/adr/amendments-log.md) — Amendments `EM-01` through `EM-43`
 2. **Design System (`v1.0` — "Calma Operacional"):** [`docs/design-system.md`](./docs/design-system.md)
 3. **Laravel Go Framework Skills:** `.agents/skills/` contains framework-specific skills for Laravel Go (`v0.4.0`). **Precedence rule:** Whenever a generic Laravel Go starter convention conflicts with Core MKT's ADRs or `docs/design-system.md` (e.g., `public` schema vs. `framework`/`core`, RLS, visual tokens, English-first naming), **Core MKT ADRs and `docs/design-system.md` always win**.
 
@@ -54,6 +54,7 @@ CI will block merges that violate these rules. Do not bypass, relax, or work aro
    - Runtime (`app`, `worker`) connects strictly as `erp_app` (`NOBYPASSRLS`, zero DDL). Migrations run exclusively as `erp_migrator` using `db.Conn(ctx)` + `pg_advisory_lock` on a direct Postgres connection.
    - Every tenant-owned table must enable `ENABLE ROW LEVEL SECURITY` **and** `FORCE ROW LEVEL SECURITY` with both `USING` and `WITH CHECK` policies.
    - Every new `core` table must declare who reads and writes it in `tests/arch/isolation_matrix_test.go` (`EM-42`). Policies are always `TO erp_app`, never `TO PUBLIC`.
+   - `FORCE ROW LEVEL SECURITY` also hides rows from `erp_migrator`. A migration that copies or backfills tenant data must wrap it in `NO FORCE` / `FORCE` in the same transaction, or it silently changes nothing.
    - `rls.WithSystemTx` bypasses actor checks inside one tenant: use it only where no authenticated actor exists yet, or after the caller has authorized the action. An agency context without `DataScope` sees no client account (`EM-41`).
 5. **No Cross-Module SQL Joins (ADR-02 / ADR-03):** Modules communicate via SDK service interfaces, `core.entity_links`, or `core.outbox_events`.
 6. **Portal Security & Anti-Leak (ADR-01 / `EM-04` / `EM-10`):**

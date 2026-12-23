@@ -28,7 +28,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - **Datas e Fusos:** instantes exatos em **UTC** (`TIMESTAMPTZ`); datas civis sem hora em `DATE`.
 - **FKs Compostas Multi-Tenant:** tabelas-pai críticas expõem chave única `(tenant_id, id)` para impedir referências cruzadas entre agências no nível do banco.
 - **Paginação e Filtros (`EM-16`):** listagens e colunas sob RLS priorizam **paginação por cursor (*keyset*)** e contagens limitadas (ex.: `99+`). Filtros salvos em `core.user_preferences` são validados contra o schema atual, descartando chaves obsoletas silenciosamente.
-- **Internacionalização:** códigos/chaves de sistema em inglês; documentos e endereços neutros (`country_code` ISO 3166-1 alpha-2, `tax_id`, `tax_id_type`).
+- **Internacionalização:** códigos/chaves de sistema em inglês; documentos e endereços neutros (`country_code` ISO 3166-1 alpha-2; documentos em `core.legal_identifiers`, sem validação nacional no Core, `EM-43`).
 
 ### 3. Entidades Mínimas do Schema `core` (26 tabelas base)
 
@@ -50,9 +50,10 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - `core.guest_links` (`EM-02`): `party_id`, `module_id`, `resource_type`, `resource_id`, `label`, `token_hash` (apenas hash), `allowed_actions`, `require_email_otp`, `recipient_email`, `recipient_name`, `max_uses`, `use_count`, `expires_at`, `revoked_at`, `last_accessed_at`, `created_by`.
 
 #### Bloco C — Cadastros Base Unificados e Vínculos (*Master Data*)
-- `core.parties`: entidade única de organização ou pessoa (`kind`, `display_name`, `legal_name`, `country_code`, `tax_id`, `tax_id_type`, `primary_email`, `primary_phone`, `locale`, `timezone`, `default_currency`, `custom_fields` JSONB).
+- `core.parties`: entidade única de organização ou pessoa (`kind`, `display_name`, `legal_name`, `country_code`, `primary_email`, `primary_phone`, `locale`, `timezone`, `default_currency`, `custom_fields` JSONB).
 - `core.party_roles`: `party_id`, `role_type` (`client`, `supplier`, `contractor`, `partner`, `lead`), `active`, `metadata` JSONB.
 - `core.party_relationships`: `source_party_id`, `target_party_id`, `relation_type` (`contact_of`, `subsidiary_of`, `billing_entity_for`), vigência.
+- `core.legal_identifiers` (`EM-43`): vários documentos por cliente ou da própria agência (`party_id` nulo): `country_code`, `region_code` (estado ou município emissor), `kind` (nome definido pelo *Country Pack*), `value`, `value_normalized`, `is_primary` (um por país).
 - `core.party_addresses`: `label`, `line1`, `line2`, `city`, `region`, `postal_code`, `country_code`, `is_primary`.
 - `core.catalog_items`: `code`, `kind` (`service`, `retainer`, `expense`, `product`), `name`, `unit_code`, `default_price_amount`, `currency`, `visibility`.
 - `core.tags` e `core.tag_links`: classificação transversal com `color_token` (token semântico, não hex livre) e `visibility`.
