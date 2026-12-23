@@ -17,6 +17,8 @@ const (
 	// IntendedKey names the page, in the framework's session, that a visitor asked for before
 	// signing in.
 	IntendedKey = "core.intended"
+	// SecondFactorPath asks for the second factor, or for its setup.
+	SecondFactorPath = "/auth/agency/two-factor"
 )
 
 // Session finds out who is asking, from core.user_sessions. It checks the database on every request,
@@ -36,6 +38,8 @@ func (Session) Handle(r *web.Request, next web.Next) *web.Response {
 	case errors.Is(err, auth.ErrUnauthenticated), errors.Is(err, auth.ErrSessionRevoked),
 		errors.Is(err, auth.ErrSessionExpired), errors.Is(err, auth.ErrHostnameMismatch):
 		return next(r)
+	case errors.Is(err, auth.ErrSecondFactorPending):
+		return next(r.WithContext(auth.WithPendingPrincipal(r.Context(), principal)))
 	case err != nil:
 		return web.Fail(err)
 	case !principal.AllowedOnSurface(tenancy.ClassifyRoute(r.URL.Path)):
@@ -46,7 +50,8 @@ func (Session) Handle(r *web.Request, next web.Next) *web.Response {
 	return next(r.WithContext(ctx))
 }
 
-// RequireSignIn sends a visitor to the sign-in page, and back to the page they wanted after it.
+// RequireSignIn sends a visitor to the sign-in page, or to the second factor when only that is missing,
+// and back to the page they wanted after it.
 type RequireSignIn struct{}
 
 func (RequireSignIn) Handle(r *web.Request, next web.Next) *web.Response {
@@ -56,6 +61,10 @@ func (RequireSignIn) Handle(r *web.Request, next web.Next) *web.Response {
 		}
 		if r.Method == http.MethodGet {
 			r.Session().Put(IntendedKey, r.URL.RequestURI())
+		}
+
+		if _, pending := auth.PendingPrincipalFromContext(r.Context()); pending {
+			return web.Redirect(SecondFactorPath)
 		}
 
 		return web.Redirect(SignInPath)

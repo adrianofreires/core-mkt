@@ -60,7 +60,7 @@ func (s *SessionStore) IssuePasswordReset(ctx context.Context, tenantID, email s
 			return err
 		}
 
-		return audit(ctx, tx, tenantID, "", "core.auth.password_reset_requested", "user", userID, "")
+		return Audit(ctx, tx, tenantID, "", "core.auth.password_reset_requested", "user", userID, "")
 	})
 	if errors.Is(err, ErrNotFound) {
 		return nil, err
@@ -115,7 +115,7 @@ func (s *SessionStore) ResetPassword(ctx context.Context, tenantID, token, passw
 			return err
 		}
 
-		return audit(ctx, tx, tenantID, userID, "core.auth.password_reset", "user", userID, ip)
+		return Audit(ctx, tx, tenantID, userID, "core.auth.password_reset", "user", userID, ip)
 	})
 }
 

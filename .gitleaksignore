@@ -1,0 +1,4 @@
+# Findings that a person checked and that are not secrets, one fingerprint of one commit per line.
+
+# The public example key of RFC 6238, appendix B, in a unit test.
+db1496e566ccb89522f3e2c5649bde9a9bdce79a:internal/core/twofactor/totp_test.go:generic-api-key:9

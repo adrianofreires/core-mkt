@@ -1,8 +1,9 @@
 // Uses a running installation with a real browser, as a team would: signs in and out, replaces a
-// forgotten password, and invites someone. A Mailpit mailbox receives the e-mails.
+// forgotten password, and invites someone. It also acts as the authenticator app. A Mailpit mailbox receives the e-mails.
 // check-browser.mjs <address of the agency> <e-mail> <password> <address of Mailpit>
 // It uses the installed Chrome, or the browser at CHROME_PATH. The agency must be in English.
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { chromium } from 'playwright-core';
 
 const [address, email, password, mailbox] = process.argv.slice(2);
@@ -26,6 +27,35 @@ async function signIn(page, secret, person = email) {
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
+// What an authenticator app shows some 30-second steps from now (RFC 6238).
+function appCode(secret, steps = 0) {
+  const bits = [...secret].map((letter) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(letter).toString(2).padStart(5, '0')).join('');
+  const key = Buffer.from(bits.match(/.{8}/g).map((byte) => parseInt(byte, 2)));
+  const step = Buffer.alloc(8);
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + steps));
+  const sum = createHmac('sha1', key).update(step).digest();
+  const number = sum.readUInt32BE(sum.at(-1) & 0x0f) & 0x7fffffff;
+  return String(number % 1_000_000).padStart(6, '0');
+}
+
+// Turns on the second factor of whoever has just signed in. Returns the key and the recovery codes.
+async function setUpTwoFactor(page) {
+  await page.getByRole('img', { name: 'QR code for the authenticator app' }).waitFor();
+  const secret = new URL(await page.locator('a[href^="otpauth:"]').getAttribute('href')).searchParams.get('secret');
+  await page.getByLabel('Code from the app').fill(appCode(secret));
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await page.getByRole('heading', { name: 'Recovery codes' }).waitFor();
+  const recoveryCodes = await page.getByRole('listitem').allTextContents();
+  await page.getByRole('button', { name: 'I saved the codes' }).click();
+  return { secret, recoveryCodes };
+}
+
+async function useRecoveryCode(page, code) {
+  await page.getByRole('button', { name: 'I do not have the app' }).click();
+  await page.getByLabel('Recovery code').fill(code);
+  await page.getByRole('button', { name: 'Verify' }).click();
+}
+
 // Waits for the e-mail to a person and returns the address of its link.
 async function linkSentTo(person) {
   for (let attempt = 0; attempt < 40; attempt++) {
@@ -44,12 +74,20 @@ try {
   await signIn(desk, 'not the password');
   await desk.getByRole('alert').getByText('The e-mail or the password is wrong').waitFor();
   await signIn(desk, password);
+  const { secret, recoveryCodes } = await setUpTwoFactor(desk);
   await desk.getByRole('heading', { name: 'Home' }).waitFor();
-  console.log('OK: a wrong password is refused, and the right one signs in');
+  console.log('OK: a wrong password is refused, and the right one leads to the second factor');
 
   const phone = await open();
   await signIn(phone, password);
+  await phone.getByLabel('Code from the app').fill('000000');
+  await phone.getByRole('button', { name: 'Verify' }).click();
+  await phone.getByText('This code is wrong').waitFor();
+  await phone.getByLabel('Code from the app').fill(appCode(secret, 1));
+  await phone.getByRole('button', { name: 'Verify' }).click();
   await phone.getByRole('heading', { name: 'Home' }).waitFor();
+  console.log('OK: the authenticator app lets a second device in');
+
   await desk.getByRole('link', { name: 'My sessions' }).click();
   await desk.getByRole('button', { name: 'End the session on' }).click();
   await desk.getByRole('button', { name: 'End the session on' }).waitFor({ state: 'detached' });
@@ -78,6 +116,7 @@ try {
   await reader.getByRole('button', { name: 'Save the password' }).click();
   await reader.getByText('Your new password is ready').waitFor();
   await signIn(reader, 'a new long password');
+  await useRecoveryCode(reader, recoveryCodes[0]);
   await reader.getByRole('heading', { name: 'Home' }).waitFor();
   await (await open(resetLink)).getByRole('heading', { name: 'This link no longer works' }).waitFor();
   console.log('OK: a forgotten password is replaced, and the link works once');
@@ -93,6 +132,7 @@ try {
   await newcomer.getByRole('button', { name: 'Join the team' }).click();
   await newcomer.getByText('You are on the team').waitFor();
   await signIn(newcomer, 'the password of the guest', guest);
+  await setUpTwoFactor(newcomer);
   await newcomer.getByRole('heading', { name: 'Home' }).waitFor();
   console.log('OK: an invited person joins the team');
 

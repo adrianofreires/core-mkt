@@ -2,7 +2,7 @@
 
 Open-source, multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture. Built with Go, PostgreSQL Row-Level Security (RLS), and React.
 
-> **Status:** Pre-alpha. The database, tenant isolation, sessions, and secrets vault exist as tested libraries (Milestone 1). Milestone 2 is wiring them into a running application: the team can sign in, recover a password, and invite people. There is no second factor and no backup guide yet, so do not use it with real data.
+> **Status:** Pre-alpha. The database, tenant isolation, sessions, and secrets vault exist as tested libraries (Milestone 1). Milestone 2 is wiring them into a running application: the team can sign in with a second factor, recover a password, and invite people. There is no backup guide yet, so do not use it with real data.
 
 ## Vision & Core Principles
 
@@ -33,7 +33,7 @@ Open-source, multi-tenant ERP for marketing agencies with a white-label Client P
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-49`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-50`)](./docs/adr/amendments-log.md)
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
 ## Local Development
@@ -44,6 +44,7 @@ Requires Go, Node.js 22+, and Docker.
 cp .env.example .env
 make stack-up                  # PostgreSQL with the least-privilege roles, Redis, MinIO, Mailpit
 go run . key:generate          # Fills APP_KEY in .env
+go run . vault:key             # Prints the master key: paste it after VAULT_KEYS= in .env
 make migrate                   # Applies framework and Core migrations as erp_migrator
 npm ci && npm run build
 go run . agency:create --name "My agency" --domain agency.localhost --owner-name "Ana" --owner-email ana@example.com
@@ -61,9 +62,15 @@ Each agency answers on its own domain, and any other host gets a 404, including 
 
 Password recovery and invitations need e-mail and a running worker (`queue:work`, which `npm run dev` also starts). With `MAIL_MAILER=log`, the links appear in the worker's log, which only works in local development. To read them in Mailpit at `http://127.0.0.1:8025`, set `MAIL_MAILER=smtp`. In production, fill in the `MAIL_*` variables with any SMTP provider and check them with `mail:test --to you@example.com`. Without a service, the screens say that the installation does not send e-mails.
 
+### Second factor
+
+Owners, and everyone whose role holds a dangerous permission, set up an authenticator app the first time they sign in. It is optional for the rest of the team. Each agency has its own, as with the password. Someone who lost the app signs in with a recovery code. Someone who lost both needs `user:reset-two-factor --domain <domain> --email <e-mail>` on the server, which goes to the audit trail.
+
+`VAULT_KEYS` encrypts these secrets in the database. If it is lost, everyone needs that command, so keep a copy outside the server, and never next to a backup of the database. To change the key, put the new one first and keep the old ones after a comma: secrets encrypted with them still need them.
+
 ### Docker image
 
-`docker build -t core-mkt .` builds one image for every role. It runs as an unprivileged user and works with a read-only file system. The command picks the role: `serve` (default), `queue:work`, `schedule:work`, `erp:migrate --force`, `agency:create`, `user:password`, or `mail:test`. The guide for a real server, with HTTPS and backups, comes later in Milestone 2.
+`docker build -t core-mkt .` builds one image for every role. It runs as an unprivileged user and works with a read-only file system. The command picks the role: `serve` (default), `queue:work`, `schedule:work`, `erp:migrate --force`, `agency:create`, `user:password`, `user:reset-two-factor`, `vault:key`, or `mail:test`. The guide for a real server, with HTTPS and backups, comes later in Milestone 2.
 
 ## Repository Roadmap
 

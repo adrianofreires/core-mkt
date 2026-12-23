@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"fmt"
 	"html/template"
 	"log/slog"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
+	"github.com/adrianofreires/core-mkt/internal/core/vault"
 	"github.com/adrianofreires/core-mkt/jobs"
 	"github.com/adrianofreires/core-mkt/lang"
 	"github.com/adrianofreires/core-mkt/mails"
@@ -44,6 +46,8 @@ func Options() laravel.Options {
 			}
 			// Cookies never reach another subdomain (ADR-01).
 			cfg.Session.Domain = ""
+			// Sessions hold link tokens and keys of second factors for a while.
+			cfg.Session.Encrypt = true
 		},
 		Routes: laravel.Routes{
 			Web:    routes.Web,
@@ -76,6 +80,11 @@ func Options() laravel.Options {
 		Translations: lang.Framework,
 
 		Register: func(app *laravel.Registrar) error {
+			if keys := app.Env().String("VAULT_KEYS", ""); keys != "" {
+				if _, err := vault.ParseKeyRing(keys, ""); err != nil {
+					return fmt.Errorf("VAULT_KEYS: %w", err)
+				}
+			}
 			if app.Config().Mail.Mailer != "smtp" {
 				return nil
 			}
@@ -118,10 +127,11 @@ func share(r *web.Request) (inertia.Props, error) {
 	}
 	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
 		props["user"] = map[string]any{
-			"name":          principal.FullName,
-			"email":         principal.Email,
-			"timeZone":      principal.Timezone,
-			"canManageTeam": principal.CanManageTeam(),
+			"name":            principal.FullName,
+			"email":           principal.Email,
+			"timeZone":        principal.Timezone,
+			"canManageTeam":   principal.CanManageTeam(),
+			"hasSecondFactor": principal.HasSecondFactor,
 		}
 	}
 

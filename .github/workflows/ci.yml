@@ -82,6 +82,7 @@ jobs:
           cp .env.example .env
           go build -o /tmp/core-mkt .
           /tmp/core-mkt key:generate
+          sed -i "s|^VAULT_KEYS=.*|VAULT_KEYS=$(/tmp/core-mkt vault:key)|" .env
           /tmp/core-mkt erp:migrate
           /tmp/core-mkt erp:migrate 2>&1 | grep "already up to date"
           /tmp/core-mkt serve > /tmp/server.log 2>&1 &

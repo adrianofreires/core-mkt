@@ -22,6 +22,7 @@ import (
 	"go.laravel.com/laraveltest"
 
 	"github.com/adrianofreires/core-mkt/bootstrap"
+	"github.com/adrianofreires/core-mkt/internal/core/twofactor"
 )
 
 // Database holds the logins of one throwaway database.
@@ -86,6 +87,7 @@ func NewOn(t testing.TB, database Database, with ...laraveltest.Option) *laravel
 			"SEARCH_ENGINE":          "database",
 			"SESSION_DRIVER":         "memory",
 			"SMS_SENDER":             "log",
+			"VAULT_KEYS":             "test:" + strings.Repeat("A", 43) + "=",
 			"WORKFLOW_STORE":         "memory",
 		}),
 	}, with...)
@@ -214,9 +216,65 @@ func NewPassword(t testing.TB, client *laraveltest.Client, domain string) string
 func SignIn(t testing.TB, client *laraveltest.Client, domain, password string) *laraveltest.Client {
 	t.Helper()
 
+	return SignInAs(t, client, domain, "owner@"+domain, password)
+}
+
+// recoveryCodes holds the unused recovery codes of each person that SetUpTwoFactor served.
+var recoveryCodes sync.Map
+
+// SignInAs opens a session for a team member whose role requires a second factor, which it sets up
+// the first time. Later it spends a recovery code, because a code of the app works once.
+func SignInAs(t testing.TB, client *laraveltest.Client, domain, email, password string) *laraveltest.Client {
+	t.Helper()
+
 	browser := client.NewBrowser()
-	browser.Post("http://"+domain+"/auth/agency/login", url.Values{"email": {"owner@" + domain}, "password": {password}}).
-		AssertOK().AssertInertia("Home")
+	res := browser.Post("http://"+domain+"/auth/agency/login", url.Values{"email": {email}, "password": {password}}).AssertOK()
+	if _, known := recoveryCodes.Load(domain + email); known {
+		res.AssertInertia("TwoFactorChallenge")
+		browser.Post("http://"+domain+"/auth/agency/two-factor", url.Values{"code": {RecoveryCode(t, domain, email)}})
+	} else {
+		SetUpTwoFactor(t, browser, domain, email)
+	}
+	browser.Do(Request(domain, "/app")).AssertInertia("Home")
 
 	return browser
+}
+
+// SetUpTwoFactor turns on the second factor of the person who has just signed in, and returns the
+// secret of the authenticator app.
+func SetUpTwoFactor(t testing.TB, browser *laraveltest.Client, domain, email string) string {
+	t.Helper()
+
+	setup := "http://" + domain + "/auth/agency/two-factor/setup"
+	secret := browser.Get(setup).AssertInertia("TwoFactorSetup").Prop[string]("secret")
+	codes := browser.Post(setup, url.Values{"code": {AppCode(t, secret, 0)}}).AssertInertia("RecoveryCodes").Prop[[]string]("codes")
+	recoveryCodes.Store(domain+email, codes)
+
+	return secret
+}
+
+// AppCode returns what the authenticator app shows some 30-second steps from now.
+func AppCode(t testing.TB, secret string, steps int) string {
+	t.Helper()
+
+	code, err := twofactor.Code(secret, time.Now().Add(time.Duration(steps)*30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return code
+}
+
+// RecoveryCode spends a recovery code of the person.
+func RecoveryCode(t testing.TB, domain, email string) string {
+	t.Helper()
+
+	stored, _ := recoveryCodes.Load(domain + email)
+	codes, _ := stored.([]string)
+	if len(codes) == 0 {
+		t.Fatalf("%s has no recovery codes", email)
+	}
+	recoveryCodes.Store(domain+email, codes[1:])
+
+	return codes[0]
 }

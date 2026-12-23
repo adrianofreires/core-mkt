@@ -44,19 +44,20 @@ const (
 )
 
 var (
-	ErrUnauthenticated    = errors.New("auth: unauthenticated")
-	ErrSessionRevoked     = errors.New("auth: session revoked")
-	ErrSessionExpired     = errors.New("auth: session expired")
-	ErrHostnameMismatch   = errors.New("auth: session hostname mismatch")
-	ErrForbidden          = errors.New("auth: forbidden")
-	ErrPreviewReadOnly    = errors.New("auth: mutations are forbidden during portal preview")
-	ErrNotFound           = errors.New("auth: resource not found")
-	ErrHandoffInvalid     = errors.New("auth: handoff token invalid, expired, or already consumed")
-	ErrStepUpRequired     = errors.New("auth: recent step-up authentication required")
-	ErrInvalidCredentials = errors.New("auth: invalid credentials")
-	ErrLinkInvalid        = errors.New("auth: link invalid, expired, or already used")
-	ErrAlreadyMember      = errors.New("auth: the person already belongs to the team")
-	ErrAlreadyInvited     = errors.New("auth: the person already has an open invitation")
+	ErrUnauthenticated     = errors.New("auth: unauthenticated")
+	ErrSessionRevoked      = errors.New("auth: session revoked")
+	ErrSessionExpired      = errors.New("auth: session expired")
+	ErrHostnameMismatch    = errors.New("auth: session hostname mismatch")
+	ErrForbidden           = errors.New("auth: forbidden")
+	ErrPreviewReadOnly     = errors.New("auth: mutations are forbidden during portal preview")
+	ErrNotFound            = errors.New("auth: resource not found")
+	ErrHandoffInvalid      = errors.New("auth: handoff token invalid, expired, or already consumed")
+	ErrStepUpRequired      = errors.New("auth: recent step-up authentication required")
+	ErrInvalidCredentials  = errors.New("auth: invalid credentials")
+	ErrSecondFactorPending = errors.New("auth: the second factor is still missing")
+	ErrLinkInvalid         = errors.New("auth: link invalid, expired, or already used")
+	ErrAlreadyMember       = errors.New("auth: the person already belongs to the team")
+	ErrAlreadyInvited      = errors.New("auth: the person already has an open invitation")
 )
 
 // Principal represents a verified, active session bound to a tenant, hostname, role, and permissions.
@@ -82,6 +83,12 @@ type Principal struct {
 	StepUpVerifiedAt   *time.Time
 	ExpiresAt          time.Time
 	Permissions        map[string]struct{}
+	// HasSecondFactor reports that the person set up a second factor in this agency.
+	HasSecondFactor bool
+	// PassedSecondFactor reports that this session proved it.
+	PassedSecondFactor bool
+	// RequiresSecondFactor reports that the role holds a dangerous permission, as owners' does (EM-50).
+	RequiresSecondFactor bool
 }
 
 // HasPermission returns true when the principal's active role grants permKey.
@@ -99,6 +106,9 @@ func (p *Principal) CanManageTeam() bool {
 	return p != nil && p.ActorType == sdk.ActorAgencyMember && !p.IsPreview &&
 		p.DataScope == DataScopeAll && p.HasPermission("core.memberships.manage")
 }
+
+// StepUpWindow is how long a confirmation of identity lasts (ADR-07).
+const StepUpWindow = 10 * time.Minute
 
 // HasRecentStepUp reports whether the session passed Step-Up Auth within maxAge (ADR-07 / EM-30).
 // Portal Preview sessions never satisfy Step-Up checks.
@@ -129,7 +139,10 @@ func (p *Principal) ToTenantContext() sdk.TenantContext {
 
 type contextKey int
 
-const principalContextKey contextKey = 1
+const (
+	principalContextKey contextKey = 1
+	pendingContextKey   contextKey = 2
+)
 
 // WithPrincipal attaches an authenticated Principal to ctx.
 func WithPrincipal(ctx context.Context, p *Principal) context.Context {
@@ -146,6 +159,19 @@ func PrincipalFromContext(ctx context.Context) (*Principal, bool) {
 		return nil, false
 	}
 	return p, true
+}
+
+// WithPendingPrincipal attaches someone who proved only their password. No page of the team accepts
+// it: [PrincipalFromContext] does not return it.
+func WithPendingPrincipal(ctx context.Context, p *Principal) context.Context {
+	return context.WithValue(ctx, pendingContextKey, p)
+}
+
+// PendingPrincipalFromContext returns the person who still owes the second factor, if any.
+func PendingPrincipalFromContext(ctx context.Context) (*Principal, bool) {
+	p, ok := ctx.Value(pendingContextKey).(*Principal)
+
+	return p, ok && p != nil
 }
 
 // MustPrincipalFromContext extracts the Principal or fails closed with ErrUnauthenticated.

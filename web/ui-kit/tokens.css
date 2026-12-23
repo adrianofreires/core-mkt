@@ -39,6 +39,10 @@
   --status-portal-on-solid: #FFFFFF;
   --status-portal-soft: rgba(79, 70, 229, 0.10);
 
+  /* QR codes: the same in every theme, because readers need dark on light */
+  --qr-dark: #000000;
+  --qr-light: #FFFFFF;
+
   /* Closed 8-Token Tag & Chart Palette (core.tags — zero indigo/violet) */
   --tag-neutral-bg: #F0F0F0;
   --tag-neutral-fg: #404040;

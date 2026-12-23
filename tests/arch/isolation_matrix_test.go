@@ -332,6 +332,23 @@ var isolationMatrix = map[string]tableRule{
 				VALUES ($1, $2, 'matrix-new', NOW() + INTERVAL '1 hour')`, []any{f.tenant(), f.userStaff()}
 		},
 	},
+	"user_second_factors": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.user_second_factors (tenant_id, user_id, kek_id, wrapped_dek, ciphertext, last_step)
+				VALUES ($1, $2, 'v1', '\x00', '\x00', 0)`, []any{f.tenant(), f.userStaff()}
+		},
+	},
+	"recovery_codes": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.recovery_codes (tenant_id, user_id, code_hash) VALUES ($1, $2, 'matrix-new')`, []any{f.tenant(), f.userAdmin()}
+		},
+	},
 	"handoff_tokens": {
 		rows: map[string]int{"system": 1},
 		writes: map[string]string{
@@ -526,6 +543,8 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			}
 			exec(tx, `INSERT INTO core.invitations (id, tenant_id, email, actor_type, actor_scope, role_id, data_scope, expires_at) VALUES ($1, $2, 'seed@matrix.test', 'agency_member', 'agency', $3, 'all', $4)`, f.id(60), tid, f.roleAgency(), exp)
 			exec(tx, `INSERT INTO core.password_resets (tenant_id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)`, tid, f.userAdmin(), "reset-"+sfx, exp)
+			exec(tx, `INSERT INTO core.user_second_factors (tenant_id, user_id, kek_id, wrapped_dek, ciphertext, last_step) VALUES ($1, $2, 'v1', '\x00', '\x00', 0)`, tid, f.userAdmin())
+			exec(tx, `INSERT INTO core.recovery_codes (tenant_id, user_id, code_hash) VALUES ($1, $2, 'hash')`, tid, f.userAdmin())
 			for i, c := range []struct{ party, user, member, link string }{
 				{f.party1(), f.userClient1(), f.memberClient1(), f.link1()},
 				{f.party2(), f.userClient2(), f.memberClient2(), f.id(53)},

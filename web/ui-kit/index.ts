@@ -15,6 +15,9 @@ export type { NoticeProps } from './Notice';
 
 export { PasswordField } from './PasswordField';
 
+export { QRCode } from './QRCode';
+export type { QRCodeProps } from './QRCode';
+
 export { SelectField } from './SelectField';
 export type { SelectFieldProps } from './SelectField';
 

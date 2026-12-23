@@ -5,7 +5,7 @@ import { AgencyShell, Button, IconLogOut, t } from '../../../web/ui-kit';
 
 export interface SharedProps {
   agency: { name: string; domain: string; currency: string; timeZone: string };
-  user: { name: string; email: string; timeZone: string; canManageTeam: boolean };
+  user: { name: string; email: string; timeZone: string; canManageTeam: boolean; hasSecondFactor: boolean };
   /** A message from the page before, shown once. */
   status?: string | null;
   [key: string]: unknown;
@@ -44,6 +44,13 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
               },
             ]
           : []),
+        {
+          id: 'two-factor',
+          label: t('core.nav.two_factor'),
+          href: '/app/two-factor',
+          active: path.startsWith('/app/two-factor'),
+          icon: 'lock',
+        },
         {
           id: 'sessions',
           label: t('core.nav.sessions'),

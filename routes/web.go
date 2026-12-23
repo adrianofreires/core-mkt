@@ -10,6 +10,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/home"
 	"github.com/adrianofreires/core-mkt/handlers/invitations"
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
+	"github.com/adrianofreires/core-mkt/handlers/secondfactor"
 	"github.com/adrianofreires/core-mkt/handlers/sessions"
 	"github.com/adrianofreires/core-mkt/handlers/signin"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
@@ -23,6 +24,13 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Get(middleware.SignInPath, signin.Show)
 	route.Post(middleware.SignInPath, signin.Store)
 
+	route.Post("/auth/agency/logout", signin.Destroy)
+
+	route.Get(middleware.SecondFactorPath, secondfactor.Show)
+	route.Post(middleware.SecondFactorPath, secondfactor.Store)
+	route.Get(secondfactor.SetupPath, secondfactor.Setup)
+	route.Post(secondfactor.SetupPath, secondfactor.Enable)
+
 	route.Get(passwords.ForgotPath, passwords.Request)
 	route.Post(passwords.ForgotPath, passwords.Send)
 	route.Get(mails.ResetPasswordPath, passwords.Edit)
@@ -34,17 +42,27 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Post(mails.InvitationPath+"/open", invitations.Open)
 
 	route.Middleware(middleware.RequireSignIn{}).Group(func(route *routing.Router) {
-		route.Post("/auth/agency/logout", signin.Destroy)
-
 		route.Get("/app", home.Show)
 		route.Get("/app/sessions", sessions.Index)
 		route.Delete("/app/sessions", sessions.DestroyOthers)
 		route.Delete("/app/sessions/{session}", sessions.Destroy)
 
+		route.Post(secondfactor.IdentityPath, secondfactor.ConfirmIdentity)
+		route.Get(secondfactor.Path, secondfactor.Index)
+		route.Get(secondfactor.RecoveryCodesPath, secondfactor.RecoveryCodes)
+		route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+			route.Post(secondfactor.Path, secondfactor.Start)
+			route.Delete(secondfactor.Path, secondfactor.Destroy)
+			route.Post(secondfactor.RecoveryCodesPath, secondfactor.RenewRecoveryCodes)
+		})
+
 		route.Middleware(invitations.RequireManager{}).Group(func(route *routing.Router) {
 			route.Get(invitations.Path, invitations.Index)
-			route.Post(invitations.Path, invitations.Store)
-			route.Post(invitations.Path+"/{invitation}/resend", invitations.Resend)
+			// Whoever joins the team gets access to it.
+			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+				route.Post(invitations.Path, invitations.Store)
+				route.Post(invitations.Path+"/{invitation}/resend", invitations.Resend)
+			})
 			route.Delete(invitations.Path+"/{invitation}", invitations.Destroy)
 		})
 	})
