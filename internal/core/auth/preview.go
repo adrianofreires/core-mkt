@@ -258,11 +258,6 @@ func (s *PreviewService) RedeemHandoff(ctx context.Context, tenantID, currentHos
 	}
 	sessionExpiresAt := now.Add(defaultPreviewSessionTTL)
 
-	txCtx := sdk.WithTenantContext(ctx, sdk.TenantContext{
-		TenantID:  tenantID,
-		ActorType: sdk.ActorAgencyMember,
-	})
-
 	var (
 		impersonatorUserID string
 		targetUserID       string
@@ -271,7 +266,7 @@ func (s *PreviewService) RedeemHandoff(ctx context.Context, tenantID, currentHos
 		returnPath         string
 	)
 
-	err = rls.WithTenantTx(txCtx, s.db, nil, func(innerCtx context.Context, tx *sql.Tx) error {
+	err = rls.WithSystemTx(ctx, s.db, tenantID, nil, func(innerCtx context.Context, tx *sql.Tx) error {
 		// 1. Atomic single-use consumption bound to tenant_id, token_hash, and target_hostname.
 		scanErr := tx.QueryRowContext(innerCtx, `
 			UPDATE core.handoff_tokens

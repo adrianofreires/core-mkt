@@ -251,11 +251,7 @@ func (s *Service) IssueOTP(ctx context.Context, tenantID, rawToken string) (*OTP
 
 	var out OTPChallenge
 
-	txCtx := sdk.WithTenantContext(ctx, sdk.TenantContext{
-		TenantID:  tenantID,
-		ActorType: sdk.ActorAgencyMember,
-	})
-	err = rls.WithTenantTx(txCtx, s.db, nil, func(innerCtx context.Context, tx *sql.Tx) error {
+	err = rls.WithSystemTx(ctx, s.db, tenantID, nil, func(innerCtx context.Context, tx *sql.Tx) error {
 		var (
 			linkID     string
 			partyID    string
@@ -358,17 +354,12 @@ func (s *Service) ConfirmEntry(ctx context.Context, req ConfirmEntryRequest) (*C
 	now := s.now()
 	tokenHash := auth.HashToken(req.RawToken)
 
-	txCtx := sdk.WithTenantContext(ctx, sdk.TenantContext{
-		TenantID:  req.TenantID,
-		ActorType: sdk.ActorAgencyMember,
-	})
-
 	var (
 		principal *GuestPrincipal
 		otpErr    error
 	)
 
-	err = rls.WithTenantTx(txCtx, s.db, nil, func(innerCtx context.Context, tx *sql.Tx) error {
+	err = rls.WithSystemTx(ctx, s.db, req.TenantID, nil, func(innerCtx context.Context, tx *sql.Tx) error {
 		var (
 			linkID         string
 			partyID        string
@@ -556,13 +547,8 @@ func (s *Service) AuthenticateGuestSession(ctx context.Context, tenantID, hostna
 	tokenHash := auth.HashToken(rawSessionToken)
 	now := s.now()
 
-	txCtx := sdk.WithTenantContext(ctx, sdk.TenantContext{
-		TenantID:  tenantID,
-		ActorType: sdk.ActorAgencyMember,
-	})
-
 	var principal *GuestPrincipal
-	err := rls.WithTenantTx(txCtx, s.db, &sql.TxOptions{ReadOnly: true}, func(innerCtx context.Context, tx *sql.Tx) error {
+	err := rls.WithSystemTx(ctx, s.db, tenantID, &sql.TxOptions{ReadOnly: true}, func(innerCtx context.Context, tx *sql.Tx) error {
 		var (
 			p           GuestPrincipal
 			storedHost  string

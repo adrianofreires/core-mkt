@@ -38,10 +38,12 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - `core.tenant_modules`: `module_id`, `enabled`, `installed_version`, `config` (JSONB validado pelo manifesto), `enabled_at`.
 
 #### Bloco B — Identidade Global, RBAC, Escopo Interno e Pontes Seguras
-- `core.users`: `email` (único case-insensitive), `password_hash`, `full_name`, `avatar_attachment_id`, `email_verified_at`, `mfa_enabled`, `preferred_locale`, `preferred_timezone`, `status`.
+- `core.users`: `email` (único case-insensitive), `full_name`, `avatar_attachment_id`, `email_verified_at`, `mfa_enabled`, `preferred_locale`, `preferred_timezone`, `status`.
 - `core.roles`: `slug`, `name_key` / `custom_name`, `actor_scope` (`agency` | `portal`), `default_data_scope` (`EM-11`), `is_system`.
 - `core.permissions`: catálogo global (`key`, `module_id`, `actor_scope`, `description_key`, `is_dangerous`).
 - `core.role_permissions`: associação `role_id` ↔ `permission_key` com trava impedindo misturar escopos `agency` e `portal`.
+- `core.user_credentials` (`EM-39`): `user_id`, `password_hash`, `password_changed_at`. Legível apenas pelo ator `system`.
+- `core.party_assignments` (`EM-41`): `party_id`, `membership_id`. Contas clientes alocadas a um membro da equipe.
 - `core.memberships`: `user_id`, `tenant_id`, `actor_type` (`agency_member` | `client_user`), `party_id`, `role_id`, `data_scope` (`all`, `assigned_accounts`, `assigned_records`, `own_only` — `EM-11`), `status`.
 - `core.invitations`: `email`, `actor_type`, `party_id`, `role_id`, `token_hash`, `expires_at`, `accepted_at`, `revoked_at`.
 - `core.handoff_tokens`: `purpose` (`portal_preview` | `workspace_switch`), `token_hash`, `impersonator_user_id`, `target_party_id`, `target_membership_id`, `expires_at`, `consumed_at`.
@@ -74,12 +76,13 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 ### 4. Roles de Banco e Row-Level Security (RLS) (`EM-34`, `EM-35`)
 - **`erp_migrator`:** proprietário dos schemas (`framework`, `core`, `mod_*`, `pack_*`); executa exclusivamente migrations e sincronização de catálogos, sem `SUPERUSER`.
 - **`erp_app`:** usado pela aplicação HTTP e workers; sem `SUPERUSER`, sem `BYPASSRLS` e sem permissão de DDL. Recebe privilégios DML (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) e `USAGE`/`SELECT` em sequences automaticamente via `ALTER DEFAULT PRIVILEGES FOR ROLE erp_migrator` em cada schema (`EM-35`).
+- **`erp_control` (`EM-40`):** login exclusivo do super admin para criar, suspender e excluir agências. Sem acesso a clientes, sessões, credenciais, segredos ou dados de módulos. Nunca configurado nos containers `app` e `worker`.
 - **Isolamento de `search_path` (`EM-35`):** tanto `DATABASE_MIGRATION_URL` (`erp_migrator`) quanto `DATABASE_URL` (`erp_app`) fixam `search_path=framework`, isolando tabelas nativas do Laravel Go fora de `public`.
 - **Injeção segura de contexto por transação (`EM-34`):** o Core **não** executa `SET LOCAL app.current_tenant_id = $1` diretamente (pois o protocolo *extended query* do `pgx` rejeita parâmetros posicionais em `SET`). Toda transação tenant-scoped aplica o contexto via:
   ```sql
   SELECT set_config('app.current_tenant_id', $1, true);
   ```
-  O terceiro argumento (`is_local = true`) mantém estritamente o escopo da transação corrente (*fail-closed* após `COMMIT`/`ROLLBACK` e seguro para connection pooling), aplicando: `app.current_tenant_id`, `app.actor_type`, `app.current_membership_id`, `app.current_party_id`, `app.is_preview`, `app.current_resource_id` e `app.guest_module_id`.
+  O terceiro argumento (`is_local = true`) mantém estritamente o escopo da transação corrente (*fail-closed* após `COMMIT`/`ROLLBACK` e seguro para connection pooling), aplicando: `app.current_tenant_id`, `app.actor_type`, `app.current_membership_id`, `app.current_party_id`, `app.is_preview`, `app.current_resource_id`, `app.guest_module_id`, `app.data_scope` e `app.current_user_id` (`EM-41`).
 - Camadas de política:
   1. Isolamento permissivo por `app.current_tenant_id`.
   2. Escopo intra-agência (`EM-11`) quando `actor_type = 'agency_member'` e o módulo aplica restrição por conta/projeto.

@@ -14,18 +14,77 @@ import (
 // TxFunc executes domain queries inside a PostgreSQL transaction bound to a verified isolation context.
 type TxFunc func(ctx context.Context, tx *sql.Tx) error
 
+// actorSystem marks trusted Core services in app.actor_type. It is deliberately absent from sdk/,
+// so modules can neither name it nor obtain it through WithTenantTx.
+const actorSystem = "system"
+
+// ErrNotControlPlane is returned when WithControlPlaneTx receives a pool that is not logged in as erp_control.
+var ErrNotControlPlane = errors.New("rls: control plane requires a connection authenticated as erp_control")
+
 // WithTenantTx opens a PostgreSQL transaction and injects all ADR-01/ADR-02 RLS session variables
 // strictly scoped to the transaction via `SELECT set_config($1, $2, true)` (EM-34).
 //
 // Using set_config(key, val, true) guarantees pgx extended-query prepared statement compatibility
 // while preserving transaction-local expiration on COMMIT/ROLLBACK (fail-closed across pooled
 // connections and PgBouncer transaction pooling).
+//
+// Only the four official actors are accepted. An agency_member or api_client without a DataScope
+// sees no client account (EM-41).
 func WithTenantTx(ctx context.Context, db *sql.DB, opts *sql.TxOptions, fn TxFunc) error {
 	tc, err := sdk.MustTenantContext(ctx)
 	if err != nil {
 		return err
 	}
+	switch tc.ActorType {
+	case sdk.ActorAgencyMember, sdk.ActorClientUser, sdk.ActorGuestToken, sdk.ActorAPIClient:
+	default:
+		return fmt.Errorf("rls: unsupported actor_type %q", tc.ActorType)
+	}
 
+	return runTx(ctx, db, opts, [][2]string{
+		{"app.current_tenant_id", tc.TenantID},
+		{"app.actor_type", string(tc.ActorType)},
+		{"app.data_scope", string(tc.DataScope)},
+		{"app.current_user_id", tc.UserID},
+		{"app.current_membership_id", tc.MembershipID},
+		{"app.current_party_id", tc.PartyID},
+		{"app.is_preview", strconv.FormatBool(tc.IsPreview)},
+		{"app.current_resource_id", tc.GuestResourceID},
+		{"app.guest_module_id", tc.GuestModuleID},
+	}, fn)
+}
+
+// WithSystemTx opens a transaction for trusted Core services (authentication, guest token redemption,
+// outbox relay) that must act before, or independently of, an authenticated actor. It is still confined
+// to a single tenant. Never exposed via sdk/, and never to be used on behalf of a user request that
+// already has a Principal, unless the caller has performed the authorization itself.
+func WithSystemTx(ctx context.Context, db *sql.DB, tenantID string, opts *sql.TxOptions, fn TxFunc) error {
+	return withSystemTx(ctx, db, tenantID, "", opts, fn)
+}
+
+// WithIdentityLookupTx is WithSystemTx plus visibility of the single global identity that owns email,
+// even when it does not belong to tenantID yet (for example, inviting someone who works at another agency).
+func WithIdentityLookupTx(ctx context.Context, db *sql.DB, tenantID, email string, opts *sql.TxOptions, fn TxFunc) error {
+	normalized := strings.ToLower(strings.TrimSpace(email))
+	if normalized == "" {
+		return errors.New("rls: email cannot be empty for identity lookup")
+	}
+	return withSystemTx(ctx, db, tenantID, normalized, opts, fn)
+}
+
+func withSystemTx(ctx context.Context, db *sql.DB, tenantID, lookupEmail string, opts *sql.TxOptions, fn TxFunc) error {
+	if tenantID == "" {
+		return sdk.ErrMissingTenantContext
+	}
+	return runTx(ctx, db, opts, [][2]string{
+		{"app.current_tenant_id", tenantID},
+		{"app.actor_type", actorSystem},
+		{"app.lookup_email", lookupEmail},
+	}, fn)
+}
+
+// runTx applies transaction-local settings, executes fn, and commits. Any error rolls back.
+func runTx(ctx context.Context, db *sql.DB, opts *sql.TxOptions, settings [][2]string, fn TxFunc) error {
 	tx, err := db.BeginTx(ctx, opts)
 	if err != nil {
 		return fmt.Errorf("rls: begin tx: %w", err)
@@ -33,16 +92,6 @@ func WithTenantTx(ctx context.Context, db *sql.DB, opts *sql.TxOptions, fn TxFun
 	defer func() {
 		_ = tx.Rollback()
 	}()
-
-	settings := [][2]string{
-		{"app.current_tenant_id", tc.TenantID},
-		{"app.actor_type", string(tc.ActorType)},
-		{"app.current_membership_id", tc.MembershipID},
-		{"app.current_party_id", tc.PartyID},
-		{"app.is_preview", strconv.FormatBool(tc.IsPreview)},
-		{"app.current_resource_id", tc.GuestResourceID},
-		{"app.guest_module_id", tc.GuestModuleID},
-	}
 
 	for _, kv := range settings {
 		if _, err := tx.ExecContext(ctx, `SELECT set_config($1, $2, true)`, kv[0], kv[1]); err != nil {
@@ -68,49 +117,24 @@ func WithHostLookupTx(ctx context.Context, db *sql.DB, hostname string, fn TxFun
 		return errors.New("rls: hostname cannot be empty for host lookup")
 	}
 
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return fmt.Errorf("rls: begin host lookup tx: %w", err)
-	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
-
-	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.lookup_hostname', $1, true)`, normalized); err != nil {
-		return fmt.Errorf("rls: set_config app.lookup_hostname: %w", err)
-	}
-
-	if err := fn(ctx, tx); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("rls: commit host lookup tx: %w", err)
-	}
-	return nil
+	return runTx(ctx, db, &sql.TxOptions{ReadOnly: true}, [][2]string{
+		{"app.lookup_hostname", normalized},
+	}, fn)
 }
 
-// WithControlPlaneTx opens a PostgreSQL transaction for explicit Core control-plane operations
-// such as provisioning a new tenant or audited tenant offboarding. Never exposed via sdk/.
-func WithControlPlaneTx(ctx context.Context, db *sql.DB, opts *sql.TxOptions, fn TxFunc) error {
-	tx, err := db.BeginTx(ctx, opts)
-	if err != nil {
-		return fmt.Errorf("rls: begin control plane tx: %w", err)
-	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
-
-	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.control_plane', 'true', true)`); err != nil {
-		return fmt.Errorf("rls: set_config app.control_plane: %w", err)
-	}
-
-	if err := fn(ctx, tx); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("rls: commit control plane tx: %w", err)
-	}
-	return nil
+// WithControlPlaneTx opens a transaction for super admin operations such as provisioning, suspending,
+// or offboarding a tenant. controlDB must be authenticated as erp_control (DATABASE_CONTROL_URL): the
+// privilege comes from the database login, so no setting can grant it to the application pool (EM-40).
+// Never exposed via sdk/.
+func WithControlPlaneTx(ctx context.Context, controlDB *sql.DB, opts *sql.TxOptions, fn TxFunc) error {
+	return runTx(ctx, controlDB, opts, nil, func(txCtx context.Context, tx *sql.Tx) error {
+		var isControl bool
+		if err := tx.QueryRowContext(txCtx, `SELECT current_user = 'erp_control'`).Scan(&isControl); err != nil {
+			return fmt.Errorf("rls: verify control plane role: %w", err)
+		}
+		if !isControl {
+			return ErrNotControlPlane
+		}
+		return fn(txCtx, tx)
+	})
 }

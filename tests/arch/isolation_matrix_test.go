@@ -1,0 +1,771 @@
+package arch_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/internal/core/schema"
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+// This file is the executable form of the isolation contract (ADR-01 / ADR-02 / EM-38 .. EM-42).
+// Every table in the `core` schema must be listed in isolationMatrix or globalCatalogs, otherwise
+// TestIsolationMatrixCoversEveryCoreTable fails: a new table cannot ship without an explicit decision
+// about who reads and who writes it.
+
+// globalCatalogs hold no tenant data; the application may read but never write them.
+var globalCatalogs = []string{"permissions", "portal_policy_definitions", "schema_migrations"}
+
+// fixture is one fully populated agency. Both agencies are seeded identically, so any leak between
+// them shows up as a wrong row count.
+type fixture struct{ n int }
+
+func (f fixture) id(k int) string {
+	return fmt.Sprintf("01940000-0000-7000-8%03d-0000000007%02d", f.n, k)
+}
+
+func (f fixture) tenant() string        { return f.id(1) }
+func (f fixture) userAdmin() string     { return f.id(11) }
+func (f fixture) userStaff() string     { return f.id(12) }
+func (f fixture) userClient1() string   { return f.id(13) }
+func (f fixture) userClient2() string   { return f.id(14) }
+func (f fixture) roleAgency() string    { return f.id(21) }
+func (f fixture) rolePortal() string    { return f.id(22) }
+func (f fixture) party1() string        { return f.id(31) } // client_visible, assigned to staff
+func (f fixture) party2() string        { return f.id(32) } // client_visible, another client
+func (f fixture) party3() string        { return f.id(33) } // internal_only prospect, created by staff
+func (f fixture) memberAdmin() string   { return f.id(41) }
+func (f fixture) memberStaff() string   { return f.id(42) }
+func (f fixture) memberClient1() string { return f.id(43) }
+func (f fixture) memberClient2() string { return f.id(44) }
+func (f fixture) resource() string      { return f.id(51) }
+func (f fixture) link1() string         { return f.id(52) }
+func (f fixture) fresh() string         { return f.id(99) }
+
+// actor is a request identity. "system" and "none" are opened specially by asActor.
+type actor struct {
+	name string
+	kind string // value stored in audit_logs.actor_type
+	tc   func(f fixture) sdk.TenantContext
+}
+
+func (a actor) context(f fixture) sdk.TenantContext {
+	if a.tc == nil {
+		return sdk.TenantContext{}
+	}
+	tc := a.tc(f)
+	tc.TenantID = f.tenant()
+	return tc
+}
+
+func agencyActor(name string, scope sdk.DataScope, staff, preview bool) actor {
+	return actor{name: name, kind: "agency_member", tc: func(f fixture) sdk.TenantContext {
+		tc := sdk.TenantContext{
+			ActorType: sdk.ActorAgencyMember, DataScope: scope, IsPreview: preview,
+			UserID: f.userAdmin(), MembershipID: f.memberAdmin(),
+		}
+		if staff {
+			tc.UserID, tc.MembershipID = f.userStaff(), f.memberStaff()
+		}
+		return tc
+	}}
+}
+
+func clientActor(name string, preview bool) actor {
+	return actor{name: name, kind: "client_user", tc: func(f fixture) sdk.TenantContext {
+		return sdk.TenantContext{
+			ActorType: sdk.ActorClientUser, DataScope: sdk.DataScopeOwnOnly, IsPreview: preview,
+			UserID: f.userClient1(), MembershipID: f.memberClient1(), PartyID: f.party1(),
+		}
+	}}
+}
+
+var matrixActors = []actor{
+	agencyActor("admin", sdk.DataScopeAll, false, false),
+	agencyActor("staff_accounts", sdk.DataScopeAssignedAccounts, true, false),
+	agencyActor("staff_records", sdk.DataScopeAssignedRecords, true, false),
+	agencyActor("staff_own", sdk.DataScopeOwnOnly, true, false),
+	agencyActor("staff_no_scope", "", true, false),
+	{name: "api", kind: "api_client", tc: func(fixture) sdk.TenantContext {
+		return sdk.TenantContext{ActorType: sdk.ActorAPIClient, DataScope: sdk.DataScopeAll}
+	}},
+	clientActor("client", false),
+	{name: "guest", kind: "guest_token", tc: func(f fixture) sdk.TenantContext {
+		return sdk.TenantContext{
+			ActorType: sdk.ActorGuestToken, PartyID: f.party1(),
+			GuestResourceID: f.resource(), GuestModuleID: "projects",
+		}
+	}},
+	clientActor("preview_client", true),
+	agencyActor("preview_agency", sdk.DataScopeAll, false, true),
+	{name: "system", kind: "system"},
+	{name: "none", kind: "system"},
+}
+
+// tableRule states, for one table, how many rows of its own agency each actor sees and which writes
+// succeed ("I", "U", "D"). An actor that is absent from a map sees nothing or writes nothing.
+type tableRule struct {
+	rows   map[string]int
+	writes map[string]string
+	// update is a SET clause that reads no column: PostgreSQL then skips SELECT policies, which
+	// exposes UPDATE policies that are too permissive on their own.
+	update string
+	// insert returns a valid row of agency f authored by a (whose context is tc).
+	insert func(f fixture, a actor, tc sdk.TenantContext) (string, []any)
+	// noTenantColumn marks identity tables, whose agency boundary is the membership.
+	noTenantColumn bool
+}
+
+var isolationMatrix = map[string]tableRule{
+	"tenants": {
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "api": 1,
+			"client": 1, "guest": 1, "preview_client": 1, "preview_agency": 1, "system": 1,
+		},
+		writes: map[string]string{"admin": "U"},
+		update: `display_name = 'changed'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.tenants (id, slug, display_name) VALUES ($1, 'matrix-new', 'New')`, []any{f.fresh()}
+		},
+		noTenantColumn: true,
+	},
+	"tenant_domains": {
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1,
+			"api": 1, "preview_agency": 1, "system": 1,
+		},
+		writes: map[string]string{"admin": "ID", "system": "U"},
+		update: `tls_status = 'failed'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.tenant_domains (id, tenant_id, hostname, host_scope, kind)
+				VALUES ($1, $2, 'new.matrix.test', 'both', 'custom_domain')`, []any{f.fresh(), f.tenant()}
+		},
+	},
+	"tenant_modules": {
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1,
+			"api": 1, "preview_agency": 1, "system": 1,
+		},
+		writes: map[string]string{"admin": "IUD"},
+		update: `enabled = TRUE`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.tenant_modules (tenant_id, module_id, installed_version) VALUES ($1, 'finance', '1.0.0')`, []any{f.tenant()}
+		},
+	},
+	"users": {
+		// Limited staff see the team plus the contacts of their own accounts.
+		rows: map[string]int{
+			"admin": 4, "staff_accounts": 3, "staff_records": 3, "staff_own": 2, "staff_no_scope": 1, "api": 4,
+			"client": 1, "preview_client": 1, "preview_agency": 4, "system": 4,
+		},
+		writes: map[string]string{"system": "IU"},
+		update: `full_name = 'changed'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.users (id, email, full_name) VALUES ($1, 'new@matrix.test', 'New')`, []any{f.fresh()}
+		},
+		noTenantColumn: true,
+	},
+	"user_credentials": {
+		rows:   map[string]int{"system": 4},
+		writes: map[string]string{"system": "IU"},
+		update: `password_hash = 'changed'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.user_credentials (user_id, password_hash) VALUES ($1, 'stolen')`, []any{f.userAdmin()}
+		},
+		noTenantColumn: true,
+	},
+	"roles": {
+		rows: map[string]int{
+			"admin": 2, "staff_accounts": 2, "staff_records": 2, "staff_own": 2, "staff_no_scope": 2,
+			"api": 2, "preview_agency": 2, "system": 2,
+		},
+		writes: map[string]string{"admin": "IUD", "system": "IUD"},
+		update: `custom_name = 'changed'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.roles (id, tenant_id, slug, custom_name, actor_scope) VALUES ($1, $2, 'new_role', 'New', 'agency')`, []any{f.fresh(), f.tenant()}
+		},
+	},
+	"role_permissions": {
+		rows: map[string]int{
+			"admin": 2, "staff_accounts": 2, "staff_records": 2, "staff_own": 2, "staff_no_scope": 2,
+			"api": 2, "preview_agency": 2, "system": 2,
+		},
+		writes: map[string]string{"admin": "IUD", "system": "IUD"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.role_permissions (tenant_id, role_id, permission_key, actor_scope) VALUES ($1, $2, 'core.tenants.manage', 'agency')`, []any{f.tenant(), f.roleAgency()}
+		},
+	},
+	"parties": {
+		rows: map[string]int{
+			"admin": 3, "staff_accounts": 1, "staff_records": 2, "staff_own": 1, "api": 3,
+			"client": 1, "guest": 1, "preview_client": 1, "preview_agency": 3, "system": 3,
+		},
+		writes: map[string]string{
+			"admin": "IUD", "api": "IUD", "staff_records": "IUD", "staff_own": "IUD",
+			"staff_accounts": "UD", // cannot create an account it would not be assigned to
+		},
+		update: `legal_name = 'changed'`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.parties (id, tenant_id, kind, display_name, created_by) VALUES ($1, $2, 'organization', 'New', NULLIF($3, '')::uuid)`, []any{f.fresh(), f.tenant(), tc.UserID}
+		},
+	},
+	"party_assignments": {
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1,
+			"preview_agency": 1, "system": 1,
+		},
+		writes: map[string]string{"admin": "IUD"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.party_assignments (tenant_id, party_id, membership_id) VALUES ($1, $2, $3)`, []any{f.tenant(), f.party2(), f.memberStaff()}
+		},
+	},
+	"memberships": {
+		rows: map[string]int{
+			"admin": 4, "staff_accounts": 3, "staff_records": 3, "staff_own": 2, "api": 4,
+			"preview_agency": 4, "system": 4,
+		},
+		writes: map[string]string{"admin": "IUD", "system": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.memberships (id, tenant_id, user_id, actor_type, actor_scope, party_id, role_id)
+				VALUES ($1, $2, $3, 'client_user', 'portal', $4, $5)`, []any{f.fresh(), f.tenant(), f.userClient1(), f.party2(), f.rolePortal()}
+		},
+	},
+	"portal_policy_values": {
+		rows: map[string]int{
+			"admin": 3, "staff_accounts": 2, "staff_records": 2, "staff_own": 1, "staff_no_scope": 1,
+			"api": 3, "preview_agency": 3, "system": 3,
+		},
+		writes: map[string]string{"admin": "IUD"},
+		update: `enabled = TRUE`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.portal_policy_values (id, tenant_id, policy_key, enabled) VALUES ($1, $2, 'core.portal.show_assignees', TRUE)`, []any{f.fresh(), f.tenant()}
+		},
+	},
+	"tenant_secrets": {
+		rows:   map[string]int{"admin": 1, "preview_agency": 1, "system": 1},
+		writes: map[string]string{"admin": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.tenant_secrets (id, tenant_id, namespace, secret_key, kek_id, wrapped_dek, ciphertext)
+				VALUES ($1, $2, 'core.smtp', 'other', 'v1', decode(repeat('00', 60), 'hex'), decode(repeat('00', 28), 'hex'))`, []any{f.fresh(), f.tenant()}
+		},
+	},
+	"guest_links": {
+		rows: map[string]int{
+			"admin": 2, "staff_accounts": 1, "staff_records": 1, "api": 2, "preview_agency": 2, "system": 2,
+		},
+		writes: map[string]string{
+			"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "api": "IUD", "system": "IUD",
+		},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.guest_links (id, tenant_id, party_id, module_id, resource_type, resource_id, token_hash, expires_at)
+				VALUES ($1::uuid, $2, $3, 'projects', 'task', $1::uuid, 'matrix-new', NOW() + INTERVAL '1 hour')`, []any{f.fresh(), f.tenant(), f.party1()}
+		},
+	},
+	"guest_sessions": {
+		rows: map[string]int{
+			"admin": 2, "staff_accounts": 1, "staff_records": 1, "api": 2, "preview_agency": 2, "system": 2,
+		},
+		writes: map[string]string{ // agency actors may only revoke
+			"admin": "U", "staff_accounts": "U", "staff_records": "U", "api": "U", "system": "IUD",
+		},
+		update: `revoked_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.guest_sessions (id, tenant_id, guest_link_id, party_id, module_id, resource_type, resource_id, hostname, token_hash, allowed_actions, expires_at)
+				VALUES ($1, $2, $3, $4, 'projects', 'task', $5, 'portal.matrix.test', 'matrix-new', '{view}', NOW() + INTERVAL '1 hour')`,
+				[]any{f.fresh(), f.tenant(), f.link1(), f.party1(), f.resource()}
+		},
+	},
+	"user_sessions": {
+		rows:   map[string]int{"system": 2},
+		writes: map[string]string{"system": "IUD"},
+		update: `last_active_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.user_sessions (id, tenant_id, user_id, membership_id, actor_type, hostname, token_hash, expires_at)
+				VALUES ($1, $2, $3, $4, 'agency_member', 'erp.matrix.test', 'matrix-new', NOW() + INTERVAL '1 hour')`,
+				[]any{f.fresh(), f.tenant(), f.userAdmin(), f.memberAdmin()}
+		},
+	},
+	"handoff_tokens": {
+		rows: map[string]int{"system": 1},
+		writes: map[string]string{
+			"admin": "I", "staff_accounts": "I", "staff_records": "I", "system": "IUD",
+		},
+		update: `consumed_at = NOW()`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			user, member := tc.UserID, tc.MembershipID
+			if user == "" {
+				user, member = f.userAdmin(), f.memberAdmin()
+			}
+			return `INSERT INTO core.handoff_tokens (id, tenant_id, token_hash, impersonator_user_id, impersonator_membership_id, target_user_id, target_membership_id, target_party_id, target_hostname, expires_at)
+				VALUES ($1, $2, 'matrix-new', $3, $4, $5, $6, $7, 'portal.matrix.test', NOW() + INTERVAL '1 minute')`,
+				[]any{f.fresh(), f.tenant(), user, member, f.userClient1(), f.memberClient1(), f.party1()}
+		},
+	},
+	"audit_logs": {
+		rows: map[string]int{"admin": 1, "api": 1, "preview_agency": 1},
+		writes: map[string]string{ // append-only for everyone, preview included
+			"admin": "I", "staff_accounts": "I", "staff_records": "I", "staff_own": "I", "staff_no_scope": "I", "api": "I",
+			"client": "I", "guest": "I", "preview_client": "I", "preview_agency": "I", "system": "I",
+		},
+		update: `action = 'forged'`,
+		insert: func(f fixture, a actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.audit_logs (id, tenant_id, actor_type, actor_user_id, is_preview, action, entity_type)
+				VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, 'matrix.probe', 'probe')`, []any{f.fresh(), f.tenant(), a.kind, tc.UserID, tc.IsPreview}
+		},
+	},
+	"outbox_events": {
+		rows: map[string]int{"system": 2},
+		writes: map[string]string{
+			"admin": "I", "staff_accounts": "I", "staff_records": "I", "staff_own": "I", "staff_no_scope": "I", "api": "I",
+			"client": "I", "guest": "I", "system": "IUD",
+		},
+		update: `status = 'dispatched'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.outbox_events (id, tenant_id, event_name, aggregate_type, aggregate_id, party_id)
+				VALUES ($1, $2, 'core.matrix.v1', 'party', $3::uuid, $3::uuid)`, []any{f.fresh(), f.tenant(), f.party1()}
+		},
+	},
+}
+
+var errProbeRollback = errors.New("probe finished: roll back")
+
+// asActor runs fn with the identity of a inside agency f, and always rolls back.
+func asActor(t *testing.T, appDB *sql.DB, a actor, f fixture, fn func(tx *sql.Tx)) {
+	t.Helper()
+	ctx := context.Background()
+	body := func(_ context.Context, tx *sql.Tx) error {
+		fn(tx)
+		return errProbeRollback
+	}
+
+	var err error
+	switch a.name {
+	case "system":
+		err = rls.WithSystemTx(ctx, appDB, f.tenant(), nil, body)
+	case "none":
+		tx, beginErr := appDB.BeginTx(ctx, nil)
+		if beginErr != nil {
+			t.Fatalf("begin: %v", beginErr)
+		}
+		defer func() { _ = tx.Rollback() }()
+		err = body(ctx, tx)
+	default:
+		err = rls.WithTenantTx(sdk.WithTenantContext(ctx, a.context(f)), appDB, nil, body)
+	}
+	if !errors.Is(err, errProbeRollback) {
+		t.Fatalf("%s: open transaction: %v", a.name, err)
+	}
+}
+
+// probe executes one statement inside a savepoint. allowed is true when the isolation layer let it
+// through: either it affected rows, or it reached a later integrity constraint (SQLSTATE class 23).
+func probe(t *testing.T, tx *sql.Tx, query string, args ...any) (allowed bool, affected int64) {
+	t.Helper()
+	if _, err := tx.Exec(`SAVEPOINT probe`); err != nil {
+		t.Fatalf("savepoint: %v", err)
+	}
+	defer func() {
+		if _, err := tx.Exec(`ROLLBACK TO SAVEPOINT probe`); err != nil {
+			t.Fatalf("rollback to savepoint: %v", err)
+		}
+	}()
+
+	res, err := tx.Exec(query, args...)
+	if err == nil {
+		n, _ := res.RowsAffected()
+		return n > 0, n
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		if pgErr.Code == "42501" { // insufficient_privilege: grant or row-level security
+			return false, 0
+		}
+		if strings.HasPrefix(pgErr.Code, "23") {
+			return true, -1
+		}
+	}
+	t.Fatalf("unexpected error from %q: %v", query, err)
+	return false, 0
+}
+
+func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
+	t.Helper()
+	ctx := context.Background()
+	a, b = fixture{n: 701}, fixture{n: 702}
+
+	exec := func(tx *sql.Tx, query string, args ...any) {
+		t.Helper()
+		if _, err := tx.Exec(query, args...); err != nil {
+			t.Fatalf("seed: %v\n%s", err, query)
+		}
+	}
+	admin := matrixActors[0]
+
+	cleanup := func() {
+		for _, f := range []fixture{a, b} {
+			_ = rls.WithTenantTx(sdk.WithTenantContext(ctx, admin.context(f)), appDB, nil, func(_ context.Context, tx *sql.Tx) error {
+				for _, tbl := range []string{"memberships", "role_permissions", "roles", "parties"} {
+					if _, err := tx.Exec(`DELETE FROM core.`+tbl+` WHERE tenant_id = $1`, f.tenant()); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			_ = rls.WithControlPlaneTx(ctx, controlDB, nil, func(_ context.Context, tx *sql.Tx) error {
+				if _, err := tx.Exec(`DELETE FROM core.tenants WHERE id = $1`, f.tenant()); err != nil {
+					return err
+				}
+				_, err := tx.Exec(`DELETE FROM core.users WHERE id IN ($1, $2, $3, $4)`, f.userAdmin(), f.userStaff(), f.userClient1(), f.userClient2())
+				return err
+			})
+		}
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+
+	for _, f := range []fixture{a, b} {
+		sfx := fmt.Sprintf("%d", f.n)
+		if err := rls.WithControlPlaneTx(ctx, controlDB, nil, func(_ context.Context, tx *sql.Tx) error {
+			exec(tx, `INSERT INTO core.tenants (id, slug, display_name) VALUES ($1, $2, 'Matrix')`, f.tenant(), "matrix-"+sfx)
+			exec(tx, `INSERT INTO core.tenant_domains (id, tenant_id, hostname, host_scope, kind, verification_status, tls_status)
+				VALUES ($1, $2, $3, 'both', 'custom_domain', 'verified', 'active')`, f.id(2), f.tenant(), sfx+".matrix.test")
+			for i, u := range []string{f.userAdmin(), f.userStaff(), f.userClient1(), f.userClient2()} {
+				exec(tx, `INSERT INTO core.users (id, email, full_name) VALUES ($1, $2, 'Person')`, u, fmt.Sprintf("u%d@%s.matrix.test", i, sfx))
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("seed control plane: %v", err)
+		}
+
+		if err := rls.WithTenantTx(sdk.WithTenantContext(ctx, admin.context(f)), appDB, nil, func(_ context.Context, tx *sql.Tx) error {
+			tid := f.tenant()
+			exec(tx, `INSERT INTO core.tenant_modules (tenant_id, module_id, installed_version) VALUES ($1, 'projects', '1.0.0')`, tid)
+			exec(tx, `INSERT INTO core.roles (id, tenant_id, slug, custom_name, actor_scope) VALUES ($1, $3, 'agency', 'A', 'agency'), ($2, $3, 'portal', 'P', 'portal')`, f.roleAgency(), f.rolePortal(), tid)
+			exec(tx, `INSERT INTO core.role_permissions (tenant_id, role_id, permission_key, actor_scope) VALUES ($1, $2, 'core.parties.read', 'agency'), ($1, $3, 'core.portal.access', 'portal')`, tid, f.roleAgency(), f.rolePortal())
+			exec(tx, `INSERT INTO core.parties (id, tenant_id, kind, display_name, visibility, created_by) VALUES
+				($1, $4, 'organization', 'Client 1', 'client_visible', $5),
+				($2, $4, 'organization', 'Client 2', 'client_visible', $5),
+				($3, $4, 'organization', 'Prospect', 'internal_only',  $6)`, f.party1(), f.party2(), f.party3(), tid, f.userAdmin(), f.userStaff())
+			exec(tx, `INSERT INTO core.memberships (id, tenant_id, user_id, actor_type, actor_scope, party_id, role_id, data_scope) VALUES
+				($1, $5, $6, 'agency_member', 'agency', NULL, $10, 'all'),
+				($2, $5, $7, 'agency_member', 'agency', NULL, $10, 'assigned_accounts'),
+				($3, $5, $8, 'client_user', 'portal', $12, $11, 'own_only'),
+				($4, $5, $9, 'client_user', 'portal', $13, $11, 'own_only')`,
+				f.memberAdmin(), f.memberStaff(), f.memberClient1(), f.memberClient2(), tid,
+				f.userAdmin(), f.userStaff(), f.userClient1(), f.userClient2(), f.roleAgency(), f.rolePortal(), f.party1(), f.party2())
+			exec(tx, `INSERT INTO core.party_assignments (tenant_id, party_id, membership_id) VALUES ($1, $2, $3)`, tid, f.party1(), f.memberStaff())
+			exec(tx, `INSERT INTO core.portal_policy_values (id, tenant_id, policy_key, party_id, enabled) VALUES
+				($1, $4, 'core.guest_links.enabled', NULL, TRUE),
+				($2, $4, 'core.guest_links.enabled', $5, TRUE),
+				($3, $4, 'core.guest_links.enabled', $6, TRUE)`, f.id(61), f.id(62), f.id(63), tid, f.party1(), f.party2())
+			exec(tx, `INSERT INTO core.tenant_secrets (id, tenant_id, namespace, secret_key, kek_id, wrapped_dek, ciphertext)
+				VALUES ($1, $2, 'core.smtp', 'password', 'v1', decode(repeat('00', 60), 'hex'), decode(repeat('00', 28), 'hex'))`, f.id(64), tid)
+			exec(tx, `INSERT INTO core.audit_logs (id, tenant_id, actor_type, actor_user_id, action, entity_type) VALUES ($1, $2, 'agency_member', $3, 'matrix.seed', 'probe')`, f.id(65), tid, f.userAdmin())
+			exec(tx, `INSERT INTO core.handoff_tokens (id, tenant_id, token_hash, impersonator_user_id, impersonator_membership_id, target_user_id, target_membership_id, target_party_id, target_hostname, expires_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'portal.matrix.test', $9)`, f.id(66), tid, "handoff-"+sfx, f.userAdmin(), f.memberAdmin(), f.userClient1(), f.memberClient1(), f.party1(), time.Now().Add(time.Minute))
+			return nil
+		}); err != nil {
+			t.Fatalf("seed agency: %v", err)
+		}
+
+		if err := rls.WithSystemTx(ctx, appDB, f.tenant(), nil, func(_ context.Context, tx *sql.Tx) error {
+			tid, exp := f.tenant(), time.Now().Add(time.Hour)
+			for _, u := range []string{f.userAdmin(), f.userStaff(), f.userClient1(), f.userClient2()} {
+				exec(tx, `INSERT INTO core.user_credentials (user_id, password_hash) VALUES ($1, 'hash')`, u)
+			}
+			for i, c := range []struct{ party, user, member, link string }{
+				{f.party1(), f.userClient1(), f.memberClient1(), f.link1()},
+				{f.party2(), f.userClient2(), f.memberClient2(), f.id(53)},
+			} {
+				key := fmt.Sprintf("%s-%d", sfx, i)
+				exec(tx, `INSERT INTO core.outbox_events (id, tenant_id, event_name, aggregate_type, aggregate_id, party_id) VALUES ($1, $2, 'core.seed.v1', 'party', $3::uuid, $3::uuid)`, f.id(70+i), tid, c.party)
+				exec(tx, `INSERT INTO core.user_sessions (id, tenant_id, user_id, membership_id, actor_type, party_id, hostname, token_hash, expires_at) VALUES ($1, $2, $3, $4, 'client_user', $5, 'portal.matrix.test', $6, $7)`, f.id(72+i), tid, c.user, c.member, c.party, "session-"+key, exp)
+				exec(tx, `INSERT INTO core.guest_links (id, tenant_id, party_id, module_id, resource_type, resource_id, token_hash, expires_at) VALUES ($1, $2, $3, 'projects', 'task', $4, $5, $6)`, c.link, tid, c.party, f.resource(), "link-"+key, exp)
+				exec(tx, `INSERT INTO core.guest_sessions (id, tenant_id, guest_link_id, party_id, module_id, resource_type, resource_id, hostname, token_hash, allowed_actions, expires_at) VALUES ($1, $2, $3, $4, 'projects', 'task', $5, 'portal.matrix.test', $6, '{view}', $7)`, f.id(74+i), tid, c.link, c.party, f.resource(), "guest-"+key, exp)
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("seed system: %v", err)
+		}
+	}
+	return a, b
+}
+
+func openMatrixDBs(t *testing.T) (migDB, appDB, controlDB *sql.DB) {
+	t.Helper()
+	migratorURL, appURL := requirePostgresURLs(t)
+	migDB, appDB, controlDB = openDB(t, migratorURL, 2), openDB(t, appURL, 4), openControlDB(t)
+	if _, err := schema.ApplyCore(context.Background(), migDB); err != nil {
+		t.Fatalf("schema.ApplyCore: %v", err)
+	}
+	return migDB, appDB, controlDB
+}
+
+func TestIsolationMatrixCoversEveryCoreTable(t *testing.T) {
+	migDB, _, _ := openMatrixDBs(t)
+
+	covered := map[string]bool{}
+	for tbl := range isolationMatrix {
+		covered[tbl] = true
+	}
+	for _, tbl := range globalCatalogs {
+		covered[tbl] = true
+	}
+
+	rows, err := migDB.Query(`
+		SELECT c.relname, c.relrowsecurity AND c.relforcerowsecurity
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = 'core' AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND c.relname NOT LIKE 'arch\_%'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	found := 0
+	for rows.Next() {
+		var tbl string
+		var forced bool
+		if err := rows.Scan(&tbl, &forced); err != nil {
+			t.Fatal(err)
+		}
+		found++
+		if !covered[tbl] {
+			t.Errorf("core.%s has no isolation rule: add it to isolationMatrix (or globalCatalogs if it holds no tenant data)", tbl)
+		}
+		if _, tenantOwned := isolationMatrix[tbl]; tenantOwned && !forced {
+			t.Errorf("core.%s must ENABLE and FORCE row-level security", tbl)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if found != len(covered) {
+		t.Errorf("found %d core tables, but %d have a rule", found, len(covered))
+	}
+
+	// Policies must name their database role, and none may trust a setting as proof of super admin.
+	var loose int
+	if err := migDB.QueryRow(`
+		SELECT COUNT(*) FROM pg_policies
+		WHERE schemaname = 'core' AND tablename NOT LIKE 'arch\_%'
+		  AND ('public' = ANY(roles) OR COALESCE(qual, '') || COALESCE(with_check, '') LIKE '%control_plane%')`).Scan(&loose); err != nil {
+		t.Fatal(err)
+	}
+	if loose != 0 {
+		t.Errorf("%d policies apply TO PUBLIC or trust app.control_plane", loose)
+	}
+}
+
+func TestIsolationMatrix(t *testing.T) {
+	_, appDB, controlDB := openMatrixDBs(t)
+	own, foreign := seedMatrix(t, appDB, controlDB)
+
+	tables := make([]string, 0, len(isolationMatrix))
+	for tbl := range isolationMatrix {
+		tables = append(tables, tbl)
+	}
+	sort.Strings(tables)
+
+	for _, a := range matrixActors {
+		t.Run(a.name, func(t *testing.T) {
+			tc := a.context(own)
+			asActor(t, appDB, a, own, func(tx *sql.Tx) {
+				for _, tbl := range tables {
+					rule := isolationMatrix[tbl]
+					wantRows, wantWrites := rule.rows[a.name], rule.writes[a.name]
+
+					// READ: both agencies hold identical data, so an exact count also proves tenant isolation.
+					var got int
+					if err := tx.QueryRow(`SELECT COUNT(*) FROM core.` + tbl).Scan(&got); err != nil {
+						t.Fatalf("SELECT core.%s: %v", tbl, err)
+					}
+					if got != wantRows {
+						t.Errorf("SELECT core.%s returned %d rows, want %d", tbl, got, wantRows)
+					}
+					if !rule.noTenantColumn {
+						var leaked int
+						if err := tx.QueryRow(`SELECT COUNT(*) FROM core.`+tbl+` WHERE tenant_id <> $1`, own.tenant()).Scan(&leaked); err != nil {
+							t.Fatalf("SELECT core.%s: %v", tbl, err)
+						}
+						if leaked != 0 {
+							t.Errorf("SELECT core.%s leaked %d rows of another agency", tbl, leaked)
+						}
+					}
+
+					// CREATE in the own agency, then in the other one.
+					query, args := rule.insert(own, a, tc)
+					if ok, _ := probe(t, tx, query, args...); ok != strings.Contains(wantWrites, "I") {
+						t.Errorf("INSERT core.%s allowed=%v, want %v", tbl, ok, !ok)
+					}
+					if !rule.noTenantColumn || tbl == "user_credentials" {
+						query, args = rule.insert(foreign, a, tc)
+						if ok, _ := probe(t, tx, query, args...); ok {
+							t.Errorf("INSERT core.%s succeeded in another agency", tbl)
+						}
+					}
+
+					// UPDATE and DELETE without WHERE: exactly the visible rows, never more.
+					for op, query := range map[string]string{
+						"U": `UPDATE core.` + tbl + ` SET ` + rule.update,
+						"D": `DELETE FROM core.` + tbl,
+					} {
+						ok, n := probe(t, tx, query)
+						if want := strings.Contains(wantWrites, op); ok != want {
+							t.Errorf("%s allowed=%v, want %v", query, ok, want)
+						} else if ok && n >= 0 && n != int64(wantRows) {
+							t.Errorf("%s affected %d rows, want %d", query, n, wantRows)
+						}
+					}
+				}
+			})
+		})
+	}
+}
+
+// TestIsolationAttacks covers what a rows-and-operations matrix cannot express.
+func TestIsolationAttacks(t *testing.T) {
+	migDB, appDB, controlDB := openMatrixDBs(t)
+	own, foreign := seedMatrix(t, appDB, controlDB)
+	ctx := context.Background()
+
+	byName := map[string]actor{}
+	for _, a := range matrixActors {
+		byName[a.name] = a
+	}
+	deny := func(name, actorName, query string, args ...any) {
+		t.Helper()
+		asActor(t, appDB, byName[actorName], own, func(tx *sql.Tx) {
+			if ok, _ := probe(t, tx, query, args...); ok {
+				t.Errorf("%s: allowed for %s", name, actorName)
+			}
+		})
+	}
+
+	deny("emit an event for another client", "client",
+		`INSERT INTO core.outbox_events (id, tenant_id, event_name, aggregate_type, aggregate_id, party_id) VALUES ($1, $2, 'x.v1', 'party', $3::uuid, $3::uuid)`,
+		own.fresh(), own.tenant(), own.party2())
+	deny("sign an audit entry as the agency", "client",
+		`INSERT INTO core.audit_logs (id, tenant_id, actor_type, actor_user_id, action, entity_type) VALUES ($1, $2, 'agency_member', $3, 'forged', 'x')`,
+		own.fresh(), own.tenant(), own.userAdmin())
+	deny("sign an audit entry as a colleague", "staff_accounts",
+		`INSERT INTO core.audit_logs (id, tenant_id, actor_type, actor_user_id, action, entity_type) VALUES ($1, $2, 'agency_member', $3, 'forged', 'x')`,
+		own.fresh(), own.tenant(), own.userAdmin())
+	deny("start a preview in the name of a colleague", "staff_accounts",
+		`INSERT INTO core.handoff_tokens (id, tenant_id, token_hash, impersonator_user_id, impersonator_membership_id, target_user_id, target_membership_id, target_party_id, target_hostname, expires_at)
+			VALUES ($1, $2, 'x', $3, $4, $5, $6, $7, 'portal.matrix.test', NOW() + INTERVAL '1 minute')`,
+		own.fresh(), own.tenant(), own.userAdmin(), own.memberAdmin(), own.userClient1(), own.memberClient1(), own.party1())
+	deny("reactivate its own suspended agency", "admin", `UPDATE core.tenants SET status = 'active'`)
+	deny("register a domain as already verified", "admin",
+		`INSERT INTO core.tenant_domains (id, tenant_id, hostname, host_scope, kind, verification_status) VALUES ($1, $2, 'bank.matrix.test', 'both', 'custom_domain', 'verified')`,
+		own.fresh(), own.tenant())
+	deny("take over the password of another agency's user", "system",
+		`UPDATE core.user_credentials SET password_hash = 'x' WHERE user_id = $1`, foreign.userAdmin())
+	deny("move clients into another agency", "admin",
+		`UPDATE core.parties SET tenant_id = $1`, foreign.tenant())
+	for _, tbl := range globalCatalogs {
+		deny("erase global catalog "+tbl, "system", `DELETE FROM core.`+tbl)
+	}
+
+	t.Run("application cannot become the control plane", func(t *testing.T) {
+		asActor(t, appDB, byName["none"], own, func(tx *sql.Tx) {
+			if _, err := tx.Exec(`SELECT set_config('app.control_plane', 'true', true)`); err != nil {
+				t.Fatal(err)
+			}
+			var n int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM core.tenants`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 0 {
+				t.Errorf("app.control_plane still opens %d tenants", n)
+			}
+			if ok, _ := probe(t, tx, `SET LOCAL ROLE erp_control`); ok {
+				t.Error("erp_app assumed erp_control")
+			}
+		})
+		err := rls.WithControlPlaneTx(ctx, appDB, nil, func(context.Context, *sql.Tx) error { return nil })
+		if !errors.Is(err, rls.ErrNotControlPlane) {
+			t.Errorf("WithControlPlaneTx on the application pool: err = %v, want ErrNotControlPlane", err)
+		}
+	})
+
+	t.Run("control plane has no access to business data", func(t *testing.T) {
+		allowed := map[string]bool{"tenants": true, "tenant_domains": true, "users": true}
+		for tbl := range isolationMatrix {
+			var can bool
+			if err := migDB.QueryRow(`SELECT has_any_column_privilege('erp_control', $1, 'SELECT, INSERT, UPDATE') OR has_table_privilege('erp_control', $1, 'DELETE')`, "core."+tbl).Scan(&can); err != nil {
+				t.Fatal(err)
+			}
+			if can != allowed[tbl] {
+				t.Errorf("erp_control access to core.%s = %v, want %v", tbl, can, allowed[tbl])
+			}
+		}
+	})
+
+	t.Run("modules cannot claim the system actor", func(t *testing.T) {
+		tctx := sdk.WithTenantContext(ctx, sdk.TenantContext{TenantID: own.tenant(), ActorType: "system"})
+		if err := rls.WithTenantTx(tctx, appDB, nil, func(context.Context, *sql.Tx) error { return nil }); err == nil {
+			t.Error("WithTenantTx accepted actor_type=system")
+		}
+	})
+
+	t.Run("identity lookup reveals one person only", func(t *testing.T) {
+		email := fmt.Sprintf("U0@%d.matrix.test", foreign.n)
+		if err := rls.WithIdentityLookupTx(ctx, appDB, own.tenant(), email, nil, func(_ context.Context, tx *sql.Tx) error {
+			var users, hashes int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM core.users WHERE id = $1`, foreign.userAdmin()).Scan(&users); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM core.user_credentials WHERE user_id = $1`, foreign.userAdmin()).Scan(&hashes); err != nil {
+				return err
+			}
+			var total int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM core.users`).Scan(&total); err != nil {
+				return err
+			}
+			if users != 1 || hashes != 0 || total != 5 {
+				t.Errorf("lookup saw users=%d hashes=%d total=%d, want 1, 0, 5", users, hashes, total)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("client with events can be deleted", func(t *testing.T) {
+		asActor(t, appDB, byName["admin"], own, func(tx *sql.Tx) {
+			for _, q := range []string{
+				`DELETE FROM core.memberships WHERE party_id = $1`,
+				`DELETE FROM core.parties WHERE id = $1`,
+			} {
+				if res, err := tx.Exec(q, own.party2()); err != nil {
+					t.Fatalf("%s: %v", q, err)
+				} else if n, _ := res.RowsAffected(); n != 1 {
+					t.Fatalf("%s affected %d rows, want 1", q, n)
+				}
+			}
+			var n int
+			if _, err := tx.Exec(`SELECT set_config('app.actor_type', 'system', true)`); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM core.outbox_events WHERE aggregate_id = $1 AND party_id IS NULL`, own.party2()).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 1 {
+				t.Errorf("event of the deleted client: found %d, want 1 with party_id cleared", n)
+			}
+		})
+	})
+}

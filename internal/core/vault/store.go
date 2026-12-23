@@ -272,11 +272,7 @@ func (s *Store) GetForRuntime(ctx context.Context, tenantID, namespace, secretKe
 	var env Envelope
 	var found bool
 
-	txCtx := sdk.WithTenantContext(ctx, sdk.TenantContext{
-		TenantID:  tenantID,
-		ActorType: sdk.ActorAgencyMember,
-	})
-	err := rls.WithTenantTx(txCtx, s.db, &sql.TxOptions{ReadOnly: true}, func(innerCtx context.Context, tx *sql.Tx) error {
+	err := rls.WithSystemTx(ctx, s.db, tenantID, &sql.TxOptions{ReadOnly: true}, func(innerCtx context.Context, tx *sql.Tx) error {
 		scanErr := tx.QueryRowContext(innerCtx, `
 			SELECT kek_id, wrapped_dek, ciphertext
 			FROM core.tenant_secrets

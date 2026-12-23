@@ -39,12 +39,12 @@ func TestCoreSchemaMigrationsApplyAndIdempotent(t *testing.T) {
 		t.Fatalf("expected 0 tables in public, found %d", publicCount)
 	}
 
-	// 4. Verify all 14 M1.1 tables exist in core, and all 11 tenant-scoped tables have ENABLE + FORCE RLS.
+	// 4. Verify the M1.1 tables exist in core and that all but the two global catalogs have ENABLE + FORCE RLS.
 	expectedRLSTables := map[string]bool{
 		"tenants":                   true,
 		"tenant_domains":            true,
 		"tenant_modules":            true,
-		"users":                     false,
+		"users":                     true,
 		"permissions":               false,
 		"roles":                     true,
 		"role_permissions":          true,
@@ -87,6 +87,7 @@ func TestCoreSchemaMultiTenantRLSIsolationAndPreviewGuard(t *testing.T) {
 	migratorURL, appURL := requirePostgresURLs(t)
 	migDB := openDB(t, migratorURL, 2)
 	appDB := openDB(t, appURL, 4)
+	controlDB := openControlDB(t)
 	ctx := context.Background()
 
 	if _, err := schema.ApplyCore(ctx, migDB); err != nil {
@@ -120,6 +121,7 @@ func TestCoreSchemaMultiTenantRLSIsolationAndPreviewGuard(t *testing.T) {
 			tctx := sdk.WithTenantContext(context.Background(), sdk.TenantContext{
 				TenantID:  tid,
 				ActorType: sdk.ActorAgencyMember,
+				DataScope: sdk.DataScopeAll,
 			})
 			_ = rls.WithTenantTx(tctx, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 				_, _ = tx.ExecContext(txCtx, `DELETE FROM core.user_sessions WHERE tenant_id = $1`, tid)
@@ -133,7 +135,7 @@ func TestCoreSchemaMultiTenantRLSIsolationAndPreviewGuard(t *testing.T) {
 				return nil
 			})
 		}
-		_ = rls.WithControlPlaneTx(context.Background(), appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
+		_ = rls.WithControlPlaneTx(context.Background(), controlDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 			_, _ = tx.ExecContext(txCtx, `UPDATE core.tenants SET primary_agency_domain_id = NULL, primary_portal_domain_id = NULL WHERE id IN ($1, $2)`, tenantA, tenantB)
 			_, _ = tx.ExecContext(txCtx, `DELETE FROM core.tenant_domains WHERE tenant_id IN ($1, $2)`, tenantA, tenantB)
 			_, _ = tx.ExecContext(txCtx, `DELETE FROM core.tenants WHERE id IN ($1, $2)`, tenantA, tenantB)
@@ -145,7 +147,7 @@ func TestCoreSchemaMultiTenantRLSIsolationAndPreviewGuard(t *testing.T) {
 	t.Cleanup(cleanup)
 
 	// 1. Provision Tenant A and Tenant B via Control Plane TX (using least-privilege erp_app!).
-	err := rls.WithControlPlaneTx(ctx, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
+	err := rls.WithControlPlaneTx(ctx, controlDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(txCtx, `
 			INSERT INTO core.tenants (id, slug, display_name, default_currency) VALUES
 				($1, 'm1-agency-alpha', 'Agency Alpha', 'BRL'),
@@ -182,6 +184,7 @@ func TestCoreSchemaMultiTenantRLSIsolationAndPreviewGuard(t *testing.T) {
 	ctxAgencyA := sdk.WithTenantContext(ctx, sdk.TenantContext{
 		TenantID:  tenantA,
 		ActorType: sdk.ActorAgencyMember,
+		DataScope: sdk.DataScopeAll,
 		UserID:    userAgencyA,
 	})
 	err = rls.WithTenantTx(ctxAgencyA, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
@@ -225,22 +228,28 @@ func TestCoreSchemaMultiTenantRLSIsolationAndPreviewGuard(t *testing.T) {
 		`, outboxID1, tenantA, partyAVisible); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(txCtx, `
-			INSERT INTO core.user_sessions (id, tenant_id, user_id, membership_id, actor_type, hostname, token_hash, expires_at)
-			VALUES ($1, $2, $3, $4, 'agency_member', 'alpha.coremkt.test', 'hash-alpha-001', $5)
-		`, sessionID1, tenantA, userAgencyA, memberAgencyA, time.Now().Add(time.Hour)); err != nil {
-			return err
-		}
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("seed tenant A failed: %v", err)
+	}
+	// Sessions belong to Core: not even the agency admin can write them directly.
+	err = rls.WithSystemTx(ctx, appDB, tenantA, nil, func(txCtx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(txCtx, `
+			INSERT INTO core.user_sessions (id, tenant_id, user_id, membership_id, actor_type, hostname, token_hash, expires_at)
+			VALUES ($1, $2, $3, $4, 'agency_member', 'alpha.coremkt.test', 'hash-alpha-001', $5)
+		`, sessionID1, tenantA, userAgencyA, memberAgencyA, time.Now().Add(time.Hour))
+		return err
+	})
+	if err != nil {
+		t.Fatalf("seed session failed: %v", err)
 	}
 
 	// Seed Tenant B party under Tenant B context.
 	ctxAgencyB := sdk.WithTenantContext(ctx, sdk.TenantContext{
 		TenantID:  tenantB,
 		ActorType: sdk.ActorAgencyMember,
+		DataScope: sdk.DataScopeAll,
 	})
 	err = rls.WithTenantTx(ctxAgencyB, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(txCtx, `
@@ -406,6 +415,7 @@ func TestCoreSchemaMultiTenantRLSIsolationAndPreviewGuard(t *testing.T) {
 	ctxPreviewAgency := sdk.WithTenantContext(ctx, sdk.TenantContext{
 		TenantID:  tenantA,
 		ActorType: sdk.ActorAgencyMember,
+		DataScope: sdk.DataScopeAll,
 		IsPreview: true,
 	})
 	if err := rls.WithTenantTx(ctxPreviewAgency, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
@@ -442,17 +452,10 @@ func TestCoreSchemaMultiTenantRLSIsolationAndPreviewGuard(t *testing.T) {
 		t.Fatalf("hidden preview audit_log INSERT failed: %v", err)
 	}
 
-	err = rls.WithTenantTx(ctxAgencyA, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
-		res, err := tx.ExecContext(txCtx, `DELETE FROM core.audit_logs WHERE id = $1`, auditID1)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 0 {
-			t.Fatalf("APPEND-ONLY VIOLATION: deleted %d audit_logs rows", n)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("audit_logs append-only check error: %v", err)
+	if err := rls.WithTenantTx(ctxAgencyA, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(txCtx, `DELETE FROM core.audit_logs WHERE id = $1`, auditID1)
+		return err
+	}); err == nil {
+		t.Fatal("APPEND-ONLY VIOLATION: erp_app was allowed to DELETE from audit_logs")
 	}
 }

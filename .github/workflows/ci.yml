@@ -80,6 +80,7 @@ jobs:
         env:
           CI: "true"
           ARCH_MIGRATION_URL: "postgres://erp_migrator:erp_migrator_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable&search_path=framework"
+          ARCH_CONTROL_URL: "postgres://erp_control:erp_control_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable&search_path=core"
           ARCH_APP_URL: "postgres://erp_app:erp_app_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable&search_path=framework"
         run: |
           go test -race -v -count=1 ./tests/arch/...

@@ -1,6 +1,7 @@
-.PHONY: stack-up stack-down stack-reset test test-race test-arch lint lint-boundaries lint-design-system
+.PHONY: stack-up stack-down stack-reset db-roles test test-race test-arch lint lint-boundaries lint-design-system
 
 ARCH_MIGRATION_URL ?= postgres://erp_migrator:erp_migrator_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable&search_path=framework
+ARCH_CONTROL_URL ?= postgres://erp_control:erp_control_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable&search_path=core
 ARCH_APP_URL ?= postgres://erp_app:erp_app_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable&search_path=framework
 
 stack-up:
@@ -13,6 +14,10 @@ stack-reset:
 	docker compose down -v
 	docker compose up -d
 
+# Creates database roles added after your local volume was first initialized (idempotent).
+db-roles:
+	docker compose exec -T postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/01-bootstrap.sql'
+
 test:
 	go test ./sdk/... ./internal/core/...
 
@@ -20,7 +25,7 @@ test-race:
 	go test -race -count=1 ./sdk/... ./internal/core/...
 
 test-arch:
-	ARCH_MIGRATION_URL="$(ARCH_MIGRATION_URL)" 	ARCH_APP_URL="$(ARCH_APP_URL)" 	go test -race -v -count=1 ./tests/arch/...
+	ARCH_MIGRATION_URL="$(ARCH_MIGRATION_URL)" ARCH_CONTROL_URL="$(ARCH_CONTROL_URL)" ARCH_APP_URL="$(ARCH_APP_URL)" go test -race -v -count=1 ./tests/arch/...
 
 lint-boundaries:
 	@bash scripts/check-boundaries.sh

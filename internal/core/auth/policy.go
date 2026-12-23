@@ -116,7 +116,8 @@ func NewPostgresPortalEvaluator(db *sql.DB) *PostgresPortalEvaluator {
 
 // CheckPortalExposure queries core.tenant_modules and core.portal_policy_values (with party-level
 // override taking precedence over tenant-wide default, and closed-by-default fallback to false)
-// and evaluates the complete ADR-01 logical-AND matrix.
+// and evaluates the complete ADR-01 logical-AND matrix. Clients cannot read those tables themselves,
+// so the lookup runs as a Core service, filtered by the tenant and party of the verified Principal.
 func (e *PostgresPortalEvaluator) CheckPortalExposure(ctx context.Context, p *Principal, req PortalCheckRequest) error {
 	if e == nil || e.db == nil {
 		return errors.New("auth: portal evaluator database is nil")
@@ -128,14 +129,12 @@ func (e *PostgresPortalEvaluator) CheckPortalExposure(ctx context.Context, p *Pr
 		return ErrNotFound
 	}
 
-	txCtx := sdk.WithTenantContext(ctx, p.ToTenantContext())
-
 	var (
 		moduleActive  bool
 		policyEnabled bool
 	)
 
-	err := rls.WithTenantTx(txCtx, e.db, &sql.TxOptions{ReadOnly: true}, func(innerCtx context.Context, tx *sql.Tx) error {
+	err := rls.WithSystemTx(ctx, e.db, p.TenantID, &sql.TxOptions{ReadOnly: true}, func(innerCtx context.Context, tx *sql.Tx) error {
 		// 1. Core is always active; external modules require enabled=TRUE AND status='active'.
 		if req.ModuleID == "" || req.ModuleID == "core" {
 			moduleActive = true

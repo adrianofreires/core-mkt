@@ -5,7 +5,7 @@
 -- 1. Lock down public schema: zero tables may be created in `public`.
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
--- 2. Least-privilege roles (migrator vs. runtime app)
+-- 2. Least-privilege roles (migrator vs. runtime app vs. super admin control plane)
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_migrator') THEN
@@ -26,12 +26,24 @@ BEGIN
       NOCREATEROLE
       NOBYPASSRLS;
   END IF;
+
+  -- Super admin control plane (EM-40): a separate login so that the application can never reach it.
+  -- It receives no default privileges; Core migrations grant it tenants, domains, and identities only.
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_control') THEN
+    CREATE ROLE erp_control
+      LOGIN
+      PASSWORD 'erp_control_dev_only'
+      NOSUPERUSER
+      NOCREATEDB
+      NOCREATEROLE
+      NOBYPASSRLS;
+  END IF;
 END
 $$;
 
 -- 3. Allow connecting to the database; allow erp_migrator to create module/pack schemas (mod_*, pack_*)
 --    while keeping `public` locked down and `erp_app` strictly DML-only.
-GRANT CONNECT ON DATABASE core_mkt TO erp_migrator, erp_app;
+GRANT CONNECT ON DATABASE core_mkt TO erp_migrator, erp_app, erp_control;
 GRANT CREATE ON DATABASE core_mkt TO erp_migrator;
 
 -- 4. Governed schemas owned by erp_migrator
@@ -40,6 +52,7 @@ CREATE SCHEMA IF NOT EXISTS core AUTHORIZATION erp_migrator;
 
 -- 5. Runtime usage grants (zero DDL for erp_app)
 GRANT USAGE ON SCHEMA framework, core TO erp_app;
+GRANT USAGE ON SCHEMA core TO erp_control;
 
 -- 6. Automatic DML inheritance for future tables/sequences created by erp_migrator (EM-35)
 ALTER DEFAULT PRIVILEGES FOR ROLE erp_migrator IN SCHEMA framework
@@ -55,3 +68,4 @@ ALTER DEFAULT PRIVILEGES FOR ROLE erp_migrator IN SCHEMA core
 -- 7. Pin default search_path to framework as defense-in-depth alongside DSN search_path=framework
 ALTER ROLE erp_migrator SET search_path = framework;
 ALTER ROLE erp_app SET search_path = framework;
+ALTER ROLE erp_control SET search_path = core;

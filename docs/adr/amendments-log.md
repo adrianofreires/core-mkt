@@ -72,3 +72,20 @@ Este documento rastreia todas as emendas arquiteturais identificadas durante os 
 | **EM-35** | Exp. 1 e 3 | `laravel migrate` cria tabelas exclusivamente em `framework` (`0` em `public`); `laravel dev` + `queue:work` operam com `erp_app` sem `permission denied`; 2 runners concorrentes serializam (`N` vs. `0` aplicadas) com ordem topológica vencendo timestamp invertido |
 | **EM-36** | Exp. 4 | Bundle ESM do widget sem React embutido (~1–3 KB), hooks (`useState`/`useEffect`) ativos sem `Invalid hook call`, CSS custom properties reativas, *Error Boundary* isolando falhas e CSP estrito `script-src 'self'` |
 | **EM-37** | Exp. 1–4 | Workflow de CI falha o merge se qualquer dos 4 testes de regressão arquitetural quebrar ou se `erp_app` passar a exigir DDL após upgrade de framework/dependências |
+
+## Rodada 4 — Fundação segura (Milestone 1)
+
+Auditoria de isolamento em PostgreSQL 16 real, conectada como `erp_app`. As políticas de `M1.1` a `M1.4` separavam as agências entre si, mas confiavam em qualquer ator dentro da mesma agência. Código em `internal/core/schema/migrations/0007_actor_isolation_hardening.sql`.
+
+| ID | Prioridade | Resumo da mudança | ADRs afetados | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **EM-38** | P0 | Isolamento por **ator × operação** em toda tabela do `core`, com políticas `TO erp_app` e recusa por padrão. Cliente e convidado não leem equipe, papéis, módulos, sessões nem eventos, e não alteram a agência. Serviços internos usam o ator **`system`** via `rls.WithSystemTx`, ausente do `sdk/` e recusado por `rls.WithTenantTx` | ADR-01, ADR-02 | **Proposto** |
+| **EM-39** | P0 | RLS forçado em `core.users` (fronteira = vínculo com a agência atual) e hash de senha movido para **`core.user_credentials`**, acessível só ao ator `system` | ADR-02, ADR-07 | **Proposto** |
+| **EM-40** | P0 | Plano de controle do super admin em login próprio, **`erp_control`** (`DATABASE_CONTROL_URL`), sem acesso a dados de negócio. Substitui a variável `app.control_plane`, que a própria aplicação podia ligar | ADR-02, ADR-05 | **Proposto** |
+| **EM-41** | P0 | `Data Scope` aplicado pelo banco (`app.data_scope`, `app.current_user_id`) em clientes, contatos, links convidados e políticas, com a tabela **`core.party_assignments`**. Escopo ausente não enxerga nenhum cliente | ADR-01, ADR-02 | **Proposto** |
+| **EM-42** | P1 | Matriz executável de isolamento no CI: tabela nova em `core` sem regra declarada **quebra o build** | ADR-05 | **Proposto** |
+
+### Limites conhecidos (`EM-38` a `EM-42`)
+- O RLS protege contra **erro de código** (consulta sem filtro, tela que esquece uma checagem). Ele não protege contra quem consegue executar SQL arbitrário como `erp_app`, porque esse invasor também pode definir `app.current_tenant_id` e `app.actor_type`. Contra isso valem consultas parametrizadas e a revisão de todo uso de `rls.WithSystemTx`.
+- `assigned_records` em `core.parties` equivale a contas atribuídas mais as criadas pelo próprio usuário. A atribuição por projeto ou tarefa pertence à tabela de cada módulo.
+- `core.user_credentials` remove uma coluna sem as duas releases do *Expand & Contract*, o que só é aceitável porque ainda não existe versão publicada.

@@ -98,12 +98,7 @@ func (s *SessionStore) CreateSession(ctx context.Context, params CreateSessionPa
 	}
 	expiresAt := s.now().Add(params.TTL)
 
-	txCtx := sdk.WithTenantContext(ctx, sdk.TenantContext{
-		TenantID:  params.TenantID,
-		ActorType: sdk.ActorAgencyMember,
-	})
-
-	err = rls.WithTenantTx(txCtx, s.db, nil, func(innerCtx context.Context, tx *sql.Tx) error {
+	err = rls.WithSystemTx(ctx, s.db, params.TenantID, nil, func(innerCtx context.Context, tx *sql.Tx) error {
 		_, execErr := tx.ExecContext(innerCtx, `
 			INSERT INTO core.user_sessions (
 				id, tenant_id, user_id, membership_id, actor_type, party_id,
@@ -159,11 +154,6 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 	tokenHash := HashToken(rawToken)
 	now := s.now()
 
-	txCtx := sdk.WithTenantContext(ctx, sdk.TenantContext{
-		TenantID:  tenantID,
-		ActorType: sdk.ActorAgencyMember,
-	})
-
 	var (
 		p                  Principal
 		storedHost         string
@@ -180,7 +170,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 		found              bool
 	)
 
-	err := rls.WithTenantTx(txCtx, s.db, nil, func(innerCtx context.Context, tx *sql.Tx) error {
+	err := rls.WithSystemTx(ctx, s.db, tenantID, nil, func(innerCtx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(innerCtx, `
 			SELECT
 				s.id::text,
@@ -324,12 +314,7 @@ func (s *SessionStore) RevokeSession(ctx context.Context, tenantID, sessionID st
 		return errors.New("auth: tenant_id and session_id are required")
 	}
 
-	txCtx := sdk.WithTenantContext(ctx, sdk.TenantContext{
-		TenantID:  tenantID,
-		ActorType: sdk.ActorAgencyMember,
-	})
-
-	return rls.WithTenantTx(txCtx, s.db, nil, func(innerCtx context.Context, tx *sql.Tx) error {
+	return rls.WithSystemTx(ctx, s.db, tenantID, nil, func(innerCtx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(innerCtx, `
 			UPDATE core.user_sessions
 			SET revoked_at = $1
@@ -348,13 +333,8 @@ func (s *SessionStore) RevokeAllUserSessions(ctx context.Context, tenantID, user
 		return 0, errors.New("auth: tenant_id and user_id are required")
 	}
 
-	txCtx := sdk.WithTenantContext(ctx, sdk.TenantContext{
-		TenantID:  tenantID,
-		ActorType: sdk.ActorAgencyMember,
-	})
-
 	var affected int64
-	err := rls.WithTenantTx(txCtx, s.db, nil, func(innerCtx context.Context, tx *sql.Tx) error {
+	err := rls.WithSystemTx(ctx, s.db, tenantID, nil, func(innerCtx context.Context, tx *sql.Tx) error {
 		res, err := tx.ExecContext(innerCtx, `
 			UPDATE core.user_sessions
 			SET revoked_at = $1
@@ -378,12 +358,7 @@ func (s *SessionStore) MarkStepUpVerified(ctx context.Context, tenantID, session
 		return errors.New("auth: tenant_id and session_id are required")
 	}
 
-	txCtx := sdk.WithTenantContext(ctx, sdk.TenantContext{
-		TenantID:  tenantID,
-		ActorType: sdk.ActorAgencyMember,
-	})
-
-	return rls.WithTenantTx(txCtx, s.db, nil, func(innerCtx context.Context, tx *sql.Tx) error {
+	return rls.WithSystemTx(ctx, s.db, tenantID, nil, func(innerCtx context.Context, tx *sql.Tx) error {
 		res, err := tx.ExecContext(innerCtx, `
 			UPDATE core.user_sessions
 			SET step_up_verified_at = $1

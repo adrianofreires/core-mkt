@@ -20,6 +20,7 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 	migratorURL, appURL := requirePostgresURLs(t)
 	migDB := openDB(t, migratorURL, 2)
 	appDB := openDB(t, appURL, 4)
+	controlDB := openControlDB(t)
 	ctx := context.Background()
 
 	if _, err := schema.ApplyCore(ctx, migDB); err != nil {
@@ -41,28 +42,29 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 	}
 
 	const (
-		tenantA          = "01940000-0000-7000-8000-000000000301"
-		domainAgency     = "01940000-0000-7000-8000-000000000311"
-		domainPortal     = "01940000-0000-7000-8000-000000000312"
-		userAdmin        = "01940000-0000-7000-8000-000000000321"
-		userNoImperson   = "01940000-0000-7000-8000-000000000322"
-		userClient       = "01940000-0000-7000-8000-000000000323"
-		roleAdmin        = "01940000-0000-7000-8000-000000000331"
-		roleOperator     = "01940000-0000-7000-8000-000000000332"
-		rolePortal       = "01940000-0000-7000-8000-000000000333"
-		partyVisible     = "01940000-0000-7000-8000-000000000341"
-		partyOther       = "01940000-0000-7000-8000-000000000342"
-		memberAdmin      = "01940000-0000-7000-8000-000000000351"
-		memberOperator   = "01940000-0000-7000-8000-000000000352"
-		memberClient     = "01940000-0000-7000-8000-000000000353"
-		policyValTenant  = "01940000-0000-7000-8000-000000000361"
-		policyValParty   = "01940000-0000-7000-8000-000000000362"
+		tenantA         = "01940000-0000-7000-8000-000000000301"
+		domainAgency    = "01940000-0000-7000-8000-000000000311"
+		domainPortal    = "01940000-0000-7000-8000-000000000312"
+		userAdmin       = "01940000-0000-7000-8000-000000000321"
+		userNoImperson  = "01940000-0000-7000-8000-000000000322"
+		userClient      = "01940000-0000-7000-8000-000000000323"
+		roleAdmin       = "01940000-0000-7000-8000-000000000331"
+		roleOperator    = "01940000-0000-7000-8000-000000000332"
+		rolePortal      = "01940000-0000-7000-8000-000000000333"
+		partyVisible    = "01940000-0000-7000-8000-000000000341"
+		partyOther      = "01940000-0000-7000-8000-000000000342"
+		memberAdmin     = "01940000-0000-7000-8000-000000000351"
+		memberOperator  = "01940000-0000-7000-8000-000000000352"
+		memberClient    = "01940000-0000-7000-8000-000000000353"
+		policyValTenant = "01940000-0000-7000-8000-000000000361"
+		policyValParty  = "01940000-0000-7000-8000-000000000362"
 	)
 
 	cleanup := func() {
 		tctx := sdk.WithTenantContext(context.Background(), sdk.TenantContext{
 			TenantID:  tenantA,
 			ActorType: sdk.ActorAgencyMember,
+			DataScope: sdk.DataScopeAll,
 		})
 		_ = rls.WithTenantTx(tctx, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 			_, _ = tx.ExecContext(txCtx, `DELETE FROM core.handoff_tokens WHERE tenant_id = $1`, tenantA)
@@ -75,7 +77,7 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 			_, _ = tx.ExecContext(txCtx, `DELETE FROM core.parties WHERE tenant_id = $1`, tenantA)
 			return nil
 		})
-		_ = rls.WithControlPlaneTx(context.Background(), appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
+		_ = rls.WithControlPlaneTx(context.Background(), controlDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 			_, _ = tx.ExecContext(txCtx, `UPDATE core.tenants SET primary_agency_domain_id = NULL, primary_portal_domain_id = NULL WHERE id = $1`, tenantA)
 			_, _ = tx.ExecContext(txCtx, `DELETE FROM core.tenant_domains WHERE tenant_id = $1`, tenantA)
 			_, _ = tx.ExecContext(txCtx, `DELETE FROM core.tenants WHERE id = $1`, tenantA)
@@ -87,7 +89,7 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 	t.Cleanup(cleanup)
 
 	// 1. Provision tenant, split agency_only / portal_only domains, and users.
-	err := rls.WithControlPlaneTx(ctx, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
+	err := rls.WithControlPlaneTx(ctx, controlDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(txCtx, `
 			INSERT INTO core.tenants (id, slug, display_name, status) VALUES ($1, 'm13-agency', 'M13 Agency', 'active')
 		`, tenantA); err != nil {
@@ -115,7 +117,7 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 	}
 
 	// 2. Seed roles, permissions, parties, memberships, and tenant modules.
-	ctxAgency := sdk.WithTenantContext(ctx, sdk.TenantContext{TenantID: tenantA, ActorType: sdk.ActorAgencyMember})
+	ctxAgency := sdk.WithTenantContext(ctx, sdk.TenantContext{TenantID: tenantA, ActorType: sdk.ActorAgencyMember, DataScope: sdk.DataScopeAll})
 	err = rls.WithTenantTx(ctxAgency, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(txCtx, `
 			INSERT INTO core.roles (id, tenant_id, slug, name_key, actor_scope, default_data_scope, is_system) VALUES
@@ -256,7 +258,7 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 
 	// 5. Authenticate preview session and confirm zero last_active_at mutation + RLS read fidelity + write lock.
 	var initialLastActive time.Time
-	if err := rls.WithTenantTx(ctxAgency, appDB, &sql.TxOptions{ReadOnly: true}, func(txCtx context.Context, tx *sql.Tx) error {
+	if err := rls.WithSystemTx(ctx, appDB, tenantA, &sql.TxOptions{ReadOnly: true}, func(txCtx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(txCtx, `SELECT last_active_at FROM core.user_sessions WHERE id = $1`, redeemed.Session.ID).Scan(&initialLastActive)
 	}); err != nil {
 		t.Fatalf("read initial preview last_active_at: %v", err)
@@ -273,7 +275,7 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 	}
 
 	var afterLastActive time.Time
-	if err := rls.WithTenantTx(ctxAgency, appDB, &sql.TxOptions{ReadOnly: true}, func(txCtx context.Context, tx *sql.Tx) error {
+	if err := rls.WithSystemTx(ctx, appDB, tenantA, &sql.TxOptions{ReadOnly: true}, func(txCtx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(txCtx, `SELECT last_active_at FROM core.user_sessions WHERE id = $1`, redeemed.Session.ID).Scan(&afterLastActive)
 	}); err != nil {
 		t.Fatalf("read post-auth preview last_active_at: %v", err)
