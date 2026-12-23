@@ -6,24 +6,38 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/inertia"
+	framework "go.laravel.com/middleware"
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/commands"
 	"github.com/adrianofreires/core-mkt/database/migrations"
 	"github.com/adrianofreires/core-mkt/database/schema"
 	"github.com/adrianofreires/core-mkt/jobs"
+	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/resources"
 	"github.com/adrianofreires/core-mkt/routes"
 	"github.com/adrianofreires/core-mkt/services"
 )
 
 func Options() laravel.Options {
+	var proxies []string
+
 	return laravel.Options{
+		Configure: func(cfg *config.Config, env *config.Env) {
+			proxies = env.List("TRUSTED_PROXIES")
+		},
 		Routes: laravel.Routes{
 			Web:    routes.Web,
 			Health: "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			m.Proxies = proxies
+
+			// Tenancy knows the domains, so the check against APP_URL goes.
+			m.Remove(framework.SecurityHeaders{}, framework.TrustHosts{})
+			m.Global.Prepend(middleware.SecurityHeaders{}, &middleware.Readiness{}, middleware.Tenancy())
+
+			m.Web.Prepend(middleware.RequestLog{})
 			m.Web.Append(inertia.Middleware{
 				Share:     share,
 				ErrorPage: "Error",

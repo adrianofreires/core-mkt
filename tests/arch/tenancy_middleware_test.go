@@ -150,7 +150,7 @@ func TestDomainTenancyMiddlewareWithPostgresRLS(t *testing.T) {
 		wantSlug   string
 	}{
 		// Health probe without valid domain
-		{"healthz bypass", "127.0.0.1:8080", "/healthz", "", http.StatusOK, ""},
+		{"liveness bypass", "127.0.0.1:8080", "/up", "", http.StatusOK, ""},
 
 		// 'both' domain allows every surface
 		{"both agency", "both.m12.coremkt.test", "/app/dashboard", "", http.StatusOK, "m12-alpha"},

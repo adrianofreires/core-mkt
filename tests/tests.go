@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -26,6 +28,7 @@ import (
 type Database struct {
 	AppURL      string
 	MigratorURL string
+	ControlURL  string
 }
 
 var (
@@ -71,6 +74,7 @@ func NewOn(t testing.TB, database Database, with ...laraveltest.Option) *laravel
 			"APP_DEBUG":              "true",
 			"BROADCAST_CONNECTION":   "discard",
 			"CACHE_STORE":            "memory",
+			"DATABASE_CONTROL_URL":   database.ControlURL,
 			"DATABASE_MIGRATION_URL": database.MigratorURL,
 			"DATABASE_URL":           database.AppURL,
 			"DB_CONNECTION":          "",
@@ -87,6 +91,32 @@ func NewOn(t testing.TB, database Database, with ...laraveltest.Option) *laravel
 	}, with...)
 
 	return laraveltest.New(t, bootstrap.Options(), with...)
+}
+
+// Shared returns the logins of the database that New uses.
+func Shared(t testing.TB) Database {
+	t.Helper()
+	New(t)
+
+	return shared
+}
+
+// NewAgency creates an agency on a domain of its own and returns the domain.
+func NewAgency(t testing.TB, client *laraveltest.Client) string {
+	t.Helper()
+
+	domain := strings.ToLower(rand.Text()[:12]) + ".agency.test"
+	client.CommandArgs([]string{
+		"agency:create", "--name", "Acme", "--domain", domain,
+		"--owner-name", "Ana", "--owner-email", "owner@" + domain,
+	}).AssertSuccessful()
+
+	return domain
+}
+
+// Request returns a GET request for a path on a domain.
+func Request(domain, path string) *http.Request {
+	return httptest.NewRequest(http.MethodGet, "http://"+domain+path, nil)
 }
 
 // EmptyDatabase creates a database that has only the roles and schemas of
@@ -132,6 +162,7 @@ func createDatabase(t testing.TB) (Database, func()) {
 	return Database{
 		AppURL:      onDatabase(t, adminURL, name, url.UserPassword("erp_app", "erp_app_dev_only")),
 		MigratorURL: onDatabase(t, adminURL, name, url.UserPassword("erp_migrator", "erp_migrator_dev_only")),
+		ControlURL:  onDatabase(t, adminURL, name, url.UserPassword("erp_control", "erp_control_dev_only")),
 	}, drop
 }
 

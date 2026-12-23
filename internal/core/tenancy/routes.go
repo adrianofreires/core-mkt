@@ -37,7 +37,7 @@ func ClassifyRoute(rawPath string) RouteSurface {
 	p := CleanPath(rawPath)
 
 	switch {
-	case p == "/healthz" || p == "/readyz":
+	case p == "/up" || p == "/ready":
 		return SurfaceHealth
 	case p == "/":
 		return SurfaceRoot
