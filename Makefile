@@ -1,7 +1,8 @@
-.PHONY: stack-up stack-down stack-reset db-roles test test-race test-arch lint lint-boundaries lint-design-system
+.PHONY: stack-up stack-down stack-reset db-roles test test-race test-arch test-feature migrate lint lint-boundaries lint-design-system
 
 ARCH_MIGRATION_URL ?= postgres://erp_migrator:erp_migrator_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable&search_path=framework
 ARCH_CONTROL_URL ?= postgres://erp_control:erp_control_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable&search_path=core
+TEST_ADMIN_URL ?= postgres://postgres:postgres_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable
 ARCH_APP_URL ?= postgres://erp_app:erp_app_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable&search_path=framework
 
 stack-up:
@@ -26,6 +27,14 @@ test-race:
 
 test-arch:
 	ARCH_MIGRATION_URL="$(ARCH_MIGRATION_URL)" ARCH_CONTROL_URL="$(ARCH_CONTROL_URL)" ARCH_APP_URL="$(ARCH_APP_URL)" go test -race -v -count=1 ./tests/arch/...
+
+# Runs the application against throwaway databases, logged in as erp_app.
+test-feature:
+	TEST_ADMIN_URL="$(TEST_ADMIN_URL)" go test -race -v -count=1 ./tests/feature/...
+
+# Applies every pending migration (framework, then Core) with DATABASE_MIGRATION_URL from .env.
+migrate:
+	go run . erp:migrate
 
 lint-boundaries:
 	@bash scripts/check-boundaries.sh

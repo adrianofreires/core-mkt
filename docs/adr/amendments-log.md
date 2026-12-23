@@ -92,3 +92,9 @@ Auditoria de isolamento em PostgreSQL 16 real, conectada como `erp_app`. As pol�
 - `assigned_records` em `core.parties` equivale a contas atribuídas mais as criadas pelo próprio usuário. A atribuição por projeto ou tarefa pertence à tabela de cada módulo.
 - `core.user_credentials` e `core.legal_identifiers` removem colunas sem as duas releases do *Expand & Contract*, o que só é aceitável porque ainda não existe versão publicada.
 - `core.users.mfa_enabled` continua global, embora a senha agora seja por agência. O login e o 2FA ainda não existem; o 2FA por agência deve ser decidido junto com a tela de login.
+
+## Rodada 5 — Aplicação ligada (Milestone 2)
+
+| ID | Prioridade | Resumo da mudança | ADRs afetados | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **EM-45** | P1 | **Um só comando de migrations**, `erp:migrate`: aplica as do framework e depois as do Core, com `DATABASE_MIGRATION_URL`. Recusa qualquer login que não seja o dono dos schemas, inclusive superusuário, porque as permissões automáticas da `erp_app` só valem para tabelas criadas pelo dono. A tabela `framework.users` do projeto inicial sai, e a identidade fica só em `core.users`. A fronteira entre `sdk/`, `modules/`, `internal/core/` e o framework passa a ser conferida pelas dependências reais (`go list -deps`) | ADR-02, ADR-05, ADR-08 | **Proposto** (o merge do PR aprova) |

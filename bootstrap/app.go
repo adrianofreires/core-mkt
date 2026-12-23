@@ -2,7 +2,6 @@ package bootstrap
 
 import (
 	laravel "go.laravel.com"
-	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
@@ -12,10 +11,7 @@ import (
 	"github.com/adrianofreires/core-mkt/commands"
 	"github.com/adrianofreires/core-mkt/database/migrations"
 	"github.com/adrianofreires/core-mkt/database/schema"
-	"github.com/adrianofreires/core-mkt/database/seeders"
 	"github.com/adrianofreires/core-mkt/jobs"
-	"github.com/adrianofreires/core-mkt/listeners"
-	"github.com/adrianofreires/core-mkt/models"
 	"github.com/adrianofreires/core-mkt/resources"
 	"github.com/adrianofreires/core-mkt/routes"
 	"github.com/adrianofreires/core-mkt/services"
@@ -23,15 +19,13 @@ import (
 
 func Options() laravel.Options {
 	return laravel.Options{
+		Configure: configure,
+
 		Routes: laravel.Routes{
-			Web:      routes.Web,
-			API:      routes.API,
-			Channels: routes.Channels,
-			Health:   "/up",
+			Web:    routes.Web,
+			Health: "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
-			m.Web.Append(auth.Session[models.User]{})
-
 			m.Web.Append(inertia.Middleware{
 				Share:     share,
 				ErrorPage: "Error",
@@ -42,14 +36,20 @@ func Options() laravel.Options {
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,
 		Schema:     schema.Dumps,
-		Seeders:    seeders.All,
 
-		Commands:  commands.All,
-		Schedule:  commands.Schedule,
-		Listeners: listeners.All,
-		Jobs:      jobs.All,
+		Commands: commands.All,
+		Jobs:     jobs.All,
 
 		Services: laravel.BuildServices(services.New),
+	}
+}
+
+// configure adds the connection that runs migrations, only where its URL is set.
+func configure(cfg *config.Config, env *config.Env) {
+	if url := env.String("DATABASE_MIGRATION_URL", ""); url != "" {
+		cfg.Database.Connections = map[string]config.Connection{
+			commands.MigratorConnection: {URL: url, MaxConnections: 4},
+		}
 	}
 }
 

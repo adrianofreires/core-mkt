@@ -43,8 +43,12 @@ $$;
 
 -- 3. Allow connecting to the database; allow erp_migrator to create module/pack schemas (mod_*, pack_*)
 --    while keeping `public` locked down and `erp_app` strictly DML-only.
-GRANT CONNECT ON DATABASE core_mkt TO erp_migrator, erp_app, erp_control;
-GRANT CREATE ON DATABASE core_mkt TO erp_migrator;
+DO $$
+BEGIN
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO erp_migrator, erp_app, erp_control', current_database());
+  EXECUTE format('GRANT CREATE ON DATABASE %I TO erp_migrator', current_database());
+END
+$$;
 
 -- 4. Governed schemas owned by erp_migrator
 CREATE SCHEMA IF NOT EXISTS framework AUTHORIZATION erp_migrator;

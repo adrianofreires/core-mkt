@@ -2,7 +2,7 @@
 
 Open-source, multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture. Built with Go, PostgreSQL Row-Level Security (RLS), and React.
 
-> **Status:** Early foundation (Milestone 0). Architecture decisions (`docs/adr/`, `v1.2`) and the Design System (`docs/design-system.md`, `v1.0`) are locked and ready for core implementation.
+> **Status:** Pre-alpha. The database, tenant isolation, sessions, and secrets vault exist as tested libraries (Milestone 1). Milestone 2 is wiring them into a running application. There is no login screen yet, so do not use it with real data.
 
 ## Vision & Core Principles
 
@@ -33,14 +33,30 @@ Open-source, multi-tenant ERP for marketing agencies with a white-label Client P
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-44`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-45`)](./docs/adr/amendments-log.md)
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
+
+## Local Development
+
+Requires Go, Node.js 22+, and Docker.
+
+```bash
+cp .env.example .env
+make stack-up                  # PostgreSQL with the least-privilege roles, Redis, MinIO, Mailpit
+go run . key:generate          # Fills APP_KEY in .env
+make migrate                   # Applies framework and Core migrations as erp_migrator
+npm ci && npm run build
+go run .                       # http://localhost:8000
+```
+
+Always use `erp:migrate` (`make migrate`). The framework's own `migrate` command does not know the Core tables. In production, set `DATABASE_MIGRATION_URL` only on the job that runs migrations, never on `app` or `worker`.
 
 ## Repository Roadmap
 
-1. **Milestone 0 (Current):** Governance, ADRs (`v1.2`), Design System (`v1.0`), Laravel Go `v0.4.0` bootstrap, local dev stack, and CI architectural regression gates.
-2. **Milestone 1 — Core Foundation:** Tenancy/domain middleware, `core` schema migrations + RLS, global identity/RBAC/Data Scope, Portal Preview, Guest Links, Secrets Vault (AEAD), and `@core-mkt/ui-kit` 3 Shells.
-3. **Milestone 2 — Pilot Modules:** `creative_approvals`, `projects`, and `retainers` validating all 7 Official UI Archetypes and the Module SDK certification gates.
+1. **Milestone 0 (done):** Governance, ADRs, Design System, framework bootstrap, and CI architectural gates.
+2. **Milestone 1 (done):** Core schema with forced RLS, domain tenancy, RBAC and Data Scope, Portal Preview, Guest Links, Secrets Vault, and the 3 Shells, as tested libraries.
+3. **Milestone 2 (current), `0.1.0-alpha`:** The running application: single migration command, team login with second factor, invitations, clients and contacts, English and Portuguese, and installation with Docker, HTTPS, and backup.
+4. **Milestone 3 onwards:** Domain modules on the ERP Module SDK, starting with projects and tasks, then the Client Portal.
 
 ## Contributing & Governance
 

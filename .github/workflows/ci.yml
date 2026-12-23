@@ -76,6 +76,18 @@ jobs:
         run: |
           psql -h 127.0.0.1 -U postgres -d core_mkt -v ON_ERROR_STOP=1 -f database/init/01-bootstrap.sql
 
+      # Follows the README on an empty database, so a broken .env.example fails the build.
+      - name: Install & Boot from .env.example
+        run: |
+          cp .env.example .env
+          go build -o /tmp/core-mkt .
+          /tmp/core-mkt key:generate
+          /tmp/core-mkt erp:migrate
+          /tmp/core-mkt erp:migrate 2>&1 | grep "already up to date"
+          /tmp/core-mkt serve > /tmp/server.log 2>&1 &
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/up || { cat /tmp/server.log; exit 1; }
+          rm .env
+
       - name: Run 4 Mandatory Architectural Regression Tests (EM-37)
         env:
           CI: "true"
@@ -85,9 +97,10 @@ jobs:
         run: |
           go test -race -v -count=1 ./tests/arch/...
 
-      - name: Run Laravel Go Feature Tests
+      - name: Run Feature Tests as erp_app
         env:
-          DATABASE_URL: "postgres://postgres:postgres_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable"
+          CI: "true"
+          TEST_ADMIN_URL: "postgres://postgres:postgres_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable"
         run: |
           go test -race -v -count=1 ./tests/feature/...
 

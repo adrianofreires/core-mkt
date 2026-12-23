@@ -14,8 +14,8 @@ import {
 type ActiveShell = 'agency' | 'portal' | 'guest';
 
 const DEMO_BRANDS: PortalBrandOption[] = [
-  { partyId: 'party-alpha', displayName: 'Franco & Sada Odontologia' },
-  { partyId: 'party-beta', displayName: 'Venceslau Farma' },
+  { partyId: 'party-alpha', displayName: 'Northwind Dental' },
+  { partyId: 'party-beta', displayName: 'Contoso Pharmacy' },
 ];
 
 export default function Welcome() {
