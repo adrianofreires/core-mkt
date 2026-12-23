@@ -52,7 +52,12 @@ ALTER TABLE core.parties NO FORCE ROW LEVEL SECURITY;
 
 INSERT INTO core.legal_identifiers (id, tenant_id, party_id, country_code, kind, value, is_primary, created_at)
 SELECT
-    gen_random_uuid(),
+    -- UUIDv7 (ADR-02): millisecond timestamp over the first 48 bits, then version 4 -> 7.
+    ENCODE(SET_BIT(SET_BIT(OVERLAY(
+        UUID_SEND(gen_random_uuid())
+        PLACING SUBSTRING(INT8SEND((EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::BIGINT) FROM 3)
+        FROM 1 FOR 6
+    ), 52, 1), 53, 1), 'hex')::UUID,
     tenant_id,
     id,
     COALESCE(country_code, 'ZZ'),

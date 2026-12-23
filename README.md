@@ -25,14 +25,14 @@ Open-source, multi-tenant ERP for marketing agencies with a white-label Client P
 ## Documentation
 
 - **Architecture Decision Records (ADRs `v1.2`):** [`docs/adr/README.md`](./docs/adr/README.md)
-  - [ADR-01 — Tenancy, Global Identity & Client Portal](./docs/adr/0001-tenancy-identity-and-client-portal.md)
-  - [ADR-02 — Core Data Model, RLS & Migrations](./docs/adr/0002-core-data-model.md)
-  - [ADR-03 — Module Contract, SDK & Docker Build (`modules.yaml`)](./docs/adr/0003-module-sdk-and-build-pipeline.md)
-  - [ADR-04 — UI Architecture, Design System, Extension Slots & i18n/RTL](./docs/adr/0004-ui-architecture-design-system-and-i18n.md)
-  - [ADR-05 — Docker Infrastructure, CI/CD & AGPL-3.0 Governance](./docs/adr/0005-docker-cicd-and-agpl-governance.md)
-  - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/0006-public-api-webhooks-and-external-apps.md)
-  - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/0007-tenant-secrets-active-media-email-and-operations.md)
-  - [Amendments Log (`EM-01` to `EM-37`)](./docs/adr/amendments-log.md)
+  - [ADR-01 — Tenancy, Global Identity & Client Portal](./docs/adr/ADR_01.md)
+  - [ADR-02 — Core Data Model, RLS & Migrations](./docs/adr/ADR_02.md)
+  - [ADR-03 — Module Contract, SDK & Docker Build (`modules.yaml`)](./docs/adr/ADR_03.md)
+  - [ADR-04 — UI Architecture, Design System, Extension Slots & i18n/RTL](./docs/adr/ADR_04.md)
+  - [ADR-05 — Docker Infrastructure, CI/CD & AGPL-3.0 Governance](./docs/adr/ADR_05.md)
+  - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
+  - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
+  - [Amendments Log (`EM-01` to `EM-44`)](./docs/adr/amendments-log.md)
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
 ## Repository Roadmap

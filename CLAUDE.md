@@ -17,4 +17,4 @@
 - **Required Checks Before Finishing Any Task:**
   - `make lint`
   - `go test -race -v -count=1 ./sdk/... ./internal/core/... ./tests/arch/...` (or `make test-arch` when PostgreSQL 16 is running)
-  - `npm run build`
+  - `npm run types:check` and `npm run build`
