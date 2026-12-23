@@ -25,7 +25,8 @@ type RoleDetails struct {
 	Role
 	Permissions []string
 	Members     int
-	// Editable reports that p may change it: not the owner's, or one that holds more than p does.
+	// Editable reports that p may change it: not the owner's, not p's own, which would change p's own
+	// access, and not one that holds more than p does.
 	Editable bool
 }
 
@@ -95,7 +96,7 @@ const selectRoles = `
 			FROM core.role_permissions rp WHERE rp.tenant_id = r.tenant_id AND rp.role_id = r.id), ''),
 		(SELECT count(*) FROM core.memberships m
 			WHERE m.tenant_id = r.tenant_id AND m.role_id = r.id AND m.status <> 'deactivated' AND m.deleted_at IS NULL),
-		NOT r.is_system AND ` + withinReach + `
+		NOT r.is_system AND r.id::text <> $2 AND ` + withinReach + `
 	FROM core.roles r
 	WHERE r.tenant_id = $1 AND r.actor_scope = 'agency' AND r.deleted_at IS NULL`
 

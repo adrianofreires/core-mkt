@@ -26,7 +26,7 @@ const (
 	rolesPath = "/app/roles"
 
 	outOfReach     = "You cannot change this person: their role allows more than yours."
-	roleOutOfReach = "You cannot save this role: it allows more than yours."
+	roleOutOfReach = "You cannot save this role: it is your own, or it allows more than yours."
 )
 
 // listed is a person or a role in a list.
@@ -188,8 +188,11 @@ func TestNobodyGivesAPowerThatTheyDoNotHave(t *testing.T) {
 	saveRole := func(id string, permissions ...string) *webtest.Response {
 		return admin.From(a.url(rolesPath+"/"+id)).Put(a.url(rolesPath+"/"+id), url.Values{"name": {"Changed"}, "dataScope": {"all"}, "permissions[]": permissions})
 	}
-	saveRole(adminRole, "core.memberships.manage", "core.secrets.manage").AssertProp("errors.form", roleOutOfReach)
-	saveRole(adminRole, "core.portal.access").AssertProp("errors.form", roleOutOfReach)
+	saveRole(memberRole, "core.memberships.manage", "core.secrets.manage").AssertProp("errors.form", roleOutOfReach)
+	saveRole(memberRole, "core.portal.access").AssertProp("errors.form", roleOutOfReach)
+	// Changing their own role would change their own access.
+	a.open(admin, rolesPath+"/"+adminRole).AssertProp("role.editable", false)
+	saveRole(adminRole, "core.roles.manage").AssertProp("errors.form", roleOutOfReach)
 	saveRole(ownerRole).AssertProp("errors.form", roleOutOfReach)
 	admin.From(a.url(rolesPath+"/new")).Post(a.url(rolesPath), url.Values{"name": {"Mine"}, "dataScope": {"all"}, "permissions[]": {"core.tenants.manage"}}).
 		AssertProp("errors.form", roleOutOfReach)
