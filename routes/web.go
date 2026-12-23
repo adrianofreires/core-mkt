@@ -8,9 +8,12 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/home"
+	"github.com/adrianofreires/core-mkt/handlers/invitations"
+	"github.com/adrianofreires/core-mkt/handlers/passwords"
 	"github.com/adrianofreires/core-mkt/handlers/sessions"
 	"github.com/adrianofreires/core-mkt/handlers/signin"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
+	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/middleware"
 )
 
@@ -20,6 +23,16 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Get(middleware.SignInPath, signin.Show)
 	route.Post(middleware.SignInPath, signin.Store)
 
+	route.Get(passwords.ForgotPath, passwords.Request)
+	route.Post(passwords.ForgotPath, passwords.Send)
+	route.Get(mails.ResetPasswordPath, passwords.Edit)
+	route.Post(mails.ResetPasswordPath, passwords.Update)
+	route.Post(mails.ResetPasswordPath+"/open", passwords.Open)
+
+	route.Get(mails.InvitationPath, invitations.Show)
+	route.Post(mails.InvitationPath, invitations.Accept)
+	route.Post(mails.InvitationPath+"/open", invitations.Open)
+
 	route.Middleware(middleware.RequireSignIn{}).Group(func(route *routing.Router) {
 		route.Post("/auth/agency/logout", signin.Destroy)
 
@@ -27,6 +40,13 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/app/sessions", sessions.Index)
 		route.Delete("/app/sessions", sessions.DestroyOthers)
 		route.Delete("/app/sessions/{session}", sessions.Destroy)
+
+		route.Middleware(invitations.RequireManager{}).Group(func(route *routing.Router) {
+			route.Get(invitations.Path, invitations.Index)
+			route.Post(invitations.Path, invitations.Store)
+			route.Post(invitations.Path+"/{invitation}/resend", invitations.Resend)
+			route.Delete(invitations.Path+"/{invitation}", invitations.Destroy)
+		})
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

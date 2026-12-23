@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"html/template"
+	"log/slog"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -22,6 +23,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/jobs"
 	"github.com/adrianofreires/core-mkt/lang"
+	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/resources"
 	"github.com/adrianofreires/core-mkt/routes"
@@ -73,6 +75,23 @@ func Options() laravel.Options {
 		},
 		Translations: lang.Framework,
 
+		Register: func(app *laravel.Registrar) error {
+			if app.Config().Mail.Mailer != "smtp" {
+				return nil
+			}
+			transport, err := mails.NewSMTP(app.Env())
+			app.Mailer("smtp", transport)
+
+			return err
+		},
+		LogHandler: func(next slog.Handler, env *config.Env) (slog.Handler, error) {
+			if env.String("APP_ENV", "") == string(config.Local) {
+				return next, nil
+			}
+
+			return middleware.HidePath(next), nil
+		},
+
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,
 		Schema:     schema.Dumps,
@@ -98,10 +117,11 @@ func share(r *web.Request) (inertia.Props, error) {
 		}
 	}
 	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
-		props["user"] = map[string]string{
-			"name":     principal.FullName,
-			"email":    principal.Email,
-			"timeZone": principal.Timezone,
+		props["user"] = map[string]any{
+			"name":          principal.FullName,
+			"email":         principal.Email,
+			"timeZone":      principal.Timezone,
+			"canManageTeam": principal.CanManageTeam(),
 		}
 	}
 

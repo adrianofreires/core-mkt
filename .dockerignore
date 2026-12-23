@@ -9,6 +9,7 @@
 !internal
 !jobs
 !lang
+!mails
 !main.go
 !middleware
 !modules

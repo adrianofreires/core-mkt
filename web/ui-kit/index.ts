@@ -10,6 +10,14 @@ export type { GuestViewShellProps } from './shells/GuestViewShell';
 export { Button } from './Button';
 export type { ButtonProps } from './Button';
 
+export { Notice } from './Notice';
+export type { NoticeProps } from './Notice';
+
+export { PasswordField } from './PasswordField';
+
+export { SelectField } from './SelectField';
+export type { SelectFieldProps } from './SelectField';
+
 export { TextField } from './TextField';
 export type { TextFieldProps } from './TextField';
 
@@ -26,6 +34,7 @@ export {
   IconFolder,
   IconLock,
   IconLogOut,
+  IconMail,
   IconSearch,
   IconShield,
   IconUsers,

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="{{.Locale}}" dir="{{.Direction}}">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{{.Title}}</title>
+    </head>
+    <body style="margin: 0; padding: 24px; font-family: Inter, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; font-size: 16px; line-height: 1.5;">
+        <div style="max-width: 480px; margin: 0 auto;">
+            <h1 style="margin: 0 0 16px; font-size: 20px; line-height: 1.3;">{{.Title}}</h1>
+            <p style="margin: 0 0 24px;">{{.Body}}</p>
+            {{- if .URL}}
+            <p style="margin: 0 0 24px;"><a href="{{.URL}}" style="display: inline-block; padding: 10px 16px; border: 1px solid; border-radius: 8px; color: inherit; font-weight: 600; text-decoration: none;">{{.Action}}</a></p>
+            <p style="margin: 0 0 24px; font-size: 13px;">{{.Footnote}}</p>
+            <p style="margin: 0; font-size: 13px;">{{.CopyLink}}</p>
+            <p style="margin: 0; font-size: 13px; word-break: break-all;" dir="ltr">{{.URL}}</p>
+            {{- end}}
+        </div>
+    </body>
+</html>

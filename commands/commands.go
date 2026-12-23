@@ -6,4 +6,5 @@ var All = []laravel.Command{
 	&CreateAgency{},
 	&Migrate{},
 	&SetPassword{},
+	&TestMail{},
 }

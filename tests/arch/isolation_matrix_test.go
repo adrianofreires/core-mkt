@@ -314,6 +314,24 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), f.userAdmin(), f.memberAdmin()}
 		},
 	},
+	"invitations": {
+		rows:   map[string]int{"admin": 1, "preview_agency": 1, "system": 1},
+		writes: map[string]string{"admin": "IU", "system": "IU"},
+		update: `sent_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.invitations (id, tenant_id, email, actor_type, actor_scope, role_id, data_scope, expires_at)
+				VALUES ($1, $2, 'new@matrix.test', 'agency_member', 'agency', $3, 'all', NOW() + INTERVAL '1 hour')`, []any{f.fresh(), f.tenant(), f.roleAgency()}
+		},
+	},
+	"password_resets": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `expires_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.password_resets (tenant_id, user_id, token_hash, expires_at)
+				VALUES ($1, $2, 'matrix-new', NOW() + INTERVAL '1 hour')`, []any{f.tenant(), f.userStaff()}
+		},
+	},
 	"handoff_tokens": {
 		rows: map[string]int{"system": 1},
 		writes: map[string]string{
@@ -506,6 +524,8 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			for _, u := range []string{f.userAdmin(), f.userStaff(), f.userClient1(), f.userClient2()} {
 				exec(tx, `INSERT INTO core.user_credentials (tenant_id, user_id, password_hash) VALUES ($1, $2, 'hash')`, tid, u)
 			}
+			exec(tx, `INSERT INTO core.invitations (id, tenant_id, email, actor_type, actor_scope, role_id, data_scope, expires_at) VALUES ($1, $2, 'seed@matrix.test', 'agency_member', 'agency', $3, 'all', $4)`, f.id(60), tid, f.roleAgency(), exp)
+			exec(tx, `INSERT INTO core.password_resets (tenant_id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)`, tid, f.userAdmin(), "reset-"+sfx, exp)
 			for i, c := range []struct{ party, user, member, link string }{
 				{f.party1(), f.userClient1(), f.memberClient1(), f.link1()},
 				{f.party2(), f.userClient2(), f.memberClient2(), f.id(53)},

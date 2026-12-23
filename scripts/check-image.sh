@@ -6,11 +6,14 @@ set -euo pipefail
 IMAGE="$1"
 POSTGRES="${2:-127.0.0.1:5432}"
 SERVER=core-mkt-check
+WORKER=core-mkt-check-worker
+MAILBOX=core-mkt-check-mailbox
 
 dsn() { echo "postgres://$1:$1_dev_only@$POSTGRES/core_mkt?sslmode=disable&search_path=$2"; }
 
 APP_KEY=$(docker run --rm "$IMAGE" key:generate --show)
-FLAGS=(--network host --read-only --cap-drop ALL -e "APP_KEY=$APP_KEY" -e "DATABASE_URL=$(dsn erp_app framework)")
+FLAGS=(--network host --read-only --cap-drop ALL -e "APP_KEY=$APP_KEY" -e "DATABASE_URL=$(dsn erp_app framework)"
+  -e MAIL_MAILER=smtp -e MAIL_HOST=127.0.0.1 -e MAIL_PORT=1025 -e MAIL_ENCRYPTION=none -e MAIL_FROM_ADDRESS=erp@demo.test)
 
 expect() {
   local want="$1" url="$2" got
@@ -23,27 +26,33 @@ expect() {
   echo "OK: $url answered $got"
 }
 
+trap 'docker rm --force "$SERVER" "$WORKER" "$MAILBOX" >/dev/null 2>&1' EXIT
 docker run --detach --name "$SERVER" "${FLAGS[@]}" "$IMAGE" >/dev/null
-trap 'docker rm --force "$SERVER" >/dev/null' EXIT
+docker run --detach --name "$MAILBOX" --network host axllent/mailpit:v1.35.1 >/dev/null
 curl --fail --silent --output /dev/null --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/up
 
-echo "[1/4] Refusing traffic before the migrations..."
+echo "[1/5] Refusing traffic before the migrations..."
 expect 503 http://127.0.0.1:8000/ready
 
-echo "[2/4] Migrating and creating an agency..."
+echo "[2/5] Migrating and creating an agency..."
 docker run --rm "${FLAGS[@]}" -e "DATABASE_MIGRATION_URL=$(dsn erp_migrator framework)" "$IMAGE" erp:migrate --force
 docker run --rm "${FLAGS[@]}" -e "DATABASE_CONTROL_URL=$(dsn erp_control core)" "$IMAGE" agency:create \
   --name "Demo" --domain demo.localhost --owner-name "Demo Owner" --owner-email owner@demo.test --timezone America/Sao_Paulo
 
-echo "[3/4] Serving only the domain of the agency..."
+echo "[3/5] Serving only the domain of the agency..."
 expect 200 http://127.0.0.1:8000/ready
 expect 302 http://demo.localhost:8000/
 expect 200 http://demo.localhost:8000/auth/agency/login
 expect 404 http://unknown.localhost:8000/
 
-echo "[4/4] Signing in and out with a browser..."
+echo "[4/5] Starting the worker and sending a test e-mail..."
+docker run --detach --name "$WORKER" "${FLAGS[@]}" "$IMAGE" queue:work --sleep 1 >/dev/null
+docker run --rm "${FLAGS[@]}" "$IMAGE" mail:test --to operator@demo.test
+
+echo "[5/5] Using it with a browser..."
 PASSWORD=$(docker run --rm "${FLAGS[@]}" "$IMAGE" user:password --domain demo.localhost --email owner@demo.test)
-node "$(dirname "$0")/check-browser.mjs" http://demo.localhost:8000 owner@demo.test "$PASSWORD" || {
+node "$(dirname "$0")/check-browser.mjs" http://demo.localhost:8000 owner@demo.test "$PASSWORD" http://127.0.0.1:8025 || {
   docker logs "$SERVER"
+  docker logs "$WORKER"
   exit 1
 }

@@ -1,5 +1,5 @@
 import type { ElementType, ReactNode } from 'react';
-import { IconDashboard, IconFolder, IconSearch, IconShield, IconUsers } from '../icons';
+import { IconDashboard, IconFolder, IconMail, IconSearch, IconShield, IconUsers } from '../icons';
 import { t } from '../i18n';
 
 export interface AgencyNavItem {
@@ -8,7 +8,7 @@ export interface AgencyNavItem {
   href?: string;
   active?: boolean;
   count?: number;
-  icon?: 'dashboard' | 'clients' | 'projects' | 'security';
+  icon?: 'dashboard' | 'clients' | 'projects' | 'security' | 'mail';
   onClick?: () => void;
 }
 
@@ -36,6 +36,8 @@ function renderNavIcon(icon?: AgencyNavItem['icon']) {
       return <IconFolder />;
     case 'security':
       return <IconShield />;
+    case 'mail':
+      return <IconMail />;
     default:
       return <IconDashboard />;
   }

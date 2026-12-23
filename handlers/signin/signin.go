@@ -2,10 +2,7 @@
 package signin
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -16,9 +13,9 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
-	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/middleware"
 )
@@ -45,13 +42,13 @@ func Show(r *web.Request) *web.Response {
 
 // Store opens a session for whoever knows the password.
 func Store(r *web.Request) *web.Response {
-	var form struct {
+	var fields struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	if err := r.ValidateInto(&form,
-		rule.Field(&form.Email, rule.Required, rule.Max(254)),
-		rule.Field(&form.Password, rule.Required, rule.Max(auth.MaxPasswordBytes)),
+	if err := r.ValidateInto(&fields,
+		rule.Field(&fields.Email, rule.Required, rule.Max(254)),
+		rule.Field(&fields.Password, rule.Required, rule.Max(auth.MaxPasswordBytes)),
 	); err != nil {
 		return web.Fail(err)
 	}
@@ -60,35 +57,26 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	account := attemptKey(tenant.TenantID, strings.ToLower(strings.TrimSpace(form.Email)))
-	accountNetwork := attemptKey(account, r.IPNetwork())
-	for _, limit := range []struct {
-		key   string
-		limit rate.Limit
-	}{
-		{attemptKey(tenant.TenantID, r.IPNetwork()), perNetwork},
-		{accountNetwork, perAccountNetwork},
-		{account, perAccount},
-	} {
-		if _, err := rate.Attempt(r, limit.key, limit.limit); err != nil {
-			if refused, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok {
-				return refuse(r, "core.auth.too_many_attempts", map[string]any{"minutes": minutes(refused.RetryAfter)})
-			}
-
-			return web.Fail(err)
-		}
+	account := form.Key("sign-in", tenant.TenantID, strings.ToLower(strings.TrimSpace(fields.Email)))
+	accountNetwork := form.Key(account, r.IPNetwork())
+	if refusal := form.Throttle(r,
+		form.Limit{Key: form.Key("sign-in", tenant.TenantID, r.IPNetwork()), Per: perNetwork},
+		form.Limit{Key: accountNetwork, Per: perAccountNetwork},
+		form.Limit{Key: account, Per: perAccount},
+	); refusal != nil {
+		return refusal
 	}
 
 	token, _, err := auth.NewSessionStore(db.From(r).Pool()).SignIn(r, auth.SignInParams{
 		TenantID:  tenant.TenantID,
 		Hostname:  tenant.Hostname,
-		Email:     form.Email,
-		Password:  form.Password,
+		Email:     fields.Email,
+		Password:  fields.Password,
 		IPAddress: r.IP(),
 		UserAgent: r.UserAgent(),
 	})
 	if errors.Is(err, auth.ErrInvalidCredentials) {
-		return refuse(r, "core.auth.invalid_credentials", nil)
+		return form.Refuse(r, "core.auth.invalid_credentials", nil)
 	}
 	if err != nil {
 		return web.Fail(err)
@@ -132,22 +120,3 @@ func sessionCookie(r *web.Request, token string, lifetime time.Duration) *http.C
 		SameSite: http.SameSiteLaxMode,
 	}
 }
-
-// refuse returns to the form with a message above its fields.
-func refuse(r *web.Request, key string, values map[string]any) *web.Response {
-	message, err := i18n.Core().Translate(middleware.CurrentLocale(r.Context()), key, values)
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	return web.Invalid("form", message)
-}
-
-// attemptKey hides the e-mail and the address, which the cache would otherwise keep.
-func attemptKey(parts ...string) string {
-	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
-
-	return "sign-in:" + hex.EncodeToString(sum[:])
-}
-
-func minutes(wait time.Duration) int { return max(1, int(math.Ceil(wait.Minutes()))) }
