@@ -147,7 +147,7 @@ func (s *SessionStore) Invite(ctx context.Context, p *Principal, email, roleID s
 			return errors.Join(err, ErrAlreadyInvited)
 		}
 
-		return audit(ctx, tx, p.TenantID, p.UserID, "core.auth.invitation_created", "invitation", id, "")
+		return Audit(ctx, tx, p.TenantID, p.UserID, "core.auth.invitation_created", "invitation", id, "")
 	})
 	if err != nil {
 		return "", err
@@ -183,7 +183,7 @@ func (s *SessionStore) changeInvitation(ctx context.Context, p *Principal, id, a
 			return ErrNotFound
 		}
 
-		return audit(ctx, tx, p.TenantID, p.UserID, action, "invitation", id, "")
+		return Audit(ctx, tx, p.TenantID, p.UserID, action, "invitation", id, "")
 	})
 }
 
@@ -325,7 +325,7 @@ func (s *SessionStore) AcceptInvitation(ctx context.Context, params AcceptInvita
 			return err
 		}
 
-		return audit(ctx, tx, params.TenantID, userID, "core.auth.invitation_accepted", "invitation", i.id, params.IPAddress)
+		return Audit(ctx, tx, params.TenantID, userID, "core.auth.invitation_accepted", "invitation", i.id, params.IPAddress)
 	})
 }
 

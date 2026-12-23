@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { Button, Notice, SelectField, TextField, formatDateTime, t } from '../../../web/ui-kit';
+import { useIdentityCheck } from '../components/IdentityCheck';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 
 const PATH = '/app/invitations';
@@ -25,14 +26,17 @@ export default function Invitations({ available, roles, invitations }: Invitatio
   const { user, errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
   const form = useForm({ email: '', role: roles[0]?.id ?? '' });
 
+  const { attempt, dialog } = useIdentityCheck();
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    form.post(PATH, { preserveScroll: true, onSuccess: () => form.reset('email') });
+    attempt((onError) => form.post(PATH, { preserveScroll: true, onSuccess: () => form.reset('email'), onError }));
   };
 
   return (
     <AgencyLayout title={t('core.nav.invitations')} subtitle={t('core.invitations.description')}>
       <div className="max-w-3xl space-y-6">
+        {dialog}
         {errors.form && <Notice tone="danger">{errors.form}</Notice>}
         {available ? (
           <form
@@ -103,7 +107,9 @@ export default function Invitations({ available, roles, invitations }: Invitatio
                     {available && (
                       <Button
                         aria-label={t('core.invitations.resend_named', { email })}
-                        onClick={() => router.post(`${PATH}/${id}/resend`, {}, { preserveScroll: true })}
+                        onClick={() =>
+                          attempt((onError) => router.post(`${PATH}/${id}/resend`, {}, { preserveScroll: true, onError }))
+                        }
                       >
                         {t('core.invitations.resend')}
                       </Button>

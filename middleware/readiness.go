@@ -13,14 +13,18 @@ import (
 
 	"github.com/adrianofreires/core-mkt/database/migrations"
 	"github.com/adrianofreires/core-mkt/internal/core/schema"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 const readinessPath = "/ready"
 
-var errDatabaseBehind = errors.New("the database is behind this version of the application: run erp:migrate")
+var (
+	errDatabaseBehind = errors.New("the database is behind this version of the application: run erp:migrate")
+	errNoVaultKeys    = errors.New("VAULT_KEYS is empty: fill it with a key from vault:key")
+)
 
 // Readiness answers GET /ready and refuses every other request while the
-// database lacks a migration of this binary (ADR-07). A database ahead of the
+// database lacks a migration of this binary, or without the master key (ADR-07). A database ahead of the
 // binary is accepted, so that a deploy can be rolled back.
 type Readiness struct {
 	migrated atomic.Bool
@@ -50,6 +54,9 @@ func (m *Readiness) Handle(r *web.Request, next web.Next) *web.Response {
 // check reaches the database every time, and compares migrations until they
 // match once: only a new binary can bring more.
 func (m *Readiness) check(ctx context.Context) error {
+	if services.From(ctx).VaultKeys == nil {
+		return errNoVaultKeys
+	}
 	conn := db.From(ctx)
 	if m.migrated.Load() {
 		if err := conn.Pool().PingContext(ctx); err != nil {

@@ -87,6 +87,9 @@ func TestTheTeamSignsInAndOut(t *testing.T) {
 	if cookie == nil || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Domain != "" || cookie.Path != "/" {
 		t.Fatalf("got the cookie %v", cookie)
 	}
+	// Only the password is not enough for an owner.
+	client.Do(tests.Request(domain, "/app")).AssertInertia("TwoFactorSetup")
+	tests.SetUpTwoFactor(t, client, domain, "owner@"+domain)
 	client.Do(tests.Request(domain, "/app")).AssertOK().AssertInertia("Home").
 		AssertProp("user.email", "owner@"+domain).AssertHeader("Cache-Control", "no-store")
 	client.Do(tests.Request(domain, loginPath)).AssertInertia("Home")
@@ -142,7 +145,7 @@ func TestRepeatedAttemptsAreRefused(t *testing.T) {
 		AssertProp("errors.form", "Too many attempts. Try again in 1 minute")
 
 	// Whoever attacks from elsewhere does not lock the owner out.
-	signIn(client.NewBrowser().WithIP("198.51.100.7"), domain, "owner@"+domain, password).AssertInertia("Home")
+	signIn(client.NewBrowser().WithIP("198.51.100.7"), domain, "owner@"+domain, password).AssertInertia("TwoFactorSetup")
 }
 
 func TestAnAccountIsProtectedFromManyNetworks(t *testing.T) {

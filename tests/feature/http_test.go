@@ -97,10 +97,17 @@ func TestReadinessFollowsTheDatabase(t *testing.T) {
 	client.Do(tests.Request(tests.NewAgency(t, client), "/")).AssertOK()
 
 	// One missing Core migration is enough to refuse traffic.
-	if _, err := openAs(t, database.MigratorURL).Exec(`DELETE FROM core.schema_migrations WHERE version = '0010'`); err != nil {
+	if _, err := openAs(t, database.MigratorURL).Exec(`DELETE FROM core.schema_migrations WHERE version = '0011'`); err != nil {
 		t.Fatal(err)
 	}
 	tests.NewOn(t, database).Get("/ready").AssertStatus(http.StatusServiceUnavailable)
+}
+
+func TestNothingIsServedWithoutTheMasterKey(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{"VAULT_KEYS": ""}))
+
+	client.Get("/up").AssertOK()
+	client.Get("/ready").AssertStatus(http.StatusServiceUnavailable)
 }
 
 func TestReadinessFailsWithoutTheDatabase(t *testing.T) {

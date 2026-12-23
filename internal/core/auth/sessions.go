@@ -35,6 +35,8 @@ type CreateSessionParams struct {
 	IPAddress          string
 	UserAgent          string
 	TTL                time.Duration
+	// StepUp records that the person has just proved who they are.
+	StepUp bool
 
 	// precondition runs in the transaction that stores the session, and an error cancels it.
 	precondition func(ctx context.Context, tx *sql.Tx, sessionID string) error
@@ -104,6 +106,7 @@ func (s *SessionStore) CreateSession(ctx context.Context, params CreateSessionPa
 		return "", nil, err
 	}
 	expiresAt := s.now().Add(params.TTL)
+	stepUpAt := sql.NullTime{Time: s.now(), Valid: params.StepUp && !params.IsPreview}
 
 	err = rls.WithSystemTx(ctx, s.db, params.TenantID, nil, func(innerCtx context.Context, tx *sql.Tx) error {
 		if params.precondition != nil {
@@ -115,16 +118,16 @@ func (s *SessionStore) CreateSession(ctx context.Context, params CreateSessionPa
 			INSERT INTO core.user_sessions (
 				id, tenant_id, user_id, membership_id, actor_type, party_id,
 				hostname, token_hash, is_preview, impersonator_user_id,
-				auth_method, ip_address, user_agent, expires_at
+				auth_method, ip_address, user_agent, expires_at, step_up_verified_at
 			) VALUES (
 				$1, $2, $3, $4, $5, NULLIF($6, '')::uuid,
 				$7, $8, $9, NULLIF($10, '')::uuid,
-				$11, NULLIF($12, '')::inet, NULLIF($13, ''), $14
+				$11, NULLIF($12, '')::inet, NULLIF($13, ''), $14, $15
 			)
 		`,
 			sessionID, params.TenantID, params.UserID, params.MembershipID, string(params.ActorType), params.PartyID,
 			hostname, tokenHash, params.IsPreview, params.ImpersonatorUserID,
-			string(params.AuthMethod), params.IPAddress, params.UserAgent, expiresAt,
+			string(params.AuthMethod), params.IPAddress, params.UserAgent, expiresAt, stepUpAt,
 		)
 		return execErr
 	})
@@ -154,6 +157,8 @@ func (s *SessionStore) CreateSession(ctx context.Context, params CreateSessionPa
 //   - Session hostname must match the current request hostname (anti-replay across agency/portal domains).
 //   - Revoked, expired, or idle sessions fail immediately.
 //   - Inactive users, suspended memberships, or deleted roles fail immediately.
+//   - A team member who still owes the second factor comes with ErrSecondFactorPending, never without
+//     an error, so a caller that ignores the case lets nobody in (EM-50).
 //   - last_active_at is NEVER updated when is_preview = true (ADR-01 zero side-effect preview).
 func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostname, rawToken string) (*Principal, error) {
 	if s == nil || s.db == nil {
@@ -178,6 +183,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 		revokedAt          sql.NullTime
 		lastActiveAt       time.Time
 		stepUpAt           sql.NullTime
+		secondFactorAt     sql.NullTime
 		partyID            sql.NullString
 		impersonatorUserID sql.NullString
 		found              bool
@@ -197,6 +203,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 				s.impersonator_user_id::text,
 				s.auth_method,
 				s.step_up_verified_at,
+				s.second_factor_at,
 				s.expires_at,
 				s.revoked_at,
 				s.last_active_at,
@@ -209,7 +216,12 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 				m.actor_scope,
 				m.data_scope,
 				r.id::text,
-				r.slug
+				r.slug,
+				EXISTS (SELECT 1 FROM core.user_second_factors f WHERE f.tenant_id = s.tenant_id AND f.user_id = s.user_id),
+				EXISTS (
+					SELECT 1 FROM core.role_permissions rp JOIN core.permissions pm ON pm.key = rp.permission_key
+					WHERE rp.tenant_id = r.tenant_id AND rp.role_id = r.id AND pm.is_dangerous
+				)
 			FROM core.user_sessions s
 			JOIN core.users u ON u.id = s.user_id AND u.deleted_at IS NULL
 			JOIN core.memberships m ON m.tenant_id = s.tenant_id AND m.id = s.membership_id AND m.deleted_at IS NULL
@@ -231,6 +243,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 			&impersonatorUserID,
 			&authMethodStr,
 			&stepUpAt,
+			&secondFactorAt,
 			&p.ExpiresAt,
 			&revokedAt,
 			&lastActiveAt,
@@ -244,6 +257,8 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 			&dataScopeStr,
 			&p.RoleID,
 			&p.RoleSlug,
+			&p.HasSecondFactor,
+			&p.RequiresSecondFactor,
 		)
 		if errors.Is(scanErr, sql.ErrNoRows) {
 			return nil
@@ -323,6 +338,14 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 	if stepUpAt.Valid {
 		t := stepUpAt.Time
 		p.StepUpVerifiedAt = &t
+	}
+
+	p.PassedSecondFactor = p.HasSecondFactor && secondFactorAt.Valid
+
+	// The Client Portal decides about its own people when it gets a sign-in.
+	if p.ActorType == sdk.ActorAgencyMember && !p.IsPreview &&
+		((p.HasSecondFactor && !p.PassedSecondFactor) || (p.RequiresSecondFactor && !p.HasSecondFactor)) {
+		return &p, ErrSecondFactorPending
 	}
 
 	return &p, nil

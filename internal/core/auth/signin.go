@@ -72,7 +72,7 @@ func (s *SessionStore) SignIn(ctx context.Context, params SignInParams) (string,
 	valid := len(params.Password) <= MaxPasswordBytes && NewPasswordHasher(0).Verify(params.Password, stored)
 	if !valid || userID == "" {
 		err := rls.WithSystemTx(ctx, s.db, params.TenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
-			return audit(ctx, tx, params.TenantID, "", "core.auth.sign_in_failed", "user", userID, params.IPAddress)
+			return Audit(ctx, tx, params.TenantID, "", "core.auth.sign_in_failed", "user", userID, params.IPAddress)
 		})
 		if err != nil {
 			return "", nil, fmt.Errorf("auth: record the refused sign-in: %w", err)
@@ -88,6 +88,7 @@ func (s *SessionStore) SignIn(ctx context.Context, params SignInParams) (string,
 		ActorType:    sdk.ActorAgencyMember,
 		Hostname:     params.Hostname,
 		AuthMethod:   AuthMethodPassword,
+		StepUp:       true,
 		IPAddress:    params.IPAddress,
 		UserAgent:    cleanUserAgent(params.UserAgent),
 		precondition: func(ctx context.Context, tx *sql.Tx, sessionID string) error {
@@ -103,9 +104,38 @@ func (s *SessionStore) SignIn(ctx context.Context, params SignInParams) (string,
 				return err
 			}
 
-			return audit(ctx, tx, params.TenantID, userID, "core.auth.signed_in", "session", sessionID, params.IPAddress)
+			return Audit(ctx, tx, params.TenantID, userID, "core.auth.signed_in", "session", sessionID, params.IPAddress)
 		},
 	})
+}
+
+// ConfirmPassword records that the person behind the session has just proved who they are. It serves
+// people without a second factor, and returns ErrInvalidCredentials. The caller limits the attempts.
+func (s *SessionStore) ConfirmPassword(ctx context.Context, p *Principal, password, ip string) error {
+	var stored string
+	err := rls.WithSystemTx(ctx, s.db, p.TenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `
+			SELECT password_hash FROM core.user_credentials WHERE tenant_id = $1 AND user_id = $2`, p.TenantID, p.UserID).Scan(&stored)
+	})
+	if err != nil {
+		return fmt.Errorf("auth: confirm the password: %w", err)
+	}
+
+	valid := !p.HasSecondFactor && len(password) <= MaxPasswordBytes && NewPasswordHasher(0).Verify(password, stored)
+	action := "core.auth.identity_confirmed"
+	if !valid {
+		action = "core.auth.identity_refused"
+	} else if err := s.MarkStepUpVerified(ctx, p.TenantID, p.SessionID); err != nil {
+		return err
+	}
+	err = rls.WithSystemTx(ctx, s.db, p.TenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
+		return Audit(ctx, tx, p.TenantID, p.UserID, action, "session", p.SessionID, ip)
+	})
+	if err == nil && !valid {
+		return ErrInvalidCredentials
+	}
+
+	return err
 }
 
 // SetPassword replaces a team member's password in one agency and ends the person's sessions there.
@@ -134,7 +164,7 @@ func (s *SessionStore) SetPassword(ctx context.Context, tenantID, email, passwor
 			return err
 		}
 
-		return audit(ctx, tx, tenantID, "", "core.auth.password_set", "user", userID, "")
+		return Audit(ctx, tx, tenantID, "", "core.auth.password_set", "user", userID, "")
 	})
 }
 
@@ -176,6 +206,9 @@ func (s *SessionStore) ActiveSessions(ctx context.Context, p *Principal) ([]Acti
 			FROM core.user_sessions
 			WHERE tenant_id = $1 AND user_id = $2 AND NOT is_preview
 			  AND revoked_at IS NULL AND expires_at > $3 AND last_active_at >= $4
+			  -- Whoever knows only the password is not in.
+			  AND (second_factor_at IS NOT NULL OR NOT EXISTS (
+				SELECT 1 FROM core.user_second_factors f WHERE f.tenant_id = $1 AND f.user_id = $2))
 			ORDER BY last_active_at DESC, id DESC LIMIT $5`,
 			p.TenantID, p.UserID, s.now(), s.now().Add(-SessionMaxIdle), maxListedSessions)
 		if err != nil {
@@ -232,7 +265,7 @@ func (s *SessionStore) endSessions(ctx context.Context, p *Principal, action, au
 			return err
 		}
 
-		return audit(ctx, tx, p.TenantID, p.UserID, action, "session", auditedID, "")
+		return Audit(ctx, tx, p.TenantID, p.UserID, action, "session", auditedID, "")
 	})
 	if err != nil {
 		return 0, fmt.Errorf("auth: end sessions: %w", err)
@@ -241,8 +274,8 @@ func (s *SessionStore) endSessions(ctx context.Context, p *Principal, action, au
 	return ended, nil
 }
 
-// audit records an action of a team member, or of the system when userID is empty.
-func audit(ctx context.Context, tx *sql.Tx, tenantID, userID, action, entityType, entityID, ip string) error {
+// Audit records an action of a team member, or of the system when userID is empty.
+func Audit(ctx context.Context, tx *sql.Tx, tenantID, userID, action, entityType, entityID, ip string) error {
 	id, err := NewUUIDv7()
 	if err != nil {
 		return err

@@ -20,6 +20,8 @@ func (Locale) Handle(r *web.Request, next web.Next) *web.Response {
 	var person, agency string
 	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
 		person = principal.Locale
+	} else if principal, ok := auth.PendingPrincipalFromContext(r.Context()); ok {
+		person = principal.Locale
 	}
 	if tenant, ok := tenancy.FromContext(r.Context()); ok {
 		agency = tenant.DefaultLocale

@@ -184,7 +184,7 @@ func TestSomeoneNewJoinsTheTeam(t *testing.T) {
 	submit(browser, domain, invitationPath, url.Values{"name": {"  "}, "password": {newPassword}}).AssertProp("errors.name", "The name field is required.")
 	submit(browser, domain, invitationPath, url.Values{"name": {"Bia"}, "password": {newPassword}}).AssertInertia("SignIn")
 
-	signIn(browser, domain, "bia@"+domain, newPassword).AssertInertia("Home").AssertProp("user.name", "Bia")
+	tests.SignInAs(t, client, domain, "bia@"+domain, newPassword).Do(tests.Request(domain, "/app")).AssertProp("user.name", "Bia")
 	openLink(client.NewBrowser(), domain, invitationPath, token).AssertProp("invitation", nil)
 	owner.Do(tests.Request(domain, invitationsPath)).AssertPropCount("invitations", 0)
 	submit(owner, domain, invitationsPath, url.Values{"email": {"bia@" + domain}, "role": {"any"}}).
@@ -206,7 +206,7 @@ func TestSomeoneFromAnotherAgencyJoinsWithAPasswordOfTheirOwn(t *testing.T) {
 	submit(browser, second, invitationPath, url.Values{"name": {"Someone else"}, "password": {newPassword}}).AssertInertia("SignIn")
 
 	// The name is the person's own, and each agency has its password.
-	signIn(client.NewBrowser(), second, "owner@"+first, newPassword).AssertInertia("Home").AssertProp("user.name", "Ana")
+	tests.SignInAs(t, client, second, "owner@"+first, newPassword).Do(tests.Request(second, "/app")).AssertProp("user.name", "Ana")
 	signIn(client.NewBrowser(), second, "owner@"+first, firstPassword).AssertInertia("SignIn")
 	tests.SignIn(t, client, first, firstPassword)
 }
@@ -312,7 +312,7 @@ func TestAnInvitationDoesNotUndoASuspension(t *testing.T) {
 	change("deactivated")
 	signIn(client.NewBrowser(), domain, "davi@"+domain, newPassword).AssertInertia("SignIn")
 	join().AssertInertia("SignIn")
-	signIn(client.NewBrowser(), domain, "davi@"+domain, newPassword).AssertInertia("Home")
+	signIn(client.NewBrowser(), domain, "davi@"+domain, newPassword).AssertInertia("TwoFactorSetup")
 }
 
 func TestWithoutAnEmailServiceTheScreensSaySo(t *testing.T) {

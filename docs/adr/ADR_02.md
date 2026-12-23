@@ -38,7 +38,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - `core.tenant_modules`: `module_id`, `enabled`, `installed_version`, `config` (JSONB validado pelo manifesto), `enabled_at`.
 
 #### Bloco B — Identidade Global, RBAC, Escopo Interno e Pontes Seguras
-- `core.users`: `email` (único case-insensitive), `full_name`, `avatar_attachment_id`, `email_verified_at`, `mfa_enabled`, `preferred_locale`, `preferred_timezone`, `status`.
+- `core.users`: `email` (único case-insensitive), `full_name`, `avatar_attachment_id`, `email_verified_at`, `preferred_locale`, `preferred_timezone`, `status`.
 - `core.roles`: `slug`, `name_key` / `custom_name`, `actor_scope` (`agency` | `portal`), `default_data_scope` (`EM-11`), `is_system`.
 - `core.permissions`: catálogo global (`key`, `module_id`, `actor_scope`, `description_key`, `is_dangerous`).
 - `core.role_permissions`: associação `role_id` ↔ `permission_key` com trava impedindo misturar escopos `agency` e `portal`.

@@ -40,7 +40,8 @@ func Show(r *web.Request) *web.Response {
 	return page.Render(r, "SignIn", "core.auth.sign_in").WithHeader("Cache-Control", "no-store")
 }
 
-// Store opens a session for whoever knows the password.
+// Store opens a session for whoever knows the password. [middleware.RequireSignIn] then asks for the
+// second factor.
 func Store(r *web.Request) *web.Response {
 	var fields struct {
 		Email    string `json:"email"`
@@ -94,13 +95,15 @@ func Store(r *web.Request) *web.Response {
 	return web.Redirect(next).WithCookie(sessionCookie(r, token, auth.SessionTTL))
 }
 
-// Destroy ends the current session.
+// Destroy ends the current session, also one that still owes the second factor.
 func Destroy(r *web.Request) *web.Response {
-	principal, err := auth.MustPrincipalFromContext(r.Context())
-	if err != nil {
-		return web.Fail(err)
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		if principal, ok = auth.PendingPrincipalFromContext(r.Context()); !ok {
+			return web.Redirect(middleware.SignInPath)
+		}
 	}
-	err = auth.NewSessionStore(db.From(r).Pool()).EndSession(r, principal, principal.SessionID)
+	err := auth.NewSessionStore(db.From(r).Pool()).EndSession(r, principal, principal.SessionID)
 	if err != nil && !errors.Is(err, auth.ErrNotFound) {
 		return web.Fail(err)
 	}
