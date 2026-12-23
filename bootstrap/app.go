@@ -130,6 +130,7 @@ func share(r *web.Request) (inertia.Props, error) {
 			"name":            principal.FullName,
 			"email":           principal.Email,
 			"timeZone":        principal.Timezone,
+			"canSeeClients":   principal.CanSeeClients(),
 			"canManageTeam":   principal.CanManageTeam(),
 			"canManageRoles":  principal.CanManageRoles(),
 			"hasSecondFactor": principal.HasSecondFactor,

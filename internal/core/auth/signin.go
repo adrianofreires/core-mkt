@@ -280,14 +280,14 @@ func Audit(ctx context.Context, tx *sql.Tx, tenantID, userID, action, entityType
 	return audit(ctx, tx, tenantID, userID, action, entityType, entityID, ip, "{}")
 }
 
-// change is a value before and after, in the audit trail.
-type change struct {
+// Change is a value before and after, in the audit trail.
+type Change struct {
 	From any `json:"from"`
 	To   any `json:"to"`
 }
 
-// auditChange also records what changed. The details must not hold secrets.
-func auditChange(ctx context.Context, tx *sql.Tx, p *Principal, action, entityType, entityID, ip string, details map[string]any) error {
+// AuditChange also records what changed. The details must not hold secrets.
+func AuditChange(ctx context.Context, tx *sql.Tx, p *Principal, action, entityType, entityID, ip string, details map[string]any) error {
 	diff, err := json.Marshal(details)
 	if err != nil {
 		return err

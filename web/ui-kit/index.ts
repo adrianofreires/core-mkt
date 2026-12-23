@@ -33,7 +33,7 @@ export type { TextFieldProps } from './TextField';
 export { currentLocale, loadCatalog, t } from './i18n';
 export type { MessageKey, MessageValues } from './i18n';
 
-export { currencyName, formatDate, formatDateTime, formatMoney, formatNumber, languageName } from './format';
+export { countryName, currencyName, formatDate, formatDateTime, formatMoney, formatNumber, languageName } from './format';
 
 export {
   IconBuilding,

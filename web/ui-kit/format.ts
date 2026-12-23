@@ -39,6 +39,11 @@ export function currencyName(currency: string, locale = currentLocale()): string
   return new Intl.DisplayNames(locale, { type: 'currency' }).of(currency) ?? currency;
 }
 
+/** The name of an ISO 3166-1 country, such as BR. */
+export function countryName(country: string, locale = currentLocale()): string {
+  return new Intl.DisplayNames(locale, { type: 'region' }).of(country) ?? country;
+}
+
 export function languageName(locale: string): string {
   return new Intl.DisplayNames(locale, { type: 'language' }).of(locale) ?? locale;
 }
