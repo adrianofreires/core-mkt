@@ -60,14 +60,14 @@ export function AgencyShell({
         <div className="px-4 py-4 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2.5">
             <span
-              className="h-7 w-7 rounded-md bg-[var(--brand-accent)] text-[var(--brand-on-accent)] inline-flex items-center justify-center text-xs font-semibold"
+              className="h-7 w-7 rounded-md bg-[var(--accent-solid)] text-[var(--accent-on-solid)] inline-flex items-center justify-center text-xs font-semibold"
               aria-hidden="true"
             >
               {agencyName.slice(0, 2).toUpperCase()}
             </span>
             <div className="min-w-0">
               <p className="text-sm font-semibold truncate">{agencyName}</p>
-              <p className="text-xs text-[var(--text-muted)] font-mono truncate">{workspaceDomain}</p>
+              <p className="text-xs text-[var(--text-tertiary)] font-mono truncate">{workspaceDomain}</p>
             </div>
           </div>
         </div>
@@ -82,7 +82,7 @@ export function AgencyShell({
               <IconSearch className="h-3.5 w-3.5" />
               <span>Quick jump...</span>
             </span>
-            <kbd className="font-mono text-[11px] text-[var(--text-muted)]">⌘K</kbd>
+            <kbd className="font-mono text-[11px] text-[var(--text-tertiary)]">⌘K</kbd>
           </button>
         </div>
 
@@ -107,7 +107,7 @@ export function AgencyShell({
                   <span className="truncate">{item.label}</span>
                 </span>
                 {typeof item.count === 'number' && (
-                  <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
+                  <span className="text-xs font-mono tabular-nums text-[var(--text-tertiary)]">
                     {item.count}
                   </span>
                 )}
@@ -116,7 +116,7 @@ export function AgencyShell({
           })}
         </nav>
 
-        <div className="px-4 py-3 border-t border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
+        <div className="px-4 py-3 border-t border-[var(--border-subtle)] text-xs text-[var(--text-tertiary)]">
           Core MKT · Calma Operacional
         </div>
       </aside>

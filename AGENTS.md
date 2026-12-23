@@ -19,13 +19,13 @@ Before implementing any feature, UI screen, migration, or module, inspect the re
    - [`docs/adr/ADR_06.md`](./docs/adr/ADR_06.md) — Public API (`/api/v1/*`, OpenAPI 3.1, `Idempotency-Key`), `api_client`, Outbound Webhooks (anti-SSRF + `Data Scope`), Inbound Webhooks (`/webhooks/in/*`), Level 2B `iframe sandbox`
    - [`docs/adr/ADR_07.md`](./docs/adr/ADR_07.md) — Tenant Secrets Vault (AEAD envelope encryption), active media XSS defense, `user_sessions`/Step-Up/SSO, white-label email, quotas, PgBouncer pooling
    - [`docs/adr/ADR_08.md`](./docs/adr/ADR_08.md) — Laravel Go version and upgrade policy
-   - [`docs/adr/amendments-log.md`](./docs/adr/amendments-log.md) — Amendments `EM-01` through `EM-44`
+   - [`docs/adr/amendments-log.md`](./docs/adr/amendments-log.md) — Amendments `EM-01` through `EM-45`
 2. **Design System (`v1.0` — "Calma Operacional"):** [`docs/design-system.md`](./docs/design-system.md)
 3. **Laravel Go Framework Skills:** `.agents/skills/` contains framework-specific skills for Laravel Go (`v0.5.0`). **Precedence rule:** Whenever a generic Laravel Go starter convention conflicts with Core MKT's ADRs or `docs/design-system.md` (e.g., `public` schema vs. `framework`/`core`, RLS, visual tokens, English-first naming), **Core MKT ADRs and `docs/design-system.md` always win**.
 
 ---
 
-## 2. Current Repository State (Milestone 0 Complete)
+## 2. Current Repository State (Milestone 1 Complete, Milestone 2 In Progress)
 
 Milestone 0 (Governance, Architecture, Bootstrap & CI) is merged and green on `main`:
 
@@ -34,6 +34,7 @@ Milestone 0 (Governance, Architecture, Bootstrap & CI) is merged and green on `m
   - `sdk/` — `TenantContext`, `ActorType`, `DataScope`, `Visibility`, `IsPreview(ctx)`, `Manifest` validator, SDK interfaces (`Module`, `AttachmentAuthorizer`, `GuestResourceResolver`, `SearchProvider`, `TaxCalculator`, `InboundWebhookVerifier`, `TenantDataExporter`), deterministic `BIGINT` money helpers (`Prorate`, `Allocate`).
   - `internal/core/rls/rls.go` — `WithTenantTx` injecting all 9 transaction-scoped RLS variables via `SELECT set_config($1, $2, true)`; `WithSystemTx` for trusted Core services; `WithControlPlaneTx` for the super admin login `erp_control`.
   - `internal/core/migrator/` — Topological DAG module sorter (`requires` beats inverted timestamps; cycles rejected) + `pg_advisory_lock` runner pinned via `db.Conn(ctx)`.
+  - `commands/migrate.go` — `erp:migrate`, the only command that applies framework **and** Core migrations. It logs in with `DATABASE_MIGRATION_URL` and refuses any role that does not own the schemas.
   - `internal/core/branding/oklch.go` — Server-side OKLCH white-label contrast engine (`L >= 0.72` threshold, WCAG 2.1 AA calibration, zero-FOUC CSS variables).
   - `internal/core/runtimebridge/runtime.go` — Same-origin ESM shims (`/runtime/react.js`, `/runtime/jsx-runtime.js`, `/runtime/ui-kit.js`).
   - `web/ui-kit/tokens.css` & `web/ui-kit/runtime-host.ts` — Full "Calma Operacional" semantic token contract + `window.__ERP_HOST__` bridge.
@@ -80,7 +81,7 @@ CI will block merges that violate these rules. Do not bypass, relax, or work aro
 
 ---
 
-## 4. Milestone 1 Roadmap (Core Foundation)
+## 4. Milestone 1 Roadmap (Core Foundation, Complete)
 
 Implement Milestone 1 in clean, independently testable vertical slices:
 
@@ -99,6 +100,7 @@ Run these checks locally before proposing or finalizing any commit:
 ```bash
 make lint                                                  # Boundaries + Design System/RTL + go vet
 go test -race -v -count=1 ./sdk/... ./internal/core/...    # Unit tests with race detector
+make test-feature                                          # Application tests as erp_app on throwaway databases
 go test -race -v -count=1 ./tests/arch/...                 # Full EM-37 suite (run `make test-arch` when Postgres 16 is up)
 npm run types:check                                        # TypeScript
 npm run build                                              # Frontend bundle & /vendor/ externalization check

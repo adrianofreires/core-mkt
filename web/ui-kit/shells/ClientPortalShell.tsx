@@ -46,7 +46,7 @@ export function ClientPortalShell({
         <div
           role="status"
           aria-live="polite"
-          className="px-6 py-2.5 bg-[var(--status-portal)] text-[var(--text-on-brand,var(--surface-base))] flex flex-wrap items-center justify-between gap-3 text-sm"
+          className="px-6 py-2.5 bg-[var(--status-portal)] text-[var(--status-portal-on-solid)] flex flex-wrap items-center justify-between gap-3 text-sm"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <IconEye className="h-4 w-4 shrink-0" />
@@ -74,19 +74,19 @@ export function ClientPortalShell({
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <span
-              className="h-8 w-8 rounded-md bg-[var(--brand-accent)] text-[var(--brand-on-accent)] inline-flex items-center justify-center text-xs font-semibold"
+              className="h-8 w-8 rounded-md bg-[var(--accent-solid)] text-[var(--accent-on-solid)] inline-flex items-center justify-center text-xs font-semibold"
               aria-hidden="true"
             >
               {agencyName.slice(0, 2).toUpperCase()}
             </span>
             <div className="min-w-0">
               <p className="text-sm font-semibold truncate">{agencyName} · Client Portal</p>
-              <p className="text-xs text-[var(--text-muted)] font-mono truncate">{portalDomain}</p>
+              <p className="text-xs text-[var(--text-tertiary)] font-mono truncate">{portalDomain}</p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <IconBuilding className="h-4 w-4 text-[var(--text-muted)]" />
+            <IconBuilding className="h-4 w-4 text-[var(--text-tertiary)]" />
             {availableBrands.length > 1 && onSwitchBrand ? (
               <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                 <span className="sr-only">Active brand</span>

@@ -1,33 +1,171 @@
+// Package tests builds the application for feature tests on a throwaway
+// database, logged in as erp_app as in production. Logging in as a superuser
+// would skip Row-Level Security and hide isolation bugs.
 package tests
 
 import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"go.laravel.com/config"
 	"go.laravel.com/laraveltest"
 
 	"github.com/adrianofreires/core-mkt/bootstrap"
 )
 
+// Database holds the logins of one throwaway database.
+type Database struct {
+	AppURL      string
+	MigratorURL string
+}
+
+var (
+	sharedOnce sync.Once
+	shared     Database
+	cleanups   []func()
+)
+
+// Main runs the package's tests and then drops the database they shared.
+func Main(m *testing.M) {
+	code := m.Run()
+	for _, cleanup := range cleanups {
+		cleanup()
+	}
+	os.Exit(code)
+}
+
+// New returns a client of the application on the migrated database that the
+// package's tests share. Writes stay there, so tests use their own agencies.
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	t.Helper()
+
+	sharedOnce.Do(func() {
+		database, drop := createDatabase(t)
+		cleanups = append(cleanups, drop)
+		NewOn(t, database).Command("erp:migrate").AssertSuccessful()
+		shared = database
+	})
+	if shared.AppURL == "" {
+		t.Fatal("the shared test database could not be prepared: see the first failure")
+	}
+
+	return NewOn(t, shared, with...)
+}
+
+// NewOn returns a client of the application on the given database.
+func NewOn(t testing.TB, database Database, with ...laraveltest.Option) *laraveltest.Client {
+	t.Helper()
+
 	with = append([]laraveltest.Option{
 		laraveltest.Env(map[string]string{
-			"APP_ENV":              "testing",
-			"APP_DEBUG":            "true",
-			"BCRYPT_ROUNDS":        "4",
-			"BROADCAST_CONNECTION": "discard",
-			"CACHE_STORE":          "memory",
-			"FEATURE_STORE":        "memory",
-			"INERTIA_SSR":          "false",
-			"MAIL_MAILER":          "log",
-			"OTEL_SDK_DISABLED":    "true",
-			"QUEUE_CONNECTION":     "sync",
-			"SEARCH_ENGINE":        "database",
-			"SESSION_DRIVER":       "memory",
-			"SMS_SENDER":           "log",
-			"WORKFLOW_STORE":       "memory",
+			"APP_ENV":                "testing",
+			"APP_DEBUG":              "true",
+			"BROADCAST_CONNECTION":   "discard",
+			"CACHE_STORE":            "memory",
+			"DATABASE_MIGRATION_URL": database.MigratorURL,
+			"DATABASE_URL":           database.AppURL,
+			"DB_CONNECTION":          "",
+			"FEATURE_STORE":          "memory",
+			"INERTIA_SSR":            "false",
+			"MAIL_MAILER":            "log",
+			"OTEL_SDK_DISABLED":      "true",
+			"QUEUE_CONNECTION":       "sync",
+			"SEARCH_ENGINE":          "database",
+			"SESSION_DRIVER":         "memory",
+			"SMS_SENDER":             "log",
+			"WORKFLOW_STORE":         "memory",
 		}),
-		laraveltest.RefreshDatabase,
 	}, with...)
 
 	return laraveltest.New(t, bootstrap.Options(), with...)
+}
+
+// EmptyDatabase creates a database that has only the roles and schemas of
+// database/init, as a new installation does, and drops it after the test.
+func EmptyDatabase(t testing.TB) Database {
+	t.Helper()
+
+	database, drop := createDatabase(t)
+	t.Cleanup(drop)
+
+	return database
+}
+
+func createDatabase(t testing.TB) (Database, func()) {
+	t.Helper()
+
+	adminURL := os.Getenv("TEST_ADMIN_URL")
+	if adminURL == "" {
+		if os.Getenv("CI") == "true" {
+			t.Fatal("CI=true requires TEST_ADMIN_URL to run the feature tests")
+		}
+		t.Skip("set TEST_ADMIN_URL (or run `make test-feature`) to execute the feature tests")
+	}
+
+	name := "core_mkt_test_" + strings.ToLower(rand.Text()[:12])
+	exec(t, adminURL, "CREATE DATABASE "+name)
+	drop := func() {
+		admin, err := sql.Open("pgx", adminURL)
+		if err != nil {
+			return
+		}
+		defer admin.Close()
+		_, _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)")
+	}
+
+	bootstrapSQL, err := os.ReadFile(filepath.Join(config.Root(), "database", "init", "01-bootstrap.sql"))
+	if err != nil {
+		drop()
+		t.Fatal(err)
+	}
+	exec(t, onDatabase(t, adminURL, name, nil), string(bootstrapSQL))
+
+	return Database{
+		AppURL:      onDatabase(t, adminURL, name, url.UserPassword("erp_app", "erp_app_dev_only")),
+		MigratorURL: onDatabase(t, adminURL, name, url.UserPassword("erp_migrator", "erp_migrator_dev_only")),
+	}, drop
+}
+
+// onDatabase returns the admin's URL pointed at another database, as another
+// user when one is given.
+func onDatabase(t testing.TB, adminURL, name string, user *url.Userinfo) string {
+	t.Helper()
+
+	u, err := url.Parse(adminURL)
+	if err != nil {
+		t.Fatal("TEST_ADMIN_URL is not a URL")
+	}
+	u.Path = "/" + name
+	if user != nil {
+		u.User = user
+		query := u.Query()
+		query.Set("search_path", "framework")
+		u.RawQuery = query.Encode()
+	}
+
+	return u.String()
+}
+
+func exec(t testing.TB, databaseURL, statement string) {
+	t.Helper()
+
+	conn, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := conn.ExecContext(ctx, statement); err != nil {
+		t.Fatalf("preparing the test database: %v", err)
+	}
 }
