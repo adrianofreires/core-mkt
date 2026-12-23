@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# Installs and takes care of Core MKT on a server. docs/install.md explains each command.
+set -euo pipefail
+umask 077
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+BACKUPS=backups
+BACKUPS_TO_KEEP=14
+RESTORING=core_mkt_restoring
+REPLACED=core_mkt_replaced
+
+usage() {
+  cat <<'TEXT'
+Usage: ./core-mkt <command>
+
+  install           Create the passwords and keys, build the image, and start
+  start             Start, or apply what changed in .env
+  update            Make a backup, then build and start the code that is in this folder
+  run <command>     Run a command of the application, such as agency:create or mail:test
+  backup            Save the database in deploy/backups and keep the last 14 files
+  restore <file>    Replace the database with a backup. --yes skips the question, and --lost-key
+                    accepts a backup whose master key no longer exists
+  logs [service]    Follow the logs of app, worker, caddy, postgres, or migrate
+TEXT
+}
+
+fail() {
+  echo "ERROR: $*" >&2
+  exit 1
+}
+
+compose() { docker compose "$@"; }
+quiet() { docker compose --progress quiet "$@"; }
+sql() { compose exec -T -e PGOPTIONS='-c client_min_messages=warning' postgres psql -X -q -U postgres -v ON_ERROR_STOP=1 "$@"; }
+
+build() {
+  # A copy without the history of Git still works, but cannot tell its version.
+  local version commit
+  version=$(git describe --tags --always --dirty 2>/dev/null || echo unknown)
+  commit=$(git rev-parse HEAD 2>/dev/null || true)
+  echo "Building the image of version $version. The first time takes some minutes..."
+  docker build --pull --tag core-mkt:latest --build-arg "VERSION=$version" --build-arg "COMMIT=$commit" ..
+}
+
+start() {
+  compose up --detach --remove-orphans || {
+    compose logs --tail 30 migrate >&2
+    fail "Core MKT did not start"
+  }
+  for _ in $(seq 60); do
+    if compose exec -T caddy wget -q -O /dev/null http://app:8000/ready 2>/dev/null; then
+      echo "Core MKT is running."
+      return
+    fi
+    sleep 1
+  done
+  compose logs --tail 30 app >&2
+  fail "Core MKT started but is not ready"
+}
+
+install() {
+  [ ! -f .env ] || fail "deploy/.env already exists: this server is installed. Use ./core-mkt start or update"
+  docker compose version >/dev/null 2>&1 || fail "install Docker with the Compose plugin first: https://docs.docker.com/engine/install/"
+  docker info >/dev/null 2>&1 || fail "Docker is not running, or this user may not use it: try with sudo"
+  if docker volume inspect core-mkt-server_postgres_data >/dev/null 2>&1; then
+    fail "this server has a database of Core MKT, but its deploy/.env is gone. Put the file back"
+  fi
+
+  build
+  local password ipv6=false app_key vault_keys
+  password() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+  [ ! -s /proc/net/if_inet6 ] || ipv6=true
+  app_key=$(docker run --rm core-mkt:latest key:generate --show)
+  vault_keys=$(docker run --rm core-mkt:latest vault:key)
+
+  # Renamed when complete: an interruption leaves no half of a file.
+  cat >.env.partial <<TEXT
+# Secrets of this server. Do not share this file or put it in Git.
+# After a change, run ./core-mkt start.
+
+# E-mail: any SMTP provider. Fill it in, change log to smtp, and test with:
+#   ./core-mkt run mail:test --to you@example.com
+# Keep the single quotes, so that a \$ in the password stays as it is.
+MAIL_MAILER=log
+MAIL_HOST=''
+MAIL_PORT=587
+MAIL_USERNAME=''
+MAIL_PASSWORD=''
+# starttls for port 587, tls for port 465
+MAIL_ENCRYPTION=starttls
+MAIL_FROM_ADDRESS=''
+MAIL_FROM_NAME='Core MKT'
+
+# If you change the code, the AGPL asks you to offer yours: the address where people find it.
+SOURCE_URL=''
+
+# Encrypts the second factors in the database. KEEP A COPY AWAY FROM THIS SERVER AND FROM THE BACKUPS:
+# without it, nobody who has a second factor can sign in after a restore.
+VAULT_KEYS='$vault_keys'
+
+# Created by the installation. The passwords are already in the database: do not change them here.
+APP_KEY='$app_key'
+POSTGRES_PASSWORD='$(password)'
+MIGRATOR_PASSWORD='$(password)'
+APP_PASSWORD='$(password)'
+CONTROL_PASSWORD='$(password)'
+
+# Extra options of Caddy, such as: email you@example.com
+CADDY_OPTIONS='${CADDY_OPTIONS:-}'
+ENABLE_IPV6=$ipv6
+TEXT
+  mv .env.partial .env
+  start
+  cat <<'TEXT'
+
+Now copy the line VAULT_KEYS of deploy/.env to a password manager. A backup without it lets nobody
+with a second factor sign in. Then create the agency:
+
+  ./core-mkt run agency:create --name "My agency" --domain erp.example.com --owner-name "Ana" --owner-email ana@example.com
+  ./core-mkt run user:password --domain erp.example.com --email ana@example.com
+TEXT
+}
+
+# Leaves out who is signed in, counters, and queued e-mails: none of them should come back to life.
+dump() {
+  local file="$1"
+  mkdir -p "$(dirname "$file")"
+  rm -f "$file.partial"
+  compose exec -T postgres pg_dump -U postgres --format custom \
+    --exclude-table-data 'framework.sessions' --exclude-table-data 'framework.cache*' --exclude-table-data 'framework.jobs' \
+    core_mkt >"$file.partial"
+  # Reads the whole file back, so that a damaged one never counts as a backup.
+  compose exec -T postgres pg_restore --file /dev/null <"$file.partial"
+  mv "$file.partial" "$file"
+}
+
+backup() {
+  local file
+  file="$BACKUPS/core-mkt-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  dump "$file"
+  find "$BACKUPS" -maxdepth 1 -name 'core-mkt-*.dump' | sort -r | tail -n "+$((BACKUPS_TO_KEEP + 1))" | xargs -r rm -f --
+  echo "Backup saved in deploy/$file. Copy it to another place: here, it is lost together with the server."
+}
+
+# Fails unless VAULT_KEYS opens what is encrypted in the restored database: one secret of each key.
+check_vault_keys() {
+  local columns="'kek_id', kek_id, 'wrapped_dek', encode(wrapped_dek, 'base64'), 'ciphertext', encode(ciphertext, 'base64')"
+  sql -At -d "$RESTORING" \
+    -c "SELECT DISTINCT ON (kek_id) json_build_object('tenant_id', tenant_id, 'namespace', 'core.second_factor', 'secret_key', user_id, $columns)
+        FROM core.user_second_factors" \
+    -c "SELECT DISTINCT ON (kek_id) json_build_object('tenant_id', tenant_id, 'namespace', namespace, 'secret_key', secret_key, $columns)
+        FROM core.tenant_secrets" |
+    quiet run --rm --no-deps -T operator vault:check ||
+    fail 'VAULT_KEYS does not open the secrets of this backup. Put the line of the server that made it in deploy/.env, exactly as it was, and restore again. If that key is lost, see "When the master key is lost" in docs/install.md'
+}
+
+restore() {
+  local file='' sure=no lost_key=no safety
+  for argument in "$@"; do
+    case "$argument" in
+      --yes) sure=yes ;;
+      --lost-key) lost_key=yes ;;
+      -*) fail "unknown option $argument" ;;
+      *) file="$argument" ;;
+    esac
+  done
+  [ -n "$file" ] || fail "say which file: ./core-mkt restore backups/<file>"
+  [ -f "$file" ] || fail "there is no file $file"
+  if [ "$sure" = no ]; then
+    echo "This replaces every agency, person, and client on this server with the ones in $file,"
+    read -r -p "and everyone has to sign in again. Type restore to go on: " answer
+    [ "$answer" = restore ] || fail "nothing changed"
+  fi
+
+  compose up --detach --wait postgres
+  # From here on nobody writes, so the safety copy misses nothing.
+  quiet stop app worker
+  trap 'echo "The database in use did not change. Starting it again..." >&2; compose up --detach >&2' EXIT
+  safety="$BACKUPS/before-restore-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  dump "$safety"
+
+  echo "Reading the backup..."
+  sql -c "DROP DATABASE IF EXISTS $RESTORING WITH (FORCE)" -c "CREATE DATABASE $RESTORING"
+  compose exec -T postgres pg_restore -U postgres --exit-on-error --dbname "$RESTORING" <"$file"
+  [ "$lost_key" = yes ] || check_vault_keys
+  # A backup has no permissions on the database itself.
+  sql -d "$RESTORING" <../database/init/01-bootstrap.sql
+  sql -d "$RESTORING" -c 'UPDATE core.user_sessions SET revoked_at = now() WHERE revoked_at IS NULL' \
+    -c 'UPDATE core.guest_sessions SET revoked_at = now() WHERE revoked_at IS NULL'
+  # An older backup catches up with this version.
+  MIGRATE_DATABASE="$RESTORING" quiet run --rm --no-deps migrate
+
+  # In one transaction: either both names change or none does.
+  sql -c "DROP DATABASE IF EXISTS $REPLACED WITH (FORCE)"
+  sql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('core_mkt', '$RESTORING')" >/dev/null
+  sql --single-transaction -c "ALTER DATABASE core_mkt RENAME TO $REPLACED" -c "ALTER DATABASE $RESTORING RENAME TO core_mkt"
+  trap 'echo "The backup is in place, but Core MKT did not start. What was here before is in deploy/$safety." >&2' EXIT
+  start
+  trap - EXIT
+  sql -c "DROP DATABASE $REPLACED WITH (FORCE)"
+  echo "Restored. What was here before is in deploy/$safety: delete it when you no longer need it."
+}
+
+command="${1:-}"
+[ $# -eq 0 ] || shift
+case "$command" in
+  install | '') ;;
+  start | update | run | backup | restore | logs) [ -f .env ] || fail "there is no deploy/.env: run ./core-mkt install" ;;
+  *)
+    usage >&2
+    exit 1
+    ;;
+esac
+
+# Never join these with &&: Bash would then ignore the errors inside the functions.
+case "$command" in
+  install) install ;;
+  start) start ;;
+  update)
+    backup
+    build
+    compose pull --quiet postgres caddy
+    start
+    ;;
+  run) quiet run --rm --no-deps operator "$@" ;;
+  backup) backup ;;
+  restore) restore "$@" ;;
+  logs) compose logs --follow --tail 100 "$@" ;;
+  *) usage ;;
+esac

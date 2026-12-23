@@ -1,0 +1,145 @@
+# Installing Core MKT on a server
+
+*[Em português](./install.pt-BR.md)*
+
+This guide takes a clean Linux server to a working installation with HTTPS and backups. It takes about 30 minutes.
+
+## 1. Before you start
+
+- **A server** with Ubuntu 24.04 or Debian 13, 2 processors, 4 GB of memory, and 40 GB of disk. With 2 GB of memory, add 2 GB of swap, because building the image needs up to 1.6 GB. Ports 80 and 443 must be open and free: no other web server on the machine.
+- **A domain** for the agency, such as `erp.example.com`. In the DNS, create an `A` record with the IPv4 address of the server. Create an `AAAA` record only if the server has IPv6: a wrong one breaks the certificate.
+- **An SMTP account** of any provider, such as Brevo, with the sender's address or domain confirmed there. You can do this part later, but until then nobody receives invitations or recovers a password.
+- **A password manager**, or another safe place outside the server, for one key.
+
+Check the DNS from your computer. It must answer the address of the server:
+
+```bash
+nslookup erp.example.com
+```
+
+## 2. Install
+
+Enter the server by SSH as `root` and install Git and Docker ([other ways to install Docker](https://docs.docker.com/engine/install/)):
+
+```bash
+apt update && apt install -y git curl
+curl -fsSL https://get.docker.com | sh
+```
+
+Then get Core MKT and install it:
+
+```bash
+git clone https://github.com/adrianofreires/core-mkt.git /opt/core-mkt
+cd /opt/core-mkt/deploy
+./core-mkt install
+```
+
+It creates its own passwords, saves them in `deploy/.env`, builds the image, and starts. The end of the output is `Core MKT is running.` and the next steps.
+
+## 3. Keep the master key somewhere else
+
+```bash
+grep VAULT_KEYS .env
+```
+
+Copy this line to the password manager now. It encrypts the second factors in the database. **After a restore without it, nobody who has a second factor can sign in.** Keep it away from the backups too: whoever has both can open those secrets.
+
+## 4. Create the agency
+
+```bash
+./core-mkt run agency:create --name "My agency" --domain erp.example.com --owner-name "Ana" --owner-email ana@example.com --locale en --timezone America/New_York --currency USD --country US
+./core-mkt run user:password --domain erp.example.com --email ana@example.com
+```
+
+The second command prints the owner's password. Open `https://erp.example.com`, sign in, and set up the second factor. The first visit takes some seconds, because the certificate is issued at that moment.
+
+## 5. Turn on e-mail
+
+Open the file with `nano .env` and fill in the data of your provider:
+
+```bash
+MAIL_MAILER=smtp
+MAIL_HOST='smtp-relay.brevo.com'
+MAIL_PORT=587
+MAIL_USERNAME='the user of the provider'
+MAIL_PASSWORD='the key of the provider'
+MAIL_ENCRYPTION=starttls
+MAIL_FROM_ADDRESS='no-reply@example.com'
+MAIL_FROM_NAME='My agency'
+```
+
+Apply the change and send a test:
+
+```bash
+./core-mkt start
+./core-mkt run mail:test --to you@example.com
+```
+
+If the test cannot connect, your server's company may block port 587. Ask it to open the port, or try port 2525, which Brevo and others also accept.
+
+## 6. Turn on the daily backup
+
+This makes a backup every day at 3:00, in the time zone of the server, and keeps the last 14:
+
+```bash
+echo '0 3 * * * root /opt/core-mkt/deploy/core-mkt backup >>/var/log/core-mkt-backup.log 2>&1' > /etc/cron.d/core-mkt
+```
+
+Make the first one now with `./core-mkt backup`. The files go to `/opt/core-mkt/deploy/backups`.
+
+**A backup that stays only on the server is lost together with it.** Copy the files to another place, for example from your computer:
+
+```bash
+scp -r root@erp.example.com:/opt/core-mkt/deploy/backups ./core-mkt-backups
+```
+
+The files hold the data of your clients and are not encrypted, so choose a place that encrypts them. Nobody warns you when a backup fails: look at the date of the latest file from time to time, and try a restore on another server before you need it.
+
+## Restoring a backup
+
+On the same server, say which file:
+
+```bash
+cd /opt/core-mkt/deploy
+./core-mkt restore backups/core-mkt-20260131T030000Z.dump
+```
+
+On a new server:
+
+1. Follow step 2 of this guide.
+2. In `deploy/.env`, replace the line `VAULT_KEYS` with the one that you kept, and fill in the e-mail data again.
+3. Copy the backup to the server and run `./core-mkt restore <file>`.
+4. Point the DNS of the domain to the new server.
+
+The restore first checks the file and the master key, and changes nothing if something is wrong. It saves what was there before, and everyone has to sign in again. Use the same version of Core MKT that made the backup, or a newer one.
+
+### When the master key is lost
+
+Restore with `./core-mkt restore <file> --lost-key`. Then, for each person who has a second factor, run this, and they set up another one at the next sign-in:
+
+```bash
+./core-mkt run user:reset-two-factor --domain erp.example.com --email ana@example.com
+```
+
+## Updating
+
+```bash
+cd /opt/core-mkt/deploy
+git pull
+./core-mkt update
+```
+
+It makes a backup before anything else. The system is out for some seconds while it changes versions. Also update the server itself: `apt update && apt upgrade`.
+
+## When something goes wrong
+
+| What you see | What to do |
+|---|---|
+| The browser says the connection is not secure or fails | Check that the DNS points to the server, that ports 80 and 443 are open at your server's company too, and that the agency was created with exactly this domain. The reason is in `./core-mkt logs caddy` |
+| `address already in use` during the installation | Another program uses port 80 or 443, such as Apache or nginx. Stop it and run `./core-mkt start` |
+| Error 502 | The application is starting or stopped. Look at `./core-mkt logs app` |
+| E-mails do not arrive | Run `mail:test` again, and look at `./core-mkt logs worker` and at the provider's own log |
+| `deploy/.env` was deleted, but the database is still there | Do not stop the containers: `docker inspect core-mkt-server-app-1 core-mkt-server-postgres-1` still shows the values. Write the file again with them, in the format of another installation |
+| The disk is full | Old images take space after updates: `docker image prune` removes the ones without a name. Look at the size of `deploy/backups` too |
+
+If you change the code of Core MKT, the AGPL asks you to offer your version to the people who use it. Publish it and put its address in `SOURCE_URL`, in `deploy/.env`: every screen links to it.

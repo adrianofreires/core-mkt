@@ -199,6 +199,7 @@
     "core.shell.preview_as": "You see what {client} sees. Changes and notifications are off.",
     "core.shell.preview_title": "Portal preview (read-only)",
     "core.shell.quick_jump": "Quick jump...",
+    "core.shell.source_code": "Source code",
     "core.team.access": "Access of a team member",
     "core.team.back": "Back to the team",
     "core.team.change": "Change access",

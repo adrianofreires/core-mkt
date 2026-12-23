@@ -8,5 +8,6 @@ var All = []laravel.Command{
 	&ResetTwoFactor{},
 	&SetPassword{},
 	&TestMail{},
+	&VaultCheck{},
 	&VaultKey{},
 }

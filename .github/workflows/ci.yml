@@ -148,6 +148,25 @@ jobs:
       - name: Install, Create an Agency, Serve & Sign In with a Browser
         run: ./scripts/check-image.sh core-mkt:ci
 
+  installation:
+    name: Installation (HTTPS, backup, loss of the server, restore)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install the Browser Driver
+        run: npm ci
+
+      - name: Install, Back Up, Delete Everything, Restore & Sign In
+        run: ./scripts/check-install.sh
+
   frontend-build:
     name: Frontend Build & CSP Externalization Check
     runs-on: ubuntu-latest

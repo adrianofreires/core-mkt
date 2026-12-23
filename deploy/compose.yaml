@@ -1,0 +1,132 @@
+# Core MKT on one server (ADR-05). Run it through ./core-mkt, which docs/install.md explains.
+name: core-mkt-server
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+x-app: &app
+  image: core-mkt:latest
+  # ./core-mkt builds the image from the code in this folder.
+  pull_policy: never
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+  networks: [data, web]
+
+x-environment: &environment
+  APP_KEY: ${APP_KEY:?run ./core-mkt install}
+  VAULT_KEYS: ${VAULT_KEYS:?run ./core-mkt install}
+  DATABASE_URL: postgres://erp_app:${APP_PASSWORD:?run ./core-mkt install}@postgres:5432/core_mkt?sslmode=disable&search_path=framework
+  # Only containers of these networks reach the application, which publishes no port.
+  TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
+  SOURCE_URL: ${SOURCE_URL:-}
+  MAIL_MAILER: ${MAIL_MAILER:-log}
+  MAIL_HOST: ${MAIL_HOST:-}
+  MAIL_PORT: ${MAIL_PORT:-587}
+  MAIL_USERNAME: ${MAIL_USERNAME:-}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+  MAIL_ENCRYPTION: ${MAIL_ENCRYPTION:-starttls}
+  MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
+  MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Core MKT}
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    environment:
+      CADDY_OPTIONS: ${CADDY_OPTIONS:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [web]
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    environment:
+      POSTGRES_DB: core_mkt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./core-mkt install}
+      MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:?run ./core-mkt install}
+      APP_PASSWORD: ${APP_PASSWORD}
+      CONTROL_PASSWORD: ${CONTROL_PASSWORD:?run ./core-mkt install}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../database/init/01-bootstrap.sql:/docker-entrypoint-initdb.d/01-bootstrap.sql:ro
+      - ./postgres/02-passwords.sh:/docker-entrypoint-initdb.d/02-passwords.sh:ro
+    networks: [data]
+    healthcheck:
+      # Over TCP, because the server that creates the database listens only on a socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "core_mkt"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  # Runs before every start and ends. Only this service can change the structure of the database.
+  migrate:
+    <<: *app
+    command: ["erp:migrate", "--force"]
+    restart: "no"
+    environment:
+      <<: *environment
+      # A restored backup is migrated under another name, before it replaces the database in use.
+      DATABASE_MIGRATION_URL: postgres://erp_migrator:${MIGRATOR_PASSWORD}@postgres:5432/${MIGRATE_DATABASE:-core_mkt}?sslmode=disable&search_path=framework
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    <<: *app
+    environment: *environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ["queue:work"]
+    environment: *environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # The commands of the operator: ./core-mkt run <command>.
+  operator:
+    <<: *app
+    profiles: [operator]
+    restart: "no"
+    environment:
+      <<: *environment
+      DATABASE_CONTROL_URL: postgres://erp_control:${CONTROL_PASSWORD}@postgres:5432/core_mkt?sslmode=disable&search_path=core
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+networks:
+  # The database has no way in or out of the server.
+  data:
+    internal: true
+  web:
+    # Without it, everyone who comes over IPv6 would share the address of the proxy, and the limits of
+    # sign-in attempts with it.
+    enable_ipv6: ${ENABLE_IPV6:-false}
+
+volumes:
+  caddy_data:
+  caddy_config:
+  postgres_data:

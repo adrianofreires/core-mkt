@@ -2,54 +2,14 @@
 // forgotten password, invites someone, registers clients, and changes and removes that person's
 // access. It also acts as the authenticator app. A Mailpit mailbox receives the e-mails.
 // check-browser.mjs <address of the agency> <e-mail> <password> <address of Mailpit>
-// It uses the installed Chrome, or the browser at CHROME_PATH. The agency must be in English.
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
-import { chromium } from 'playwright-core';
+import { appCode, setUpTwoFactor, signIn as signInAs, startBrowser } from './browser.mjs';
 
 const [address, email, password, mailbox] = process.argv.slice(2);
-const executablePath = process.env.CHROME_PATH;
-const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
-const problems = [];
-
-async function open(url = address) {
-  const page = await (await browser.newContext()).newPage();
-  page.setDefaultTimeout(10_000);
-  // Includes everything that the Content Security Policy blocks.
-  page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
-  page.on('pageerror', (error) => problems.push(String(error)));
-  await page.goto(url);
-  return page;
-}
-
-async function signIn(page, secret, person = email) {
-  await page.getByLabel('E-mail').fill(person);
-  await page.getByLabel('Password').fill(secret);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-}
-
-// What an authenticator app shows some 30-second steps from now (RFC 6238).
-function appCode(secret, steps = 0) {
-  const bits = [...secret].map((letter) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(letter).toString(2).padStart(5, '0')).join('');
-  const key = Buffer.from(bits.match(/.{8}/g).map((byte) => parseInt(byte, 2)));
-  const step = Buffer.alloc(8);
-  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + steps));
-  const sum = createHmac('sha1', key).update(step).digest();
-  const number = sum.readUInt32BE(sum.at(-1) & 0x0f) & 0x7fffffff;
-  return String(number % 1_000_000).padStart(6, '0');
-}
-
-// Turns on the second factor of whoever has just signed in. Returns the key and the recovery codes.
-async function setUpTwoFactor(page) {
-  await page.getByRole('img', { name: 'QR code for the authenticator app' }).waitFor();
-  const secret = new URL(await page.locator('a[href^="otpauth:"]').getAttribute('href')).searchParams.get('secret');
-  await page.getByLabel('Code from the app').fill(appCode(secret));
-  await page.getByRole('button', { name: 'Turn on' }).click();
-  await page.getByRole('heading', { name: 'Recovery codes' }).waitFor();
-  const recoveryCodes = await page.getByRole('listitem').allTextContents();
-  await page.getByRole('button', { name: 'I saved the codes' }).click();
-  return { secret, recoveryCodes };
-}
+const browser = await startBrowser();
+const { problems } = browser;
+const open = (url = address) => browser.open(url);
+const signIn = (page, secret, person = email) => signInAs(page, person, secret);
 
 async function useRecoveryCode(page, code) {
   await page.getByRole('button', { name: 'I do not have the app' }).click();
@@ -197,6 +157,9 @@ try {
   console.log('OK: whoever is removed is out at once');
 
   assert.deepEqual(problems, [], 'the browser reported errors');
+} catch (error) {
+  console.error('The browser reported:', problems);
+  throw error;
 } finally {
   await browser.close();
 }

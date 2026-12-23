@@ -1,12 +1,14 @@
 package services
 
 import (
+	"cmp"
 	"context"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
+	"github.com/adrianofreires/core-mkt/internal/core/version"
 )
 
 type Services struct {
@@ -18,6 +20,8 @@ type Services struct {
 	// VaultKeys encrypts the secrets in the database. It is nil without VAULT_KEYS, and the application
 	// then serves nothing.
 	VaultKeys *vault.KeyRing
+	// SourceURL is where people get the source code of what is running (AGPL-3.0, section 13).
+	SourceURL string
 }
 
 func New(env *config.Env, app *laravel.App) Services {
@@ -28,6 +32,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		MigrationURL: env.String("DATABASE_MIGRATION_URL", ""),
 		ControlURL:   env.String("DATABASE_CONTROL_URL", ""),
 		VaultKeys:    keys,
+		SourceURL:    cmp.Or(env.String("SOURCE_URL", ""), version.SourceURL()),
 	}
 }
 

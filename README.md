@@ -33,7 +33,7 @@ Open-source, multi-tenant ERP for marketing agencies with a white-label Client P
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-52`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-53`)](./docs/adr/amendments-log.md)
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
 ## Local Development
@@ -74,7 +74,7 @@ A new agency has three roles: owner, administrator, and team member. The agency 
 
 ### Docker image
 
-`docker build -t core-mkt .` builds one image for every role. It runs as an unprivileged user and works with a read-only file system. The command picks the role: `serve` (default), `queue:work`, `schedule:work`, `erp:migrate --force`, `agency:create`, `user:password`, `user:reset-two-factor`, `vault:key`, or `mail:test`. The guide for a real server, with HTTPS and backups, comes later in Milestone 2.
+`docker build -t core-mkt .` builds one image for every role. It runs as an unprivileged user and works with a read-only file system. The command picks the role: `serve` (default), `queue:work`, `schedule:work`, `erp:migrate --force`, `agency:create`, `user:password`, `user:reset-two-factor`, `vault:key`, `vault:check`, or `mail:test`. To install it on a real server, with HTTPS and backups, follow [`docs/install.md`](./docs/install.md) ([em português](./docs/install.pt-BR.md)).
 
 ## Repository Roadmap
 

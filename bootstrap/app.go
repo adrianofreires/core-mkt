@@ -23,6 +23,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
+	"github.com/adrianofreires/core-mkt/internal/core/version"
 	"github.com/adrianofreires/core-mkt/jobs"
 	"github.com/adrianofreires/core-mkt/lang"
 	"github.com/adrianofreires/core-mkt/mails"
@@ -59,12 +60,12 @@ func Options() laravel.Options {
 
 			// Tenancy knows the domains, so the check against APP_URL goes.
 			m.Remove(framework.SecurityHeaders{}, framework.TrustHosts{})
-			m.Global.Prepend(middleware.SecurityHeaders{}, &middleware.Readiness{}, middleware.Tenancy())
+			m.Global.Prepend(middleware.SecurityHeaders{}, &middleware.Readiness{}, middleware.Certificates{}, middleware.Tenancy())
 
 			m.Web.Prepend(middleware.RequestLog{})
 			m.Web.Append(middleware.Session{}, middleware.Locale{}, inertia.Middleware{
 				Share:     share,
-				Version:   version,
+				Version:   pageVersion,
 				ErrorPage: "Error",
 				// With ClearHistory, the back button cannot show pages after signing out.
 				EncryptHistory: true,
@@ -116,6 +117,10 @@ func share(r *web.Request) (inertia.Props, error) {
 	props := inertia.Props{
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
+		"source": map[string]string{
+			"version": version.Name,
+			"url":     services.From(r.Context()).SourceURL,
+		},
 	}
 	if tenant, ok := tenancy.FromContext(r.Context()); ok {
 		props["agency"] = map[string]string{
@@ -140,9 +145,9 @@ func share(r *web.Request) (inertia.Props, error) {
 	return props, nil
 }
 
-// version makes the browser reload the page when the code, the texts, or the
+// pageVersion makes the browser reload the page when the code, the texts, or the
 // language change, because it loads each of them only once.
-func version(r *web.Request) string {
+func pageVersion(r *web.Request) string {
 	assets, _ := vite.From(r).ManifestHash()
 
 	return assets + translations.URL(middleware.CurrentLocale(r.Context()))

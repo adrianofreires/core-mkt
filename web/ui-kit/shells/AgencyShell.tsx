@@ -24,6 +24,8 @@ export interface AgencyShellProps {
   linkComponent?: ElementType;
   /** The signed-in person, at the end of the sidebar. */
   account?: ReactNode;
+  /** The version and its source code. */
+  footer?: ReactNode;
   onOpenCommandPalette?: () => void;
   children: ReactNode;
 }
@@ -65,6 +67,7 @@ export function AgencyShell({
   secondaryActions,
   linkComponent = 'a',
   account,
+  footer,
   onOpenCommandPalette,
   children,
 }: AgencyShellProps) {
@@ -137,9 +140,7 @@ export function AgencyShell({
 
         {account && <div className="px-4 py-3 border-t border-[var(--border-subtle)]">{account}</div>}
 
-        <div className="px-4 py-3 border-t border-[var(--border-subtle)] text-xs text-[var(--text-tertiary)]">
-          Core MKT
-        </div>
+        {footer && <div className="px-4 py-3 border-t border-[var(--border-subtle)]">{footer}</div>}
       </aside>
 
       {/* Main Content */}

@@ -11,6 +11,7 @@ import (
 
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/web"
+	"go.laravel.com/webtest"
 
 	"github.com/adrianofreires/core-mkt/tests"
 )
@@ -32,6 +33,37 @@ func TestOnlyDomainsOfActiveAgenciesAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.Do(tests.Request(domain, "/")).AssertNotFound()
+}
+
+func TestCertificatesAreOnlyForDomainsOfActiveAgencies(t *testing.T) {
+	client := tests.New(t)
+	domain := tests.NewAgency(t, client)
+	// The proxy asks under the name of the container.
+	ask := func(domain string) *webtest.Response {
+		return client.Do(tests.Request("app:8000", "/certificates/allowed?domain="+domain)).
+			AssertHeader("Cache-Control", "no-store").AssertHeaderMissing("Set-Cookie")
+	}
+
+	ask(domain).AssertOK()
+	for _, refused := range []string{"unknown.agency.test", "sub." + domain, "127.0.0.1", ""} {
+		ask(refused).AssertNotFound()
+	}
+
+	control := openAs(t, tests.Shared(t).ControlURL)
+	if _, err := control.Exec(`UPDATE core.tenants SET status = 'suspended' WHERE slug = $1`, strings.ReplaceAll(domain, ".", "-")); err != nil {
+		t.Fatal(err)
+	}
+	ask(domain).AssertNotFound()
+}
+
+func TestScreensLinkToTheSourceCode(t *testing.T) {
+	official := tests.New(t)
+	official.Do(tests.Request(tests.NewAgency(t, official), "/auth/agency/login")).AssertOK().
+		AssertSeeHTML("https://github.com/adrianofreires/core-mkt")
+
+	changed := tests.New(t, laraveltest.Env(map[string]string{"SOURCE_URL": "https://git.example.com/our-core"}))
+	changed.Do(tests.Request(tests.NewAgency(t, changed), "/auth/agency/login")).AssertOK().
+		AssertSeeHTML("https://git.example.com/our-core")
 }
 
 func TestTheForwardedHostNeedsATrustedProxy(t *testing.T) {

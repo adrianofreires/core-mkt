@@ -13,7 +13,12 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /core-mkt .
+# The screens link to the source code of this exact version (AGPL-3.0).
+ARG VERSION=dev
+ARG COMMIT=
+RUN CGO_ENABLED=0 go build -trimpath -o /core-mkt -ldflags="-s -w \
+  -X github.com/adrianofreires/core-mkt/internal/core/version.Name=${VERSION} \
+  -X github.com/adrianofreires/core-mkt/internal/core/version.Commit=${COMMIT}" .
 
 # No shell and no package manager. It runs as a user without privileges and writes nothing to disk.
 FROM gcr.io/distroless/static-debian12:nonroot

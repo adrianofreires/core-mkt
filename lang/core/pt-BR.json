@@ -199,6 +199,7 @@
     "core.shell.preview_as": "Você vê o que {client} vê. Alterações e notificações estão desligadas.",
     "core.shell.preview_title": "Visualização do portal (somente leitura)",
     "core.shell.quick_jump": "Ir para...",
+    "core.shell.source_code": "Código-fonte",
     "core.team.access": "Acesso de uma pessoa da equipe",
     "core.team.back": "Voltar para a equipe",
     "core.team.change": "Mudar acesso",
