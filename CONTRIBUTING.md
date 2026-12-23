@@ -5,7 +5,7 @@ Thank you for your interest in **Core MKT**. Because this project is a multi-ten
 ## Before You Start
 
 1. **Read the Architecture & Design System:**
-   - [`docs/adr/README.md`](./docs/adr/README.md) — All 7 ADRs (`v1.2`) and amendments (`EM-01` to `EM-37`)
+   - [`docs/adr/README.md`](./docs/adr/README.md) — All 7 ADRs (`v1.2`) and amendments (`EM-01` to `EM-44`)
    - [`docs/design-system.md`](./docs/design-system.md) — "Operational Calm" principles, tokens, 3 Shells, and 7 Archetypes
 2. **English-First Repository:** All code, identifiers, comments, commits, PRs, ADR titles/docs going forward, and source translation keys (`en`) must be written in **English**. Regional translations (e.g., `pt-BR`) live exclusively in `lang/` i18n files.
 3. **Respect the Code of Conduct:** Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
@@ -35,10 +35,11 @@ Every PR is checked by automated CI gates (ADR-03, ADR-04, ADR-05):
 ## Pull Request Workflow
 
 1. For structural changes, open an ADR PR first (see [`docs/adr/README.md`](./docs/adr/README.md)).
-2. Create a focused branch from `main` (e.g., `feat/core-rls-middleware`, `fix/portal-preview-header`, `docs/adr-0008`).
-3. Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`).
-4. Include unit and integration tests covering tenant isolation, Portal/Preview behavior, and i18n/RTL where applicable.
-5. Open a Pull Request describing the **what**, **why**, and **verification steps**.
+2. After cloning or pulling, run `npm ci` and `npm run build`: `node_modules/` and `public/build/` are never committed.
+3. Create a focused branch from `main` (e.g., `feat/core-rls-middleware`, `fix/portal-preview-header`, `docs/adr-0008`).
+4. Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `ci:`).
+5. Include unit and integration tests covering tenant isolation, Portal/Preview behavior, and i18n/RTL where applicable.
+6. Open a Pull Request describing the **what**, **why**, and **verification steps**.
 
 ## Security Issues
 
