@@ -8,17 +8,18 @@ import (
 	"fmt"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 )
 
 var (
 	slugRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
-	localeRe   = regexp.MustCompile(`^[a-z]{2,3}(-[A-Z]{2})?$`)
 	currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
 	countryRe  = regexp.MustCompile(`^[A-Z]{2}$`)
 )
@@ -211,7 +212,7 @@ func (a Agency) normalized() (Agency, error) {
 	address, err := mail.ParseAddress(a.OwnerEmail)
 	check(err == nil && address.Address == a.OwnerEmail, "the owner's e-mail is not valid")
 
-	check(localeRe.MatchString(a.Locale), "the locale must look like en or pt-BR")
+	check(slices.Contains(i18n.Core().Locales(), a.Locale), "the locale must be one of: "+strings.Join(i18n.Core().Locales(), ", "))
 	check(currencyRe.MatchString(a.Currency), "the currency must be an ISO 4217 code, such as USD or BRL")
 	check(a.Country == "" || countryRe.MatchString(a.Country), "the country must be an ISO 3166-1 code, such as US or BR")
 	_, err = time.LoadLocation(a.Timezone)

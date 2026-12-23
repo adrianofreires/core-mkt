@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { IconLock } from '../icons';
+import { t } from '../i18n';
 
 export interface GuestViewShellProps {
   agencyName: string;
@@ -59,7 +60,7 @@ export function GuestViewShell({
       </main>
 
       <footer className="px-6 py-4 border-t border-[var(--border-subtle)] text-center text-xs text-[var(--text-tertiary)]">
-        Scoped external link · No account required · Protected by Core MKT
+        {t('core.shell.guest_footer')}
       </footer>
     </div>
   );

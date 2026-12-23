@@ -1,18 +1,26 @@
 package bootstrap
 
 import (
+	"context"
+	"html/template"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/inertia"
 	framework "go.laravel.com/middleware"
+	"go.laravel.com/vite"
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/commands"
 	"github.com/adrianofreires/core-mkt/database/migrations"
 	"github.com/adrianofreires/core-mkt/database/schema"
+	"github.com/adrianofreires/core-mkt/handlers/translations"
+	"github.com/adrianofreires/core-mkt/internal/core/i18n"
+	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/jobs"
+	"github.com/adrianofreires/core-mkt/lang"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/resources"
 	"github.com/adrianofreires/core-mkt/routes"
@@ -28,6 +36,7 @@ func Options() laravel.Options {
 		},
 		Routes: laravel.Routes{
 			Web:    routes.Web,
+			Bare:   routes.Bare,
 			Health: "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
@@ -38,12 +47,20 @@ func Options() laravel.Options {
 			m.Global.Prepend(middleware.SecurityHeaders{}, &middleware.Readiness{}, middleware.Tenancy())
 
 			m.Web.Prepend(middleware.RequestLog{})
-			m.Web.Append(inertia.Middleware{
+			m.Web.Append(middleware.Locale{}, inertia.Middleware{
 				Share:     share,
+				Version:   version,
 				ErrorPage: "Error",
 			})
 		},
 		Views: resources.Views,
+		ViewFuncs: func(ctx context.Context) template.FuncMap {
+			return template.FuncMap{
+				"textDirection":  func() string { return i18n.Direction(middleware.CurrentLocale(ctx)) },
+				"translationURL": func() string { return translations.URL(middleware.CurrentLocale(ctx)) },
+			}
+		},
+		Translations: lang.Framework,
 
 		Drivers:    []db.Driver{postgres.Driver},
 		Migrations: migrations.All,
@@ -57,8 +74,25 @@ func Options() laravel.Options {
 }
 
 func share(r *web.Request) (inertia.Props, error) {
-	return inertia.Props{
+	props := inertia.Props{
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
-	}, nil
+	}
+	if tenant, ok := tenancy.FromContext(r.Context()); ok {
+		props["agency"] = map[string]string{
+			"name":     tenant.DisplayName,
+			"currency": tenant.DefaultCurrency,
+			"timeZone": tenant.DefaultTimezone,
+		}
+	}
+
+	return props, nil
+}
+
+// version makes the browser reload the page when the code, the texts, or the
+// language change, because it loads each of them only once.
+func version(r *web.Request) string {
+	assets, _ := vite.From(r).ManifestHash()
+
+	return assets + translations.URL(middleware.CurrentLocale(r.Context()))
 }

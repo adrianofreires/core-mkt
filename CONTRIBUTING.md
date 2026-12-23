@@ -5,7 +5,7 @@ Thank you for your interest in **Core MKT**. Because this project is a multi-ten
 ## Before You Start
 
 1. **Read the Architecture & Design System:**
-   - [`docs/adr/README.md`](./docs/adr/README.md) — All 8 ADRs (`v1.2`) and amendments (`EM-01` to `EM-46`)
+   - [`docs/adr/README.md`](./docs/adr/README.md) — All 8 ADRs (`v1.2`) and amendments (`EM-01` to `EM-47`)
    - [`docs/design-system.md`](./docs/design-system.md) — "Operational Calm" principles, tokens, 3 Shells, and 7 Archetypes
 2. **English-First Repository:** All code, identifiers, comments, commits, PRs, ADR titles/docs going forward, and source translation keys (`en`) must be written in **English**. Regional translations (e.g., `pt-BR`) live exclusively in `lang/` i18n files.
 3. **Respect the Code of Conduct:** Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).

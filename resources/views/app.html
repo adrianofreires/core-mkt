@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{htmlLang}}" dir="{{textDirection}}" data-translations="{{translationURL}}">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta property="csp-nonce" nonce="{{cspNonce}}">
         <link rel="icon" href="/favicon.ico">
+        <link rel="preload" href="{{translationURL}}" as="fetch" crossorigin>
         {{viteReactRefresh}}
         {{vite "resources/js/app.tsx" (print "resources/js/pages/" .Component ".tsx")}}
         {{.Head}}

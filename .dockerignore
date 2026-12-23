@@ -8,6 +8,7 @@
 !handlers
 !internal
 !jobs
+!lang
 !main.go
 !middleware
 !modules

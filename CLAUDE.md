@@ -4,7 +4,7 @@
 
 ## Claude Code Quick Reference
 
-- **Primary Architecture & Rules:** Always follow `AGENTS.md`, `docs/adr/README.md` (`ADR_01.md`–`ADR_08.md`, `v1.2`), `docs/adr/amendments-log.md` (`EM-01`–`EM-46`), and `docs/design-system.md` (`v1.0`).
+- **Primary Architecture & Rules:** Always follow `AGENTS.md`, `docs/adr/README.md` (`ADR_01.md`–`ADR_08.md`, `v1.2`), `docs/adr/amendments-log.md` (`EM-01`–`EM-47`), and `docs/design-system.md` (`v1.0`).
 - **Laravel Go Framework Skills:** Reference `.agents/skills/` for Laravel Go (`v0.5.0`) conventions, but **Core MKT ADRs and `docs/design-system.md` always take precedence** over generic starter template defaults.
 - **Hard Guardrails (Never Violate):**
   1. Never import `internal/core/...` from `sdk/` or `modules/`.
@@ -17,4 +17,4 @@
 - **Required Checks Before Finishing Any Task:**
   - `make lint`
   - `go test -race -v -count=1 ./sdk/... ./internal/core/... ./tests/arch/...` (or `make test-arch` when PostgreSQL 16 is running)
-  - `npm run types:check` and `npm run build`
+  - `npm run types:check`, `npm run i18n:check`, `npm test` and `npm run build`
