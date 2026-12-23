@@ -75,7 +75,7 @@ export default function Welcome() {
           onClick={() => setActiveShell(shell)}
           className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
             activeShell === shell
-              ? 'bg-[var(--brand-accent)] text-[var(--brand-on-accent)]'
+              ? 'bg-[var(--accent-solid)] text-[var(--accent-on-solid)]'
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
@@ -127,7 +127,7 @@ export default function Welcome() {
               <button
                 type="button"
                 disabled={isPreview}
-                className="px-3.5 py-2 rounded-md bg-[var(--brand-accent)] text-[var(--brand-on-accent)] text-xs font-medium disabled:opacity-50"
+                className="px-3.5 py-2 rounded-md bg-[var(--accent-solid)] text-[var(--accent-on-solid)] text-xs font-medium disabled:opacity-50"
               >
                 Approve Creative
               </button>
@@ -184,7 +184,7 @@ export default function Welcome() {
               </button>
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[var(--brand-accent)] text-[var(--brand-on-accent)] text-xs font-medium"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[var(--accent-solid)] text-[var(--accent-on-solid)] text-xs font-medium"
               >
                 <IconCheck className="h-3.5 w-3.5" />
                 <span>Approve Deliverable</span>
@@ -222,7 +222,7 @@ export default function Welcome() {
           <button
             type="button"
             onClick={() => setActiveShell('guest')}
-            className="px-3.5 py-2 rounded-md bg-[var(--brand-accent)] text-[var(--brand-on-accent)] text-xs font-medium"
+            className="px-3.5 py-2 rounded-md bg-[var(--accent-solid)] text-[var(--accent-on-solid)] text-xs font-medium"
           >
             Open Guest View
           </button>
@@ -232,13 +232,13 @@ export default function Welcome() {
           <article className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-4 space-y-1">
             <p className="text-xs text-[var(--text-secondary)]">PostgreSQL 16 Forced RLS</p>
             <p className="text-2xl font-semibold font-mono tabular-nums">15</p>
-            <p className="text-xs text-[var(--text-muted)]">Tenant-isolated core tables</p>
+            <p className="text-xs text-[var(--text-tertiary)]">Tenant-isolated core tables</p>
           </article>
 
           <article className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-4 space-y-1">
             <p className="text-xs text-[var(--text-secondary)]">Domain Tenancy Scopes</p>
             <p className="text-2xl font-semibold font-mono tabular-nums">3</p>
-            <p className="text-xs text-[var(--text-muted)]">both · agency_only · portal_only</p>
+            <p className="text-xs text-[var(--text-tertiary)]">both · agency_only · portal_only</p>
           </article>
 
           <article className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-4 space-y-1">
@@ -247,7 +247,7 @@ export default function Welcome() {
               <IconShield className="h-5 w-5 text-[var(--text-secondary)]" />
               <span>AEAD</span>
             </p>
-            <p className="text-xs text-[var(--text-muted)]">AES-256-GCM + Anti-unfurling /g/*</p>
+            <p className="text-xs text-[var(--text-tertiary)]">AES-256-GCM + Anti-unfurling /g/*</p>
           </article>
         </div>
       </AgencyShell>
