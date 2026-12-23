@@ -39,7 +39,8 @@ Autenticação e vínculo organizacional são desacoplados, reconhecendo três t
 3. **`guest_token` (`EM-02`):** ator restrito por *capability token* de escopo mínimo para um único recurso (`tenant_id`, `party_id`, `module_id`, `resource_type`, `resource_id`), sem abrir o Portal do Cliente inteiro.
 
 Estrutura de acesso:
-- **`User` (global):** credenciais (e-mail/senha ou Social Login), 2FA, verificação de e-mail, idioma e fuso preferidos.
+- **`User` (global):** identidade única por e-mail, verificação de e-mail, idioma e fuso preferidos.
+- **Senha (por agência, `EM-44`):** a mesma pessoa pode ter uma senha em cada agência, em `core.user_credentials`. Trocar, redefinir ou vazar a senha em uma agência não afeta as outras. A redefinição vale só para a agência do domínio em que foi pedida e revoga apenas as sessões dela.
 - **`Membership` (por tenant):** liga `user_id` + `tenant_id` + `actor_type` + `party_id` + `role_id` + **`data_scope`** (`EM-11`).
 - **`Role` e `Permission`:** cada papel e permissão carrega um escopo explícito (`agency` ou `portal`). É estruturalmente impossível atribuir uma permissão interna da agência a um papel de portal.
 - **Escopo de acesso intra-agência (`Data Scope`, `EM-11`):** para suportar freelancers, squads dedicados e projetos confidenciais dentro da própria agência, cada papel ou vínculo interno define um escopo: `all` (toda a carteira), `assigned_accounts` (apenas contas clientes alocadas), `assigned_records` (apenas projetos/registros alocados) ou `own_only`.

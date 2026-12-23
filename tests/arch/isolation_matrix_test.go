@@ -116,6 +116,9 @@ var matrixActors = []actor{
 type tableRule struct {
 	rows   map[string]int
 	writes map[string]string
+	// affected overrides, per actor, how many rows an unfiltered UPDATE or DELETE reaches when that is
+	// fewer than the rows it can read.
+	affected map[string]int
 	// update is a SET clause that reads no column: PostgreSQL then skips SELECT policies, which
 	// exposes UPDATE policies that are too permissive on their own.
 	update string
@@ -179,9 +182,8 @@ var isolationMatrix = map[string]tableRule{
 		writes: map[string]string{"system": "IU"},
 		update: `password_hash = 'changed'`,
 		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
-			return `INSERT INTO core.user_credentials (user_id, password_hash) VALUES ($1, 'stolen')`, []any{f.userAdmin()}
+			return `INSERT INTO core.user_credentials (tenant_id, user_id, password_hash) VALUES ($1, $2, 'stolen')`, []any{f.tenant(), f.userAdmin()}
 		},
-		noTenantColumn: true,
 	},
 	"roles": {
 		rows: map[string]int{
@@ -217,6 +219,19 @@ var isolationMatrix = map[string]tableRule{
 		update: `legal_name = 'changed'`,
 		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
 			return `INSERT INTO core.parties (id, tenant_id, kind, display_name, created_by) VALUES ($1, $2, 'organization', 'New', NULLIF($3, '')::uuid)`, []any{f.fresh(), f.tenant(), tc.UserID}
+		},
+	},
+	"legal_identifiers": {
+		// Seeded with one document of the agency itself, one of client 1, and one of client 2.
+		rows: map[string]int{
+			"admin": 3, "staff_accounts": 2, "staff_records": 2, "staff_own": 1, "api": 3,
+			"client": 1, "preview_client": 1, "preview_agency": 3, "system": 3,
+		},
+		writes:   map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "api": "IUD"},
+		affected: map[string]int{"staff_accounts": 1, "staff_records": 1, "api": 2}, // never the agency's own
+		update:   `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.legal_identifiers (id, tenant_id, party_id, country_code, kind, value) VALUES ($1, $2, $3, 'PT', 'vat', '999')`, []any{f.fresh(), f.tenant(), f.party1()}
 		},
 	},
 	"party_assignments": {
@@ -468,6 +483,10 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				f.memberAdmin(), f.memberStaff(), f.memberClient1(), f.memberClient2(), tid,
 				f.userAdmin(), f.userStaff(), f.userClient1(), f.userClient2(), f.roleAgency(), f.rolePortal(), f.party1(), f.party2())
 			exec(tx, `INSERT INTO core.party_assignments (tenant_id, party_id, membership_id) VALUES ($1, $2, $3)`, tid, f.party1(), f.memberStaff())
+			exec(tx, `INSERT INTO core.legal_identifiers (id, tenant_id, party_id, country_code, kind, value, is_primary) VALUES
+				($1, $4, NULL, 'BR', 'cnpj', '12.ABC.345/01DE-35', TRUE),
+				($2, $4, $5,   'BR', 'cnpj', '11.222.333/0001-81', TRUE),
+				($3, $4, $6,   'US', 'ein',  '12-3456789', TRUE)`, f.id(67), f.id(68), f.id(69), tid, f.party1(), f.party2())
 			exec(tx, `INSERT INTO core.portal_policy_values (id, tenant_id, policy_key, party_id, enabled) VALUES
 				($1, $4, 'core.guest_links.enabled', NULL, TRUE),
 				($2, $4, 'core.guest_links.enabled', $5, TRUE),
@@ -485,7 +504,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 		if err := rls.WithSystemTx(ctx, appDB, f.tenant(), nil, func(_ context.Context, tx *sql.Tx) error {
 			tid, exp := f.tenant(), time.Now().Add(time.Hour)
 			for _, u := range []string{f.userAdmin(), f.userStaff(), f.userClient1(), f.userClient2()} {
-				exec(tx, `INSERT INTO core.user_credentials (user_id, password_hash) VALUES ($1, 'hash')`, u)
+				exec(tx, `INSERT INTO core.user_credentials (tenant_id, user_id, password_hash) VALUES ($1, $2, 'hash')`, tid, u)
 			}
 			for i, c := range []struct{ party, user, member, link string }{
 				{f.party1(), f.userClient1(), f.memberClient1(), f.link1()},
@@ -610,7 +629,7 @@ func TestIsolationMatrix(t *testing.T) {
 					if ok, _ := probe(t, tx, query, args...); ok != strings.Contains(wantWrites, "I") {
 						t.Errorf("INSERT core.%s allowed=%v, want %v", tbl, ok, !ok)
 					}
-					if !rule.noTenantColumn || tbl == "user_credentials" {
+					if !rule.noTenantColumn {
 						query, args = rule.insert(foreign, a, tc)
 						if ok, _ := probe(t, tx, query, args...); ok {
 							t.Errorf("INSERT core.%s succeeded in another agency", tbl)
@@ -622,11 +641,15 @@ func TestIsolationMatrix(t *testing.T) {
 						"U": `UPDATE core.` + tbl + ` SET ` + rule.update,
 						"D": `DELETE FROM core.` + tbl,
 					} {
+						wantAffected, limited := rule.affected[a.name]
+						if !limited {
+							wantAffected = wantRows
+						}
 						ok, n := probe(t, tx, query)
 						if want := strings.Contains(wantWrites, op); ok != want {
 							t.Errorf("%s allowed=%v, want %v", query, ok, want)
-						} else if ok && n >= 0 && n != int64(wantRows) {
-							t.Errorf("%s affected %d rows, want %d", query, n, wantRows)
+						} else if ok && n >= 0 && n != int64(wantAffected) {
+							t.Errorf("%s affected %d rows, want %d", query, n, wantAffected)
 						}
 					}
 				}
@@ -675,6 +698,9 @@ func TestIsolationAttacks(t *testing.T) {
 		`UPDATE core.user_credentials SET password_hash = 'x' WHERE user_id = $1`, foreign.userAdmin())
 	deny("move clients into another agency", "admin",
 		`UPDATE core.parties SET tenant_id = $1`, foreign.tenant())
+	deny("change the documents of the agency itself", "staff_accounts",
+		`INSERT INTO core.legal_identifiers (id, tenant_id, country_code, kind, value) VALUES ($1, $2, 'BR', 'cnpj', '1')`,
+		own.fresh(), own.tenant())
 	for _, tbl := range globalCatalogs {
 		deny("erase global catalog "+tbl, "system", `DELETE FROM core.`+tbl)
 	}
@@ -742,6 +768,81 @@ func TestIsolationAttacks(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+	})
+
+	// One company, and one person with one e-mail, hiring two agencies.
+	t.Run("client shared by two agencies", func(t *testing.T) {
+		shared := foreign.userClient1()
+		asActor(t, appDB, byName["system"], own, func(tx *sql.Tx) {
+			if _, err := tx.Exec(`INSERT INTO core.memberships (id, tenant_id, user_id, actor_type, actor_scope, party_id, role_id)
+				VALUES ($1, $2, $3, 'client_user', 'portal', $4, $5)`, own.fresh(), own.tenant(), shared, own.party2(), own.rolePortal()); err != nil {
+				t.Fatal(err)
+			}
+			count := func(what, query string, want int) {
+				t.Helper()
+				var n int
+				if err := tx.QueryRow(query, shared).Scan(&n); err != nil {
+					t.Fatalf("%s: %v", what, err)
+				}
+				if n != want {
+					t.Errorf("%s: got %d, want %d", what, n, want)
+				}
+			}
+			// The password set at one agency neither shows nor replaces the one used at the other.
+			count("password of the other agency", `SELECT COUNT(*) FROM core.user_credentials WHERE user_id = $1`, 0)
+			if _, err := tx.Exec(`INSERT INTO core.user_credentials (tenant_id, user_id, password_hash) VALUES ($1, $2, 'own')`, own.tenant(), shared); err != nil {
+				t.Fatalf("set a password for this agency: %v", err)
+			}
+			if res, err := tx.Exec(`UPDATE core.user_credentials SET password_hash = 'reset' WHERE user_id = $1`, shared); err != nil {
+				t.Fatal(err)
+			} else if n, _ := res.RowsAffected(); n != 1 {
+				t.Errorf("password reset reached %d credentials, want 1", n)
+			}
+			if ok, _ := probe(t, tx, `UPDATE core.user_credentials SET tenant_id = $1 WHERE user_id = $2`, foreign.tenant(), shared); ok {
+				t.Error("a credential was moved into another agency")
+			}
+			count("sessions held at the other agency", `SELECT COUNT(*) FROM core.user_sessions WHERE user_id = $1`, 0)
+			if _, err := tx.Exec(`SELECT set_config('app.actor_type', 'agency_member', true), set_config('app.data_scope', 'all', true)`); err != nil {
+				t.Fatal(err)
+			}
+			count("person visible to the agency", `SELECT COUNT(*) FROM core.users WHERE id = $1`, 1)
+			count("links to the other agency", `SELECT COUNT(*) FROM core.memberships WHERE user_id = $1`, 1)
+			if ok, _ := probe(t, tx, `UPDATE core.users SET full_name = 'x' WHERE id = $1`, shared); ok {
+				t.Error("an agency edited an identity shared with another agency")
+			}
+			if _, err := tx.Exec(`SELECT set_config('app.actor_type', 'system', true), set_config('app.current_tenant_id', $1, true)`, foreign.tenant()); err != nil {
+				t.Fatal(err)
+			}
+			count("untouched password at the other agency", `SELECT COUNT(*) FROM core.user_credentials WHERE user_id = $1 AND password_hash = 'hash'`, 1)
+		})
+	})
+
+	t.Run("documents are neutral, searchable, and have one primary per country", func(t *testing.T) {
+		asActor(t, appDB, byName["admin"], own, func(tx *sql.Tx) {
+			var n int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM core.legal_identifiers WHERE value_normalized = '12ABC34501DE35' AND party_id IS NULL`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 1 {
+				t.Errorf("alphanumeric document found %d times by its normalized value, want 1", n)
+			}
+			const insert = `INSERT INTO core.legal_identifiers (id, tenant_id, party_id, country_code, region_code, kind, value, is_primary) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+			if _, n := probe(t, tx, insert, own.fresh(), own.tenant(), own.party1(), "BR", "BR-SP", "ie", "110.042.490.114", false); n != 1 {
+				t.Error("a client could not hold a second document in the same country")
+			}
+			if _, n := probe(t, tx, insert, own.fresh(), own.tenant(), own.party1(), "PT", nil, "vat", "PT999999990", true); n != 1 {
+				t.Error("a client could not hold a primary document in a second country")
+			}
+			if _, n := probe(t, tx, insert, own.fresh(), own.tenant(), own.party1(), "BR", nil, "cpf", "1", true); n != -1 {
+				t.Error("a second primary document in the same country was accepted")
+			}
+			if _, n := probe(t, tx, insert, own.fresh(), own.tenant(), own.party1(), "BR", nil, "cnpj", "11222333000181", false); n != -1 {
+				t.Error("the same document was accepted twice with different punctuation")
+			}
+			if _, n := probe(t, tx, `UPDATE core.tenants SET country_code = 'BR', legal_name = 'Agency Ltda'`); n != 1 {
+				t.Error("the agency could not set its own country and legal name")
+			}
+		})
 	})
 
 	t.Run("client with events can be deleted", func(t *testing.T) {
