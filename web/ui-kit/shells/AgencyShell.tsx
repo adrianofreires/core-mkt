@@ -1,0 +1,144 @@
+import type { ReactNode } from 'react';
+import { IconDashboard, IconFolder, IconSearch, IconShield, IconUsers } from '../icons';
+
+export interface AgencyNavItem {
+  id: string;
+  label: string;
+  href?: string;
+  active?: boolean;
+  count?: number;
+  icon?: 'dashboard' | 'clients' | 'projects' | 'security';
+  onClick?: () => void;
+}
+
+export interface AgencyShellProps {
+  agencyName: string;
+  workspaceDomain: string;
+  pageTitle: string;
+  pageSubtitle?: string;
+  navItems: AgencyNavItem[];
+  primaryAction?: ReactNode;
+  secondaryActions?: ReactNode;
+  onOpenCommandPalette?: () => void;
+  children: ReactNode;
+}
+
+function renderNavIcon(icon?: AgencyNavItem['icon']) {
+  switch (icon) {
+    case 'clients':
+      return <IconUsers />;
+    case 'projects':
+      return <IconFolder />;
+    case 'security':
+      return <IconShield />;
+    default:
+      return <IconDashboard />;
+  }
+}
+
+/**
+ * Official Agency Shell (ADR-04 / docs/design-system.md — "Calma Operacional").
+ * - Pure neutral achromatic base surfaces (--surface-canvas, --surface-base, --surface-subtle).
+ * - Structural RTL via logical Tailwind properties (ms/me/ps/pe/border-e/text-start).
+ * - Attention budget: zero red dots on routine sidebar counters; max 1 primary action slot.
+ */
+export function AgencyShell({
+  agencyName,
+  workspaceDomain,
+  pageTitle,
+  pageSubtitle,
+  navItems,
+  primaryAction,
+  secondaryActions,
+  onOpenCommandPalette,
+  children,
+}: AgencyShellProps) {
+  return (
+    <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] flex">
+      {/* Sidebar */}
+      <aside className="w-64 shrink-0 border-e border-[var(--border-subtle)] bg-[var(--surface-base)] flex flex-col">
+        <div className="px-4 py-4 border-b border-[var(--border-subtle)]">
+          <div className="flex items-center gap-2.5">
+            <span
+              className="h-7 w-7 rounded-md bg-[var(--brand-accent)] text-[var(--brand-on-accent)] inline-flex items-center justify-center text-xs font-semibold"
+              aria-hidden="true"
+            >
+              {agencyName.slice(0, 2).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold truncate">{agencyName}</p>
+              <p className="text-xs text-[var(--text-muted)] font-mono truncate">{workspaceDomain}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-3">
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] transition-colors"
+          >
+            <span className="inline-flex items-center gap-2">
+              <IconSearch className="h-3.5 w-3.5" />
+              <span>Quick jump...</span>
+            </span>
+            <kbd className="font-mono text-[11px] text-[var(--text-muted)]">⌘K</kbd>
+          </button>
+        </div>
+
+        <nav className="flex-1 px-2 py-1 space-y-0.5" aria-label="Agency navigation">
+          {navItems.map((item) => {
+            const baseClass =
+              'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-sm text-start transition-colors';
+            const stateClass = item.active
+              ? 'bg-[var(--surface-subtle)] text-[var(--text-primary)] font-medium'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]';
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                className={`${baseClass} ${stateClass}`}
+                aria-current={item.active ? 'page' : undefined}
+              >
+                <span className="inline-flex items-center gap-2.5 min-w-0">
+                  {renderNavIcon(item.icon)}
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {typeof item.count === 'number' && (
+                  <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="px-4 py-3 border-t border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
+          Core MKT · Calma Operacional
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="px-6 py-4 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold tracking-tight truncate">{pageTitle}</h1>
+            {pageSubtitle && (
+              <p className="text-sm text-[var(--text-secondary)] truncate">{pageSubtitle}</p>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {secondaryActions}
+            {primaryAction}
+          </div>
+        </header>
+
+        <main className="flex-1 p-6">{children}</main>
+      </div>
+    </div>
+  );
+}
