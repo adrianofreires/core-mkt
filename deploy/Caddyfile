@@ -1,0 +1,17 @@
+{
+	# Certificates only for the domains of active agencies.
+	on_demand_tls {
+		ask http://app:8000/certificates/allowed
+	}
+	{$CADDY_OPTIONS}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	# Never the pages: compressing them could reveal the secrets that they hold.
+	@assets path /build/* /i18n/*
+	encode @assets zstd gzip
+	reverse_proxy app:8000
+}

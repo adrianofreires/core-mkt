@@ -1,7 +1,7 @@
 import '../../../web/ui-kit/tokens.css';
 import type { ReactNode } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { AgencyShell, Button, IconLogOut, t } from '../../../web/ui-kit';
+import { AgencyShell, Button, IconLogOut, SourceLink, t, type SourceLinkProps } from '../../../web/ui-kit';
 
 export interface SharedProps {
   agency: { name: string; domain: string; currency: string; timeZone: string };
@@ -14,6 +14,8 @@ export interface SharedProps {
     canManageRoles: boolean;
     hasSecondFactor: boolean;
   };
+  /** What is running, for the footer. */
+  source: SourceLinkProps;
   /** A message from the page before, shown once. */
   status?: string | null;
   [key: string]: unknown;
@@ -96,6 +98,7 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
           icon: 'security',
         },
       ]}
+      footer={<SourceLink {...props.source} />}
       account={
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 text-start">

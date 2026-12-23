@@ -1,16 +1,20 @@
 import '../../../web/ui-kit/tokens.css';
 import { useEffect, useState, type ReactNode } from 'react';
-import { router } from '@inertiajs/react';
-import { t } from '../../../web/ui-kit';
+import { router, usePage } from '@inertiajs/react';
+import { SourceLink, t } from '../../../web/ui-kit';
+import type { SharedProps } from './AgencyLayout';
 
 /** The frame of the pages that people see before they sign in. */
 export function EntryLayout({ title, children }: { title: string; children: ReactNode }) {
+  const { source } = usePage<SharedProps>().props;
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--surface-canvas)] px-6 py-10 text-[var(--text-primary)]">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--surface-canvas)] px-6 py-10 text-[var(--text-primary)]">
       <main className="w-full max-w-sm space-y-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-6 text-start">
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {children}
       </main>
+      <SourceLink {...source} />
     </div>
   );
 }

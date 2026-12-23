@@ -22,3 +22,6 @@
 Thumbs.db
 /.idea/
 /.vscode/
+
+# Backups and unfinished files of an installation (deploy/)
+/deploy/backups/

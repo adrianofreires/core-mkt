@@ -27,6 +27,9 @@ export type { QRCodeProps } from './QRCode';
 export { SelectField } from './SelectField';
 export type { SelectFieldProps } from './SelectField';
 
+export { SourceLink } from './SourceLink';
+export type { SourceLinkProps } from './SourceLink';
+
 export { TextField } from './TextField';
 export type { TextFieldProps } from './TextField';
 
