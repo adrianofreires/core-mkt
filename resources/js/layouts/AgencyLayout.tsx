@@ -5,7 +5,9 @@ import { AgencyShell, Button, IconLogOut, t } from '../../../web/ui-kit';
 
 export interface SharedProps {
   agency: { name: string; domain: string; currency: string; timeZone: string };
-  user: { name: string; email: string; timeZone: string };
+  user: { name: string; email: string; timeZone: string; canManageTeam: boolean };
+  /** A message from the page before, shown once. */
+  status?: string | null;
   [key: string]: unknown;
 }
 
@@ -31,6 +33,17 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
       linkComponent={Link}
       navItems={[
         { id: 'home', label: t('core.nav.home'), href: '/app', active: path === '/app', icon: 'dashboard' },
+        ...(props.user.canManageTeam
+          ? [
+              {
+                id: 'invitations',
+                label: t('core.nav.invitations'),
+                href: '/app/invitations',
+                active: path === '/app/invitations',
+                icon: 'mail' as const,
+              },
+            ]
+          : []),
         {
           id: 'sessions',
           label: t('core.nav.sessions'),

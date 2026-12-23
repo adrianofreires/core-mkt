@@ -2,7 +2,7 @@
 
 Open-source, multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture. Built with Go, PostgreSQL Row-Level Security (RLS), and React.
 
-> **Status:** Pre-alpha. The database, tenant isolation, sessions, and secrets vault exist as tested libraries (Milestone 1). Milestone 2 is wiring them into a running application. There is no login screen yet, so do not use it with real data.
+> **Status:** Pre-alpha. The database, tenant isolation, sessions, and secrets vault exist as tested libraries (Milestone 1). Milestone 2 is wiring them into a running application: the team can sign in, recover a password, and invite people. There is no second factor and no backup guide yet, so do not use it with real data.
 
 ## Vision & Core Principles
 
@@ -33,7 +33,7 @@ Open-source, multi-tenant ERP for marketing agencies with a white-label Client P
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-48`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-49`)](./docs/adr/amendments-log.md)
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
 ## Local Development
@@ -57,9 +57,13 @@ Each agency answers on its own domain, and any other host gets a 404, including 
 
 `GET /up` tells that the process is alive. `GET /ready` tells that it can serve: until the database has every migration of the binary, all other requests get a 503. Behind a reverse proxy, set `TRUSTED_PROXIES`.
 
+### E-mail
+
+Password recovery and invitations need e-mail and a running worker (`queue:work`, which `npm run dev` also starts). With `MAIL_MAILER=log`, the links appear in the worker's log, which only works in local development. To read them in Mailpit at `http://127.0.0.1:8025`, set `MAIL_MAILER=smtp`. In production, fill in the `MAIL_*` variables with any SMTP provider and check them with `mail:test --to you@example.com`. Without a service, the screens say that the installation does not send e-mails.
+
 ### Docker image
 
-`docker build -t core-mkt .` builds one image for every role. It runs as an unprivileged user and works with a read-only file system. The command picks the role: `serve` (default), `queue:work`, `schedule:work`, `erp:migrate --force`, `agency:create`, or `user:password`. The guide for a real server, with HTTPS and backups, comes later in Milestone 2.
+`docker build -t core-mkt .` builds one image for every role. It runs as an unprivileged user and works with a read-only file system. The command picks the role: `serve` (default), `queue:work`, `schedule:work`, `erp:migrate --force`, `agency:create`, `user:password`, or `mail:test`. The guide for a real server, with HTTPS and backups, comes later in Milestone 2.
 
 ## Repository Roadmap
 

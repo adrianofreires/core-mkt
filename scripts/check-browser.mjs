@@ -1,28 +1,42 @@
-// Signs in and out of a running installation with a real browser, as a team member would:
-// check-browser.mjs <address of the agency> <e-mail> <password>
+// Uses a running installation with a real browser, as a team would: signs in and out, replaces a
+// forgotten password, and invites someone. A Mailpit mailbox receives the e-mails.
+// check-browser.mjs <address of the agency> <e-mail> <password> <address of Mailpit>
 // It uses the installed Chrome, or the browser at CHROME_PATH. The agency must be in English.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const [address, email, password] = process.argv.slice(2);
+const [address, email, password, mailbox] = process.argv.slice(2);
 const executablePath = process.env.CHROME_PATH;
 const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
 const problems = [];
 
-async function open() {
+async function open(url = address) {
   const page = await (await browser.newContext()).newPage();
   page.setDefaultTimeout(10_000);
   // Includes everything that the Content Security Policy blocks.
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
   page.on('pageerror', (error) => problems.push(String(error)));
-  await page.goto(address);
+  await page.goto(url);
   return page;
 }
 
-async function signIn(page, secret) {
-  await page.getByLabel('E-mail').fill(email);
+async function signIn(page, secret, person = email) {
+  await page.getByLabel('E-mail').fill(person);
   await page.getByLabel('Password').fill(secret);
   await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+// Waits for the e-mail to a person and returns the address of its link.
+async function linkSentTo(person) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const found = await (await fetch(`${mailbox}/api/v1/search?query=${encodeURIComponent(`to:${person}`)}`)).json();
+    if (found.messages.length > 0) {
+      const { Text } = await (await fetch(`${mailbox}/api/v1/message/${found.messages[0].ID}`)).json();
+      return Text.match(/http\S+#\S+/)[0];
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`No e-mail to ${person} arrived`);
 }
 
 try {
@@ -49,6 +63,38 @@ try {
   await desk.getByRole('button', { name: 'Sign in' }).waitFor();
   assert.equal(await desk.getByRole('heading', { name: 'My sessions' }).count(), 0);
   console.log('OK: signing out works, and the back button shows nothing');
+
+  const forgetful = await open();
+  await forgetful.getByRole('link', { name: 'Forgot your password?' }).click();
+  // The page before has a field with the same name.
+  await forgetful.getByRole('heading', { name: 'Forgot your password?' }).waitFor();
+  await forgetful.getByLabel('E-mail').fill(email);
+  await forgetful.getByRole('button', { name: 'Send the link' }).click();
+  await forgetful.getByText('a link is on its way').waitFor();
+  const resetLink = await linkSentTo(email);
+  const reader = await open(resetLink);
+  await reader.getByLabel('Password', { exact: true }).fill('a new long password');
+  assert.equal(reader.url(), resetLink.split('#')[0], 'the address bar still shows the token');
+  await reader.getByRole('button', { name: 'Save the password' }).click();
+  await reader.getByText('Your new password is ready').waitFor();
+  await signIn(reader, 'a new long password');
+  await reader.getByRole('heading', { name: 'Home' }).waitFor();
+  await (await open(resetLink)).getByRole('heading', { name: 'This link no longer works' }).waitFor();
+  console.log('OK: a forgotten password is replaced, and the link works once');
+
+  const guest = `guest.${email}`;
+  await reader.getByRole('link', { name: 'Invitations' }).click();
+  await reader.getByLabel('E-mail').fill(guest);
+  await reader.getByRole('button', { name: 'Invite', exact: true }).click();
+  await reader.getByText(guest).waitFor();
+  const newcomer = await open(await linkSentTo(guest));
+  await newcomer.getByLabel('Your name').fill('Guest');
+  await newcomer.getByLabel('Password', { exact: true }).fill('the password of the guest');
+  await newcomer.getByRole('button', { name: 'Join the team' }).click();
+  await newcomer.getByText('You are on the team').waitFor();
+  await signIn(newcomer, 'the password of the guest', guest);
+  await newcomer.getByRole('heading', { name: 'Home' }).waitFor();
+  console.log('OK: an invited person joins the team');
 
   assert.deepEqual(problems, [], 'the browser reported errors');
 } finally {

@@ -54,6 +54,9 @@ var (
 	ErrHandoffInvalid     = errors.New("auth: handoff token invalid, expired, or already consumed")
 	ErrStepUpRequired     = errors.New("auth: recent step-up authentication required")
 	ErrInvalidCredentials = errors.New("auth: invalid credentials")
+	ErrLinkInvalid        = errors.New("auth: link invalid, expired, or already used")
+	ErrAlreadyMember      = errors.New("auth: the person already belongs to the team")
+	ErrAlreadyInvited     = errors.New("auth: the person already has an open invitation")
 )
 
 // Principal represents a verified, active session bound to a tenant, hostname, role, and permissions.
@@ -88,6 +91,13 @@ func (p *Principal) HasPermission(permKey string) bool {
 	}
 	_, ok := p.Permissions[permKey]
 	return ok
+}
+
+// CanManageTeam reports whether the principal may invite people. The database also requires the full
+// data scope (EM-41).
+func (p *Principal) CanManageTeam() bool {
+	return p != nil && p.ActorType == sdk.ActorAgencyMember && !p.IsPreview &&
+		p.DataScope == DataScopeAll && p.HasPermission("core.memberships.manage")
 }
 
 // HasRecentStepUp reports whether the session passed Step-Up Auth within maxAge (ADR-07 / EM-30).

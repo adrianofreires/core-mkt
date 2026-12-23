@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -37,3 +38,27 @@ func (RequestLog) Handle(r *web.Request, next web.Next) *web.Response {
 
 	return res
 }
+
+// HidePath removes the path that the framework adds to the lines of failed requests, for the same
+// reason. The request_id of the line leads to the one with the route.
+func HidePath(next slog.Handler) slog.Handler { return hidePath{next} }
+
+type hidePath struct{ slog.Handler }
+
+func (h hidePath) Handle(ctx context.Context, record slog.Record) error {
+	clean := slog.NewRecord(record.Time, record.Level, record.Message, record.PC)
+	record.Attrs(func(attr slog.Attr) bool {
+		if attr.Key != "path" {
+			clean.AddAttrs(attr)
+		}
+
+		return true
+	})
+
+	return h.Handler.Handle(ctx, clean)
+}
+
+func (h hidePath) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return hidePath{h.Handler.WithAttrs(attrs)}
+}
+func (h hidePath) WithGroup(name string) slog.Handler { return hidePath{h.Handler.WithGroup(name)} }

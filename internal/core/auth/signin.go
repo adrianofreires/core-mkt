@@ -130,21 +130,32 @@ func (s *SessionStore) SetPassword(ctx context.Context, tenantID, email, passwor
 			return err
 		}
 
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO core.user_credentials (tenant_id, user_id, password_hash) VALUES ($1, $2, $3)
-			ON CONFLICT (tenant_id, user_id)
-			DO UPDATE SET password_hash = EXCLUDED.password_hash, password_changed_at = NOW(), updated_at = NOW()`,
-			tenantID, userID, hash); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE core.user_sessions SET revoked_at = $1 WHERE tenant_id = $2 AND user_id = $3 AND revoked_at IS NULL`,
-			s.now(), tenantID, userID); err != nil {
+		if err := s.replacePassword(ctx, tx, tenantID, userID, hash); err != nil {
 			return err
 		}
 
 		return audit(ctx, tx, tenantID, "", "core.auth.password_set", "user", userID, "")
 	})
+}
+
+// replacePassword stores the hash of the person's password in this agency, ends their sessions there,
+// and cancels a reset link that is still open.
+func (s *SessionStore) replacePassword(ctx context.Context, tx *sql.Tx, tenantID, userID, hash string) error {
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO core.user_credentials (tenant_id, user_id, password_hash) VALUES ($1, $2, $3)
+		ON CONFLICT (tenant_id, user_id)
+		DO UPDATE SET password_hash = EXCLUDED.password_hash, password_changed_at = NOW(), updated_at = NOW()`,
+		tenantID, userID, hash); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE core.user_sessions SET revoked_at = $1 WHERE tenant_id = $2 AND user_id = $3 AND revoked_at IS NULL`,
+		s.now(), tenantID, userID); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM core.password_resets WHERE tenant_id = $1 AND user_id = $2`, tenantID, userID)
+
+	return err
 }
 
 // ActiveSession is a place where a person is signed in.
