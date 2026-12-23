@@ -9,6 +9,7 @@ export interface SharedProps {
     name: string;
     email: string;
     timeZone: string;
+    canSeeClients: boolean;
     canManageTeam: boolean;
     canManageRoles: boolean;
     hasSecondFactor: boolean;
@@ -40,6 +41,17 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
       linkComponent={Link}
       navItems={[
         { id: 'home', label: t('core.nav.home'), href: '/app', active: path === '/app', icon: 'dashboard' },
+        ...(props.user.canSeeClients
+          ? [
+              {
+                id: 'clients',
+                label: t('core.nav.clients'),
+                href: '/app/clients',
+                active: path.startsWith('/app/clients'),
+                icon: 'clients' as const,
+              },
+            ]
+          : []),
         ...(props.user.canManageTeam
           ? [
               {

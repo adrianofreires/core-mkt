@@ -51,8 +51,8 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 
 #### Bloco C — Cadastros Base Unificados e Vínculos (*Master Data*)
 - `core.parties`: entidade única de organização ou pessoa (`kind`, `display_name`, `legal_name`, `country_code`, `primary_email`, `primary_phone`, `locale`, `timezone`, `default_currency`, `custom_fields` JSONB).
-- `core.party_roles`: `party_id`, `role_type` (`client`, `supplier`, `contractor`, `partner`, `lead`), `active`, `metadata` JSONB.
-- `core.party_relationships`: `source_party_id`, `target_party_id`, `relation_type` (`contact_of`, `subsidiary_of`, `billing_entity_for`), vigência.
+- `core.party_roles` (`EM-52`): `party_id`, `role_type` (`client`, `supplier`, `contractor`, `partner`, `lead`).
+- `core.party_relationships`: `source_party_id`, `target_party_id`, `relation_type` (`contact_of`, `subsidiary_of`, `billing_entity_for`), `job_title` (`EM-52`).
 - `core.legal_identifiers` (`EM-43`): vários documentos por cliente ou da própria agência (`party_id` nulo): `country_code`, `region_code` (estado ou município emissor), `kind` (nome definido pelo *Country Pack*), `value`, `value_normalized`, `is_primary` (um por país).
 - `core.party_addresses`: `label`, `line1`, `line2`, `city`, `region`, `postal_code`, `country_code`, `is_primary`.
 - `core.catalog_items`: `code`, `kind` (`service`, `retainer`, `expense`, `product`), `name`, `unit_code`, `default_price_amount`, `currency`, `visibility`.

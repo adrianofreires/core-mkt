@@ -214,7 +214,7 @@ func (s *SessionStore) CreateRole(ctx context.Context, p *Principal, params Role
 			return err
 		}
 
-		return auditChange(ctx, tx, p, "core.roles.created", "role", id, ip, map[string]any{
+		return AuditChange(ctx, tx, p, "core.roles.created", "role", id, ip, map[string]any{
 			"name": params.Name, "data_scope": params.DataScope, "permissions": params.Permissions,
 		})
 	})
@@ -243,10 +243,10 @@ func (s *SessionStore) UpdateRole(ctx context.Context, p *Principal, id string, 
 			return err
 		}
 
-		return auditChange(ctx, tx, p, "core.roles.changed", "role", id, ip, map[string]any{
-			"name":        change{role.CustomName, params.Name},
-			"data_scope":  change{role.DataScope, params.DataScope},
-			"permissions": change{role.Permissions, params.Permissions},
+		return AuditChange(ctx, tx, p, "core.roles.changed", "role", id, ip, map[string]any{
+			"name":        Change{role.CustomName, params.Name},
+			"data_scope":  Change{role.DataScope, params.DataScope},
+			"permissions": Change{role.Permissions, params.Permissions},
 		})
 	})
 }

@@ -112,10 +112,29 @@ func (p *Principal) CanManageTeam() bool { return p.canAdminister(manageTeam) }
 // CanManageRoles reports whether the principal may create and change roles.
 func (p *Principal) CanManageRoles() bool { return p.canAdminister(manageRoles) }
 
+// CanSeeClients reports whether the principal may open clients and contacts. Which ones depends on
+// the data scope, and the database decides (EM-41).
+func (p *Principal) CanSeeClients() bool { return p.isMember() && p.HasPermission("core.parties.read") }
+
+// CanEditClients reports whether the principal may create clients and contacts, and change those
+// that they see.
+func (p *Principal) CanEditClients() bool {
+	return p.CanSeeClients() && p.HasPermission("core.parties.write")
+}
+
+// CanAssignClients reports whether the principal may choose who works with each client. Only someone
+// who sees every client gives access to one.
+func (p *Principal) CanAssignClients() bool {
+	return p.CanEditClients() && p.DataScope == DataScopeAll
+}
+
+func (p *Principal) isMember() bool {
+	return p != nil && p.ActorType == sdk.ActorAgencyMember && !p.IsPreview
+}
+
 // canAdminister also requires the full data scope, as the database does (EM-41).
 func (p *Principal) canAdminister(permission string) bool {
-	return p != nil && p.ActorType == sdk.ActorAgencyMember && !p.IsPreview &&
-		p.DataScope == DataScopeAll && p.HasPermission(permission)
+	return p.isMember() && p.DataScope == DataScopeAll && p.HasPermission(permission)
 }
 
 // StepUpWindow is how long a confirmation of identity lasts (ADR-07).

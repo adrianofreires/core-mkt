@@ -43,6 +43,9 @@ func (f fixture) rolePortal() string    { return f.id(22) }
 func (f fixture) party1() string        { return f.id(31) } // client_visible, assigned to staff
 func (f fixture) party2() string        { return f.id(32) } // client_visible, another client
 func (f fixture) party3() string        { return f.id(33) } // internal_only prospect, created by staff
+func (f fixture) contact1() string      { return f.id(34) } // contact of client 1, created by admin
+func (f fixture) contact2() string      { return f.id(35) } // contact of client 2, created by admin
+func (f fixture) contact3() string      { return f.id(36) } // contact of the prospect, created by staff
 func (f fixture) memberAdmin() string   { return f.id(41) }
 func (f fixture) memberStaff() string   { return f.id(42) }
 func (f fixture) memberClient1() string { return f.id(43) }
@@ -209,11 +212,12 @@ var isolationMatrix = map[string]tableRule{
 	},
 	"parties": {
 		rows: map[string]int{
-			"admin": 3, "staff_accounts": 1, "staff_records": 2, "staff_own": 1, "api": 3,
-			"client": 1, "guest": 1, "preview_client": 1, "preview_agency": 3, "system": 3,
+			// Three clients, each with a contact.
+			"admin": 6, "staff_accounts": 2, "staff_records": 4, "staff_own": 2, "api": 6,
+			"client": 1, "guest": 1, "preview_client": 1, "preview_agency": 6, "system": 6,
 		},
 		writes: map[string]string{
-			"admin": "IUD", "api": "IUD", "staff_records": "IUD", "staff_own": "IUD",
+			"system": "ID", "admin": "IUD", "api": "IUD", "staff_records": "IUD", "staff_own": "IUD",
 			"staff_accounts": "UD", // cannot create an account it would not be assigned to
 		},
 		update: `legal_name = 'changed'`,
@@ -227,11 +231,33 @@ var isolationMatrix = map[string]tableRule{
 			"admin": 3, "staff_accounts": 2, "staff_records": 2, "staff_own": 1, "api": 3,
 			"client": 1, "preview_client": 1, "preview_agency": 3, "system": 3,
 		},
-		writes:   map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "api": "IUD"},
+		writes:   map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "api": "IUD", "system": "I"},
 		affected: map[string]int{"staff_accounts": 1, "staff_records": 1, "api": 2}, // never the agency's own
 		update:   `updated_at = NOW()`,
 		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
 			return `INSERT INTO core.legal_identifiers (id, tenant_id, party_id, country_code, kind, value) VALUES ($1, $2, $3, 'PT', 'vat', '999')`, []any{f.fresh(), f.tenant(), f.party1()}
+		},
+	},
+	"party_roles": {
+		rows: map[string]int{
+			"admin": 3, "staff_accounts": 1, "staff_records": 2, "staff_own": 1, "api": 3, "preview_agency": 3, "system": 3,
+		},
+		writes: map[string]string{"system": "I"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.party_roles (tenant_id, party_id, role_type) VALUES ($1, $2, 'supplier')`, []any{f.tenant(), f.party1()}
+		},
+	},
+	"party_relationships": {
+		rows: map[string]int{
+			"admin": 3, "staff_accounts": 1, "staff_records": 2, "staff_own": 1, "api": 3, "preview_agency": 3, "system": 3,
+		},
+		writes: map[string]string{
+			"admin": "U", "staff_accounts": "U", "staff_records": "U", "staff_own": "U", "api": "U", "system": "IUD",
+		},
+		update: `job_title = 'changed'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.party_relationships (tenant_id, source_party_id, target_party_id, relation_type) VALUES ($1, $2, $3, 'contact_of')`, []any{f.tenant(), f.contact2(), f.party1()}
 		},
 	},
 	"party_assignments": {
@@ -239,7 +265,7 @@ var isolationMatrix = map[string]tableRule{
 			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1,
 			"preview_agency": 1, "system": 1,
 		},
-		writes: map[string]string{"admin": "IUD", "system": "D"},
+		writes: map[string]string{"admin": "IUD", "system": "ID"},
 		update: `created_at = NOW()`,
 		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
 			return `INSERT INTO core.party_assignments (tenant_id, party_id, membership_id) VALUES ($1, $2, $3)`, []any{f.tenant(), f.party2(), f.memberStaff()}
@@ -510,6 +536,9 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				($1, $4, 'organization', 'Client 1', 'client_visible', $5),
 				($2, $4, 'organization', 'Client 2', 'client_visible', $5),
 				($3, $4, 'organization', 'Prospect', 'internal_only',  $6)`, f.party1(), f.party2(), f.party3(), tid, f.userAdmin(), f.userStaff())
+			exec(tx, `INSERT INTO core.parties (id, tenant_id, kind, display_name, created_by) VALUES
+				($1, $4, 'person', 'Contact 1', $5), ($2, $4, 'person', 'Contact 2', $5), ($3, $4, 'person', 'Contact 3', $6)`,
+				f.contact1(), f.contact2(), f.contact3(), tid, f.userAdmin(), f.userStaff())
 			exec(tx, `INSERT INTO core.memberships (id, tenant_id, user_id, actor_type, actor_scope, party_id, role_id, data_scope) VALUES
 				($1, $5, $6, 'agency_member', 'agency', NULL, $10, 'all'),
 				($2, $5, $7, 'agency_member', 'agency', NULL, $10, 'assigned_accounts'),
@@ -541,6 +570,10 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			for _, u := range []string{f.userAdmin(), f.userStaff(), f.userClient1(), f.userClient2()} {
 				exec(tx, `INSERT INTO core.user_credentials (tenant_id, user_id, password_hash) VALUES ($1, $2, 'hash')`, tid, u)
 			}
+			exec(tx, `INSERT INTO core.party_roles (tenant_id, party_id, role_type) VALUES ($1, $2, 'client'), ($1, $3, 'client'), ($1, $4, 'client')`, tid, f.party1(), f.party2(), f.party3())
+			exec(tx, `INSERT INTO core.party_relationships (tenant_id, source_party_id, target_party_id, relation_type, created_by) VALUES
+				($1, $2, $3, 'contact_of', $8), ($1, $4, $5, 'contact_of', $8), ($1, $6, $7, 'contact_of', $9)`,
+				tid, f.contact1(), f.party1(), f.contact2(), f.party2(), f.contact3(), f.party3(), f.userAdmin(), f.userStaff())
 			exec(tx, `INSERT INTO core.invitations (id, tenant_id, email, actor_type, actor_scope, role_id, data_scope, expires_at) VALUES ($1, $2, 'seed@matrix.test', 'agency_member', 'agency', $3, 'all', $4)`, f.id(60), tid, f.roleAgency(), exp)
 			exec(tx, `INSERT INTO core.password_resets (tenant_id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)`, tid, f.userAdmin(), "reset-"+sfx, exp)
 			exec(tx, `INSERT INTO core.user_second_factors (tenant_id, user_id, kek_id, wrapped_dek, ciphertext, last_step) VALUES ($1, $2, 'v1', '\x00', '\x00', 0)`, tid, f.userAdmin())
@@ -715,6 +748,13 @@ func TestIsolationAttacks(t *testing.T) {
 			}
 		})
 	}
+
+	// Both would show a contact of client 2 to someone who sees only client 1.
+	deny("tie a hidden contact to an own client", "staff_accounts",
+		`INSERT INTO core.party_relationships (tenant_id, source_party_id, target_party_id, relation_type) VALUES ($1, $2, $3, 'contact_of')`,
+		own.tenant(), own.contact2(), own.party1())
+	deny("turn an own relationship into one of a hidden contact", "staff_accounts",
+		`UPDATE core.party_relationships SET source_party_id = $1`, own.contact2())
 
 	deny("emit an event for another client", "client",
 		`INSERT INTO core.outbox_events (id, tenant_id, event_name, aggregate_type, aggregate_id, party_id) VALUES ($1, $2, 'x.v1', 'party', $3::uuid, $3::uuid)`,

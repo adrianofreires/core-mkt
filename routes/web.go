@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"github.com/adrianofreires/core-mkt/handlers/clients"
 	"github.com/adrianofreires/core-mkt/handlers/home"
 	"github.com/adrianofreires/core-mkt/handlers/invitations"
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
@@ -57,6 +58,29 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Post(secondfactor.Path, secondfactor.Start)
 			route.Delete(secondfactor.Path, secondfactor.Destroy)
 			route.Post(secondfactor.RecoveryCodesPath, secondfactor.RenewRecoveryCodes)
+		})
+
+		// Which clients each person sees is up to the database (EM-41). The others answer 404.
+		route.Middleware(middleware.Allow{If: (*auth.Principal).CanSeeClients}).Group(func(route *routing.Router) {
+			route.Get(clients.Path, clients.Index)
+			route.Get(clients.Path+"/{client}", clients.Show)
+			route.Middleware(middleware.Allow{If: (*auth.Principal).CanEditClients}).Group(func(route *routing.Router) {
+				route.Get(clients.Path+"/new", clients.Create)
+				route.Post(clients.Path, clients.Store)
+				route.Get(clients.Path+"/{client}/edit", clients.Edit)
+				route.Put(clients.Path+"/{client}", clients.Update)
+				route.Post(clients.Path+"/{client}/archive", clients.Archive)
+				route.Delete(clients.Path+"/{client}/archive", clients.Restore)
+
+				route.Get(clients.Path+"/{client}/contacts/new", clients.CreateContact)
+				route.Post(clients.Path+"/{client}/contacts", clients.StoreContact)
+				route.Get(clients.Path+"/{client}/contacts/{contact}", clients.EditContact)
+				route.Put(clients.Path+"/{client}/contacts/{contact}", clients.UpdateContact)
+				route.Delete(clients.Path+"/{client}/contacts/{contact}", clients.DestroyContact)
+			})
+			route.Middleware(middleware.Allow{If: (*auth.Principal).CanAssignClients}).Group(func(route *routing.Router) {
+				route.Put(clients.Path+"/{client}/team", clients.Assign)
+			})
 		})
 
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageTeam}).Group(func(route *routing.Router) {

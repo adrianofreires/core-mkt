@@ -1,5 +1,6 @@
 // Uses a running installation with a real browser, as a team would: signs in and out, replaces a
-// forgotten password, invites someone, and changes and removes their access. It also acts as the authenticator app. A Mailpit mailbox receives the e-mails.
+// forgotten password, invites someone, registers clients, and changes and removes that person's
+// access. It also acts as the authenticator app. A Mailpit mailbox receives the e-mails.
 // check-browser.mjs <address of the agency> <e-mail> <password> <address of Mailpit>
 // It uses the installed Chrome, or the browser at CHROME_PATH. The agency must be in English.
 import assert from 'node:assert/strict';
@@ -136,6 +137,36 @@ try {
   await newcomer.getByRole('heading', { name: 'Home' }).waitFor();
   assert.equal(await newcomer.getByRole('link', { name: 'Team', exact: true }).count(), 0);
   console.log('OK: an invited person joins the team');
+
+  for (const name of ['Acme', 'Bakery']) {
+    await reader.getByRole('link', { name: 'Clients', exact: true }).click();
+    await reader.getByRole('link', { name: 'New client' }).click();
+    await reader.getByLabel('Name', { exact: true }).fill(name);
+    await reader.getByLabel('Country').selectOption({ label: 'Brazil' });
+    await reader.getByLabel('Tax document').fill('11.222.333/0001-81');
+    await reader.getByRole('button', { name: 'Save the client' }).click();
+    await reader.getByText('The client was created').waitFor();
+    await reader.getByRole('link', { name: 'New contact' }).click();
+    await reader.getByLabel('Name', { exact: true }).fill(`Contact of ${name}`);
+    await reader.getByRole('button', { name: 'Save the contact' }).click();
+    await reader.getByText('The contact was saved').waitFor();
+  }
+  const bakery = reader.url();
+  await reader.getByRole('link', { name: 'Back to the clients' }).click();
+  await reader.getByRole('link', { name: 'Acme' }).click();
+  await reader.getByLabel('Guest').check();
+  await reader.getByRole('button', { name: 'Save who works with it' }).click();
+  await reader.getByText('The change is already in effect').waitFor();
+  await newcomer.getByRole('link', { name: 'Clients', exact: true }).click();
+  await newcomer.getByRole('link', { name: 'Acme' }).click();
+  await newcomer.getByText('Contact of Acme').waitFor();
+  await newcomer.getByRole('link', { name: 'Back to the clients' }).click();
+  await newcomer.getByRole('link', { name: 'Acme' }).waitFor();
+  assert.equal(await newcomer.getByRole('link', { name: 'Bakery' }).count(), 0, 'the list shows a client of someone else');
+  // A page of its own, whose expected 404 is not one of the problems.
+  const probe = await newcomer.context().newPage();
+  assert.equal((await probe.goto(bakery)).status(), 404, 'the address of a client of someone else works');
+  console.log('OK: someone with limited access sees only their clients, also by the address');
 
   await reader.getByRole('link', { name: 'Roles' }).click();
   await reader.getByRole('link', { name: 'New role' }).click();

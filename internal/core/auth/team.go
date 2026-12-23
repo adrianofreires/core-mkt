@@ -163,8 +163,8 @@ func (s *SessionStore) UpdateMember(ctx context.Context, p *Principal, membershi
 			return err
 		}
 
-		return auditChange(ctx, tx, p, "core.team.member_changed", "membership", m.ID, ip, map[string]any{
-			"role_id": change{m.Role.ID, role.ID}, "data_scope": change{m.DataScope, scope},
+		return AuditChange(ctx, tx, p, "core.team.member_changed", "membership", m.ID, ip, map[string]any{
+			"role_id": Change{m.Role.ID, role.ID}, "data_scope": Change{m.DataScope, scope},
 		})
 	})
 }
