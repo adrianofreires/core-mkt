@@ -74,7 +74,6 @@ else
     --volume /var/run/docker.sock:/var/run/docker.sock:ro traefik:v3.7 \
     --providers.swarm=true --providers.swarm.exposedbydefault=false --providers.swarm.refreshseconds=2 \
     --entrypoints.web.address=:80 --entrypoints.websecure.address=:443 \
-    --entrypoints.web.http.redirections.entrypoint.to=websecure \
     --certificatesresolvers.letsencryptresolver.acme.storage=/acme.json \
     --certificatesresolvers.letsencryptresolver.acme.caserver=https://127.0.0.1:1/ \
     --certificatesresolvers.letsencryptresolver.acme.httpchallenge.entrypoint=web >/dev/null

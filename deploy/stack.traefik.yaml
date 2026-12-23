@@ -43,6 +43,12 @@ services:
         traefik.http.routers.core-mkt.tls: "true"
         traefik.http.routers.core-mkt.tls.certresolver: ${TRAEFIK_RESOLVER}
         traefik.http.routers.core-mkt.service: core-mkt
+        # Sends http:// to https://, on any entry point, for a Traefik that does not do it by itself.
+        traefik.http.routers.core-mkt-http.rule: ${TRAEFIK_RULE}
+        traefik.http.routers.core-mkt-http.middlewares: core-mkt-https
+        traefik.http.routers.core-mkt-http.service: core-mkt
+        traefik.http.middlewares.core-mkt-https.redirectscheme.scheme: https
+        traefik.http.middlewares.core-mkt-https.redirectscheme.permanent: "true"
         traefik.http.services.core-mkt.loadbalancer.server.port: "8000"
 
 networks:
