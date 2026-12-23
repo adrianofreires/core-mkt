@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ElementType, ReactNode } from 'react';
 import { IconDashboard, IconFolder, IconSearch, IconShield, IconUsers } from '../icons';
 import { t } from '../i18n';
 
@@ -20,6 +20,10 @@ export interface AgencyShellProps {
   navItems: AgencyNavItem[];
   primaryAction?: ReactNode;
   secondaryActions?: ReactNode;
+  /** Renders the items that have an href, such as the router's link. A plain link by default. */
+  linkComponent?: ElementType;
+  /** The signed-in person, at the end of the sidebar. */
+  account?: ReactNode;
   onOpenCommandPalette?: () => void;
   children: ReactNode;
 }
@@ -51,13 +55,15 @@ export function AgencyShell({
   navItems,
   primaryAction,
   secondaryActions,
+  linkComponent = 'a',
+  account,
   onOpenCommandPalette,
   children,
 }: AgencyShellProps) {
   return (
-    <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] flex">
+    <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] flex flex-col md:flex-row">
       {/* Sidebar */}
-      <aside className="w-64 shrink-0 border-e border-[var(--border-subtle)] bg-[var(--surface-base)] flex flex-col">
+      <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-e border-[var(--border-subtle)] bg-[var(--surface-base)] flex flex-col">
         <div className="px-4 py-4 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2.5">
             <span
@@ -73,19 +79,21 @@ export function AgencyShell({
           </div>
         </div>
 
-        <div className="p-3">
-          <button
-            type="button"
-            onClick={onOpenCommandPalette}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] transition-colors"
-          >
-            <span className="inline-flex items-center gap-2">
-              <IconSearch className="h-3.5 w-3.5" />
-              <span>{t('core.shell.quick_jump')}</span>
-            </span>
-            <kbd className="font-mono text-[11px] text-[var(--text-tertiary)]">⌘K</kbd>
-          </button>
-        </div>
+        {onOpenCommandPalette && (
+          <div className="p-3">
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] transition-colors"
+            >
+              <span className="inline-flex items-center gap-2">
+                <IconSearch className="h-3.5 w-3.5" />
+                <span>{t('core.shell.quick_jump')}</span>
+              </span>
+              <kbd className="font-mono text-[11px] text-[var(--text-tertiary)]">⌘K</kbd>
+            </button>
+          </div>
+        )}
 
         <nav className="flex-1 px-2 py-1 space-y-0.5" aria-label={t('core.shell.agency_navigation')}>
           {navItems.map((item) => {
@@ -95,10 +103,12 @@ export function AgencyShell({
               ? 'bg-[var(--surface-subtle)] text-[var(--text-primary)] font-medium'
               : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]';
 
+            const Item = item.href ? linkComponent : 'button';
+
             return (
-              <button
+              <Item
                 key={item.id}
-                type="button"
+                {...(item.href ? { href: item.href } : { type: 'button' })}
                 onClick={item.onClick}
                 className={`${baseClass} ${stateClass}`}
                 aria-current={item.active ? 'page' : undefined}
@@ -112,10 +122,12 @@ export function AgencyShell({
                     {item.count}
                   </span>
                 )}
-              </button>
+              </Item>
             );
           })}
         </nav>
+
+        {account && <div className="px-4 py-3 border-t border-[var(--border-subtle)]">{account}</div>}
 
         <div className="px-4 py-3 border-t border-[var(--border-subtle)] text-xs text-[var(--text-tertiary)]">
           Core MKT

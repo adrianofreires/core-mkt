@@ -200,3 +200,23 @@ func exec(t testing.TB, databaseURL, statement string) {
 		t.Fatalf("preparing the test database: %v", err)
 	}
 }
+
+// NewPassword gives the owner of the agency on domain a new password.
+func NewPassword(t testing.TB, client *laraveltest.Client, domain string) string {
+	t.Helper()
+
+	result := client.CommandArgs([]string{"user:password", "--domain", domain, "--email", "owner@" + domain}).AssertSuccessful()
+
+	return strings.TrimSpace(result.Stdout)
+}
+
+// SignIn opens a session for the owner of the agency on domain, in a browser of its own.
+func SignIn(t testing.TB, client *laraveltest.Client, domain, password string) *laraveltest.Client {
+	t.Helper()
+
+	browser := client.NewBrowser()
+	browser.Post("http://"+domain+"/auth/agency/login", url.Values{"email": {"owner@" + domain}, "password": {password}}).
+		AssertOK().AssertInertia("Home")
+
+	return browser
+}

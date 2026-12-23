@@ -64,6 +64,10 @@ type Principal struct {
 	MembershipID       string
 	RoleID             string
 	RoleSlug           string
+	FullName           string
+	Email              string
+	Locale             string
+	Timezone           string
 	ActorType          sdk.ActorType
 	ActorScope         ActorScope
 	PartyID            string

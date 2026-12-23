@@ -326,13 +326,10 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 		t.Fatalf("party-disabled override got err=%v, want ErrNotFound", err)
 	}
 
-	// 7. Full HTTP pipeline: tenancy.Middleware -> auth.SessionMiddleware -> auth.PreviewReadOnlyMiddleware.
+	// 7. Full HTTP pipeline: tenancy.Middleware -> session -> auth.PreviewReadOnlyMiddleware.
 	resolver := tenancy.NewPostgresResolver(appDB)
 	pipeline := tenancy.Middleware(tenancy.MiddlewareConfig{Resolver: resolver})(
-		auth.SessionMiddleware(auth.SessionMiddlewareConfig{
-			Authenticator:     sessions,
-			AllowBearerHeader: true,
-		})(
+		withSession(sessions, redeemed.RawSessionToken)(
 			auth.PreviewReadOnlyMiddleware(auth.PreviewReadOnlyConfig{
 				AllowedPostPaths: []string{"/portal/preview/exit"},
 			})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -353,7 +350,6 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 
 	reqGet := httptest.NewRequest(http.MethodGet, "https://portal.m13.coremkt.test/portal/approvals", nil)
 	reqGet.Host = "portal.m13.coremkt.test"
-	reqGet.Header.Set("Authorization", "Bearer "+redeemed.RawSessionToken)
 	recGet := httptest.NewRecorder()
 	pipeline.ServeHTTP(recGet, reqGet)
 	if recGet.Code != http.StatusOK {
@@ -362,7 +358,6 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 
 	reqPost := httptest.NewRequest(http.MethodPost, "https://portal.m13.coremkt.test/portal/approvals/1/approve", nil)
 	reqPost.Host = "portal.m13.coremkt.test"
-	reqPost.Header.Set("Authorization", "Bearer "+redeemed.RawSessionToken)
 	recPost := httptest.NewRecorder()
 	pipeline.ServeHTTP(recPost, reqPost)
 	if recPost.Code != http.StatusForbidden {
@@ -403,5 +398,25 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 	}
 	if _, err := sessions.AuthenticateSession(ctx, tenantA, "erp.m13.coremkt.test", adminToken); !errors.Is(err, auth.ErrSessionRevoked) {
 		t.Fatalf("revoked admin session auth err=%v, want ErrSessionRevoked", err)
+	}
+}
+
+// withSession authenticates every request with token, as the application's middleware does.
+func withSession(sessions *auth.SessionStore, token string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tenant, err := tenancy.MustFromContext(r.Context())
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			p, err := sessions.AuthenticateSession(r.Context(), tenant.TenantID, tenant.Hostname, token)
+			if err != nil || !p.AllowedOnSurface(tenancy.ClassifyRoute(r.URL.Path)) {
+				http.NotFound(w, r)
+				return
+			}
+			ctx := sdk.WithTenantContext(auth.WithPrincipal(r.Context(), p), p.ToTenantContext())
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
 	}
 }

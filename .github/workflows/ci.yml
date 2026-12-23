@@ -37,7 +37,7 @@ jobs:
         run: go vet ./...
 
       - name: Unit Tests (Race Detector)
-        run: go test -race -v -count=1 ./sdk/... ./internal/core/...
+        run: go test -race -v -count=1 ./sdk/... ./internal/core/... ./handlers/...
 
       - name: Verify Binary Build
         run: go build -o /tmp/core-mkt-ci .
@@ -135,7 +135,16 @@ jobs:
         run: |
           psql -h 127.0.0.1 -U postgres -d core_mkt -v ON_ERROR_STOP=1 -f database/init/01-bootstrap.sql
 
-      - name: Install, Create an Agency & Serve
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install the Browser Driver
+        run: npm ci
+
+      - name: Install, Create an Agency, Serve & Sign In with a Browser
         run: ./scripts/check-image.sh core-mkt:ci
 
   frontend-build:

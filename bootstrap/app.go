@@ -17,6 +17,7 @@ import (
 	"github.com/adrianofreires/core-mkt/database/migrations"
 	"github.com/adrianofreires/core-mkt/database/schema"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/jobs"
@@ -33,6 +34,14 @@ func Options() laravel.Options {
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
 			proxies = env.List("TRUSTED_PROXIES")
+
+			// The framework would count sign-in attempts in the memory of each process.
+			// Commands such as key:generate run without a database.
+			if env.String("CACHE_STORE", "") == "" && env.String("DATABASE_URL", "") != "" {
+				cfg.Cache.Store = "database"
+			}
+			// Cookies never reach another subdomain (ADR-01).
+			cfg.Session.Domain = ""
 		},
 		Routes: laravel.Routes{
 			Web:    routes.Web,
@@ -47,10 +56,12 @@ func Options() laravel.Options {
 			m.Global.Prepend(middleware.SecurityHeaders{}, &middleware.Readiness{}, middleware.Tenancy())
 
 			m.Web.Prepend(middleware.RequestLog{})
-			m.Web.Append(middleware.Locale{}, inertia.Middleware{
+			m.Web.Append(middleware.Session{}, middleware.Locale{}, inertia.Middleware{
 				Share:     share,
 				Version:   version,
 				ErrorPage: "Error",
+				// With ClearHistory, the back button cannot show pages after signing out.
+				EncryptHistory: true,
 			})
 		},
 		Views: resources.Views,
@@ -83,6 +94,14 @@ func share(r *web.Request) (inertia.Props, error) {
 			"name":     tenant.DisplayName,
 			"currency": tenant.DefaultCurrency,
 			"timeZone": tenant.DefaultTimezone,
+			"domain":   tenant.Hostname,
+		}
+	}
+	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
+		props["user"] = map[string]string{
+			"name":     principal.FullName,
+			"email":    principal.Email,
+			"timeZone": principal.Timezone,
 		}
 	}
 

@@ -12,10 +12,14 @@ import (
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-// Authenticator resolves a raw session token into a verified Principal for a tenant and hostname.
-type Authenticator interface {
-	AuthenticateSession(ctx context.Context, tenantID, hostname, rawToken string) (*Principal, error)
-}
+const (
+	// SessionTTL ends a session however much it is used.
+	SessionTTL = 14 * 24 * time.Hour
+	// SessionMaxIdle ends a session that nobody uses, such as one left open on a borrowed computer.
+	SessionMaxIdle = 24 * time.Hour
+	// activityInterval spares a write on every request: last_active_at may be this far behind.
+	activityInterval = time.Minute
+)
 
 // CreateSessionParams defines the attributes for persisting a new core.user_sessions row.
 type CreateSessionParams struct {
@@ -31,6 +35,9 @@ type CreateSessionParams struct {
 	IPAddress          string
 	UserAgent          string
 	TTL                time.Duration
+
+	// precondition runs in the transaction that stores the session, and an error cancels it.
+	precondition func(ctx context.Context, tx *sql.Tx, sessionID string) error
 }
 
 // SessionRecord summarizes a persisted core.user_sessions row.
@@ -85,7 +92,7 @@ func (s *SessionStore) CreateSession(ctx context.Context, params CreateSessionPa
 		params.AuthMethod = AuthMethodPassword
 	}
 	if params.TTL <= 0 {
-		params.TTL = 12 * time.Hour
+		params.TTL = SessionTTL
 	}
 
 	sessionID, err := NewUUIDv7()
@@ -99,6 +106,11 @@ func (s *SessionStore) CreateSession(ctx context.Context, params CreateSessionPa
 	expiresAt := s.now().Add(params.TTL)
 
 	err = rls.WithSystemTx(ctx, s.db, params.TenantID, nil, func(innerCtx context.Context, tx *sql.Tx) error {
+		if params.precondition != nil {
+			if err := params.precondition(innerCtx, tx, sessionID); err != nil {
+				return err
+			}
+		}
 		_, execErr := tx.ExecContext(innerCtx, `
 			INSERT INTO core.user_sessions (
 				id, tenant_id, user_id, membership_id, actor_type, party_id,
@@ -140,7 +152,7 @@ func (s *SessionStore) CreateSession(ctx context.Context, params CreateSessionPa
 //
 // Security invariants:
 //   - Session hostname must match the current request hostname (anti-replay across agency/portal domains).
-//   - Revoked or expired sessions fail immediately.
+//   - Revoked, expired, or idle sessions fail immediately.
 //   - Inactive users, suspended memberships, or deleted roles fail immediately.
 //   - last_active_at is NEVER updated when is_preview = true (ADR-01 zero side-effect preview).
 func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostname, rawToken string) (*Principal, error) {
@@ -164,6 +176,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 		userStatus         string
 		membershipStatus   string
 		revokedAt          sql.NullTime
+		lastActiveAt       time.Time
 		stepUpAt           sql.NullTime
 		partyID            sql.NullString
 		impersonatorUserID sql.NullString
@@ -186,6 +199,11 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 				s.step_up_verified_at,
 				s.expires_at,
 				s.revoked_at,
+				s.last_active_at,
+				u.full_name,
+				u.email,
+				u.preferred_locale,
+				u.preferred_timezone,
 				u.status,
 				m.status,
 				m.actor_scope,
@@ -215,6 +233,11 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 			&stepUpAt,
 			&p.ExpiresAt,
 			&revokedAt,
+			&lastActiveAt,
+			&p.FullName,
+			&p.Email,
+			&p.Locale,
+			&p.Timezone,
 			&userStatus,
 			&membershipStatus,
 			&actorScopeStr,
@@ -233,7 +256,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 		if revokedAt.Valid {
 			return ErrSessionRevoked
 		}
-		if !p.ExpiresAt.After(now) {
+		if !p.ExpiresAt.After(now) || now.Sub(lastActiveAt) > SessionMaxIdle {
 			return ErrSessionExpired
 		}
 		if normHost != "" && storedHost != normHost {
@@ -267,7 +290,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 		}
 
 		// ADR-01: never mutate last_active_at during Portal Preview.
-		if !p.IsPreview {
+		if !p.IsPreview && now.Sub(lastActiveAt) >= activityInterval {
 			if _, err := tx.ExecContext(innerCtx, `
 				UPDATE core.user_sessions
 				SET last_active_at = $1
