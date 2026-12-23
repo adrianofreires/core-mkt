@@ -6,18 +6,14 @@ import (
 	"flag"
 	"fmt"
 
-	"go.laravel.com/config"
 	"go.laravel.com/console"
 	"go.laravel.com/db"
+	"go.laravel.com/db/postgres"
 
 	"github.com/adrianofreires/core-mkt/database/migrations"
 	"github.com/adrianofreires/core-mkt/internal/core/schema"
+	"github.com/adrianofreires/core-mkt/services"
 )
-
-// MigratorConnection names the database connection that logs in as the owner of
-// the schemas (erp_migrator). It exists only where DATABASE_MIGRATION_URL is
-// set, which must not include the app and worker containers.
-const MigratorConnection = "migrator"
 
 // Migrate brings the whole database up to date: the framework's tables first,
 // then the Core's (ADR-02). The framework's own migrate command knows only the
@@ -37,7 +33,7 @@ func (m *Migrate) Flags(flags *flag.FlagSet) {
 }
 
 func (m *Migrate) Run(ctx context.Context, c *console.Console) error {
-	if config.From(ctx).Database.Connections[MigratorConnection].URL == "" {
+	if services.From(ctx).MigrationURL == "" {
 		return errors.New("DATABASE_MIGRATION_URL is not set: migrations need the role that owns the schemas, never the one in DATABASE_URL")
 	}
 	if ok, err := c.ConfirmToProceed(ctx, m.force); err != nil {
@@ -46,8 +42,12 @@ func (m *Migrate) Run(ctx context.Context, c *console.Console) error {
 		return console.Exit(1)
 	}
 
-	ctx = db.Connection(ctx, MigratorConnection)
-	conn := db.From(ctx)
+	// The framework's migrator holds its lock on a connection of its own.
+	conn, err := db.Open(db.Config{URL: services.From(ctx).MigrationURL, MaxConnections: 4}, postgres.Driver)
+	if err != nil {
+		return fmt.Errorf("DATABASE_MIGRATION_URL: %w", err)
+	}
+	defer conn.Close()
 	if err := requireSchemaOwner(ctx, conn); err != nil {
 		return err
 	}

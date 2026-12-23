@@ -19,8 +19,6 @@ import (
 
 func Options() laravel.Options {
 	return laravel.Options{
-		Configure: configure,
-
 		Routes: laravel.Routes{
 			Web:    routes.Web,
 			Health: "/up",
@@ -41,15 +39,6 @@ func Options() laravel.Options {
 		Jobs:     jobs.All,
 
 		Services: laravel.BuildServices(services.New),
-	}
-}
-
-// configure adds the connection that runs migrations, only where its URL is set.
-func configure(cfg *config.Config, env *config.Env) {
-	if url := env.String("DATABASE_MIGRATION_URL", ""); url != "" {
-		cfg.Database.Connections = map[string]config.Connection{
-			commands.MigratorConnection: {URL: url, MaxConnections: 4},
-		}
 	}
 }
 

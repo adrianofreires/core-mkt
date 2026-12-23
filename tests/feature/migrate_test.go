@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 
@@ -108,6 +109,14 @@ func TestMigrateAsksBeforeRunningInProduction(t *testing.T) {
 
 	client.Command("erp:migrate").AssertFailed()
 	client.Command("erp:migrate --force").AssertSuccessful()
+}
+
+func TestTheApplicationCannotSelectTheMigratorLogin(t *testing.T) {
+	client := tests.New(t)
+
+	if connections := config.From(client.Context()).Database.Connections; len(connections) != 0 {
+		t.Errorf("got %d named connections, want none: the schema owner must stay out of reach", len(connections))
+	}
 }
 
 func TestTheApplicationRunsAsTheRestrictedRole(t *testing.T) {
