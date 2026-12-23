@@ -142,15 +142,16 @@ backup() {
   echo "Backup saved in deploy/$file. Copy it to another place: here, it is lost together with the server."
 }
 
-# Fails unless .env has every master key that encrypts something in the restored database.
+# Fails unless VAULT_KEYS opens what is encrypted in the restored database: one secret of each key.
 check_vault_keys() {
-  local have want missing=
-  have=$(sed -n "s/^VAULT_KEYS=//p" .env | tr -d "\"' " | tr ',' '\n' | cut -d: -f1)
-  want=$(sql -At -d "$RESTORING" -c 'SELECT kek_id FROM core.user_second_factors UNION SELECT kek_id FROM core.tenant_secrets')
-  for key in $want; do
-    grep -qxF -- "$key" <<<"$have" || missing="$missing $key"
-  done
-  [ -z "$missing" ] || fail "this backup needs the master key$missing. Put the VAULT_KEYS of the server that made it in deploy/.env and restore again. If that key is lost, see \"When the master key is lost\" in docs/install.md"
+  local columns="'kek_id', kek_id, 'wrapped_dek', encode(wrapped_dek, 'base64'), 'ciphertext', encode(ciphertext, 'base64')"
+  sql -At -d "$RESTORING" \
+    -c "SELECT DISTINCT ON (kek_id) json_build_object('tenant_id', tenant_id, 'namespace', 'core.second_factor', 'secret_key', user_id, $columns)
+        FROM core.user_second_factors" \
+    -c "SELECT DISTINCT ON (kek_id) json_build_object('tenant_id', tenant_id, 'namespace', namespace, 'secret_key', secret_key, $columns)
+        FROM core.tenant_secrets" |
+    quiet run --rm --no-deps -T operator vault:check ||
+    fail 'VAULT_KEYS does not open the secrets of this backup. Put the line of the server that made it in deploy/.env, exactly as it was, and restore again. If that key is lost, see "When the master key is lost" in docs/install.md'
 }
 
 restore() {

@@ -157,6 +157,9 @@ try {
   console.log('OK: whoever is removed is out at once');
 
   assert.deepEqual(problems, [], 'the browser reported errors');
+} catch (error) {
+  console.error('The browser reported:', problems);
+  throw error;
 } finally {
   await browser.close();
 }

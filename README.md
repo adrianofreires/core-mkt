@@ -74,7 +74,7 @@ A new agency has three roles: owner, administrator, and team member. The agency 
 
 ### Docker image
 
-`docker build -t core-mkt .` builds one image for every role. It runs as an unprivileged user and works with a read-only file system. The command picks the role: `serve` (default), `queue:work`, `schedule:work`, `erp:migrate --force`, `agency:create`, `user:password`, `user:reset-two-factor`, `vault:key`, or `mail:test`. To install it on a real server, with HTTPS and backups, follow [`docs/install.md`](./docs/install.md) ([em português](./docs/install.pt-BR.md)).
+`docker build -t core-mkt .` builds one image for every role. It runs as an unprivileged user and works with a read-only file system. The command picks the role: `serve` (default), `queue:work`, `schedule:work`, `erp:migrate --force`, `agency:create`, `user:password`, `user:reset-two-factor`, `vault:key`, `vault:check`, or `mail:test`. To install it on a real server, with HTTPS and backups, follow [`docs/install.md`](./docs/install.md) ([em português](./docs/install.pt-BR.md)).
 
 ## Repository Roadmap
 

@@ -33,6 +33,9 @@ try {
     console.log('OK: the same password and authenticator app open the restored system, and the client is there');
   }
   assert.deepEqual(browser.problems, [], 'the browser reported errors');
+} catch (error) {
+  console.error('The browser reported:', browser.problems);
+  throw error;
 } finally {
   await browser.close();
 }

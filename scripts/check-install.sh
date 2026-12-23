@@ -38,6 +38,19 @@ expect() {
   echo "OK: $* answered $got"
 }
 
+# Chrome drops its requests when an address of the machine changes (ERR_NETWORK_CHANGED), and each
+# container that starts gets IPv6 addresses some seconds later. Only a browser on the server itself sees that.
+browse() {
+  local before='' now quiet=0
+  while [ $quiet -lt 4 ]; do
+    now=$(cat /proc/net/fib_trie /proc/net/if_inet6 2>/dev/null | md5sum || true)
+    if [ "$now" = "$before" ]; then quiet=$((quiet + 1)); else quiet=0; fi
+    before="$now"
+    sleep 1
+  done
+  node scripts/check-restore.mjs "$@"
+}
+
 echo "[1/6] Installing on a clean server..."
 install_server
 ./deploy/core-mkt run agency:create --name Demo --domain "$DOMAIN" --owner-name "Demo Owner" --owner-email "$OWNER"
@@ -56,7 +69,7 @@ fi
 echo "OK: the database refuses the password of development"
 
 echo "[3/6] Working, and making a backup..."
-node scripts/check-restore.mjs before "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app" "$(git rev-parse HEAD)"
+browse before "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app" "$(git rev-parse HEAD)"
 ./deploy/core-mkt backup
 cp deploy/backups/core-mkt-*.dump "$KEPT/backup.dump"
 grep '^VAULT_KEYS=' deploy/.env >"$KEPT/vault-keys"
@@ -66,11 +79,20 @@ lose_server
 install_server
 
 echo "[5/6] Refusing to restore without the master key..."
-if ./deploy/core-mkt restore --yes "$KEPT/backup.dump" 2>"$KEPT/refusal"; then
-  echo "ERROR: restored a backup whose secrets it cannot open"
-  exit 1
-fi
-grep -q 'this backup needs the master key' "$KEPT/refusal" || { cat "$KEPT/refusal"; exit 1; }
+refuse() {
+  if ./deploy/core-mkt restore --yes "$KEPT/backup.dump" >"$KEPT/refusal" 2>&1; then
+    echo "ERROR: restored a backup whose secrets it cannot open"
+    exit 1
+  fi
+  grep -q "$1" "$KEPT/refusal" || { cat "$KEPT/refusal"; exit 1; }
+}
+refuse 'is missing'
+cp deploy/.env "$KEPT/env"
+# The name of the right key with the value of another.
+name=$(cut -d"'" -f2 "$KEPT/vault-keys" | cut -d: -f1)
+sed -i "s/^VAULT_KEYS='[^:]*:/VAULT_KEYS='$name:/" deploy/.env
+refuse 'the wrong value'
+cp "$KEPT/env" deploy/.env
 [ "$(docker compose --project-directory deploy ps --status running --services | sort | xargs)" = "app caddy postgres worker" ]
 echo "OK: refused, and the server is still running"
 
@@ -79,4 +101,4 @@ sed -i '/^VAULT_KEYS=/d' deploy/.env
 cat "$KEPT/vault-keys" >>deploy/.env
 ./deploy/core-mkt restore --yes "$KEPT/backup.dump"
 ./deploy/core-mkt update
-node scripts/check-restore.mjs after "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app"
+browse after "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app"
