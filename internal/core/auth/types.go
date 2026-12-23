@@ -1,0 +1,143 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+// ActorScope separates agency permissions/roles from Client Portal permissions/roles (ADR-01).
+type ActorScope string
+
+const (
+	ActorScopeAgency ActorScope = "agency"
+	ActorScopePortal ActorScope = "portal"
+)
+
+// DataScope restricts record visibility within a tenant for a membership (ADR-01).
+type DataScope string
+
+const (
+	DataScopeAll              DataScope = "all"
+	DataScopeAssignedAccounts DataScope = "assigned_accounts"
+	DataScopeAssignedRecords  DataScope = "assigned_records"
+	DataScopeOwnOnly          DataScope = "own_only"
+)
+
+// Visibility governs whether a record can cross the Agency <-> Client Portal boundary.
+type Visibility string
+
+const (
+	VisibilityInternalOnly  Visibility = "internal_only"
+	VisibilityClientVisible Visibility = "client_visible"
+)
+
+// AuthMethod records how a core.user_sessions row was established.
+type AuthMethod string
+
+const (
+	AuthMethodPassword       AuthMethod = "password"
+	AuthMethodSSOOIDC        AuthMethod = "sso_oidc"
+	AuthMethodHandoffPreview AuthMethod = "handoff_preview"
+)
+
+var (
+	ErrUnauthenticated    = errors.New("auth: unauthenticated")
+	ErrSessionRevoked     = errors.New("auth: session revoked")
+	ErrSessionExpired     = errors.New("auth: session expired")
+	ErrHostnameMismatch   = errors.New("auth: session hostname mismatch")
+	ErrForbidden          = errors.New("auth: forbidden")
+	ErrPreviewReadOnly    = errors.New("auth: mutations are forbidden during portal preview")
+	ErrNotFound           = errors.New("auth: resource not found")
+	ErrHandoffInvalid     = errors.New("auth: handoff token invalid, expired, or already consumed")
+	ErrStepUpRequired     = errors.New("auth: recent step-up authentication required")
+	ErrInvalidCredentials = errors.New("auth: invalid credentials")
+)
+
+// Principal represents a verified, active session bound to a tenant, hostname, role, and permissions.
+type Principal struct {
+	SessionID          string
+	TenantID           string
+	UserID             string
+	MembershipID       string
+	RoleID             string
+	RoleSlug           string
+	ActorType          sdk.ActorType
+	ActorScope         ActorScope
+	PartyID            string
+	DataScope          DataScope
+	Hostname           string
+	AuthMethod         AuthMethod
+	IsPreview          bool
+	ImpersonatorUserID string
+	StepUpVerifiedAt   *time.Time
+	ExpiresAt          time.Time
+	Permissions        map[string]struct{}
+}
+
+// HasPermission returns true when the principal's active role grants permKey.
+func (p *Principal) HasPermission(permKey string) bool {
+	if p == nil || permKey == "" || len(p.Permissions) == 0 {
+		return false
+	}
+	_, ok := p.Permissions[permKey]
+	return ok
+}
+
+// HasRecentStepUp reports whether the session passed Step-Up Auth within maxAge (ADR-07 / EM-30).
+// Portal Preview sessions never satisfy Step-Up checks.
+func (p *Principal) HasRecentStepUp(now time.Time, maxAge time.Duration) bool {
+	if p == nil || p.IsPreview || p.StepUpVerifiedAt == nil || maxAge <= 0 {
+		return false
+	}
+	elapsed := now.Sub(*p.StepUpVerifiedAt)
+	return elapsed >= 0 && elapsed <= maxAge
+}
+
+// ToTenantContext converts this verified principal into the sdk.TenantContext injected into RLS.
+func (p *Principal) ToTenantContext() sdk.TenantContext {
+	if p == nil {
+		return sdk.TenantContext{}
+	}
+	return sdk.TenantContext{
+		TenantID:           p.TenantID,
+		ActorType:          p.ActorType,
+		UserID:             p.UserID,
+		MembershipID:       p.MembershipID,
+		PartyID:            p.PartyID,
+		IsPreview:          p.IsPreview,
+		ImpersonatorUserID: p.ImpersonatorUserID,
+	}
+}
+
+type contextKey int
+
+const principalContextKey contextKey = 1
+
+// WithPrincipal attaches an authenticated Principal to ctx.
+func WithPrincipal(ctx context.Context, p *Principal) context.Context {
+	return context.WithValue(ctx, principalContextKey, p)
+}
+
+// PrincipalFromContext extracts the authenticated Principal from ctx, if present.
+func PrincipalFromContext(ctx context.Context) (*Principal, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	p, ok := ctx.Value(principalContextKey).(*Principal)
+	if !ok || p == nil || p.TenantID == "" || p.UserID == "" {
+		return nil, false
+	}
+	return p, true
+}
+
+// MustPrincipalFromContext extracts the Principal or fails closed with ErrUnauthenticated.
+func MustPrincipalFromContext(ctx context.Context) (*Principal, error) {
+	p, ok := PrincipalFromContext(ctx)
+	if !ok {
+		return nil, ErrUnauthenticated
+	}
+	return p, nil
+}

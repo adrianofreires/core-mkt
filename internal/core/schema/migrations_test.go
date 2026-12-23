@@ -11,11 +11,11 @@ func TestEmbeddedCoreMigrationsLoadInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrations() error: %v", err)
 	}
-	if len(ms) != 4 {
-		t.Fatalf("got %d core migrations, want 4", len(ms))
+	if len(ms) != 5 {
+		t.Fatalf("got %d core migrations, want 5", len(ms))
 	}
 
-	wantVersions := []string{"0001", "0002", "0003", "0004"}
+	wantVersions := []string{"0001", "0002", "0003", "0004", "0005"}
 	for i, want := range wantVersions {
 		if ms[i].ModuleID != ModuleID {
 			t.Errorf("migration[%d].ModuleID = %q, want %q", i, ms[i].ModuleID, ModuleID)
@@ -58,6 +58,7 @@ func TestCoreMigrationsEnforceForcedRLSAndZeroPublicDDL(t *testing.T) {
 		"core.audit_logs",
 		"core.outbox_events",
 		"core.user_sessions",
+		"core.handoff_tokens",
 	}
 
 	for _, tbl := range rlsTables {
