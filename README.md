@@ -16,7 +16,7 @@ Open-source, multi-tenant ERP for marketing agencies with a white-label Client P
 
 | Layer | Technology |
 | --- | --- |
-| **Backend** | Go + Laravel Go (`go.laravel.com v0.4.0`) |
+| **Backend** | Go + Laravel Go (`go.laravel.com v0.5.0`) |
 | **Database** | PostgreSQL 16+ (Forced RLS, schema isolation `framework` / `core` / `mod_*` / `pack_*`) |
 | **Frontend** | React + TypeScript + Inertia + Vite (`@core-mkt/ui-kit`, self-hosted Inter & JetBrains Mono, Lucide icons) |
 | **Extensibility** | Go Module SDK (`sdk/`), Level 2A ESM runtime bridge (`/runtime/*.js`), Level 2B `iframe sandbox`, OpenAPI 3.1 + Webhooks |
@@ -32,6 +32,7 @@ Open-source, multi-tenant ERP for marketing agencies with a white-label Client P
   - [ADR-05 — Docker Infrastructure, CI/CD & AGPL-3.0 Governance](./docs/adr/ADR_05.md)
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
+  - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
   - [Amendments Log (`EM-01` to `EM-44`)](./docs/adr/amendments-log.md)
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 

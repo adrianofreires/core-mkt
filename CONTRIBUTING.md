@@ -5,7 +5,7 @@ Thank you for your interest in **Core MKT**. Because this project is a multi-ten
 ## Before You Start
 
 1. **Read the Architecture & Design System:**
-   - [`docs/adr/README.md`](./docs/adr/README.md) — All 7 ADRs (`v1.2`) and amendments (`EM-01` to `EM-44`)
+   - [`docs/adr/README.md`](./docs/adr/README.md) — All 8 ADRs (`v1.2`) and amendments (`EM-01` to `EM-44`)
    - [`docs/design-system.md`](./docs/design-system.md) — "Operational Calm" principles, tokens, 3 Shells, and 7 Archetypes
 2. **English-First Repository:** All code, identifiers, comments, commits, PRs, ADR titles/docs going forward, and source translation keys (`en`) must be written in **English**. Regional translations (e.g., `pt-BR`) live exclusively in `lang/` i18n files.
 3. **Respect the Code of Conduct:** Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
@@ -30,7 +30,7 @@ Every PR is checked by automated CI gates (ADR-03, ADR-04, ADR-05):
   - Never hardcode hex/RGB/HSL/OKLCH colors or `!important` outside the central token file.
   - Always use logical CSS/Tailwind properties (`ms-*`, `me-*`, `start-*`, `end-*`, `text-start`) except inside explicitly annotated `/* rtl-physical-surface */` blocks for creative media.
   - Level 2A hybrid widgets must externalize React and `@core-mkt/ui-kit` to `/runtime/*.js` (`EM-36`) and stay within the bundle budget (`50 KB` gzip warning / `150 KB` gzip block).
-- **Framework Baseline:** Updates to `go.laravel.com` (`v0.4.0`), `pgx`, Vite, or React must be isolated in dedicated PRs and pass all 4 architectural regression tests (`EM-37`).
+- **Framework Baseline:** Updates to `go.laravel.com` (`v0.5.0`), `pgx`, Vite, or React must be isolated in dedicated PRs and pass all 4 architectural regression tests (`EM-37`).
 
 ## Pull Request Workflow
 

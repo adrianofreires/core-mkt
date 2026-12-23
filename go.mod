@@ -6,7 +6,7 @@ ignore ./node_modules
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	go.laravel.com v0.4.0
+	go.laravel.com v0.5.0
 )
 
 require (

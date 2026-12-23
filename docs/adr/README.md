@@ -7,7 +7,7 @@ Este diretório documenta as decisões arquiteturais fundamentais do **Core MKT*
 | Eixo | Decisão |
 | --- | --- |
 | **Nicho** | ERP multi-tenant para agências de marketing com Portal do Cliente ("por trás das cortinas") e Links Convidados |
-| **Backend** | Laravel Go (`go.laravel.com v0.4.0`) + PostgreSQL 16+ |
+| **Backend** | Laravel Go (`go.laravel.com v0.5.0`) + PostgreSQL 16+ |
 | **Frontend** | React + TypeScript via Inertia e Vite |
 | **Endereçamento** | Subdomínio e domínio próprio (portal na raiz em domínio `portal_only`), suportando modos `single_tenant` e `multi_tenant` |
 | **UI de Módulos** | Modelo híbrido (7 Arquétipos declarativos + widgets Nível 2A via `/runtime/*.js` + Nível 2B em `iframe sandbox`) |
@@ -27,6 +27,7 @@ Este diretório documenta as decisões arquiteturais fundamentais do **Core MKT*
 | [ADR-05](./ADR_05.md) | Infraestrutura Docker, CI/CD e Governança Open Source (AGPL-3.0 + CLA) | Docker, GitHub Actions, regressão do Spike, AGPL-3.0, CLA | `v1.2` | Accepted |
 | [ADR-06](./ADR_06.md) | API Pública, Webhooks e Apps Externos | `/api/v1/*`, `api_client`, OpenAPI, webhooks saída/entrada, Nível 2B | `v1.2` | Accepted |
 | [ADR-07](./ADR_07.md) | Segredos por Tenant, Mídia Ativa, E-mail White-Label e Operação Multi-Tenant | Cofre AEAD, XSS/PDF/HTML5, sessões/SSO, e-mail, quotas, PgBouncer | `v1.2` | Accepted |
+| [ADR-08](./ADR_08.md) | Versão do Laravel Go e Política de Atualização | Framework, dependências, CI | `v1.0` | Accepted |
 | [Log](./amendments-log.md) | Registro de Emendas (`EM-01` a `EM-44`) | Rastreabilidade das Rodadas 1, 2 e Spike Técnico (`v1.2`) | `v1.2` | Applied |
 
 ## Como Propor um Novo ADR

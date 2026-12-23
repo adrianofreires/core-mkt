@@ -23,7 +23,7 @@ O mesmo binário Go (Core + módulos selecionados + assets embutidos) executa pa
 - **Processamento de mídia (`EM-06`):** geração de derivados pesados (*thumbnails*, *poster*, transcodificação de vídeo via `ffmpeg`) fica **fora da imagem *distroless*** principal — rodando como **worker opcional dedicado** ou **App Externo**, evitando inflar o binário e disputar CPU com o relay do Outbox.
 
 Cuidados operacionais:
-- **Pinagem do framework (`EM-37`):** baseline inicial travada em **`require go.laravel.com v0.4.0`** (versão e checksums exatos em `go.mod`/`go.sum`), sem *floating tags* em pipelines e com atualizações isoladas em PR próprio sujeito à suíte de regressão arquitetural.
+- **Pinagem do framework (`EM-37`):** baseline inicial travada em **`require go.laravel.com v0.4.0`**, substituída pela `v0.5.0` no ADR-08 (versão e checksums exatos em `go.mod`/`go.sum`), sem *floating tags* em pipelines e com atualizações isoladas em PR próprio sujeito à suíte de regressão arquitetural.
 - **Observabilidade:** logs estruturados em `stdout`/`stderr` com `request_id`, `tenant_id` e `actor_type` (sem dados ocultos).
 - **Onboarding local:** todo ambiente de desenvolvimento sobe com um único comando.
 
