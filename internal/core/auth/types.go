@@ -26,6 +26,9 @@ const (
 	DataScopeOwnOnly          DataScope = "own_only"
 )
 
+// DataScopes lists every data scope, the widest first.
+var DataScopes = []DataScope{DataScopeAll, DataScopeAssignedAccounts, DataScopeAssignedRecords, DataScopeOwnOnly}
+
 // Visibility governs whether a record can cross the Agency <-> Client Portal boundary.
 type Visibility string
 
@@ -57,6 +60,9 @@ var (
 	ErrSecondFactorPending = errors.New("auth: the second factor is still missing")
 	ErrLinkInvalid         = errors.New("auth: link invalid, expired, or already used")
 	ErrAlreadyMember       = errors.New("auth: the person already belongs to the team")
+	ErrRoleUnavailable     = errors.New("auth: the role does not exist or is out of reach")
+	ErrRoleNameTaken       = errors.New("auth: another role already has this name")
+	ErrRoleInUse           = errors.New("auth: the role is in use")
 	ErrAlreadyInvited      = errors.New("auth: the person already has an open invitation")
 )
 
@@ -100,11 +106,16 @@ func (p *Principal) HasPermission(permKey string) bool {
 	return ok
 }
 
-// CanManageTeam reports whether the principal may invite people. The database also requires the full
-// data scope (EM-41).
-func (p *Principal) CanManageTeam() bool {
+// CanManageTeam reports whether the principal may invite people and change their access.
+func (p *Principal) CanManageTeam() bool { return p.canAdminister(manageTeam) }
+
+// CanManageRoles reports whether the principal may create and change roles.
+func (p *Principal) CanManageRoles() bool { return p.canAdminister(manageRoles) }
+
+// canAdminister also requires the full data scope, as the database does (EM-41).
+func (p *Principal) canAdminister(permission string) bool {
 	return p != nil && p.ActorType == sdk.ActorAgencyMember && !p.IsPreview &&
-		p.DataScope == DataScopeAll && p.HasPermission("core.memberships.manage")
+		p.DataScope == DataScopeAll && p.HasPermission(permission)
 }
 
 // StepUpWindow is how long a confirmation of identity lasts (ADR-07).

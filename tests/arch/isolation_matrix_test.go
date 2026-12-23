@@ -239,7 +239,7 @@ var isolationMatrix = map[string]tableRule{
 			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1,
 			"preview_agency": 1, "system": 1,
 		},
-		writes: map[string]string{"admin": "IUD"},
+		writes: map[string]string{"admin": "IUD", "system": "D"},
 		update: `created_at = NOW()`,
 		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
 			return `INSERT INTO core.party_assignments (tenant_id, party_id, membership_id) VALUES ($1, $2, $3)`, []any{f.tenant(), f.party2(), f.memberStaff()}

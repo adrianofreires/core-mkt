@@ -4,7 +4,7 @@
 
 ## Claude Code Quick Reference
 
-- **Primary Architecture & Rules:** Always follow `AGENTS.md`, `docs/adr/README.md` (`ADR_01.md`–`ADR_08.md`, `v1.2`), `docs/adr/amendments-log.md` (`EM-01`–`EM-50`), and `docs/design-system.md` (`v1.0`).
+- **Primary Architecture & Rules:** Always follow `AGENTS.md`, `docs/adr/README.md` (`ADR_01.md`–`ADR_08.md`, `v1.2`), `docs/adr/amendments-log.md` (`EM-01`–`EM-51`), and `docs/design-system.md` (`v1.0`).
 - **Laravel Go Framework Skills:** Reference `.agents/skills/` for Laravel Go (`v0.5.0`) conventions, but **Core MKT ADRs and `docs/design-system.md` always take precedence** over generic starter template defaults.
 - **Hard Guardrails (Never Violate):**
   1. Never import `internal/core/...` from `sdk/` or `modules/`.

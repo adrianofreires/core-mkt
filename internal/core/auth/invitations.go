@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"time"
 
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
@@ -18,13 +16,6 @@ const InvitationTTL = 7 * 24 * time.Hour
 
 const maxListedInvitations = 200
 
-// Role is an access level that a team member can have.
-type Role struct {
-	ID         string
-	NameKey    string // Translation key of a role that comes with the system.
-	CustomName string
-}
-
 // Invitation is an open invitation, as the team sees it.
 type Invitation struct {
 	ID        string
@@ -34,43 +25,8 @@ type Invitation struct {
 	ExpiresAt time.Time
 }
 
-// assignableRole limits people to roles that give nothing they do not have themselves.
-const assignableRole = `r.actor_scope = 'agency' AND r.deleted_at IS NULL AND NOT EXISTS (
-	SELECT 1 FROM core.role_permissions rp
-	WHERE rp.tenant_id = r.tenant_id AND rp.role_id = r.id AND rp.permission_key <> ALL (COALESCE($2::text[], '{}')))`
-
-// AssignableRoles lists the roles that p may give to someone. The caller checks CanManageTeam, here
-// and in the other methods that take a Principal.
-func (s *SessionStore) AssignableRoles(ctx context.Context, p *Principal) ([]Role, error) {
-	var roles []Role
-	err := s.asMember(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `
-			SELECT r.id::text, COALESCE(r.name_key, ''), COALESCE(r.custom_name, '')
-			FROM core.roles r WHERE r.tenant_id = $1 AND `+assignableRole+`
-			ORDER BY r.is_system DESC, r.created_at, r.id`, p.TenantID, permissionKeys(p))
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r Role
-			if err := rows.Scan(&r.ID, &r.NameKey, &r.CustomName); err != nil {
-				return err
-			}
-			roles = append(roles, r)
-		}
-
-		return rows.Err()
-	})
-	if err != nil {
-		return nil, fmt.Errorf("auth: list assignable roles: %w", err)
-	}
-
-	return roles, nil
-}
-
 // OpenInvitations lists the invitations that nobody accepted or revoked, expired ones included, the
-// newest first.
+// newest first. The caller checks CanManageTeam, here and in the other methods that take a Principal.
 func (s *SessionStore) OpenInvitations(ctx context.Context, p *Principal) ([]Invitation, error) {
 	var invitations []Invitation
 	err := s.asMember(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
@@ -102,8 +58,8 @@ func (s *SessionStore) OpenInvitations(ctx context.Context, p *Principal) ([]Inv
 }
 
 // Invite opens an invitation to the team and returns its ID, which [SessionStore.IssueInvitation]
-// needs to write the e-mail. It returns ErrNotFound for a role that p may not give, ErrAlreadyMember,
-// or ErrAlreadyInvited.
+// needs to write the e-mail. It returns ErrRoleUnavailable for a role that p may not give,
+// ErrAlreadyMember, or ErrAlreadyInvited.
 func (s *SessionStore) Invite(ctx context.Context, p *Principal, email, roleID string) (string, error) {
 	id, err := NewUUIDv7()
 	if err != nil {
@@ -112,6 +68,10 @@ func (s *SessionStore) Invite(ctx context.Context, p *Principal, email, roleID s
 	email = normalizeEmail(email)
 
 	err = s.asMember(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
+		mine, err := lockTeam(ctx, tx, p, manageTeam)
+		if err != nil {
+			return err
+		}
 		var member bool
 		if err := tx.QueryRowContext(ctx, `
 			SELECT EXISTS (
@@ -124,14 +84,7 @@ func (s *SessionStore) Invite(ctx context.Context, p *Principal, email, roleID s
 			return ErrAlreadyMember
 		}
 
-		var scope string
-		err := tx.QueryRowContext(ctx, `
-			SELECT r.default_data_scope FROM core.roles r
-			WHERE r.tenant_id = $1 AND `+assignableRole+` AND r.id::text = $3`,
-			p.TenantID, permissionKeys(p), roleID).Scan(&scope)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
+		role, err := findAssignableRole(ctx, tx, p.TenantID, mine, roleID)
 		if err != nil {
 			return err
 		}
@@ -139,7 +92,7 @@ func (s *SessionStore) Invite(ctx context.Context, p *Principal, email, roleID s
 		result, err := tx.ExecContext(ctx, `
 			INSERT INTO core.invitations (id, tenant_id, email, actor_type, actor_scope, role_id, data_scope, expires_at, created_by)
 			VALUES ($1, $2, $3, 'agency_member', 'agency', $4, $5, $6, $7)
-			ON CONFLICT DO NOTHING`, id, p.TenantID, email, roleID, scope, s.now().Add(InvitationTTL), p.UserID)
+			ON CONFLICT DO NOTHING`, id, p.TenantID, email, role.ID, role.DataScope, s.now().Add(InvitationTTL), p.UserID)
 		if err != nil {
 			return err
 		}
@@ -379,5 +332,3 @@ func (s *SessionStore) withInvitation(ctx context.Context, tenantID, token strin
 func (s *SessionStore) asMember(ctx context.Context, p *Principal, fn rls.TxFunc) error {
 	return rls.WithTenantTx(sdk.WithTenantContext(ctx, p.ToTenantContext()), s.db, nil, fn)
 }
-
-func permissionKeys(p *Principal) []string { return slices.Sorted(maps.Keys(p.Permissions)) }

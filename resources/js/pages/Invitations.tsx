@@ -24,7 +24,7 @@ interface InvitationsProps {
 
 export default function Invitations({ available, roles, invitations }: InvitationsProps) {
   const { user, errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
-  const form = useForm({ email: '', role: roles[0]?.id ?? '' });
+  const form = useForm({ email: '', role: '' });
 
   const { attempt, dialog } = useIdentityCheck();
 
@@ -65,6 +65,10 @@ export default function Invitations({ available, roles, invitations }: Invitatio
                 onChange={(event) => form.setData('role', event.target.value)}
                 error={form.errors.role}
               >
+                {/* No default: the first role is the owner's. */}
+                <option value="" disabled>
+                  {t('core.invitations.choose_role')}
+                </option>
                 {roles.map((role) => (
                   <option key={role.id} value={role.id}>
                     {role.name}
