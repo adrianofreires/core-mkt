@@ -1,0 +1,59 @@
+package middleware
+
+import (
+	"crypto/rand"
+
+	"go.laravel.com/config"
+	"go.laravel.com/vite"
+	"go.laravel.com/web"
+)
+
+// SecurityHeaders sets the browser protections of every response. Pages load
+// scripts and styles from the same origin only (ADR-04 / EM-36); the few inline
+// tags that the server writes carry the request's nonce.
+type SecurityHeaders struct{}
+
+func (SecurityHeaders) Handle(r *web.Request, next web.Next) *web.Response {
+	nonce := rand.Text()
+	res := next(r.WithContext(vite.WithCSPNonce(r.Context(), nonce)))
+
+	headers := map[string]string{
+		"Cross-Origin-Opener-Policy": "same-origin",
+		"Permissions-Policy":         "camera=(), geolocation=(), microphone=()",
+		// Guest links and password resets carry a token in the path.
+		"Referrer-Policy":        "same-origin",
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "DENY",
+	}
+	if !usesViteServer(r) {
+		headers["Content-Security-Policy"] = "default-src 'self'; " +
+			"script-src 'self' 'nonce-" + nonce + "'; " +
+			"style-src 'self' 'nonce-" + nonce + "'; " +
+			"img-src 'self' data:; " +
+			"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	}
+	if r.IsSecure() {
+		// Without includeSubDomains: the agency owns the domain and may serve
+		// other sites below it.
+		headers["Strict-Transport-Security"] = "max-age=31536000"
+	}
+	for name, value := range headers {
+		if res.Header.Get(name) == "" {
+			res.Header.Set(name, value)
+		}
+	}
+
+	return res
+}
+
+// usesViteServer reports whether the page loads its code from the Vite
+// development server, which needs another origin and inline styles.
+func usesViteServer(r *web.Request) bool {
+	cfg := config.From(r)
+	if cfg.App.Env != config.Local {
+		return false
+	}
+	_, running := vite.New(cfg.App.PublicPath()).HotURL()
+
+	return running
+}

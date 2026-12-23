@@ -9,5 +9,5 @@ import (
 func TestTheWelcomePageRenders(t *testing.T) {
 	client := tests.New(t)
 
-	client.Get("/").AssertOK().AssertInertia("Welcome")
+	client.Do(tests.Request(tests.NewAgency(t, client), "/")).AssertOK().AssertInertia("Welcome")
 }

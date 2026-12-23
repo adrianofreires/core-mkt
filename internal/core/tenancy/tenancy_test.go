@@ -63,8 +63,8 @@ func TestClassifyRoutePreventsPathTraversal(t *testing.T) {
 		path string
 		want RouteSurface
 	}{
-		{"/healthz", SurfaceHealth},
-		{"/readyz", SurfaceHealth},
+		{"/up", SurfaceHealth},
+		{"/ready", SurfaceHealth},
 		{"/", SurfaceRoot},
 		{"/app", SurfaceAgency},
 		{"/app/clients/123", SurfaceAgency},
@@ -191,18 +191,18 @@ func TestMiddlewareEnforcesAntiSpoofingAndScope(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// 1. Healthz bypasses resolver completely (even with raw IP Host from Docker/K8s probe).
-	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/healthz", nil)
+	// 1. The liveness probe bypasses resolver completely (even with raw IP Host from Docker/K8s probe).
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/up", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("/healthz status = %d, want 200", rec.Code)
+		t.Fatalf("/up status = %d, want 200", rec.Code)
 	}
 	if res.calls != 0 {
-		t.Fatalf("/healthz called resolver %d times, want 0", res.calls)
+		t.Fatalf("/up called resolver %d times, want 0", res.calls)
 	}
 	if capturedSurface != SurfaceHealth {
-		t.Fatalf("/healthz surface = %q, want %q", capturedSurface, SurfaceHealth)
+		t.Fatalf("/up surface = %q, want %q", capturedSurface, SurfaceHealth)
 	}
 
 	// 2. Allowed portal route injects ResolvedTenant, sets Vary: Host, and supports NewTenantContext.

@@ -85,7 +85,7 @@ jobs:
           /tmp/core-mkt erp:migrate
           /tmp/core-mkt erp:migrate 2>&1 | grep "already up to date"
           /tmp/core-mkt serve > /tmp/server.log 2>&1 &
-          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/up || { cat /tmp/server.log; exit 1; }
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/ready || { cat /tmp/server.log; exit 1; }
           rm .env
 
       - name: Run 4 Mandatory Architectural Regression Tests (EM-37)
@@ -103,6 +103,40 @@ jobs:
           TEST_ADMIN_URL: "postgres://postgres:postgres_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable"
         run: |
           go test -race -v -count=1 ./tests/feature/...
+
+  docker-image:
+    name: Docker Image (build, migrate, create an agency, serve)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: core_mkt
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_dev_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d core_mkt"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build the Image
+        run: docker build -t core-mkt:ci .
+
+      - name: Bootstrap PostgreSQL Roles & Governed Schemas (EM-35)
+        env:
+          PGPASSWORD: postgres_dev_only
+        run: |
+          psql -h 127.0.0.1 -U postgres -d core_mkt -v ON_ERROR_STOP=1 -f database/init/01-bootstrap.sql
+
+      - name: Install, Create an Agency & Serve
+        run: ./scripts/check-image.sh core-mkt:ci
 
   frontend-build:
     name: Frontend Build & CSP Externalization Check
