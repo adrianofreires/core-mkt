@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// The key of RFC 6238, appendix B.
-const rfcSecret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+// The public example of RFC 6238, appendix B.
+var rfcSecret = secretEncoding.EncodeToString([]byte("12345678901234567890"))
 
 func TestCodeFollowsTheStandard(t *testing.T) {
 	for at, want := range map[int64]string{
