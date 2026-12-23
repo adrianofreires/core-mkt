@@ -66,6 +66,8 @@ try {
 
   const forgetful = await open();
   await forgetful.getByRole('link', { name: 'Forgot your password?' }).click();
+  // The page before has a field with the same name.
+  await forgetful.getByRole('heading', { name: 'Forgot your password?' }).waitFor();
   await forgetful.getByLabel('E-mail').fill(email);
   await forgetful.getByRole('button', { name: 'Send the link' }).click();
   await forgetful.getByText('a link is on its way').waitFor();
