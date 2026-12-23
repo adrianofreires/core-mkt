@@ -3,13 +3,14 @@
 # restores, and signs in. It needs ports 80 and 443 and removes everything at the end.
 #   check-install.sh            Caddy takes the ports
 #   check-install.sh traefik    the server already has Docker Swarm with Traefik in front of everything
+#   check-install.sh stack      the same server, with deploy/stack.yaml, as Portainer deploys it
 set -euo pipefail
 cd "$(dirname "$0")/.."
 MODE="${1:-caddy}"
-case "$MODE" in caddy | traefik) ;; *) echo "ERROR: unknown mode $MODE"; exit 1 ;; esac
+case "$MODE" in caddy | traefik | stack) ;; *) echo "ERROR: unknown mode $MODE"; exit 1 ;; esac
 
 [ ! -e deploy/.env ] && [ ! -e deploy/compose.override.yaml ] || { echo "ERROR: deploy/.env or deploy/compose.override.yaml exists. This check deletes the installation, so it only runs without one."; exit 1; }
-if docker volume inspect core-mkt-server_postgres_data >/dev/null 2>&1; then
+if docker volume inspect core-mkt-server_postgres_data >/dev/null 2>&1 || docker volume inspect core-mkt_postgres_data >/dev/null 2>&1; then
   echo "ERROR: there is an installation on this machine, which this check would delete."
   exit 1
 fi
@@ -21,7 +22,61 @@ OWNER=owner@demo.test
 # In its folder, like deploy/core-mkt, so that COMPOSE_FILE of .env counts.
 compose() { (cd deploy && docker compose "$@"); }
 
+# The container of a service of the stack.
+container() { docker ps --quiet --filter "label=com.docker.swarm.service.name=core-mkt_$1" --filter status=running | head -n 1; }
+
+# What Portainer does with "Update the stack": reads the variables again and deploys.
+deploy_stack() {
+  (
+    while read -r line; do export "${line?}"; done <deploy/.env
+    export CORE_MKT_IMAGE=core-mkt CORE_MKT_VERSION=check
+    docker stack deploy --detach=true --resolve-image never --compose-file deploy/stack.yaml core-mkt
+  )
+  for _ in $(seq 90); do
+    [ "$(docker service ls --filter label=com.docker.stack.namespace=core-mkt --format '{{.Replicas}}' | sort -u)" = 1/1 ] &&
+      [ "$(docker service ls --quiet --filter label=com.docker.stack.namespace=core-mkt | xargs docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' | grep -c updating)" = 0 ] &&
+      docker exec "$(container operator)" wget -q -O /dev/null http://core-mkt-app:8000/ready 2>/dev/null && return
+    sleep 1
+  done
+  echo "ERROR: the stack did not start"
+  exit 1
+}
+
+# A command of the application, a backup, and a restore, in the way of each mode.
+operator() {
+  if [ "$MODE" = stack ]; then docker exec "$(container operator)" core-mkt "$@"; else ./deploy/core-mkt run "$@"; fi
+}
+save_backup() {
+  if [ "$MODE" = stack ]; then
+    operator backup
+    docker exec "$(container operator)" sh -c 'cat "$(ls /backups/core-mkt-*.dump | tail -n 1)"' >"$KEPT/backup.dump"
+  else
+    ./deploy/core-mkt backup
+    cp deploy/backups/core-mkt-*.dump "$KEPT/backup.dump"
+  fi
+}
+restore() {
+  if [ "$MODE" = stack ]; then
+    docker exec -i "$(container operator)" sh -c 'cat >/backups/from-another-server.dump' <"$KEPT/backup.dump"
+    operator restore --yes from-another-server.dump
+  else
+    ./deploy/core-mkt restore --yes "$KEPT/backup.dump"
+  fi
+}
+# The other modes read deploy/.env at each command.
+apply_settings() { [ "$MODE" != stack ] || deploy_stack; }
+
+lose_stack() {
+  docker stack rm core-mkt >/dev/null 2>&1 || true
+  for _ in $(seq 60); do
+    docker volume rm core-mkt_postgres_data core-mkt_backups >/dev/null 2>&1 || true
+    [ -n "$(docker volume ls --quiet --filter name=core-mkt_)$(docker network ls --quiet --filter name=core-mkt_)" ] || break
+    sleep 1
+  done
+}
+
 lose_server() {
+  [ "$MODE" != stack ] || lose_stack
   compose down --volumes --timeout 5 >/dev/null 2>&1 || true
   if [ "$MODE" = traefik ]; then
     docker stack rm core-mkt-edge >/dev/null 2>&1 || true
@@ -36,12 +91,16 @@ lose_server() {
 finish() {
   local result=$?
   if [ $result -ne 0 ]; then
-    compose logs --tail 50 || true
-    [ "$MODE" = caddy ] || docker service logs --tail 50 core-mkt-edge_proxy || true
+    [ "$MODE" = stack ] || compose logs --tail 50 || true
+    [ "$MODE" != traefik ] || docker service logs --tail 50 core-mkt-edge_proxy || true
+    if [ "$MODE" = stack ]; then
+      docker stack ps --no-trunc core-mkt || true
+      for service in postgres operator app worker proxy; do docker service logs --tail 30 "core-mkt_$service" || true; done
+    fi
     [ "$MODE" = caddy ] || docker logs --tail 50 "$TRAEFIK" || true
   fi
   lose_server
-  if [ "$MODE" = traefik ]; then
+  if [ "$MODE" != caddy ]; then
     docker rm --force "$TRAEFIK" >/dev/null 2>&1 || true
     docker network rm "$PUBLIC" >/dev/null 2>&1 || true
     [ "$SWARM_IS_OURS" = no ] || docker swarm leave --force >/dev/null || true
@@ -80,6 +139,12 @@ else
 fi
 
 install_server() {
+  if [ "$MODE" = stack ]; then
+    # A console of Portainer has no quotes to remove, so neither may the values.
+    docker run --rm core-mkt:check-operator new-env "$DOMAIN" | sed "s/^TRAEFIK_NETWORK=.*/TRAEFIK_NETWORK=$PUBLIC/" >deploy/.env
+    deploy_stack
+    return
+  fi
   if [ "$MODE" = traefik ]; then
     ./deploy/core-mkt install --traefik-network "$PUBLIC" --domain "$DOMAIN"
   else
@@ -99,7 +164,7 @@ expect() {
 
 # Traefik finds the service some seconds after it starts. With Caddy the first request already works.
 wait_for_traefik() {
-  [ "$MODE" = traefik ] || return 0
+  [ "$MODE" != caddy ] || return 0
   curl --noproxy '*' --silent --fail --insecure --output /dev/null --resolve "$DOMAIN:443:127.0.0.1" \
     --retry 60 --retry-delay 1 --retry-all-errors "https://$DOMAIN/auth/agency/login"
 }
@@ -118,13 +183,18 @@ browse() {
   node scripts/check-restore.mjs "$@"
 }
 
+if [ "$MODE" = stack ]; then
+  docker build --tag core-mkt:check --build-arg "COMMIT=$(git rev-parse HEAD)" .
+  docker build --tag core-mkt:check-operator --target operator --build-arg "COMMIT=$(git rev-parse HEAD)" .
+fi
+
 echo "[1/6] Installing on a clean server..."
 install_server
-./deploy/core-mkt run agency:create --name Demo --domain "$DOMAIN" --owner-name "Demo Owner" --owner-email "$OWNER"
-PASSWORD=$(./deploy/core-mkt run user:password --domain "$DOMAIN" --email "$OWNER" | tail -n 1 | tr -d '\r')
+operator agency:create --name Demo --domain "$DOMAIN" --owner-name "Demo Owner" --owner-email "$OWNER"
+PASSWORD=$(operator user:password --domain "$DOMAIN" --email "$OWNER" | tail -n 1 | tr -d '\r')
 
 echo "[2/6] Checking HTTPS..."
-if [ "$MODE" = traefik ]; then
+if [ "$MODE" != caddy ]; then
   TRUST=(--insecure)
   wait_for_traefik
   expect 301 "http://$DOMAIN/"
@@ -136,18 +206,22 @@ else
   expect 000 "https://other.localhost/" # No certificate for a domain without an agency.
 fi
 expect 200 "https://$DOMAIN/auth/agency/login"
-if docker run --rm --network core-mkt-server_data -e PGPASSWORD=erp_app_dev_only postgres:16-alpine \
-  psql -h postgres -U erp_app core_mkt -c 'SELECT 1' >/dev/null 2>&1; then
+if [ "$MODE" = stack ]; then
+  check_password=(docker exec -e PGPASSWORD=erp_app_dev_only "$(container operator)" psql -h postgres)
+else
+  check_password=(docker run --rm --network core-mkt-server_data -e PGPASSWORD=erp_app_dev_only postgres:16-alpine psql -h postgres)
+fi
+if "${check_password[@]}" -U erp_app core_mkt -c 'SELECT 1' >"$KEPT/refusal" 2>&1; then
   echo "ERROR: the database accepts the password of development"
   exit 1
 fi
+grep -q 'password authentication failed' "$KEPT/refusal" || { cat "$KEPT/refusal"; exit 1; }
 echo "OK: the database refuses the password of development"
 
 echo "[3/6] Working, and making a backup..."
 browse before "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app" "$(git rev-parse HEAD)"
-./deploy/core-mkt backup
-cp deploy/backups/core-mkt-*.dump "$KEPT/backup.dump"
-grep '^VAULT_KEYS=' deploy/.env >"$KEPT/vault-keys"
+save_backup
+grep '^VAULT_KEYS=' deploy/.env | tr -d "'" >"$KEPT/vault-keys"
 
 echo "[4/6] Losing the server and installing another one..."
 lose_server
@@ -155,7 +229,7 @@ install_server
 
 echo "[5/6] Refusing to restore without the master key..."
 refuse() {
-  if ./deploy/core-mkt restore --yes "$KEPT/backup.dump" >"$KEPT/refusal" 2>&1; then
+  if restore >"$KEPT/refusal" 2>&1; then
     echo "ERROR: restored a backup whose secrets it cannot open"
     exit 1
   fi
@@ -164,16 +238,31 @@ refuse() {
 refuse 'is missing'
 cp deploy/.env "$KEPT/env"
 # The name of the right key with the value of another.
-name=$(cut -d"'" -f2 "$KEPT/vault-keys" | cut -d: -f1)
-sed -i "s/^VAULT_KEYS='[^:]*:/VAULT_KEYS='$name:/" deploy/.env
+name=$(cut -d= -f2- "$KEPT/vault-keys" | cut -d: -f1)
+sed -i "s/^\(VAULT_KEYS='\{0,1\}\)[^:]*:/\1$name:/" deploy/.env
+apply_settings
 refuse 'the wrong value'
 cp "$KEPT/env" deploy/.env
-[ "$(compose ps --status running --services | grep -vx caddy | sort | xargs)" = "app postgres worker" ]
+apply_settings
+if [ "$MODE" = stack ]; then
+  expect 200 "https://$DOMAIN/up"
+else
+  [ "$(compose ps --status running --services | grep -vx caddy | sort | xargs)" = "app postgres worker" ]
+fi
 echo "OK: refused, and the server is still running"
 
 echo "[6/6] Restoring with the master key, updating, and signing in..."
 sed -i '/^VAULT_KEYS=/d' deploy/.env
 cat "$KEPT/vault-keys" >>deploy/.env
-./deploy/core-mkt restore --yes "$KEPT/backup.dump"
-./deploy/core-mkt update
+apply_settings
+restore
+if [ "$MODE" = stack ]; then
+  # Another version makes its own backup before it touches the database.
+  docker build --quiet --tag core-mkt:check-operator --target operator --build-arg COMMIT=another . >/dev/null
+  docker service update --quiet --force --no-resolve-image --image core-mkt:check-operator core-mkt_operator >/dev/null
+  docker exec "$(container operator)" sh -c 'ls /backups/before-update-*.dump' >/dev/null
+  operator backups
+else
+  ./deploy/core-mkt update
+fi
 browse after "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app"

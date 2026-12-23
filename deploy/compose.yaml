@@ -68,7 +68,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ../database/init/01-bootstrap.sql:/docker-entrypoint-initdb.d/01-bootstrap.sql:ro
-      - ./postgres/02-passwords.sh:/docker-entrypoint-initdb.d/02-passwords.sh:ro
+      - ./postgres/02-passwords.sql:/docker-entrypoint-initdb.d/02-passwords.sql:ro
     networks: [data]
     healthcheck:
       # Over TCP, because the server that creates the database listens only on a socket.
