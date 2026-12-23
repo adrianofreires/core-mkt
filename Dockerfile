@@ -20,6 +20,23 @@ RUN CGO_ENABLED=0 go build -trimpath -o /core-mkt -ldflags="-s -w \
   -X github.com/adrianofreires/core-mkt/internal/core/version.Name=${VERSION} \
   -X github.com/adrianofreires/core-mkt/internal/core/version.Commit=${COMMIT}" .
 
+# docker build --target operator: what deploy/stack.yaml uses to prepare the database, back it up, and
+# restore it. It has the tools of PostgreSQL, and holds the passwords that the image below never sees.
+FROM postgres:16-alpine AS operator
+LABEL org.opencontainers.image.title="Core MKT operator" \
+      org.opencontainers.image.source="https://github.com/adrianofreires/core-mkt" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
+ARG COMMIT=unknown
+ENV APP_ENV=production APP_DEBUG=false LOG_FORMAT=json CORE_MKT_COMMIT=${COMMIT}
+WORKDIR /app
+COPY --from=backend /core-mkt ./
+COPY LICENSE NOTICE database/init/01-bootstrap.sql deploy/postgres/02-passwords.sql ./
+COPY deploy/operator/core-mkt /usr/local/bin/core-mkt
+RUN mkdir /backups && chown postgres:postgres /backups && chmod 700 /backups
+USER postgres
+ENTRYPOINT ["/usr/local/bin/core-mkt"]
+CMD ["supervise"]
+
 # No shell and no package manager. It runs as a user without privileges and writes nothing to disk.
 FROM gcr.io/distroless/static-debian12:nonroot
 LABEL org.opencontainers.image.title="Core MKT" \

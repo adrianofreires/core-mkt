@@ -1,0 +1,154 @@
+# Core MKT for Docker Swarm with Traefik v3, ready to paste in Portainer. docs/install-portainer.md explains it.
+# The variables come from: docker run --rm ghcr.io/adrianofreires/core-mkt:main-operator new-env erp.example.com
+# In the messages after :? a hyphen would turn them into the value.
+version: "3.8"
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+# Everything stays on one server, because the database and the backups are on its disk.
+x-placement: &placement
+  constraints: [node.role == manager]
+
+x-app: &app
+  image: ${CORE_MKT_IMAGE:-ghcr.io/adrianofreires/core-mkt}:${CORE_MKT_VERSION:-main}
+  read_only: true
+  cap_drop: [ALL]
+  logging: *logging
+  networks:
+    data:
+    web:
+      aliases: [core-mkt-app]
+  deploy:
+    endpoint_mode: dnsrr
+    placement: *placement
+
+x-environment: &environment
+  APP_KEY: ${APP_KEY:?missing in the variables of the stack}
+  VAULT_KEYS: ${VAULT_KEYS:?missing in the variables of the stack}
+  # Only the proxy reaches the application, which publishes no port.
+  TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
+  SOURCE_URL: ${SOURCE_URL:-}
+  MAIL_MAILER: ${MAIL_MAILER:-log}
+  MAIL_HOST: ${MAIL_HOST:-}
+  MAIL_PORT: ${MAIL_PORT:-587}
+  MAIL_USERNAME: ${MAIL_USERNAME:-}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+  MAIL_ENCRYPTION: ${MAIL_ENCRYPTION:-starttls}
+  MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
+  MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Core MKT}
+
+x-runtime: &runtime
+  <<: *environment
+  DATABASE_URL: postgres://erp_app:${APP_PASSWORD:?missing in the variables of the stack}@postgres:5432/core_mkt?sslmode=disable&search_path=framework
+
+services:
+  # The only one that Traefik and the other systems of the server can reach.
+  proxy:
+    image: caddy:2.11-alpine
+    command: ["sh", "-c", "printf '%s' \"$$CADDYFILE\" | caddy run --config - --adapter caddyfile"]
+    environment:
+      CADDYFILE: |
+        {
+          admin off
+          auto_https off
+          servers {
+            # Keeps the address of the visitor, which Traefik sends.
+            trusted_proxies static private_ranges
+            trusted_proxies_strict
+          }
+        }
+        :8000 {
+          @assets path /build/* /i18n/*
+          encode @assets zstd gzip
+          reverse_proxy core-mkt-app:8000
+        }
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    logging: *logging
+    networks: [web, traefik]
+    deploy:
+      placement: *placement
+      labels:
+        traefik.enable: "true"
+        traefik.swarm.network: ${TRAEFIK_NETWORK:-network_swarm_public}
+        # Another agency: add || Host(`other.example.com`) to both rules.
+        traefik.http.routers.core-mkt.rule: Host(`${DOMAIN:?the domain of the agency}`)
+        traefik.http.routers.core-mkt.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+        traefik.http.routers.core-mkt.tls: "true"
+        traefik.http.routers.core-mkt.tls.certresolver: ${TRAEFIK_RESOLVER:-letsencryptresolver}
+        traefik.http.routers.core-mkt.service: core-mkt
+        # Sends http:// to https://, on any entry point, for a Traefik that does not do it by itself.
+        traefik.http.routers.core-mkt-http.rule: Host(`${DOMAIN}`)
+        traefik.http.routers.core-mkt-http.middlewares: core-mkt-https
+        traefik.http.routers.core-mkt-http.service: core-mkt
+        traefik.http.middlewares.core-mkt-https.redirectscheme.scheme: https
+        traefik.http.middlewares.core-mkt-https.redirectscheme.permanent: "true"
+        traefik.http.services.core-mkt.loadbalancer.server.port: "8000"
+
+  app:
+    <<: *app
+    environment: *runtime
+
+  worker:
+    <<: *app
+    command: ["queue:work"]
+    environment: *runtime
+    networks: [data, web]
+
+  # Prepares the database, makes the daily backup, and runs the commands of the operator in its console.
+  operator:
+    image: ${CORE_MKT_IMAGE:-ghcr.io/adrianofreires/core-mkt}:${CORE_MKT_VERSION:-main}-operator
+    cap_drop: [ALL]
+    logging: *logging
+    environment:
+      <<: *environment
+      TZ: ${TZ:-UTC}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing in the variables of the stack}
+      MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:?missing in the variables of the stack}
+      APP_PASSWORD: ${APP_PASSWORD}
+      CONTROL_PASSWORD: ${CONTROL_PASSWORD:?missing in the variables of the stack}
+    volumes:
+      - backups:/backups
+    # The web network is for mail:test.
+    networks: [data, web]
+    deploy:
+      placement: *placement
+
+  postgres:
+    image: postgres:16-alpine
+    logging: *logging
+    stop_grace_period: 1m
+    environment:
+      POSTGRES_DB: core_mkt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      # Over TCP, because the server that creates the database listens only on a socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "core_mkt"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+    deploy:
+      endpoint_mode: dnsrr
+      placement: *placement
+
+networks:
+  # The database has no way in or out of the server.
+  data:
+    driver: overlay
+    internal: true
+  web:
+    driver: overlay
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK:-network_swarm_public}
+
+volumes:
+  postgres_data:
+  backups:

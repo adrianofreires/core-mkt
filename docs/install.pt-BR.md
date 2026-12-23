@@ -97,7 +97,7 @@ Os arquivos têm os dados dos seus clientes e não são cifrados, então escolha
 
 ## Quando o servidor já tem Traefik
 
-Use esta parte quando o servidor roda Docker Swarm, por exemplo com Portainer, e o Traefik v3 já ocupa as portas 80 e 443. O servidor precisa ser um manager do swarm. Siga o mesmo guia, com outro comando no passo 2:
+Se você administra o servidor pelo Portainer, use o [guia do Portainer](./install-portainer.pt-BR.md). Esta parte é para quem prefere o terminal, quando o Traefik v3 em Docker Swarm já ocupa as portas 80 e 443. O servidor precisa ser um manager do swarm. Siga o mesmo guia, com outro comando no passo 2:
 
 ```bash
 git clone https://github.com/adrianofreires/core-mkt.git /opt/core-mkt

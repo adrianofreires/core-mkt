@@ -1,0 +1,122 @@
+# Como instalar o Core MKT com o Portainer
+
+*[In English](./install-portainer.md)*
+
+Para um servidor que já tem Docker Swarm, Portainer e Traefik v3. Para um servidor limpo, use o [outro guia](./install.pt-BR.md), que não precisa de nenhum deles.
+
+## 1. Antes de começar
+
+- **O servidor** precisa de 1 GB de memória livre e 5 GB de disco livre. Ele baixa a imagem pronta e não constrói nada.
+- **O domínio**, como `erp.exemplo.com.br`, com um registro `A` no DNS apontando para o servidor. No Cloudflare, deixe como "Somente DNS" até sair o primeiro certificado.
+- **Três nomes do seu Traefik**, que estão nas labels das suas outras stacks: a rede pública, a entrada HTTPS e o emissor de certificados.
+- **Um gerenciador de senhas**, ou outro lugar seguro fora do servidor.
+
+## 2. Criar as senhas e as chaves
+
+No terminal do servidor, com o seu domínio:
+
+```bash
+docker run --rm ghcr.io/adrianofreires/core-mkt:main-operator new-env erp.exemplo.com.br
+```
+
+O comando mostra as variáveis da stack. **Guarde todas agora no gerenciador de senhas.** A mais importante é `VAULT_KEYS`: ela cifra os segundos fatores, e depois de restaurar um backup sem ela ninguém que tenha segundo fator consegue entrar.
+
+Rode isso uma vez só para cada instalação. As senhas entram no banco na primeira vez que ele liga, então senhas novas não funcionam com ele.
+
+## 3. Criar a stack
+
+1. No Portainer, abra **Stacks**, **Add stack**, e dê o nome `core-mkt`.
+2. Em **Web editor**, cole o [`deploy/stack.yaml`](../deploy/stack.yaml) inteiro.
+3. Em **Environment variables**, escolha **Advanced mode** e cole as variáveis do passo 2.
+4. Confira `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT` e `TRAEFIK_RESOLVER`, e coloque o seu fuso horário em `TZ`, como `America/Sao_Paulo`.
+5. Clique em **Deploy the stack**.
+
+Depois de cerca de um minuto, o log do serviço `core-mkt_operator` mostra `The database is ready.` Até lá, os outros serviços podem reiniciar uma ou duas vezes.
+
+## 4. Criar a agência
+
+Em **Containers**, abra o que começa com `core-mkt_operator`, depois **Console** e **Connect**. Rode ali:
+
+```bash
+core-mkt agency:create --name "Minha agência" --domain erp.exemplo.com.br --owner-name "Ana" --owner-email ana@exemplo.com.br --locale pt-BR --timezone America/Sao_Paulo --currency BRL --country BR
+core-mkt user:password --domain erp.exemplo.com.br --email ana@exemplo.com.br
+```
+
+O segundo comando mostra a senha do dono. Abra `https://erp.exemplo.com.br`, entre e configure o segundo fator. Antes disso, o domínio responde 404.
+
+## 5. Ligar o envio de e-mail
+
+Na stack, abra **Editor**, preencha as variáveis e clique em **Update the stack**. Escreva os valores sem aspas:
+
+```bash
+MAIL_MAILER=smtp
+MAIL_HOST=smtp-relay.brevo.com
+MAIL_PORT=587
+MAIL_USERNAME=o usuário do provedor
+MAIL_PASSWORD=a chave do provedor
+MAIL_ENCRYPTION=starttls
+MAIL_FROM_ADDRESS=nao-responda@exemplo.com.br
+MAIL_FROM_NAME=Minha agência
+```
+
+Depois teste no console do `core-mkt_operator`:
+
+```bash
+core-mkt mail:test --to voce@exemplo.com.br
+```
+
+## Backups
+
+O `core-mkt_operator` faz um por dia, depois das 3h no fuso horário de `TZ`, e guarda os últimos 14. Ele também faz um antes de cada versão nova mudar o banco. No console dele, `core-mkt backup` faz um agora e `core-mkt backups` mostra a lista.
+
+**Um backup que fica só no servidor se perde junto com ele.** Os arquivos ficam em `/var/lib/docker/volumes/core-mkt_backups/_data`. Copie para outro lugar, por exemplo a partir do seu computador:
+
+```bash
+scp -r root@erp.exemplo.com.br:/var/lib/docker/volumes/core-mkt_backups/_data ./backups-core-mkt
+```
+
+Eles têm os dados dos seus clientes e não são cifrados, então escolha um lugar que os cifre. Ninguém avisa quando um backup falha: olhe a lista de vez em quando.
+
+**Remover a stack mantém os dados. Remover os volumes `core-mkt_postgres_data` e `core-mkt_backups` apaga tudo.**
+
+## Restaurar um backup
+
+No mesmo servidor, no console do `core-mkt_operator`:
+
+```bash
+core-mkt restore core-mkt-20260131T030000.dump
+```
+
+Em um servidor novo:
+
+1. Crie a stack com as variáveis que você guardou, em vez de criar outras. Ou, com variáveis novas, troque só `VAULT_KEYS` pela que você guardou.
+2. Envie o backup, no terminal do servidor:
+
+```bash
+docker exec -i $(docker ps -q -f name=core-mkt_operator) sh -c 'cat > /backups/antigo.dump' < o-backup.dump
+```
+
+3. Rode `core-mkt restore antigo.dump` no console e aponte o DNS para o servidor novo.
+
+O comando pede para você digitar `restore`. Antes de trocar qualquer coisa ele confere o arquivo e a chave mestra, e não muda nada se algo estiver errado. Ele guarda o que havia antes, e todos precisam entrar de novo. Um backup feito pela [outra instalação](./install.pt-BR.md) também serve aqui. Se a chave mestra se perdeu, acrescente `--lost-key` e depois rode `core-mkt user:reset-two-factor --domain erp.exemplo.com.br --email ana@exemplo.com.br` para cada pessoa que tem segundo fator.
+
+## Atualizar
+
+Na stack, abra **Editor**, ligue a opção de baixar a imagem de novo e clique em **Update the stack**. Quando as notas de uma versão disserem que o `stack.yaml` mudou, cole o novo antes. O sistema fica fora do ar por alguns segundos.
+
+`CORE_MKT_VERSION=main`, o padrão, é o código mais recente que passou em todos os testes. Para ficar em uma versão, coloque o número dela.
+
+## Outra agência
+
+Acrescente o domínio dela nas duas linhas com `Host(...)` da stack, como mostra o comentário que está lá, e atualize a stack. Depois crie a agência no console.
+
+## Quando algo dá errado
+
+| O que você vê | O que fazer |
+|---|---|
+| O Portainer não consegue baixar a imagem | Confira o nome e a versão em `CORE_MKT_VERSION`. O servidor precisa alcançar `ghcr.io` |
+| `404 page not found`, em texto puro | Vem do Traefik: confira `DOMAIN` e `TRAEFIK_NETWORK`, e espere 30 segundos depois do deploy |
+| Outro 404 em todas as páginas | Nenhuma agência tem esse domínio ainda: passo 4 |
+| O navegador diz que a conexão não é segura | O Traefik ainda não tem o certificado. Confira o DNS e o `TRAEFIK_RESOLVER`, e veja o log do Traefik |
+| Erro 502 ou 503 | A aplicação está ligando, ou o banco ainda não está pronto. Veja os logs de `core-mkt_operator` e `core-mkt_app` |
+| `password authentication failed` nos logs, o tempo todo | As variáveis não são as do primeiro deploy. Coloque aquelas de volta |

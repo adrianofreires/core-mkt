@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["[0-9]+.[0-9]+.[0-9]+*"]
   pull_request:
     branches: [main]
 
@@ -154,7 +155,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        proxy: [caddy, traefik]
+        proxy: [caddy, traefik, stack]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -198,3 +199,30 @@ jobs:
 
       - name: Production Build
         run: npm run build
+
+  # Only code that passed everything above gets here.
+  publish:
+    name: Publish the Images
+    if: github.event_name == 'push'
+    needs: [gates-and-unit, arch-regression-postgres, docker-image, installation, frontend-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Build & Push to ghcr.io
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          args=(--pull --build-arg "VERSION=$(git describe --tags --always)" --build-arg "COMMIT=$GITHUB_SHA")
+          docker build "${args[@]}" --tag "$IMAGE" .
+          docker build "${args[@]}" --target operator --tag "$IMAGE-operator" .
+          docker push "$IMAGE"
+          docker push "$IMAGE-operator"

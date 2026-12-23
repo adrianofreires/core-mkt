@@ -3,6 +3,8 @@
 !bootstrap
 !commands
 !database
+!deploy/operator
+!deploy/postgres
 !go.mod
 !go.sum
 !handlers

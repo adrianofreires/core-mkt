@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# The operator of deploy/stack.yaml. It prepares the database, applies the migrations, and makes the daily
+# backup. In the console of its container it also runs the commands of the application and the restore.
+set -euo pipefail
+umask 077
+
+BACKUPS=/backups
+RESTORING=core_mkt_restoring
+REPLACED=core_mkt_replaced
+
+fail() {
+  echo "ERROR: $*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'TEXT'
+Usage: core-mkt <command>
+
+  backup             Save a backup now
+  backups            List the backups
+  restore <file>     Replace everything with a backup. Add --yes to skip the question, and --lost-key when
+                     the VAULT_KEYS of the backup is gone
+  new-env <domain>   Print the settings of a new installation, with its own passwords and keys
+  <anything else>    A command of the application, such as agency:create, user:password, or mail:test
+TEXT
+}
+
+new_env() {
+  local domain="$1"
+  [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || fail "say the domain of the agency: new-env erp.example.com"
+  password() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+  # The values have no quotes, because Portainer would keep them.
+  cat <<TEXT
+DOMAIN=$domain
+TRAEFIK_NETWORK=network_swarm_public
+TRAEFIK_ENTRYPOINT=websecure
+TRAEFIK_RESOLVER=letsencryptresolver
+TZ=UTC
+APP_KEY=$(/app/core-mkt key:generate --show)
+VAULT_KEYS=$(/app/core-mkt vault:key)
+POSTGRES_PASSWORD=$(password)
+MIGRATOR_PASSWORD=$(password)
+APP_PASSWORD=$(password)
+CONTROL_PASSWORD=$(password)
+MAIL_MAILER=log
+MAIL_HOST=
+MAIL_PORT=587
+MAIL_USERNAME=
+MAIL_PASSWORD=
+MAIL_ENCRYPTION=starttls
+MAIL_FROM_ADDRESS=
+MAIL_FROM_NAME=Core MKT
+TEXT
+}
+
+sql() { PGOPTIONS='-c client_min_messages=warning' psql -X -q -v ON_ERROR_STOP=1 "$@"; }
+
+migrate() {
+  DATABASE_MIGRATION_URL="postgres://erp_migrator:$MIGRATOR_PASSWORD@$PGHOST:5432/$1?sslmode=disable&search_path=framework" \
+    /app/core-mkt erp:migrate --force
+}
+
+# Leaves out who is signed in, counters, and queued e-mails: none of them should come back to life.
+dump() {
+  local file="$1"
+  rm -f "$file.partial"
+  pg_dump --format custom --file "$file.partial" \
+    --exclude-table-data 'framework.sessions' --exclude-table-data 'framework.cache*' --exclude-table-data 'framework.jobs' \
+    core_mkt
+  # Reads the whole file back, so that a damaged one never counts as a backup.
+  pg_restore --file /dev/null "$file.partial"
+  mv "$file.partial" "$file"
+}
+
+keep_latest() {
+  find "$BACKUPS" -maxdepth 1 -name "$1-*.dump" | sort -r | tail -n "+$(($2 + 1))" | xargs -r rm -f --
+}
+
+backup() {
+  local file
+  file="$BACKUPS/core-mkt-$(date +%Y%m%dT%H%M%S).dump"
+  dump "$file"
+  keep_latest core-mkt 14
+  echo "Backup saved in $file. Copy it to another place: here, it is lost together with the server."
+}
+
+prepare() {
+  local known
+  # A restore that was interrupted may have left the database closed.
+  sql -c 'ALTER DATABASE core_mkt CONNECTION LIMIT -1'
+  sql -f /app/01-bootstrap.sql
+  sql -f /app/02-passwords.sql
+
+  known=$(cat "$BACKUPS/.version" 2>/dev/null || true)
+  if [ "$known" != "$CORE_MKT_COMMIT" ] && [ "$(sql -At -c "SELECT to_regclass('core.tenants') IS NOT NULL")" = t ]; then
+    echo "Another version: making a backup before it changes the database..."
+    dump "$BACKUPS/before-update-$(date +%Y%m%dT%H%M%S).dump"
+    keep_latest before-update 5
+  fi
+  migrate core_mkt
+  echo "$CORE_MKT_COMMIT" >"$BACKUPS/.version"
+}
+
+# What the container does by itself.
+supervise() {
+  # Ends at once when the stack changes, instead of after the pause below.
+  trap 'exit 0' TERM
+  rm -f "$BACKUPS"/*.partial
+  until pg_isready --quiet; do sleep 1; done
+  prepare
+  echo "The database is ready."
+  while true; do
+    # One a day, after 3:00 in the time zone of TZ. A failure tries again in 10 minutes.
+    if [ "$(date +%H)" -ge 3 ] && [ -z "$(find "$BACKUPS" -maxdepth 1 -name "core-mkt-$(date +%Y%m%d)T*.dump")" ]; then
+      "$0" backup || echo "ERROR: the daily backup failed" >&2
+    fi
+    sleep 600 &
+    wait $!
+  done
+}
+
+# Fails unless VAULT_KEYS opens what is encrypted in the restored database: one secret of each key.
+check_vault_keys() {
+  local columns="'kek_id', kek_id, 'wrapped_dek', encode(wrapped_dek, 'base64'), 'ciphertext', encode(ciphertext, 'base64')"
+  sql -At -d "$RESTORING" \
+    -c "SELECT DISTINCT ON (kek_id) json_build_object('tenant_id', tenant_id, 'namespace', 'core.second_factor', 'secret_key', user_id, $columns)
+        FROM core.user_second_factors" \
+    -c "SELECT DISTINCT ON (kek_id) json_build_object('tenant_id', tenant_id, 'namespace', namespace, 'secret_key', secret_key, $columns)
+        FROM core.tenant_secrets" |
+    /app/core-mkt vault:check ||
+    fail 'VAULT_KEYS does not open the secrets of this backup. Put the one of the server that made it in the variables of the stack, exactly as it was, update the stack, and restore again. If that key is lost, add --lost-key'
+}
+
+restore() {
+  local file='' sure=no lost_key=no safety argument answer
+  for argument in "$@"; do
+    case "$argument" in
+      --yes) sure=yes ;;
+      --lost-key) lost_key=yes ;;
+      -*) fail "unknown option $argument" ;;
+      *) file="$argument" ;;
+    esac
+  done
+  [ -n "$file" ] || fail "say which file: core-mkt restore <file>. core-mkt backups lists them"
+  [ -f "$file" ] || file="$BACKUPS/$file"
+  [ -f "$file" ] || fail "there is no such file in $BACKUPS"
+  if [ "$sure" = no ]; then
+    echo "This replaces every agency, person, and client on this server with the ones in $file,"
+    read -r -p "and everyone has to sign in again. Type restore to go on: " answer
+    [ "$answer" = restore ] || fail "nothing changed"
+  fi
+
+  # From here on only the superuser connects, so nobody writes and the safety copy misses nothing.
+  trap 'echo "The database in use did not change." >&2; sql -c "ALTER DATABASE core_mkt CONNECTION LIMIT -1"' EXIT
+  sql -c 'ALTER DATABASE core_mkt CONNECTION LIMIT 0'
+  sql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'core_mkt' AND pid <> pg_backend_pid()" >/dev/null
+  safety="$BACKUPS/before-restore-$(date +%Y%m%dT%H%M%S).dump"
+  dump "$safety"
+
+  echo "Reading the backup..."
+  sql -d postgres -c "DROP DATABASE IF EXISTS $RESTORING WITH (FORCE)" -c "CREATE DATABASE $RESTORING"
+  pg_restore --exit-on-error --dbname "$RESTORING" "$file"
+  [ "$lost_key" = yes ] || check_vault_keys
+  # A backup has no permissions on the database itself.
+  sql -d "$RESTORING" -f /app/01-bootstrap.sql
+  sql -d "$RESTORING" -c 'UPDATE core.user_sessions SET revoked_at = now() WHERE revoked_at IS NULL' \
+    -c 'UPDATE core.guest_sessions SET revoked_at = now() WHERE revoked_at IS NULL'
+  # An older backup catches up with this version.
+  migrate "$RESTORING"
+
+  # In one transaction: either both names change or none does.
+  sql -d postgres -c "DROP DATABASE IF EXISTS $REPLACED WITH (FORCE)"
+  sql -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('core_mkt', '$RESTORING')" >/dev/null
+  sql -d postgres --single-transaction -c "ALTER DATABASE core_mkt RENAME TO $REPLACED" -c "ALTER DATABASE $RESTORING RENAME TO core_mkt"
+  trap - EXIT
+  sql -d postgres -c "DROP DATABASE $REPLACED WITH (FORCE)"
+  keep_latest before-restore 5
+  echo "Restored. What was here before is in $safety."
+}
+
+command="${1:-}"
+[ $# -eq 0 ] || shift
+if [ "$command" = new-env ]; then
+  new_env "${1:-}"
+  exit
+fi
+
+export PGHOST=postgres PGUSER=postgres PGDATABASE=core_mkt PGPASSWORD="${POSTGRES_PASSWORD:-}"
+export DATABASE_URL="postgres://erp_app:${APP_PASSWORD:-}@$PGHOST:5432/core_mkt?sslmode=disable&search_path=framework"
+# Never join these with &&: Bash would then ignore the errors inside the functions.
+case "$command" in
+  '' | help) usage ;;
+  supervise) supervise ;;
+  backup) backup ;;
+  backups) ls -lh "$BACKUPS" ;;
+  restore) restore "$@" ;;
+  *)
+    export DATABASE_CONTROL_URL="postgres://erp_control:${CONTROL_PASSWORD:-}@$PGHOST:5432/core_mkt?sslmode=disable&search_path=core"
+    exec /app/core-mkt "$command" "$@"
+    ;;
+esac

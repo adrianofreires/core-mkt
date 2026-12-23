@@ -97,7 +97,7 @@ The files hold the data of your clients and are not encrypted, so choose a place
 
 ## When the server already has Traefik
 
-Use this when the server runs Docker Swarm, for example with Portainer, and Traefik v3 already takes ports 80 and 443. The server must be a manager of the swarm. Follow the same guide, with another command in step 2:
+If you manage the server with Portainer, use the [guide for Portainer](./install-portainer.md) instead. This section is for whoever prefers the terminal, when Traefik v3 in Docker Swarm already takes ports 80 and 443. The server must be a manager of the swarm. Follow the same guide, with another command in step 2:
 
 ```bash
 git clone https://github.com/adrianofreires/core-mkt.git /opt/core-mkt
