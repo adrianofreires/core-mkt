@@ -18,9 +18,10 @@ Before implementing any feature, UI screen, migration, or module, inspect the re
    - [`docs/adr/ADR_05.md`](./docs/adr/ADR_05.md) — Docker multi-role topology, CI/CD, `EM-37` architectural regression suite, AGPL-3.0 + CLA governance
    - [`docs/adr/ADR_06.md`](./docs/adr/ADR_06.md) — Public API (`/api/v1/*`, OpenAPI 3.1, `Idempotency-Key`), `api_client`, Outbound Webhooks (anti-SSRF + `Data Scope`), Inbound Webhooks (`/webhooks/in/*`), Level 2B `iframe sandbox`
    - [`docs/adr/ADR_07.md`](./docs/adr/ADR_07.md) — Tenant Secrets Vault (AEAD envelope encryption), active media XSS defense, `user_sessions`/Step-Up/SSO, white-label email, quotas, PgBouncer pooling
+   - [`docs/adr/ADR_08.md`](./docs/adr/ADR_08.md) — Laravel Go version and upgrade policy
    - [`docs/adr/amendments-log.md`](./docs/adr/amendments-log.md) — Amendments `EM-01` through `EM-44`
 2. **Design System (`v1.0` — "Calma Operacional"):** [`docs/design-system.md`](./docs/design-system.md)
-3. **Laravel Go Framework Skills:** `.agents/skills/` contains framework-specific skills for Laravel Go (`v0.4.0`). **Precedence rule:** Whenever a generic Laravel Go starter convention conflicts with Core MKT's ADRs or `docs/design-system.md` (e.g., `public` schema vs. `framework`/`core`, RLS, visual tokens, English-first naming), **Core MKT ADRs and `docs/design-system.md` always win**.
+3. **Laravel Go Framework Skills:** `.agents/skills/` contains framework-specific skills for Laravel Go (`v0.5.0`). **Precedence rule:** Whenever a generic Laravel Go starter convention conflicts with Core MKT's ADRs or `docs/design-system.md` (e.g., `public` schema vs. `framework`/`core`, RLS, visual tokens, English-first naming), **Core MKT ADRs and `docs/design-system.md` always win**.
 
 ---
 
@@ -28,7 +29,7 @@ Before implementing any feature, UI screen, migration, or module, inspect the re
 
 Milestone 0 (Governance, Architecture, Bootstrap & CI) is merged and green on `main`:
 
-- **Pinned Stack:** Go + `go.laravel.com v0.4.0`, PostgreSQL 16+ (`github.com/jackc/pgx/v5`), React + TypeScript + Inertia (`@inertiajs/react` 3.12, `@inertiajs/vite` 3.12) + Vite (`vite-plus`), Tailwind CSS.
+- **Pinned Stack:** Go + `go.laravel.com v0.5.0`, PostgreSQL 16+ (`github.com/jackc/pgx/v5`), React + TypeScript + Inertia (`@inertiajs/react` 3.12, `@inertiajs/vite` 3.12) + Vite (`vite-plus`), Tailwind CSS.
 - **Already Implemented:**
   - `sdk/` — `TenantContext`, `ActorType`, `DataScope`, `Visibility`, `IsPreview(ctx)`, `Manifest` validator, SDK interfaces (`Module`, `AttachmentAuthorizer`, `GuestResourceResolver`, `SearchProvider`, `TaxCalculator`, `InboundWebhookVerifier`, `TenantDataExporter`), deterministic `BIGINT` money helpers (`Prorate`, `Allocate`).
   - `internal/core/rls/rls.go` — `WithTenantTx` injecting all 9 transaction-scoped RLS variables via `SELECT set_config($1, $2, true)`; `WithSystemTx` for trusted Core services; `WithControlPlaneTx` for the super admin login `erp_control`.
@@ -46,8 +47,8 @@ Milestone 0 (Governance, Architecture, Bootstrap & CI) is merged and green on `m
 CI will block merges that violate these rules. Do not bypass, relax, or work around them:
 
 ### Backend, Tenancy & Database
-1. **SDK Single Gate (ADR-03):** Code in `sdk/` or `modules/` must **never** import `github.com/adrianofreires/core-mkt/internal/core/...`. Only Core interacts with unrestricted framework internals.
-2. **Framework Baseline Pin (`EM-37`):** Keep `go.laravel.com v0.4.0` pinned in `go.mod`. Never upgrade the framework opportunistically inside a feature PR.
+1. **SDK Single Gate (ADR-03):** Code in `sdk/` or `modules/` must **never** import `github.com/adrianofreires/core-mkt/internal/core/...`. Only the application layer (`bootstrap/`, `routes/`, `handlers/`, ...) uses the framework directly.
+2. **Framework Baseline Pin (`EM-37` / ADR-08):** Keep `go.laravel.com v0.5.0` pinned in `go.mod`. Never upgrade the framework opportunistically inside a feature PR. `sdk/` and `internal/core/` never import the framework.
 3. **RLS Context Injection (`EM-34`):** Never execute `SET LOCAL app.current_tenant_id = $1` (breaks `pgx` extended query prepared statements). Always use `rls.WithTenantTx` / `SELECT set_config($1, $2, true)`.
 4. **Schema Isolation & Least Privilege (`EM-35`):**
    - Zero tables in `public`. Framework tables live in `framework`; Core tables in `core`; module tables in `mod_<slug>` or `pack_<region>`.
@@ -56,6 +57,7 @@ CI will block merges that violate these rules. Do not bypass, relax, or work aro
    - Every new `core` table must declare who reads and writes it in `tests/arch/isolation_matrix_test.go` (`EM-42`). Policies are always `TO erp_app`, never `TO PUBLIC`.
    - `FORCE ROW LEVEL SECURITY` also hides rows from `erp_migrator`. A migration that copies or backfills tenant data must wrap it in `NO FORCE` / `FORCE` in the same transaction, or it silently changes nothing.
    - `rls.WithSystemTx` bypasses actor checks inside one tenant: use it only where no authenticated actor exists yet, or after the caller has authorized the action. An agency context without `DataScope` sees no client account (`EM-41`).
+   - Business writes always run inside a transaction from `internal/core/rls`. Outside a transaction the framework retries once after a lost connection and may write twice (ADR-08).
 5. **No Cross-Module SQL Joins (ADR-02 / ADR-03):** Modules communicate via SDK service interfaces, `core.entity_links`, or `core.outbox_events`.
 6. **Portal Security & Anti-Leak (ADR-01 / `EM-04` / `EM-10`):**
    - Exposure requires **logical AND**: `active module` AND `portal policy enabled` AND `role permission` (or guest `allowed_actions`) AND `visibility = 'client_visible'` (including all ancestors).
