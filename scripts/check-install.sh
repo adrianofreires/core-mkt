@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-[ ! -e deploy/.env ] || { echo "ERROR: deploy/.env exists. This check deletes the installation, so it only runs without one."; exit 1; }
+[ ! -e deploy/.env ] && [ ! -e deploy/compose.override.yaml ] || { echo "ERROR: deploy/.env or deploy/compose.override.yaml exists. This check deletes the installation, so it only runs without one."; exit 1; }
 if docker volume inspect core-mkt-server_postgres_data >/dev/null 2>&1; then
   echo "ERROR: there is an installation on this machine, which this check would delete."
   exit 1
@@ -22,9 +22,19 @@ finish() {
   local result=$?
   [ $result -eq 0 ] || docker compose --project-directory deploy logs --tail 50 || true
   lose_server
-  rm -rf "$KEPT"
+  rm -rf "$KEPT" deploy/compose.override.yaml
 }
 trap finish EXIT
+
+# Some machines of GitHub Actions keep 127.0.0.2:443 for themselves, and then 0.0.0.0:443 is not free:
+# https://github.com/actions/runner-images/issues/15496
+cat >deploy/compose.override.yaml <<'YAML'
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+YAML
 
 # The certificates come from an authority inside Caddy, because no public one knows demo.localhost.
 install_server() { CADDY_OPTIONS=local_certs ./deploy/core-mkt install; }
