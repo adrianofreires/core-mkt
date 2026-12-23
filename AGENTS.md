@@ -98,6 +98,7 @@ Run these checks locally before proposing or finalizing any commit:
 make lint                                                  # Boundaries + Design System/RTL + go vet
 go test -race -v -count=1 ./sdk/... ./internal/core/...    # Unit tests with race detector
 go test -race -v -count=1 ./tests/arch/...                 # Full EM-37 suite (run `make test-arch` when Postgres 16 is up)
+npm run types:check                                        # TypeScript
 npm run build                                              # Frontend bundle & /vendor/ externalization check
 ```
 
