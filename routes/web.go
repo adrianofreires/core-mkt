@@ -10,10 +10,13 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/home"
 	"github.com/adrianofreires/core-mkt/handlers/invitations"
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
+	"github.com/adrianofreires/core-mkt/handlers/roles"
 	"github.com/adrianofreires/core-mkt/handlers/secondfactor"
 	"github.com/adrianofreires/core-mkt/handlers/sessions"
 	"github.com/adrianofreires/core-mkt/handlers/signin"
+	"github.com/adrianofreires/core-mkt/handlers/team"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/middleware"
 )
@@ -56,7 +59,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Post(secondfactor.RecoveryCodesPath, secondfactor.RenewRecoveryCodes)
 		})
 
-		route.Middleware(invitations.RequireManager{}).Group(func(route *routing.Router) {
+		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageTeam}).Group(func(route *routing.Router) {
 			route.Get(invitations.Path, invitations.Index)
 			// Whoever joins the team gets access to it.
 			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
@@ -64,6 +67,27 @@ func Web(route *routing.Router, cfg *config.Config) {
 				route.Post(invitations.Path+"/{invitation}/resend", invitations.Resend)
 			})
 			route.Delete(invitations.Path+"/{invitation}", invitations.Destroy)
+
+			route.Get(team.Path, team.Index)
+			route.Get(team.Path+"/{member}", team.Show)
+			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+				route.Put(team.Path+"/{member}", team.Update)
+				route.Delete(team.Path+"/{member}", team.Destroy)
+				route.Post(team.Path+"/{member}/suspension", team.Suspend)
+				route.Delete(team.Path+"/{member}/suspension", team.Reactivate)
+				route.Delete(team.Path+"/{member}/two-factor", team.ResetSecondFactor)
+			})
+		})
+
+		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageRoles}).Group(func(route *routing.Router) {
+			route.Get(roles.Path, roles.Index)
+			route.Get(roles.Path+"/new", roles.Create)
+			route.Get(roles.Path+"/{role}", roles.Show)
+			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+				route.Post(roles.Path, roles.Store)
+				route.Put(roles.Path+"/{role}", roles.Update)
+				route.Delete(roles.Path+"/{role}", roles.Destroy)
+			})
 		})
 	})
 

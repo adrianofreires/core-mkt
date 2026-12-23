@@ -2,7 +2,7 @@
 
 Open-source, multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture. Built with Go, PostgreSQL Row-Level Security (RLS), and React.
 
-> **Status:** Pre-alpha. The database, tenant isolation, sessions, and secrets vault exist as tested libraries (Milestone 1). Milestone 2 is wiring them into a running application: the team can sign in with a second factor, recover a password, and invite people. There is no backup guide yet, so do not use it with real data.
+> **Status:** Pre-alpha. The database, tenant isolation, sessions, and secrets vault exist as tested libraries (Milestone 1). Milestone 2 is wiring them into a running application: the team can sign in with a second factor, recover a password, invite people, and manage the team and its roles. There is no backup guide yet, so do not use it with real data.
 
 ## Vision & Core Principles
 
@@ -33,7 +33,7 @@ Open-source, multi-tenant ERP for marketing agencies with a white-label Client P
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-50`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-51`)](./docs/adr/amendments-log.md)
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
 ## Local Development
@@ -64,7 +64,11 @@ Password recovery and invitations need e-mail and a running worker (`queue:work`
 
 ### Second factor
 
-Owners, and everyone whose role holds a dangerous permission, set up an authenticator app the first time they sign in. It is optional for the rest of the team. Each agency has its own, as with the password. Someone who lost the app signs in with a recovery code. Someone who lost both needs `user:reset-two-factor --domain <domain> --email <e-mail>` on the server, which goes to the audit trail.
+Owners, and everyone whose role holds a dangerous permission, set up an authenticator app the first time they sign in. It is optional for the rest of the team. Each agency has its own, as with the password. Someone who lost the app signs in with a recovery code. Someone who lost both asks whoever manages the team, who removes it on the Team page. When nobody can, such as for the only owner, use `user:reset-two-factor --domain <domain> --email <e-mail>` on the server. Both go to the audit trail.
+
+### Team and roles
+
+A new agency has three roles: owner, administrator, and team member. The agency can change the last two and create others. Nobody can give a permission they do not have, or change their own access, and only owners can change owners, so an agency always keeps one.
 
 `VAULT_KEYS` encrypts these secrets in the database. If it is lost, everyone needs that command, so keep a copy outside the server, and never next to a backup of the database. To change the key, put the new one first and keep the old ones after a comma: secrets encrypted with them still need them.
 

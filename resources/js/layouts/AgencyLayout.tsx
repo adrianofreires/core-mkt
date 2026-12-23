@@ -5,7 +5,14 @@ import { AgencyShell, Button, IconLogOut, t } from '../../../web/ui-kit';
 
 export interface SharedProps {
   agency: { name: string; domain: string; currency: string; timeZone: string };
-  user: { name: string; email: string; timeZone: string; canManageTeam: boolean; hasSecondFactor: boolean };
+  user: {
+    name: string;
+    email: string;
+    timeZone: string;
+    canManageTeam: boolean;
+    canManageRoles: boolean;
+    hasSecondFactor: boolean;
+  };
   /** A message from the page before, shown once. */
   status?: string | null;
   [key: string]: unknown;
@@ -36,11 +43,29 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
         ...(props.user.canManageTeam
           ? [
               {
+                id: 'team',
+                label: t('core.nav.team'),
+                href: '/app/team',
+                active: path.startsWith('/app/team'),
+                icon: 'team' as const,
+              },
+              {
                 id: 'invitations',
                 label: t('core.nav.invitations'),
                 href: '/app/invitations',
                 active: path === '/app/invitations',
                 icon: 'mail' as const,
+              },
+            ]
+          : []),
+        ...(props.user.canManageRoles
+          ? [
+              {
+                id: 'roles',
+                label: t('core.nav.roles'),
+                href: '/app/roles',
+                active: path.startsWith('/app/roles'),
+                icon: 'roles' as const,
               },
             ]
           : []),

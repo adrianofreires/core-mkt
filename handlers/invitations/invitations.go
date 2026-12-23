@@ -41,17 +41,6 @@ type entry struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-// RequireManager hides the invitations from whoever may not manage the team.
-type RequireManager struct{}
-
-func (RequireManager) Handle(r *web.Request, next web.Next) *web.Response {
-	if p, ok := auth.PrincipalFromContext(r.Context()); !ok || !p.CanManageTeam() {
-		return web.Abort(http.StatusForbidden)
-	}
-
-	return next(r)
-}
-
 // Index lists the open invitations, with the form for a new one.
 func Index(r *web.Request) *web.Response {
 	principal, err := auth.MustPrincipalFromContext(r.Context())
@@ -71,13 +60,13 @@ func Index(r *web.Request) *web.Response {
 	roles := make([]role, len(assignable))
 	for i, a := range assignable {
 		roles[i].ID = a.ID
-		if roles[i].Name, err = roleName(r, a); err != nil {
+		if roles[i].Name, err = form.RoleName(r, a); err != nil {
 			return web.Fail(err)
 		}
 	}
 	entries := make([]entry, len(open))
 	for i, o := range open {
-		name, err := roleName(r, o.Role)
+		name, err := form.RoleName(r, o.Role)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -115,8 +104,10 @@ func Store(r *web.Request) *web.Response {
 		return form.RefuseField(r, "email", "core.invitations.already_member", nil)
 	case errors.Is(err, auth.ErrAlreadyInvited):
 		return form.RefuseField(r, "email", "core.invitations.already_invited", nil)
-	case errors.Is(err, auth.ErrNotFound):
+	case errors.Is(err, auth.ErrRoleUnavailable):
 		return form.RefuseField(r, "role", "core.invitations.role_unavailable", nil)
+	case errors.Is(err, auth.ErrForbidden):
+		return web.Abort(http.StatusForbidden)
 	case err != nil:
 		return web.Fail(err)
 	}
@@ -176,12 +167,4 @@ func send(r *web.Request, p *auth.Principal, id string) *web.Response {
 	}
 
 	return web.Redirect(Path)
-}
-
-func roleName(r *web.Request, role auth.Role) (string, error) {
-	if role.CustomName != "" {
-		return role.CustomName, nil
-	}
-
-	return form.Text(r, role.NameKey, nil)
 }

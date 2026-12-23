@@ -1,14 +1,15 @@
 import type { ButtonHTMLAttributes } from 'react';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  /** A screen has at most one primary button (docs/design-system.md). */
-  variant?: 'primary' | 'secondary' | 'ghost';
+  /** A screen has at most one primary button, and danger is only for the final dialog (docs/design-system.md). */
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
 }
 
 const VARIANTS = {
   primary: 'bg-[var(--accent-solid)] text-[var(--accent-on-solid)] hover:opacity-90',
   secondary: 'border border-[var(--border-strong)] bg-[var(--surface-base)] hover:bg-[var(--surface-subtle)]',
   ghost: 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]',
+  danger: 'bg-[var(--status-danger)] text-[var(--surface-base)] hover:opacity-90',
 };
 
 export function Button({ variant = 'secondary', type = 'button', className = '', ...props }: ButtonProps) {

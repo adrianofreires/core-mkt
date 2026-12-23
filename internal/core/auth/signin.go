@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -276,6 +277,26 @@ func (s *SessionStore) endSessions(ctx context.Context, p *Principal, action, au
 
 // Audit records an action of a team member, or of the system when userID is empty.
 func Audit(ctx context.Context, tx *sql.Tx, tenantID, userID, action, entityType, entityID, ip string) error {
+	return audit(ctx, tx, tenantID, userID, action, entityType, entityID, ip, "{}")
+}
+
+// change is a value before and after, in the audit trail.
+type change struct {
+	From any `json:"from"`
+	To   any `json:"to"`
+}
+
+// auditChange also records what changed. The details must not hold secrets.
+func auditChange(ctx context.Context, tx *sql.Tx, p *Principal, action, entityType, entityID, ip string, details map[string]any) error {
+	diff, err := json.Marshal(details)
+	if err != nil {
+		return err
+	}
+
+	return audit(ctx, tx, p.TenantID, p.UserID, action, entityType, entityID, ip, string(diff))
+}
+
+func audit(ctx context.Context, tx *sql.Tx, tenantID, userID, action, entityType, entityID, ip, diff string) error {
 	id, err := NewUUIDv7()
 	if err != nil {
 		return err
@@ -285,9 +306,9 @@ func Audit(ctx context.Context, tx *sql.Tx, tenantID, userID, action, entityType
 		actor = string(sdk.ActorAgencyMember)
 	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO core.audit_logs (id, tenant_id, actor_type, actor_user_id, action, entity_type, entity_id, ip_address)
-		VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, $6, NULLIF($7, '')::uuid, NULLIF($8, '')::inet)`,
-		id, tenantID, actor, userID, action, entityType, entityID, ip)
+		INSERT INTO core.audit_logs (id, tenant_id, actor_type, actor_user_id, action, entity_type, entity_id, ip_address, diff_redacted)
+		VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, $6, NULLIF($7, '')::uuid, NULLIF($8, '')::inet, $9)`,
+		id, tenantID, actor, userID, action, entityType, entityID, ip, diff)
 
 	return err
 }

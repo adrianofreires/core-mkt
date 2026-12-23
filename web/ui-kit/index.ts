@@ -10,6 +10,12 @@ export type { GuestViewShellProps } from './shells/GuestViewShell';
 export { Button } from './Button';
 export type { ButtonProps } from './Button';
 
+export { CheckboxField } from './CheckboxField';
+export type { CheckboxFieldProps } from './CheckboxField';
+
+export { Dialog } from './Dialog';
+export type { DialogProps } from './Dialog';
+
 export { Notice } from './Notice';
 export type { NoticeProps } from './Notice';
 
@@ -35,6 +41,7 @@ export {
   IconDashboard,
   IconEye,
   IconFolder,
+  IconKey,
   IconLock,
   IconLogOut,
   IconMail,

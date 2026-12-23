@@ -235,7 +235,8 @@ func (s *Store) RecoveryCodesLeft(ctx context.Context, p *auth.Principal) (left 
 }
 
 // Reset removes the second factor of a team member who lost the app and the recovery codes, and ends
-// their sessions in this agency. Only the operator of the server calls it. It returns auth.ErrNotFound
+// their sessions in this agency. Only the operator of the server calls it: a colleague uses
+// [Store.ResetMember]. It returns auth.ErrNotFound
 // when no active member has the e-mail, or ErrNotSet.
 func (s *Store) Reset(ctx context.Context, tenantID, email string) error {
 	return rls.WithSystemTx(ctx, s.db, tenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
@@ -251,17 +252,31 @@ func (s *Store) Reset(ctx context.Context, tenantID, email string) error {
 		if err != nil {
 			return err
 		}
-		if err := remove(ctx, tx, tenantID, userID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE core.user_sessions SET revoked_at = $1 WHERE tenant_id = $2 AND user_id = $3 AND revoked_at IS NULL`,
-			s.now(), tenantID, userID); err != nil {
-			return err
-		}
 
-		return auth.Audit(ctx, tx, tenantID, "", "core.auth.second_factor_reset", "user", userID, "")
+		return s.reset(ctx, tx, tenantID, userID, "", "")
 	})
+}
+
+// ResetMember removes the second factor of a colleague who lost it, and ends their sessions. The
+// caller checks that p manages the team, and confirms p's identity. Besides ErrNotSet, it returns the
+// errors of [auth.SessionStore.ChangeMember].
+func (s *Store) ResetMember(ctx context.Context, p *auth.Principal, membershipID, ip string) error {
+	return auth.NewSessionStore(s.db).ChangeMember(ctx, p, membershipID, func(ctx context.Context, tx *sql.Tx, m *auth.Member) error {
+		return s.reset(ctx, tx, p.TenantID, m.UserID, p.UserID, ip)
+	})
+}
+
+func (s *Store) reset(ctx context.Context, tx *sql.Tx, tenantID, userID, resetBy, ip string) error {
+	if err := remove(ctx, tx, tenantID, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE core.user_sessions SET revoked_at = $1 WHERE tenant_id = $2 AND user_id = $3 AND revoked_at IS NULL`,
+		s.now(), tenantID, userID); err != nil {
+		return err
+	}
+
+	return auth.Audit(ctx, tx, tenantID, resetBy, "core.auth.second_factor_reset", "user", userID, ip)
 }
 
 // markSession records that the person behind the session has just proved who they are.

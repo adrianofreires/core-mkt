@@ -70,13 +70,14 @@ func CreateAgency(ctx context.Context, control, app *sql.DB, agency Agency) (Cre
 		return Created{}, err
 	}
 
-	var ids [6]string
+	var ids [8]string
 	for i := range ids {
 		if ids[i], err = auth.NewUUIDv7(); err != nil {
 			return Created{}, err
 		}
 	}
 	tenantID, domainID, newOwnerID, roleID, membershipID, auditID := ids[0], ids[1], ids[2], ids[3], ids[4], ids[5]
+	adminRoleID, memberRoleID := ids[6], ids[7]
 	created := Created{TenantID: tenantID, Domain: agency.Domain}
 
 	err = rls.WithControlPlaneTx(ctx, control, nil, func(ctx context.Context, tx *sql.Tx) error {
@@ -122,6 +123,16 @@ func CreateAgency(ctx context.Context, control, app *sql.DB, agency Agency) (Cre
 			  VALUES ($1, $2, 'owner', 'core.roles.owner', 'agency', 'all', TRUE)`, []any{roleID, tenantID}},
 			{`INSERT INTO core.role_permissions (tenant_id, role_id, permission_key, actor_scope)
 			  SELECT $1, $2, key, actor_scope FROM core.permissions WHERE actor_scope = 'agency'`, []any{tenantID, roleID}},
+			// Starting points that the agency can change, so that not everyone becomes an owner.
+			{`INSERT INTO core.roles (id, tenant_id, slug, name_key, actor_scope, default_data_scope)
+			  VALUES ($1, $3, 'admin', 'core.roles.admin', 'agency', 'all'),
+			         ($2, $3, 'member', 'core.roles.member', 'agency', 'assigned_accounts')`, []any{adminRoleID, memberRoleID, tenantID}},
+			{`INSERT INTO core.role_permissions (tenant_id, role_id, permission_key, actor_scope)
+			  SELECT $1::uuid, $2::uuid, key, actor_scope FROM core.permissions
+			  WHERE actor_scope = 'agency' AND key NOT IN ('core.tenants.manage', 'core.domains.manage', 'core.secrets.manage')
+			  UNION ALL
+			  SELECT $1::uuid, $3::uuid, key, actor_scope FROM core.permissions
+			  WHERE key IN ('core.parties.read', 'core.parties.write')`, []any{tenantID, adminRoleID, memberRoleID}},
 			{`INSERT INTO core.memberships (id, tenant_id, user_id, actor_type, actor_scope, role_id, data_scope)
 			  VALUES ($1, $2, $3, 'agency_member', 'agency', $4, 'all')`, []any{membershipID, tenantID, created.OwnerID, roleID}},
 			{`INSERT INTO core.audit_logs (id, tenant_id, actor_type, action, entity_type, entity_id)
