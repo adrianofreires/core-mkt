@@ -1,0 +1,15 @@
+# On top of compose.yaml when Traefik already takes ports 80 and 443 of the server. COMPOSE_FILE in .env
+# turns it on, and stack.traefik.yaml has the part that Traefik sees.
+services:
+  caddy: !reset null
+
+  app:
+    networks:
+      edge:
+        aliases: [core-mkt-app]
+
+networks:
+  # Only the proxy of stack.traefik.yaml and the application are here, never the other systems of the server.
+  edge:
+    external: true
+    name: core-mkt-edge

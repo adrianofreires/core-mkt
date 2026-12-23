@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Follows docs/install.md: installs with HTTPS, makes a backup, loses the server, installs another one,
 # restores, and signs in. It needs ports 80 and 443 and removes everything at the end.
+#   check-install.sh            Caddy takes the ports
+#   check-install.sh traefik    the server already has Docker Swarm with Traefik in front of everything
 set -euo pipefail
 cd "$(dirname "$0")/.."
+MODE="${1:-caddy}"
+case "$MODE" in caddy | traefik) ;; *) echo "ERROR: unknown mode $MODE"; exit 1 ;; esac
 
 [ ! -e deploy/.env ] && [ ! -e deploy/compose.override.yaml ] || { echo "ERROR: deploy/.env or deploy/compose.override.yaml exists. This check deletes the installation, so it only runs without one."; exit 1; }
 if docker volume inspect core-mkt-server_postgres_data >/dev/null 2>&1; then
@@ -14,44 +18,97 @@ KEPT=$(mktemp -d) # What the operator keeps outside the server.
 DOMAIN=demo.localhost
 OWNER=owner@demo.test
 
+# In its folder, like deploy/core-mkt, so that COMPOSE_FILE of .env counts.
+compose() { (cd deploy && docker compose "$@"); }
+
 lose_server() {
-  docker compose --project-directory deploy --env-file deploy/.env down --volumes --timeout 5 >/dev/null 2>&1 || true
+  compose down --volumes --timeout 5 >/dev/null 2>&1 || true
+  if [ "$MODE" = traefik ]; then
+    docker stack rm core-mkt-edge >/dev/null 2>&1 || true
+    # The containers leave some seconds after the stack, and only then the network can go.
+    for _ in $(seq 30); do
+      docker network inspect core-mkt-edge >/dev/null 2>&1 || break
+      docker network rm core-mkt-edge >/dev/null 2>&1 || sleep 1
+    done
+  fi
   rm -rf deploy/.env deploy/.env.partial deploy/backups
 }
 finish() {
   local result=$?
-  [ $result -eq 0 ] || docker compose --project-directory deploy logs --tail 50 || true
+  if [ $result -ne 0 ]; then
+    compose logs --tail 50 || true
+    [ "$MODE" = caddy ] || docker service logs --tail 50 core-mkt-edge_proxy || true
+    [ "$MODE" = caddy ] || docker logs --tail 50 "$TRAEFIK" || true
+  fi
   lose_server
+  if [ "$MODE" = traefik ]; then
+    docker rm --force "$TRAEFIK" >/dev/null 2>&1 || true
+    docker network rm "$PUBLIC" >/dev/null 2>&1 || true
+    [ "$SWARM_IS_OURS" = no ] || docker swarm leave --force >/dev/null || true
+  fi
   rm -rf "$KEPT" deploy/compose.override.yaml
 }
+TRAEFIK=core-mkt-check-traefik
+PUBLIC=core-mkt-check-public
+SWARM_IS_OURS=no
 trap finish EXIT
 
 # Some machines of GitHub Actions keep 127.0.0.2:443 for themselves, and then 0.0.0.0:443 is not free:
 # https://github.com/actions/runner-images/issues/15496
-cat >deploy/compose.override.yaml <<'YAML'
+if [ "$MODE" = caddy ]; then
+  cat >deploy/compose.override.yaml <<'YAML'
 services:
   caddy:
     ports: !override
       - "127.0.0.1:80:80"
       - "127.0.0.1:443:443"
 YAML
+else
+  if [ "$(docker info --format '{{.Swarm.LocalNodeState}}')" != active ]; then
+    docker swarm init --advertise-addr 127.0.0.1 >/dev/null
+    SWARM_IS_OURS=yes
+  fi
+  docker network create --driver overlay --attachable "$PUBLIC" >/dev/null
+  # Without a public domain there is no certificate from Let's Encrypt, so Traefik answers with its own.
+  docker run --detach --name "$TRAEFIK" --network "$PUBLIC" --publish 127.0.0.1:80:80 --publish 127.0.0.1:443:443 \
+    --volume /var/run/docker.sock:/var/run/docker.sock:ro traefik:v3.7 \
+    --providers.swarm=true --providers.swarm.exposedbydefault=false --providers.swarm.refreshseconds=2 \
+    --entrypoints.web.address=:80 --entrypoints.websecure.address=:443 \
+    --certificatesresolvers.letsencryptresolver.acme.storage=/acme.json \
+    --certificatesresolvers.letsencryptresolver.acme.caserver=https://127.0.0.1:1/ \
+    --certificatesresolvers.letsencryptresolver.acme.httpchallenge.entrypoint=web >/dev/null
+fi
 
-# The certificates come from an authority inside Caddy, because no public one knows demo.localhost.
-install_server() { CADDY_OPTIONS=local_certs ./deploy/core-mkt install; }
+install_server() {
+  if [ "$MODE" = traefik ]; then
+    ./deploy/core-mkt install --traefik-network "$PUBLIC" --domain "$DOMAIN"
+  else
+    # The certificates come from an authority inside Caddy, because no public one knows demo.localhost.
+    CADDY_OPTIONS=local_certs ./deploy/core-mkt install
+  fi
+}
 
 expect() {
   local want="$1" got
   shift
-  got=$(curl --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' --cacert "$KEPT/authority.crt" \
+  got=$(curl --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' "${TRUST[@]}" \
     --resolve "$DOMAIN:80:127.0.0.1" --resolve "$DOMAIN:443:127.0.0.1" --resolve "other.localhost:443:127.0.0.1" "$@" || true)
   [ "$got" = "$want" ] || { echo "ERROR: $* answered $got, want $want"; exit 1; }
   echo "OK: $* answered $got"
+}
+
+# Traefik finds the service some seconds after it starts. With Caddy the first request already works.
+wait_for_traefik() {
+  [ "$MODE" = traefik ] || return 0
+  curl --noproxy '*' --silent --fail --insecure --output /dev/null --resolve "$DOMAIN:443:127.0.0.1" \
+    --retry 60 --retry-delay 1 --retry-all-errors "https://$DOMAIN/auth/agency/login"
 }
 
 # Chrome drops its requests when an address of the machine changes (ERR_NETWORK_CHANGED), and each
 # container that starts gets IPv6 addresses some seconds later. Only a browser on the server itself sees that.
 browse() {
   local before='' now quiet=0
+  wait_for_traefik
   while [ $quiet -lt 4 ]; do
     now=$(cat /proc/net/fib_trie /proc/net/if_inet6 2>/dev/null | md5sum || true)
     if [ "$now" = "$before" ]; then quiet=$((quiet + 1)); else quiet=0; fi
@@ -67,10 +124,18 @@ install_server
 PASSWORD=$(./deploy/core-mkt run user:password --domain "$DOMAIN" --email "$OWNER" | tail -n 1 | tr -d '\r')
 
 echo "[2/6] Checking HTTPS..."
-docker compose --project-directory deploy cp caddy:/data/caddy/pki/authorities/local/root.crt "$KEPT/authority.crt"
-expect 308 "http://$DOMAIN/"
+if [ "$MODE" = traefik ]; then
+  TRUST=(--insecure)
+  wait_for_traefik
+  expect 301 "http://$DOMAIN/"
+  expect 404 "https://other.localhost/" # Traefik does not know it.
+else
+  compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$KEPT/authority.crt"
+  TRUST=(--cacert "$KEPT/authority.crt")
+  expect 308 "http://$DOMAIN/"
+  expect 000 "https://other.localhost/" # No certificate for a domain without an agency.
+fi
 expect 200 "https://$DOMAIN/auth/agency/login"
-expect 000 "https://other.localhost/" # No certificate for a domain without an agency.
 if docker run --rm --network core-mkt-server_data -e PGPASSWORD=erp_app_dev_only postgres:16-alpine \
   psql -h postgres -U erp_app core_mkt -c 'SELECT 1' >/dev/null 2>&1; then
   echo "ERROR: the database accepts the password of development"
@@ -103,7 +168,7 @@ name=$(cut -d"'" -f2 "$KEPT/vault-keys" | cut -d: -f1)
 sed -i "s/^VAULT_KEYS='[^:]*:/VAULT_KEYS='$name:/" deploy/.env
 refuse 'the wrong value'
 cp "$KEPT/env" deploy/.env
-[ "$(docker compose --project-directory deploy ps --status running --services | sort | xargs)" = "app caddy postgres worker" ]
+[ "$(compose ps --status running --services | grep -vx caddy | sort | xargs)" = "app postgres worker" ]
 echo "OK: refused, and the server is still running"
 
 echo "[6/6] Restoring with the master key, updating, and signing in..."

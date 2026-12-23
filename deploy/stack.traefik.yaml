@@ -1,0 +1,60 @@
+# The door between Traefik and Core MKT. In Swarm mode Traefik sees only services, and Core MKT runs in
+# containers of Docker Compose. ./core-mkt start deploys it, with values from .env.
+services:
+  proxy:
+    image: caddy:2.11-alpine
+    command: ["sh", "-c", "printf '%s' \"$$CADDYFILE\" | caddy run --config - --adapter caddyfile"]
+    environment:
+      CADDYFILE: |
+        {
+          admin off
+          auto_https off
+          servers {
+            # Keeps the address of the visitor, which Traefik sends.
+            trusted_proxies static private_ranges
+            trusted_proxies_strict
+          }
+        }
+        :8000 {
+          @assets path /build/* /i18n/*
+          encode @assets zstd gzip
+          reverse_proxy core-mkt-app:8000
+        }
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    networks: [edge, traefik]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    deploy:
+      placement:
+        # The database and the application are on the server where ./core-mkt runs.
+        constraints: ["node.id == ${NODE_ID}"]
+      resources:
+        limits:
+          memory: 256M
+      labels:
+        traefik.enable: "true"
+        traefik.swarm.network: ${TRAEFIK_NETWORK}
+        traefik.http.routers.core-mkt.rule: ${TRAEFIK_RULE}
+        traefik.http.routers.core-mkt.entrypoints: ${TRAEFIK_ENTRYPOINT}
+        traefik.http.routers.core-mkt.tls: "true"
+        traefik.http.routers.core-mkt.tls.certresolver: ${TRAEFIK_RESOLVER}
+        traefik.http.routers.core-mkt.service: core-mkt
+        # Sends http:// to https://, on any entry point, for a Traefik that does not do it by itself.
+        traefik.http.routers.core-mkt-http.rule: ${TRAEFIK_RULE}
+        traefik.http.routers.core-mkt-http.middlewares: core-mkt-https
+        traefik.http.routers.core-mkt-http.service: core-mkt
+        traefik.http.middlewares.core-mkt-https.redirectscheme.scheme: https
+        traefik.http.middlewares.core-mkt-https.redirectscheme.permanent: "true"
+        traefik.http.services.core-mkt.loadbalancer.server.port: "8000"
+
+networks:
+  edge:
+    external: true
+    name: core-mkt-edge
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK}

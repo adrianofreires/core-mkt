@@ -149,8 +149,12 @@ jobs:
         run: ./scripts/check-image.sh core-mkt:ci
 
   installation:
-    name: Installation (HTTPS, backup, loss of the server, restore)
+    name: Installation (${{ matrix.proxy }}, backup, loss of the server, restore)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        proxy: [caddy, traefik]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -165,7 +169,7 @@ jobs:
         run: npm ci
 
       - name: Install, Back Up, Delete Everything, Restore & Sign In
-        run: ./scripts/check-install.sh
+        run: ./scripts/check-install.sh ${{ matrix.proxy }}
 
   frontend-build:
     name: Frontend Build & CSP Externalization Check

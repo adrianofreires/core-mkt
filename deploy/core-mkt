@@ -13,7 +13,11 @@ usage() {
   cat <<'TEXT'
 Usage: ./core-mkt <command>
 
-  install           Create the passwords and keys, build the image, and start
+  install           Create the passwords and keys, build the image, and start. When Traefik already
+                    takes ports 80 and 443, in Docker Swarm, say how to go through it:
+                      --traefik-network <network> --domain <domain>
+                      --traefik-resolver <name> (letsencryptresolver)
+                      --traefik-entrypoint <name> (websecure)
   start             Start, or apply what changed in .env
   update            Make a backup, then build and start the code that is in this folder
   run <command>     Run a command of the application, such as agency:create or mail:test
@@ -33,6 +37,9 @@ compose() { docker compose "$@"; }
 quiet() { docker compose --progress quiet "$@"; }
 sql() { compose exec -T -e PGOPTIONS='-c client_min_messages=warning' postgres psql -X -q -U postgres -v ON_ERROR_STOP=1 "$@"; }
 
+# Prints a value of .env.
+setting() { sed -n "s/^$1=//p" .env | tail -n 1 | sed "s/^'\\(.*\\)'\$/\\1/"; }
+
 build() {
   # A copy without the history of Git still works, but cannot tell its version.
   local version commit
@@ -42,13 +49,32 @@ build() {
   docker build --pull --tag core-mkt:latest --build-arg "VERSION=$version" --build-arg "COMMIT=$commit" ..
 }
 
+# Tells Traefik about the domains of DOMAINS.
+deploy_edge() {
+  local rule='' domain
+  for domain in $(setting DOMAINS | tr ',' ' '); do
+    rule="${rule:+$rule || }Host(\`$domain\`)"
+  done
+  [ -n "$rule" ] || fail "DOMAINS is empty in deploy/.env"
+  TRAEFIK_NETWORK=$(setting TRAEFIK_NETWORK) TRAEFIK_RULE="$rule" TRAEFIK_RESOLVER=$(setting TRAEFIK_RESOLVER) \
+    TRAEFIK_ENTRYPOINT=$(setting TRAEFIK_ENTRYPOINT) NODE_ID=$(docker info --format '{{.Swarm.NodeID}}') \
+    docker stack deploy --detach=true --compose-file stack.traefik.yaml core-mkt-edge
+}
+
 start() {
+  local traefik
+  traefik=$(setting TRAEFIK_NETWORK)
+  if [ -n "$traefik" ] && ! docker network inspect core-mkt-edge >/dev/null 2>&1; then
+    docker network create --driver overlay --attachable core-mkt-edge >/dev/null
+  fi
   compose up --detach --remove-orphans || {
     compose logs --tail 30 migrate >&2
     fail "Core MKT did not start"
   }
   for _ in $(seq 60); do
-    if compose exec -T caddy wget -q -O /dev/null http://app:8000/ready 2>/dev/null; then
+    # The image of the application has no tools, so the one of the database asks.
+    if compose exec -T postgres wget -q -O /dev/null http://app:8000/ready 2>/dev/null; then
+      [ -z "$traefik" ] || deploy_edge
       echo "Core MKT is running."
       return
     fi
@@ -59,11 +85,32 @@ start() {
 }
 
 install() {
+  local traefik='' domains='' resolver=letsencryptresolver entrypoint=websecure
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || fail "$1 needs a value"
+    case "$1" in
+      --traefik-network) traefik="$2" ;;
+      --traefik-resolver) resolver="$2" ;;
+      --traefik-entrypoint) entrypoint="$2" ;;
+      --domain) domains="${domains:+$domains,}$2" ;;
+      *) fail "unknown option $1" ;;
+    esac
+    [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || fail "$2 is not a valid value for $1"
+    shift 2
+  done
   [ ! -f .env ] || fail "deploy/.env already exists: this server is installed. Use ./core-mkt start or update"
   docker compose version >/dev/null 2>&1 || fail "install Docker with the Compose plugin first: https://docs.docker.com/engine/install/"
   docker info >/dev/null 2>&1 || fail "Docker is not running, or this user may not use it: try with sudo"
   if docker volume inspect core-mkt-server_postgres_data >/dev/null 2>&1; then
     fail "this server has a database of Core MKT, but its deploy/.env is gone. Put the file back"
+  fi
+
+  if [ -n "$traefik" ]; then
+    [ -n "$domains" ] || fail "say the domain of the agency too: --domain erp.example.com"
+    [ "$(docker info --format '{{.Swarm.ControlAvailable}}')" = true ] || fail "--traefik-network is only for a manager of Docker Swarm"
+    [ "$(docker network inspect --format '{{.Scope}}' "$traefik" 2>/dev/null)" = swarm ] || fail "there is no network $traefik in this Docker Swarm"
+  elif [ -n "$domains" ]; then
+    fail "--domain goes with --traefik-network. Without Traefik, every agency works on its domain by itself"
   fi
 
   build
@@ -108,6 +155,15 @@ CONTROL_PASSWORD='$(password)'
 # Extra options of Caddy, such as: email you@example.com
 CADDY_OPTIONS='${CADDY_OPTIONS:-}'
 ENABLE_IPV6=$ipv6
+TEXT
+  [ -z "$traefik" ] || cat >>.env.partial <<TEXT
+
+# The way through the Traefik of this server. A new agency needs its domain here too, after a comma.
+COMPOSE_FILE=compose.yaml:compose.traefik.yaml
+DOMAINS='$domains'
+TRAEFIK_NETWORK='$traefik'
+TRAEFIK_RESOLVER='$resolver'
+TRAEFIK_ENTRYPOINT='$entrypoint'
 TEXT
   mv .env.partial .env
   start
@@ -214,12 +270,12 @@ esac
 
 # Never join these with &&: Bash would then ignore the errors inside the functions.
 case "$command" in
-  install) install ;;
+  install) install "$@" ;;
   start) start ;;
   update)
     backup
     build
-    compose pull --quiet postgres caddy
+    compose pull --quiet $(compose config --services | grep -x -e postgres -e caddy)
     start
     ;;
   run) quiet run --rm --no-deps operator "$@" ;;
