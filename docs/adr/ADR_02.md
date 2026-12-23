@@ -42,7 +42,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - `core.roles`: `slug`, `name_key` / `custom_name`, `actor_scope` (`agency` | `portal`), `default_data_scope` (`EM-11`), `is_system`.
 - `core.permissions`: catálogo global (`key`, `module_id`, `actor_scope`, `description_key`, `is_dangerous`).
 - `core.role_permissions`: associação `role_id` ↔ `permission_key` com trava impedindo misturar escopos `agency` e `portal`.
-- `core.user_credentials` (`EM-39`): `user_id`, `password_hash`, `password_changed_at`. Legível apenas pelo ator `system`.
+- `core.user_credentials` (`EM-39`, `EM-44`): uma por agência e usuário: `tenant_id`, `user_id`, `password_hash`, `password_changed_at`. Legível apenas pelo ator `system`.
 - `core.party_assignments` (`EM-41`): `party_id`, `membership_id`. Contas clientes alocadas a um membro da equipe.
 - `core.memberships`: `user_id`, `tenant_id`, `actor_type` (`agency_member` | `client_user`), `party_id`, `role_id`, `data_scope` (`all`, `assigned_accounts`, `assigned_records`, `own_only` — `EM-11`), `status`.
 - `core.invitations`: `email`, `actor_type`, `party_id`, `role_id`, `token_hash`, `expires_at`, `accepted_at`, `revoked_at`.

@@ -11,11 +11,11 @@ func TestEmbeddedCoreMigrationsLoadInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrations() error: %v", err)
 	}
-	if len(ms) != 8 {
-		t.Fatalf("got %d core migrations, want 8", len(ms))
+	if len(ms) != 9 {
+		t.Fatalf("got %d core migrations, want 9", len(ms))
 	}
 
-	wantVersions := []string{"0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"}
+	wantVersions := []string{"0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009"}
 	for i, want := range wantVersions {
 		if ms[i].ModuleID != ModuleID {
 			t.Errorf("migration[%d].ModuleID = %q, want %q", i, ms[i].ModuleID, ModuleID)

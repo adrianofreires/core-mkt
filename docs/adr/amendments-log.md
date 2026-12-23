@@ -85,8 +85,10 @@ Auditoria de isolamento em PostgreSQL 16 real, conectada como `erp_app`. As pol�
 | **EM-41** | P0 | `Data Scope` aplicado pelo banco (`app.data_scope`, `app.current_user_id`) em clientes, contatos, links convidados e políticas, com a tabela **`core.party_assignments`**. Escopo ausente não enxerga nenhum cliente | ADR-01, ADR-02 | **Aprovado** |
 | **EM-42** | P1 | Matriz executável de isolamento no CI: tabela nova em `core` sem regra declarada **quebra o build** | ADR-05 | **Aprovado** |
 | **EM-43** | P1 | **País e razão social na agência** e vários documentos por agência e por cliente em `core.legal_identifiers`, por país, região emissora e tipo. O Core guarda e o *Country Pack* valida. Substitui `tax_id` e `tax_id_type` em `core.parties` | ADR-02 | **Proposto** |
+| **EM-44** | P0 | **Uma senha por agência** para a mesma pessoa (`core.user_credentials` com chave `tenant_id` + `user_id`). A identidade segue única. Substitui a credencial global do ADR-01 | ADR-01, ADR-02 | **Aprovado** |
 
-### Limites conhecidos (`EM-38` a `EM-43`)
+### Limites conhecidos (`EM-38` a `EM-44`)
 - O RLS protege contra **erro de código** (consulta sem filtro, tela que esquece uma checagem). Ele não protege contra quem consegue executar SQL arbitrário como `erp_app`, porque esse invasor também pode definir `app.current_tenant_id` e `app.actor_type`. Contra isso valem consultas parametrizadas e a revisão de todo uso de `rls.WithSystemTx`.
 - `assigned_records` em `core.parties` equivale a contas atribuídas mais as criadas pelo próprio usuário. A atribuição por projeto ou tarefa pertence à tabela de cada módulo.
 - `core.user_credentials` e `core.legal_identifiers` removem colunas sem as duas releases do *Expand & Contract*, o que só é aceitável porque ainda não existe versão publicada.
+- `core.users.mfa_enabled` continua global, embora a senha agora seja por agência. O login e o 2FA ainda não existem; o 2FA por agência deve ser decidido junto com a tela de login.

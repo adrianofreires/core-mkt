@@ -182,9 +182,8 @@ var isolationMatrix = map[string]tableRule{
 		writes: map[string]string{"system": "IU"},
 		update: `password_hash = 'changed'`,
 		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
-			return `INSERT INTO core.user_credentials (user_id, password_hash) VALUES ($1, 'stolen')`, []any{f.userAdmin()}
+			return `INSERT INTO core.user_credentials (tenant_id, user_id, password_hash) VALUES ($1, $2, 'stolen')`, []any{f.tenant(), f.userAdmin()}
 		},
-		noTenantColumn: true,
 	},
 	"roles": {
 		rows: map[string]int{
@@ -505,7 +504,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 		if err := rls.WithSystemTx(ctx, appDB, f.tenant(), nil, func(_ context.Context, tx *sql.Tx) error {
 			tid, exp := f.tenant(), time.Now().Add(time.Hour)
 			for _, u := range []string{f.userAdmin(), f.userStaff(), f.userClient1(), f.userClient2()} {
-				exec(tx, `INSERT INTO core.user_credentials (user_id, password_hash) VALUES ($1, 'hash')`, u)
+				exec(tx, `INSERT INTO core.user_credentials (tenant_id, user_id, password_hash) VALUES ($1, $2, 'hash')`, tid, u)
 			}
 			for i, c := range []struct{ party, user, member, link string }{
 				{f.party1(), f.userClient1(), f.memberClient1(), f.link1()},
@@ -630,7 +629,7 @@ func TestIsolationMatrix(t *testing.T) {
 					if ok, _ := probe(t, tx, query, args...); ok != strings.Contains(wantWrites, "I") {
 						t.Errorf("INSERT core.%s allowed=%v, want %v", tbl, ok, !ok)
 					}
-					if !rule.noTenantColumn || tbl == "user_credentials" {
+					if !rule.noTenantColumn {
 						query, args = rule.insert(foreign, a, tc)
 						if ok, _ := probe(t, tx, query, args...); ok {
 							t.Errorf("INSERT core.%s succeeded in another agency", tbl)
@@ -789,6 +788,19 @@ func TestIsolationAttacks(t *testing.T) {
 					t.Errorf("%s: got %d, want %d", what, n, want)
 				}
 			}
+			// The password set at one agency neither shows nor replaces the one used at the other.
+			count("password of the other agency", `SELECT COUNT(*) FROM core.user_credentials WHERE user_id = $1`, 0)
+			if _, err := tx.Exec(`INSERT INTO core.user_credentials (tenant_id, user_id, password_hash) VALUES ($1, $2, 'own')`, own.tenant(), shared); err != nil {
+				t.Fatalf("set a password for this agency: %v", err)
+			}
+			if res, err := tx.Exec(`UPDATE core.user_credentials SET password_hash = 'reset' WHERE user_id = $1`, shared); err != nil {
+				t.Fatal(err)
+			} else if n, _ := res.RowsAffected(); n != 1 {
+				t.Errorf("password reset reached %d credentials, want 1", n)
+			}
+			if ok, _ := probe(t, tx, `UPDATE core.user_credentials SET tenant_id = $1 WHERE user_id = $2`, foreign.tenant(), shared); ok {
+				t.Error("a credential was moved into another agency")
+			}
 			count("sessions held at the other agency", `SELECT COUNT(*) FROM core.user_sessions WHERE user_id = $1`, 0)
 			if _, err := tx.Exec(`SELECT set_config('app.actor_type', 'agency_member', true), set_config('app.data_scope', 'all', true)`); err != nil {
 				t.Fatal(err)
@@ -798,6 +810,10 @@ func TestIsolationAttacks(t *testing.T) {
 			if ok, _ := probe(t, tx, `UPDATE core.users SET full_name = 'x' WHERE id = $1`, shared); ok {
 				t.Error("an agency edited an identity shared with another agency")
 			}
+			if _, err := tx.Exec(`SELECT set_config('app.actor_type', 'system', true), set_config('app.current_tenant_id', $1, true)`, foreign.tenant()); err != nil {
+				t.Fatal(err)
+			}
+			count("untouched password at the other agency", `SELECT COUNT(*) FROM core.user_credentials WHERE user_id = $1 AND password_hash = 'hash'`, 1)
 		})
 	})
 
