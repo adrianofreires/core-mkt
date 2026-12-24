@@ -105,7 +105,7 @@ O comando pede para você digitar `restore`. Antes de trocar qualquer coisa ele 
 
 ### Testar um backup no seu computador
 
-Um backup só vale depois de restaurado. Este teste não mexe no servidor nem no DNS. Ele precisa do Docker, de 2 GB de memória livre e das portas 80 e 443 livres. Foi testado em Linux; no Mac, use o Docker Desktop.
+Um backup só vale depois de restaurado. Este teste não mexe no servidor nem no DNS. Ele precisa do Docker, de 2 GB de memória livre e das portas 80 e 443 livres. Foi testado em Linux e em um Mac com o Docker Desktop.
 
 1. Instale uma cópia, com certificados próprios:
 
@@ -113,6 +113,14 @@ Um backup só vale depois de restaurado. Este teste não mexe no servidor nem no
 git clone https://github.com/adrianofreires/core-mkt.git ~/core-mkt-teste
 cd ~/core-mkt-teste/deploy
 CADDY_OPTIONS=local_certs ./core-mkt install
+```
+
+No Mac, se ele disser que não encontra o `docker` ou o plugin Compose, abra o Docker Desktop, rode os comandos abaixo no mesmo terminal e repita o último de cima. `File exists` na resposta não é problema.
+
+```bash
+export PATH="$PATH:/Applications/Docker.app/Contents/Resources/bin"
+mkdir -p ~/.docker/cli-plugins
+ln -s /Applications/Docker.app/Contents/Resources/cli-plugins/docker-{compose,buildx} ~/.docker/cli-plugins/
 ```
 
 2. Em `~/core-mkt-teste/deploy/.env`, troque a linha `VAULT_KEYS` pela do servidor e restaure:

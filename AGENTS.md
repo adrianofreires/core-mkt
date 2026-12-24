@@ -25,7 +25,7 @@ Before implementing any feature, UI screen, migration, or module, inspect the re
 
 ---
 
-## 2. Current Repository State (Milestone 1 Complete, Milestone 2 In Progress)
+## 2. Current Repository State (Milestones 1 and 2 Complete)
 
 Milestone 0 (Governance, Architecture, Bootstrap & CI) is merged and green on `main`:
 

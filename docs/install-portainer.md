@@ -105,7 +105,7 @@ The restore first checks the file and the master key, and changes nothing if som
 
 ### Testing a backup on your computer
 
-A backup only counts after a restore. This one does not touch the server or the DNS. It needs Docker, 2 GB of free memory, and ports 80 and 443 free. Tested on Linux; on a Mac, use Docker Desktop.
+A backup only counts after a restore. This one does not touch the server or the DNS. It needs Docker, 2 GB of free memory, and ports 80 and 443 free. Tested on Linux and on a Mac with Docker Desktop.
 
 1. Install a copy, with certificates of its own:
 
@@ -113,6 +113,14 @@ A backup only counts after a restore. This one does not touch the server or the 
 git clone https://github.com/adrianofreires/core-mkt.git ~/core-mkt-test
 cd ~/core-mkt-test/deploy
 CADDY_OPTIONS=local_certs ./core-mkt install
+```
+
+On a Mac, if it says that it does not find `docker` or its Compose plugin, open Docker Desktop, run the commands below in the same terminal, and repeat the last one above. `File exists` in the answer is not a problem.
+
+```bash
+export PATH="$PATH:/Applications/Docker.app/Contents/Resources/bin"
+mkdir -p ~/.docker/cli-plugins
+ln -s /Applications/Docker.app/Contents/Resources/cli-plugins/docker-{compose,buildx} ~/.docker/cli-plugins/
 ```
 
 2. In `~/core-mkt-test/deploy/.env`, replace the line `VAULT_KEYS` with the one of the server, and restore:

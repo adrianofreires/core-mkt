@@ -99,7 +99,8 @@ install() {
     shift 2
   done
   [ ! -f .env ] || fail "deploy/.env already exists: this server is installed. Use ./core-mkt start or update"
-  docker compose version >/dev/null 2>&1 || fail "install Docker with the Compose plugin first: https://docs.docker.com/engine/install/"
+  command -v docker >/dev/null || fail "this terminal does not find the command docker. Install Docker (https://docs.docker.com/engine/install/) or, if it is installed, put its folder in PATH"
+  docker compose version >/dev/null 2>&1 || fail "docker works, but its Compose plugin is missing: https://docs.docker.com/compose/install/linux/"
   docker info >/dev/null 2>&1 || fail "Docker is not running, or this user may not use it: try with sudo"
   if docker volume inspect core-mkt-server_postgres_data >/dev/null 2>&1; then
     fail "this server has a database of Core MKT, but its deploy/.env is gone. Put the file back"
