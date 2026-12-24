@@ -17,7 +17,7 @@ import (
 )
 
 // Path is the list of clients. Each client has a page below it.
-const Path = "/app/clients"
+const Path = clients.Path
 
 // Longest values that the forms accept.
 const (
@@ -38,6 +38,8 @@ type client struct {
 	Email     string `json:"email"`
 	Phone     string `json:"phone"`
 	Archived  bool   `json:"archived"`
+	// Logo is the address of the image, or empty.
+	Logo string `json:"logo"`
 }
 
 type contact struct {
@@ -262,7 +264,7 @@ func failure(err error) *web.Response {
 }
 
 func present(c *clients.Client) client {
-	return client{c.ID, string(c.Kind), c.Name, c.LegalName, c.Country, c.Document, c.Email, c.Phone, c.Archived}
+	return client{c.ID, string(c.Kind), c.Name, c.LegalName, c.Country, c.Document, c.Email, c.Phone, c.Archived, c.Logo}
 }
 
 func presentContact(c *clients.Contact) contact {

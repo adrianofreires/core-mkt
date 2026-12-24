@@ -18,6 +18,7 @@ import (
 	"github.com/adrianofreires/core-mkt/commands"
 	"github.com/adrianofreires/core-mkt/database/migrations"
 	"github.com/adrianofreires/core-mkt/database/schema"
+	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
@@ -57,7 +58,7 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 			cfg.Session.Encrypt = true
 		},
 		Routes: laravel.Routes{
-			Web:    routes.Web,
+			Web:    routes.Web(registry),
 			Bare:   routes.Bare,
 			Health: "/up",
 		},
@@ -142,6 +143,7 @@ func share(r *web.Request) (inertia.Props, error) {
 		}
 	}
 	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
+		props["menu"] = records.Menu(services.From(r.Context()).Modules, principal)
 		props["user"] = map[string]any{
 			"name":           principal.FullName,
 			"email":          principal.Email,
