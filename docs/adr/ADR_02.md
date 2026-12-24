@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
 - **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`
 
 ## Context
 
@@ -57,6 +57,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - `core.party_addresses`: `label`, `line1`, `line2`, `city`, `region`, `postal_code`, `country_code`, `is_primary`.
 - `core.catalog_items`: `code`, `kind` (`service`, `retainer`, `expense`, `product`), `name`, `unit_code`, `default_price_amount`, `currency`, `visibility`.
 - `core.tags` e `core.tag_links`: classificação transversal com `color_token` (token semântico, não hex livre) e `visibility`.
+- `core.party_logos` (`EM-57`): logo do cliente, um PNG pequeno que o servidor redesenha. É tão visível quanto o cliente.
 - `core.entity_links` (`EM-14`): grafo neutro entre registros de módulos distintos (`source_module`, `source_type`, `source_id`, `target_module`, `target_type`, `target_id`, `relation_type`, `visibility`), eliminando necessidade de `JOIN` cruzado entre schemas. Exige validação via autorizador antes de expor destinos no portal.
 - `core.exchange_rates` (`EM-20`, opcional): `base_currency`, `quote_currency`, `rate` (`NUMERIC`), `effective_date` (`DATE`), `source`.
 
