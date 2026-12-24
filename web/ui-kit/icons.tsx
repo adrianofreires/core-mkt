@@ -1,4 +1,4 @@
-import type { SVGProps } from 'react';
+import type { ComponentType, SVGProps } from 'react';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
@@ -150,4 +150,112 @@ export function IconBlocks(props: IconProps) {
       <path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3" />
     </BaseIcon>
   );
+}
+
+export function IconCircle(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="10" />
+    </BaseIcon>
+  );
+}
+
+export function IconCircleDashed(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M10.1 2.182a10 10 0 0 1 3.8 0" />
+      <path d="M13.9 21.818a10 10 0 0 1-3.8 0" />
+      <path d="M17.609 3.721a10 10 0 0 1 2.69 2.7" />
+      <path d="M2.182 13.9a10 10 0 0 1 0-3.8" />
+      <path d="M20.279 17.609a10 10 0 0 1-2.7 2.69" />
+      <path d="M21.818 10.1a10 10 0 0 1 0 3.8" />
+      <path d="M3.721 6.391a10 10 0 0 1 2.7-2.69" />
+      <path d="M6.391 20.279a10 10 0 0 1-2.69-2.7" />
+    </BaseIcon>
+  );
+}
+
+export function IconCirclePlay(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <polygon points="10 8 16 12 10 16 10 8" />
+    </BaseIcon>
+  );
+}
+
+export function IconCirclePause(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M10 15V9" />
+      <path d="M14 15V9" />
+    </BaseIcon>
+  );
+}
+
+export function IconCircleX(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="m15 9-6 6" />
+      <path d="m9 9 6 6" />
+    </BaseIcon>
+  );
+}
+
+export function IconCopy(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+    </BaseIcon>
+  );
+}
+
+export function IconDownload(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 15V3" />
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10 5 5 5-5" />
+    </BaseIcon>
+  );
+}
+
+export function IconMore(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="19" cy="12" r="1" />
+      <circle cx="5" cy="12" r="1" />
+    </BaseIcon>
+  );
+}
+
+export function IconX(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </BaseIcon>
+  );
+}
+
+/** The icons that a module may choose, by their names in the SDK (sdk.Icons). */
+export const MODULE_ICONS = {
+  folder: IconFolder,
+  'circle-dashed': IconCircleDashed,
+  'circle-play': IconCirclePlay,
+  'circle-pause': IconCirclePause,
+  'circle-check': IconCheck,
+  'circle-x': IconCircleX,
+} satisfies Record<string, ComponentType<IconProps>>;
+
+export type ModuleIconName = keyof typeof MODULE_ICONS;
+
+export function ModuleIcon({ name, ...props }: IconProps & { name: ModuleIconName }) {
+  const Icon = MODULE_ICONS[name] ?? IconCircle;
+
+  return <Icon {...props} />;
 }

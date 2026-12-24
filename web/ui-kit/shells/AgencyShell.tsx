@@ -1,5 +1,18 @@
-import type { ElementType, ReactNode } from 'react';
-import { IconBlocks, IconBuilding, IconDashboard, IconFolder, IconKey, IconLock, IconMail, IconSearch, IconShield, IconUsers } from '../icons';
+import { useState, type ElementType, type ReactNode } from 'react';
+import {
+  IconBlocks,
+  IconBuilding,
+  IconDashboard,
+  IconKey,
+  IconLock,
+  IconMail,
+  IconSearch,
+  IconShield,
+  IconUsers,
+  MODULE_ICONS,
+  ModuleIcon,
+  type ModuleIconName,
+} from '../icons';
 import { t } from '../i18n';
 
 export interface AgencyNavItem {
@@ -8,7 +21,7 @@ export interface AgencyNavItem {
   href?: string;
   active?: boolean;
   count?: number;
-  icon?: 'dashboard' | 'clients' | 'team' | 'roles' | 'modules' | 'projects' | 'security' | 'mail' | 'lock';
+  icon?: 'dashboard' | 'clients' | 'team' | 'roles' | 'modules' | 'security' | 'mail' | 'lock' | ModuleIconName;
   onClick?: () => void;
 }
 
@@ -31,6 +44,7 @@ export interface AgencyShellProps {
 }
 
 function renderNavIcon(icon?: AgencyNavItem['icon']) {
+  if (icon && icon in MODULE_ICONS) return <ModuleIcon name={icon as ModuleIconName} />;
   switch (icon) {
     case 'clients':
       return <IconBuilding />;
@@ -40,8 +54,6 @@ function renderNavIcon(icon?: AgencyNavItem['icon']) {
       return <IconKey />;
     case 'modules':
       return <IconBlocks />;
-    case 'projects':
-      return <IconFolder />;
     case 'security':
       return <IconShield />;
     case 'lock':
@@ -73,6 +85,10 @@ export function AgencyShell({
   onOpenCommandPalette,
   children,
 }: AgencyShellProps) {
+  // On phones the navigation stays closed, so that each page starts with its own content.
+  const [open, setOpen] = useState(false);
+  const onPhone = open ? '' : 'max-md:hidden';
+
   return (
     <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] flex flex-col md:flex-row">
       {/* Sidebar */}
@@ -89,6 +105,14 @@ export function AgencyShell({
               <p className="text-sm font-semibold truncate">{agencyName}</p>
               <p className="text-xs text-[var(--text-tertiary)] font-mono truncate">{workspaceDomain}</p>
             </div>
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+              className="ms-auto min-h-10 rounded-md border border-[var(--border-strong)] px-3 text-sm font-medium md:hidden"
+            >
+              {open ? t('core.shell.close_menu') : t('core.shell.open_menu')}
+            </button>
           </div>
         </div>
 
@@ -108,7 +132,11 @@ export function AgencyShell({
           </div>
         )}
 
-        <nav className="flex-1 px-2 py-1 space-y-0.5" aria-label={t('core.shell.agency_navigation')}>
+        <nav
+          onClick={() => setOpen(false)}
+          className={`flex-1 px-2 py-1 space-y-0.5 ${onPhone}`}
+          aria-label={t('core.shell.agency_navigation')}
+        >
           {navItems.map((item) => {
             const baseClass =
               'w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-sm text-start transition-colors';
@@ -131,28 +159,24 @@ export function AgencyShell({
                   <span className="truncate">{item.label}</span>
                 </span>
                 {typeof item.count === 'number' && (
-                  <span className="text-xs font-mono tabular-nums text-[var(--text-tertiary)]">
-                    {item.count}
-                  </span>
+                  <span className="text-xs font-mono tabular-nums text-[var(--text-tertiary)]">{item.count}</span>
                 )}
               </Item>
             );
           })}
         </nav>
 
-        {account && <div className="px-4 py-3 border-t border-[var(--border-subtle)]">{account}</div>}
+        {account && <div className={`${onPhone} px-4 py-3 border-t border-[var(--border-subtle)]`}>{account}</div>}
 
-        {footer && <div className="px-4 py-3 border-t border-[var(--border-subtle)]">{footer}</div>}
+        {footer && <div className={`${onPhone} px-4 py-3 border-t border-[var(--border-subtle)]`}>{footer}</div>}
       </aside>
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="px-6 py-4 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] flex flex-wrap items-center justify-between gap-4">
+        <header className="px-4 md:px-6 py-4 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
             <h1 className="text-lg font-semibold tracking-tight truncate">{pageTitle}</h1>
-            {pageSubtitle && (
-              <p className="text-sm text-[var(--text-secondary)] truncate">{pageSubtitle}</p>
-            )}
+            {pageSubtitle && <p className="text-sm text-[var(--text-secondary)] truncate">{pageSubtitle}</p>}
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -161,7 +185,7 @@ export function AgencyShell({
           </div>
         </header>
 
-        <main className="flex-1 p-6">{children}</main>
+        <main className="flex-1 p-4 md:p-6">{children}</main>
       </div>
     </div>
   );

@@ -6,3 +6,12 @@
 @source '../../web/ui-kit';
 
 @source not '../../storage';
+
+/* Phones zoom in on a smaller field and stay there. */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
