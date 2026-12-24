@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Frontend (`React`, `TypeScript`, `Inertia`, `Vite`), `@erp/ui-kit`, i18n/l10n, RTL
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`
 
 ## Context
 
