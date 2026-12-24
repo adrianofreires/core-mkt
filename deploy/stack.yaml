@@ -26,6 +26,7 @@ x-app: &app
     endpoint_mode: dnsrr
     placement: *placement
 
+# The editor of Portainer marks an error in an environment that uses <<, so the operator repeats some of these.
 x-environment: &environment
   APP_KEY: ${APP_KEY:?missing in the variables of the stack}
   VAULT_KEYS: ${VAULT_KEYS:?missing in the variables of the stack}
@@ -40,9 +41,6 @@ x-environment: &environment
   MAIL_ENCRYPTION: ${MAIL_ENCRYPTION:-starttls}
   MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
   MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Core MKT}
-
-x-runtime: &runtime
-  <<: *environment
   DATABASE_URL: postgres://erp_app:${APP_PASSWORD:?missing in the variables of the stack}@postgres:5432/core_mkt?sslmode=disable&search_path=framework
 
 services:
@@ -91,12 +89,12 @@ services:
 
   app:
     <<: *app
-    environment: *runtime
+    environment: *environment
 
   worker:
     <<: *app
     command: ["queue:work"]
-    environment: *runtime
+    environment: *environment
     networks: [data, web]
 
   # Prepares the database, makes the daily backup, and runs the commands of the operator in its console.
@@ -105,7 +103,16 @@ services:
     cap_drop: [ALL]
     logging: *logging
     environment:
-      <<: *environment
+      APP_KEY: ${APP_KEY}
+      VAULT_KEYS: ${VAULT_KEYS}
+      MAIL_MAILER: ${MAIL_MAILER:-log}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_ENCRYPTION: ${MAIL_ENCRYPTION:-starttls}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Core MKT}
       TZ: ${TZ:-UTC}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing in the variables of the stack}
       MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:?missing in the variables of the stack}
