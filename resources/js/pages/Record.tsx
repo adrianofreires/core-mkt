@@ -23,6 +23,8 @@ import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 interface Person {
   id: string;
   name: string;
+  /** The role in the agency. */
+  role_name?: string;
 }
 
 interface Entry {
@@ -260,7 +262,7 @@ function PeoplePanel({ panel, actions }: PanelProps) {
               <option value="">{t('core.records.choose')}</option>
               {panel.candidates.map((candidate) => (
                 <option key={candidate.id} value={candidate.id}>
-                  {candidate.name}
+                  {candidate.role_name ? `${candidate.name} (${candidate.role_name})` : candidate.name}
                 </option>
               ))}
             </SelectField>

@@ -42,6 +42,7 @@ export interface Option {
   value: string;
   label?: string;
   text?: string;
+  detail?: string;
   hint?: string;
 }
 

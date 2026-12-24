@@ -139,8 +139,8 @@ func TestTheProjectsOfTheAgency(t *testing.T) {
 
 	// The form starts with what is there, and keeps the code.
 	a.open(a.owner, launch+"/edit").AssertInertia("RecordForm").AssertProp("operation", "edit").AssertProp("title", "Site novo").
-		AssertProp("fields.0.max", 160).AssertPropMissing("fields.8.max"). // A limit of zero would refuse every text.
-		AssertProp("fields.6.value", []string{"12.5"}).AssertProp("fields.7.value", []string{"Urgente", "Web"})
+		AssertProp("fields.0.max", 160).AssertPropMissing("fields.9.max"). // A limit of zero would refuse every text.
+		AssertProp("fields.6.options.0.detail", "Owner").AssertProp("fields.7.value", []string{"12.5"}).AssertProp("fields.8.value", []string{"Urgente", "Web"})
 	a.form(a.owner, http.MethodPut, launch, url.Values{"name": {"Site"}, "status": {"active"}, "lead": {bia}}).
 		AssertProp("status", "The project was saved.").AssertProp("record.title", "Site").
 		AssertProp("record.code", fmt.Sprintf("PRJ-%d-0001", year)).

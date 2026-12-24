@@ -135,6 +135,10 @@ try {
   await reader.getByRole('link', { name: 'New project' }).first().click();
   await reader.getByLabel('Name', { exact: true }).fill('New website');
   await reader.getByLabel('Client', { exact: true }).selectOption({ label: 'Acme' });
+  await reader.getByRole('button', { name: 'Team', exact: false }).click();
+  await reader.getByRole('searchbox').fill('team member');
+  await reader.getByRole('checkbox', { name: 'Guest' }).check();
+  await reader.keyboard.press('Escape');
   await reader.getByLabel('Tags', { exact: true }).fill('Web');
   // Typed key by key, because fill ignores the limits of a field.
   await reader.getByLabel('Description').pressSequentially('What the client asked for.');

@@ -70,10 +70,10 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		{Name: "start", Kind: sdk.FieldDate, Label: "projects.project.start", Value: []string{p.StartsOn}, Half: true},
 		{Name: "due", Kind: sdk.FieldDate, Label: "projects.project.due", Hint: "projects.project.due_help", Value: []string{p.DueOn}, Half: true},
 		{Name: "lead", Kind: sdk.FieldSelect, Label: "projects.project.lead", Options: leads, Value: []string{p.LeadID}, Half: true},
+		{Name: "team", Kind: sdk.FieldPeople, Label: "projects.project.team", Options: team, Value: p.Team, Leader: "lead", Half: true},
 		{Name: "hours", Kind: sdk.FieldHours, Label: "projects.project.hours", Value: []string{hours}, Half: true},
-		{Name: "tags", Kind: sdk.FieldTags, Label: "projects.project.tags", Options: tags, Value: names},
+		{Name: "tags", Kind: sdk.FieldTags, Label: "projects.project.tags", Options: tags, Value: names, Half: true},
 		{Name: "description", Kind: sdk.FieldTextArea, Label: "projects.project.about", Value: []string{p.Description}},
-		{Name: "team", Kind: sdk.FieldPeople, Label: "projects.project.team", Options: team, Value: p.Team, Leader: "lead"},
 	}, nil
 }
 
@@ -111,7 +111,7 @@ func peopleOptions(ctx context.Context, tx sdk.Tx, p project, known map[string]s
 		if person.Active || person.ID == p.LeadID {
 			leads = append(leads, sdk.Option{Value: person.ID, Text: person.Name})
 		}
-		option := sdk.Option{Value: person.ID, Text: person.Name}
+		option := sdk.Option{Value: person.ID, Text: person.Name, Detail: person.RoleName}
 		if !person.Active {
 			option.Hint = "projects.project.left"
 		}

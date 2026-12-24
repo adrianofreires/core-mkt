@@ -112,17 +112,29 @@ func (r *request) NextCode(ctx context.Context, kind, prefix string) (string, er
 }
 
 const selectTeam = `
-	SELECT m.id::text, u.full_name, m.status = 'active' AND m.deleted_at IS NULL
-	FROM core.memberships m JOIN core.users u ON u.id = m.user_id
+	SELECT m.id::text, u.full_name, m.status = 'active' AND m.deleted_at IS NULL,
+		COALESCE(r.name_key, ''), COALESCE(r.custom_name, '')
+	FROM core.memberships m
+	JOIN core.users u ON u.id = m.user_id
+	JOIN core.roles r ON r.tenant_id = m.tenant_id AND r.id = m.role_id
 	WHERE m.tenant_id = $1 AND m.actor_type = 'agency_member'`
 
-func scanPerson(row sdk.Scanner, p *sdk.Person) error { return row.Scan(&p.ID, &p.Name, &p.Active) }
+func (r *request) scanPerson(row sdk.Scanner, p *sdk.Person) error {
+	var key string
+	if err := row.Scan(&p.ID, &p.Name, &p.Active, &key, &p.RoleName); err != nil || p.RoleName != "" {
+		return err
+	}
+	var err error
+	p.RoleName, err = r.Text(key, nil)
+
+	return err
+}
 
 func (r *request) Team(ctx context.Context) ([]sdk.Person, error) {
 	rows, err := r.tx.QueryContext(ctx, selectTeam+`
 		AND m.status = 'active' AND m.deleted_at IS NULL ORDER BY LOWER(u.full_name), m.id`, r.tenant())
 
-	return sdk.Collect(rows, err, scanPerson)
+	return sdk.Collect(rows, err, r.scanPerson)
 }
 
 // People also finds who left the team, whom the policies hide.
@@ -130,7 +142,7 @@ func (r *request) People(ctx context.Context, ids ...string) (map[string]sdk.Per
 	found := map[string]sdk.Person{}
 	err := rls.AsSystem(ctx, r.tx, func() error {
 		rows, err := r.tx.QueryContext(ctx, selectTeam+` AND m.id = ANY($2::uuid[])`, r.tenant(), ids)
-		people, err := sdk.Collect(rows, err, scanPerson)
+		people, err := sdk.Collect(rows, err, r.scanPerson)
 		for _, person := range people {
 			found[person.ID] = person
 		}

@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react';
 import { Link, useForm } from '@inertiajs/react';
-import { Button, CheckboxField, SelectField, Tag, TextAreaField, TextField, moduleText, t } from '../../../web/ui-kit';
+import { Button, PeopleField, SelectField, Tag, TextAreaField, TextField, moduleText, t } from '../../../web/ui-kit';
 import { optionText, type Option, type RecordsProps } from '../components/RecordCell';
 import { AgencyLayout } from '../layouts/AgencyLayout';
 
@@ -122,26 +122,23 @@ function FieldInput({ field, value, leader, error, onChange }: FieldInputProps) 
       );
     case 'people':
       return (
-        <fieldset>
-          <legend className="mb-3 text-sm font-medium">{shared.label}</legend>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {field.options?.map((option) => (
-              <CheckboxField
-                key={option.value}
-                label={optionText(option)}
-                hint={option.value === leader ? t('core.form.leader_stays') : option.hint && moduleText(option.hint)}
-                disabled={option.value === leader}
-                checked={option.value === leader || value.includes(option.value)}
-                onChange={(event) =>
-                  onChange(
-                    event.target.checked ? [...value, option.value] : value.filter((person) => person !== option.value),
-                  )
-                }
-              />
-            ))}
-          </div>
-          {error && <p className="mt-2 text-xs text-[var(--status-danger)]">{error}</p>}
-        </fieldset>
+        <PeopleField
+          label={shared.label}
+          error={error}
+          choices={(field.options ?? []).map((option) => ({
+            value: option.value,
+            label: optionText(option),
+            hint: [
+              option.detail,
+              option.value === leader ? t('core.form.leader_stays') : option.hint && moduleText(option.hint),
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            fixed: option.value === leader,
+          }))}
+          value={value}
+          onChange={onChange}
+        />
       );
     default:
       return <TextField {...shared} hint={hint} autoComplete="off" maxLength={field.max || undefined} />;

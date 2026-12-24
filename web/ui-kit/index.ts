@@ -33,6 +33,9 @@ export type { IconButtonProps } from './IconButton';
 
 export { PasswordField } from './PasswordField';
 
+export { PeopleField } from './PeopleField';
+export type { PeopleChoice, PeopleFieldProps } from './PeopleField';
+
 export { QRCode } from './QRCode';
 export type { QRCodeProps } from './QRCode';
 

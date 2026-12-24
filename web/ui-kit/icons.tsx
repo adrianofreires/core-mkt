@@ -32,6 +32,14 @@ export function IconDashboard(props: IconProps) {
   );
 }
 
+export function IconChevronDown(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m6 9 6 6 6-6" />
+    </BaseIcon>
+  );
+}
+
 export function IconUsers(props: IconProps) {
   return (
     <BaseIcon {...props}>

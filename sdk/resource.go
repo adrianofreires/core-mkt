@@ -86,8 +86,10 @@ type Option struct {
 	Value string `json:"value"`
 	Label string `json:"label,omitempty"`
 	Text  string `json:"text,omitempty"`
-	// Hint is the key of a text below the choice, in a field of people.
-	Hint string `json:"hint,omitempty"`
+	// Detail is a text below the choice, and Hint the key of another beside it. Only a field of people
+	// shows them.
+	Detail string `json:"detail,omitempty"`
+	Hint   string `json:"hint,omitempty"`
 }
 
 // Tag is a label that the whole agency shares. Color is a token of the design system.
@@ -100,9 +102,11 @@ type Tag struct {
 // Person is someone of the agency's team. ID is that of the membership, the only one that a module
 // stores for a person.
 type Person struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Active bool   `json:"-"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// RoleName is the name of the person's role in the agency, in the language of the request.
+	RoleName string `json:"role_name,omitempty"`
+	Active   bool   `json:"-"`
 }
 
 // Client is a client account, as far as whoever works on one of its records may know it.
