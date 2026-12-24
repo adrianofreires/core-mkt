@@ -245,7 +245,8 @@ func run(ctx context.Context, tx *sql.Tx, schema, statements string) error {
 // isolate refuses a table of a module without forced Row-Level Security or without a tenant_id, and
 // adds to each one a restrictive policy that keeps agencies apart. The module's own policies can only
 // narrow it, so a mistake in one never shows an agency the rows of another. It runs after every
-// migration, because one could drop that policy.
+// migration, because one could drop that policy. It also binds the owner of the tables, whom a view or a
+// SECURITY DEFINER function of the module acts as.
 func isolate(ctx context.Context, tx *sql.Tx, schema string) error {
 	var open string
 	if err := tx.QueryRowContext(ctx, `
@@ -267,7 +268,7 @@ func isolate(ctx context.Context, tx *sql.Tx, schema string) error {
 		BEGIN
 			FOR target IN SELECT oid FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relkind IN ('r', 'p') LOOP
 				EXECUTE format('DROP POLICY IF EXISTS core_tenant_isolation ON %s', target);
-				EXECUTE format('CREATE POLICY core_tenant_isolation ON %s AS RESTRICTIVE FOR ALL TO erp_app
+				EXECUTE format('CREATE POLICY core_tenant_isolation ON %s AS RESTRICTIVE FOR ALL TO erp_app, CURRENT_USER
 					USING (tenant_id = core.rls_tenant_id()) WITH CHECK (tenant_id = core.rls_tenant_id())', target);
 			END LOOP;
 		END $$`

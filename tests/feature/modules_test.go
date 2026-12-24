@@ -269,12 +269,14 @@ func TestMigrateRefusesAModuleTableWithoutIsolation(t *testing.T) {
 	}
 }
 
-// The module forgets the agency in its policy, and even drops the one that the Core added.
+// The module forgets the agency in its policy, reads the table through a view, which acts as the owner
+// of the table, and even drops the policy that the Core added.
 func TestAWrongPolicyOfAModuleDoesNotMixAgencies(t *testing.T) {
 	notes := fixture.Notes()
 	notes.SQL = append(notes.SQL, sdk.Migration{ModuleID: "notes", Version: "0002", Name: "wrong", UpSQL: `
 		DROP POLICY core_tenant_isolation ON notes;
 		CREATE POLICY everyone ON notes FOR ALL USING (true) WITH CHECK (true);
+		CREATE VIEW every_note AS SELECT * FROM notes;
 		SET search_path = framework;`})
 	database := tests.EmptyDatabase(t)
 	client := newWithModules(t, database, notes)
@@ -295,10 +297,14 @@ func TestAWrongPolicyOfAModuleDoesNotMixAgencies(t *testing.T) {
 	if insert(theirs) == nil {
 		t.Error("one agency wrote into another")
 	}
-	var seen int
-	if err := rls.WithSystemTx(t.Context(), app, theirs, nil, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT count(*) FROM mod_notes.notes`).Scan(&seen)
-	}); err != nil || seen != 0 {
-		t.Errorf("another agency sees %d notes, %v, want none", seen, err)
+	for _, relation := range []string{"notes", "every_note"} {
+		for tenant, want := range map[string]int{mine: 1, theirs: 0} {
+			var seen int
+			if err := rls.WithSystemTx(t.Context(), app, tenant, nil, func(ctx context.Context, tx *sql.Tx) error {
+				return tx.QueryRowContext(ctx, `SELECT count(*) FROM mod_notes.`+relation).Scan(&seen)
+			}); err != nil || seen != want {
+				t.Errorf("%s: got %d notes, %v, want %d", relation, seen, err, want)
+			}
+		}
 	}
 }
