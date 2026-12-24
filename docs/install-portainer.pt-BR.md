@@ -74,7 +74,8 @@ O `core-mkt_operator` faz um por dia, depois das 3h no fuso horário de `TZ`, e 
 **Um backup que fica só no servidor se perde junto com ele.** Os arquivos ficam em `/var/lib/docker/volumes/core-mkt_backups/_data`. Copie para outro lugar, por exemplo a partir do seu computador:
 
 ```bash
-scp -r root@erp.exemplo.com.br:/var/lib/docker/volumes/core-mkt_backups/_data ./backups-core-mkt
+mkdir -p ~/backups-core-mkt
+scp 'root@erp.exemplo.com.br:/var/lib/docker/volumes/core-mkt_backups/_data/*.dump' ~/backups-core-mkt/
 ```
 
 Eles têm os dados dos seus clientes e não são cifrados, então escolha um lugar que os cifre. Ninguém avisa quando um backup falha: olhe a lista de vez em quando.
