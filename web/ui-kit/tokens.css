@@ -107,6 +107,9 @@
 }
 
 [data-theme="dark"] {
+  /* The controls that the browser draws, such as a calendar or a checkbox. */
+  color-scheme: dark;
+
   --surface-canvas: #111111;
   --surface-base: #181818;
   --surface-subtle: #202020;

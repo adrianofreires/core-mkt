@@ -58,7 +58,14 @@ const Looks = Extension.create({
   },
 });
 
-const EXTENSIONS = [
+// Tiptap's own reads only a span with a style, and sdk.Rich keeps the looks in data attributes.
+const Style = TextStyle.extend({
+  parseHTML: () => [
+    { tag: 'span[style], span[data-font], span[data-size], span[data-ink]', consuming: false, getAttrs: () => ({}) },
+  ],
+});
+
+export const EXTENSIONS = [
   StarterKit.configure({
     heading: { levels: [2, 3] },
     code: false,
@@ -66,7 +73,7 @@ const EXTENSIONS = [
     horizontalRule: false,
     link: { openOnClick: false, protocols: ['mailto'] },
   }),
-  TextStyle,
+  Style,
   Looks,
 ];
 const PRESETS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((number) => `--ink-${number}`);
