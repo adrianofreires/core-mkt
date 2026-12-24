@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -17,6 +19,9 @@ const DefaultAdvisoryLockKey int64 = 481516234201
 type ModuleNode struct {
 	ID       string
 	Requires []string
+	// Schema is the only one that a module writes to. It is empty for the Core, whose schema comes from
+	// database/init.
+	Schema string
 }
 
 // SortModules returns a deterministic topological ordering of modules where every dependency in
@@ -153,6 +158,16 @@ func (r Runner) Apply(ctx context.Context, db *sql.DB, nodes []ModuleNode, migra
 		return 0, fmt.Errorf("migrator: ensure core.schema_migrations: %w", err)
 	}
 
+	schemas := make(map[string]string, len(nodes))
+	for _, node := range nodes {
+		if node.Schema != "" {
+			schemas[node.ID] = node.Schema
+			if err := ensureSchema(ctx, conn, node.Schema); err != nil {
+				return 0, err
+			}
+		}
+	}
+
 	applied := 0
 	for _, m := range ordered {
 		var exists bool
@@ -172,7 +187,7 @@ func (r Runner) Apply(ctx context.Context, db *sql.DB, nodes []ModuleNode, migra
 		if err != nil {
 			return applied, fmt.Errorf("migrator: begin tx %s/%s: %w", m.ModuleID, m.Version, err)
 		}
-		if _, err := tx.ExecContext(ctx, m.UpSQL); err != nil {
+		if err := run(ctx, tx, schemas[m.ModuleID], m.UpSQL); err != nil {
 			_ = tx.Rollback()
 			return applied, fmt.Errorf("migrator: exec %s/%s (%s): %w", m.ModuleID, m.Version, m.Name, err)
 		}
@@ -191,4 +206,104 @@ func (r Runner) Apply(ctx context.Context, db *sql.DB, nodes []ModuleNode, migra
 	}
 
 	return applied, nil
+}
+
+// ensureSchema creates the schema of a module and lets the application use what will be in it. The
+// defaults of database/init reach only the schemas of the framework and the Core.
+func ensureSchema(ctx context.Context, conn *sql.Conn, schema string) error {
+	name := pgx.Identifier{schema}.Sanitize()
+	_, err := conn.ExecContext(ctx, `
+		CREATE SCHEMA IF NOT EXISTS `+name+`;
+		GRANT USAGE ON SCHEMA `+name+` TO erp_app;
+		ALTER DEFAULT PRIVILEGES IN SCHEMA `+name+` GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO erp_app;
+		ALTER DEFAULT PRIVILEGES IN SCHEMA `+name+` GRANT USAGE, SELECT ON SEQUENCES TO erp_app;`)
+	if err != nil {
+		return fmt.Errorf("migrator: prepare the schema %s: %w", schema, err)
+	}
+
+	return nil
+}
+
+// run executes one migration. That of a module starts in the module's schema.
+func run(ctx context.Context, tx *sql.Tx, schema, statements string) error {
+	if schema == "" {
+		_, err := tx.ExecContext(ctx, statements)
+
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('search_path', $1, true)`, schema); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, statements); err != nil {
+		return err
+	}
+
+	return isolate(ctx, tx, schema)
+}
+
+// isolate refuses a table of a module without forced Row-Level Security or without a tenant_id, and
+// adds to each one a restrictive policy that keeps agencies apart. The module's own policies can only
+// narrow it, so a mistake in one never shows an agency the rows of another. It runs after every
+// migration, because one could drop that policy. It also binds the owner of the tables, whom a view or a
+// SECURITY DEFINER function of the module acts as.
+func isolate(ctx context.Context, tx *sql.Tx, schema string) error {
+	var open string
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE(string_agg(c.relname, ', ' ORDER BY c.relname), '') FROM pg_class c
+		WHERE c.relnamespace = $1::regnamespace AND c.relkind IN ('r', 'p')
+		  AND NOT (c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (
+			SELECT 1 FROM pg_attribute a
+			WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND a.atttypid = 'uuid'::regtype AND a.attnotnull AND NOT a.attisdropped))`,
+		schema).Scan(&open); err != nil {
+		return err
+	}
+	if open != "" {
+		return fmt.Errorf("every table of a module needs ENABLE and FORCE ROW LEVEL SECURITY, and a tenant_id UUID NOT NULL, missing in %s: %s", schema, open)
+	}
+
+	const isolateTables = `
+		DO $$
+		DECLARE target regclass;
+		BEGIN
+			FOR target IN SELECT oid FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relkind IN ('r', 'p') LOOP
+				EXECUTE format('DROP POLICY IF EXISTS core_tenant_isolation ON %s', target);
+				EXECUTE format('CREATE POLICY core_tenant_isolation ON %s AS RESTRICTIVE FOR ALL TO erp_app, CURRENT_USER
+					USING (tenant_id = core.rls_tenant_id()) WITH CHECK (tenant_id = core.rls_tenant_id())', target);
+			END LOOP;
+		END $$`
+	// The migration may have changed the search_path that names the schema.
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('search_path', $1, true)`, schema); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, isolateTables)
+
+	return err
+}
+
+// Pending counts the migrations that the database has not run. It only reads, so the application role
+// can call it.
+func Pending(ctx context.Context, db *sql.DB, migrations []sdk.Migration) (int, error) {
+	var exists bool
+	if err := db.QueryRowContext(ctx, `SELECT to_regclass('core.schema_migrations') IS NOT NULL`).Scan(&exists); err != nil {
+		return 0, fmt.Errorf("migrator: find core.schema_migrations: %w", err)
+	}
+	if !exists {
+		return len(migrations), nil
+	}
+
+	modules, versions := make([]string, len(migrations)), make([]string, len(migrations))
+	for i, m := range migrations {
+		modules[i], versions[i] = m.ModuleID, m.Version
+	}
+	var pending int
+	err := db.QueryRowContext(ctx, `
+		SELECT count(*) FROM UNNEST($1::text[], $2::text[]) wanted (module_id, version)
+		WHERE NOT EXISTS (SELECT 1 FROM core.schema_migrations m
+			WHERE m.module_id = wanted.module_id AND m.version = wanted.version)`, modules, versions).Scan(&pending)
+	if err != nil {
+		return 0, fmt.Errorf("migrator: read core.schema_migrations: %w", err)
+	}
+
+	return pending, nil
 }

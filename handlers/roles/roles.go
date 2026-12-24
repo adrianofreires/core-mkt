@@ -13,6 +13,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // Path is the list of roles. Each role has a page below it.
@@ -87,13 +88,17 @@ func edit(r *web.Request, role *details) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	permissions := make([]permission, len(all))
-	for i, p := range all {
+	permissions := make([]permission, 0, len(all))
+	for _, p := range all {
+		// A module that left the installation took its texts along.
+		if !services.Texts(r.Context()).Has(p.DescriptionKey) {
+			continue
+		}
 		label, err := form.Text(r, p.DescriptionKey, nil)
 		if err != nil {
 			return web.Fail(err)
 		}
-		permissions[i] = permission{p.Key, label, p.Dangerous, principal.HasPermission(p.Key)}
+		permissions = append(permissions, permission{p.Key, label, p.Dangerous, principal.HasPermission(p.Key)})
 	}
 
 	return page.Render(r, "Role", "core.nav.roles", inertia.Props{

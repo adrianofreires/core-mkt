@@ -83,26 +83,5 @@ func PendingCore(ctx context.Context, db *sql.DB) (int, error) {
 		return 0, err
 	}
 
-	var exists bool
-	if err := db.QueryRowContext(ctx, `SELECT to_regclass('core.schema_migrations') IS NOT NULL`).Scan(&exists); err != nil {
-		return 0, fmt.Errorf("schema: find core.schema_migrations: %w", err)
-	}
-	if !exists {
-		return len(migrations), nil
-	}
-
-	versions := make([]string, len(migrations))
-	for i, m := range migrations {
-		versions[i] = m.Version
-	}
-	var applied int
-	err = db.QueryRowContext(ctx,
-		`SELECT count(*) FROM core.schema_migrations WHERE module_id = $1 AND version = ANY($2)`,
-		ModuleID, versions,
-	).Scan(&applied)
-	if err != nil {
-		return 0, fmt.Errorf("schema: read core.schema_migrations: %w", err)
-	}
-
-	return len(migrations) - applied, nil
+	return migrator.Pending(ctx, db, migrations)
 }

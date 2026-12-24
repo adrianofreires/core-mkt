@@ -12,6 +12,8 @@ export interface SharedProps {
     canSeeClients: boolean;
     canManageTeam: boolean;
     canManageRoles: boolean;
+    /** False when this installation has no modules. */
+    canManageModules: boolean;
     hasSecondFactor: boolean;
   };
   /** What is running, for the footer. */
@@ -80,6 +82,17 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
                 href: '/app/roles',
                 active: path.startsWith('/app/roles'),
                 icon: 'roles' as const,
+              },
+            ]
+          : []),
+        ...(props.user.canManageModules
+          ? [
+              {
+                id: 'modules',
+                label: t('core.nav.modules'),
+                href: '/app/modules',
+                active: path.startsWith('/app/modules'),
+                icon: 'modules' as const,
               },
             ]
           : []),

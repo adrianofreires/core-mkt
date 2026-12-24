@@ -16,7 +16,7 @@ import (
 )
 
 // Migrate brings the whole database up to date: the framework's tables first,
-// then the Core's (ADR-02). The framework's own migrate command knows only the
+// then the Core's, then each module's (ADR-02). The framework's own migrate command knows only the
 // former.
 type Migrate struct {
 	force bool
@@ -25,7 +25,7 @@ type Migrate struct {
 func (*Migrate) Name() string { return "erp:migrate" }
 
 func (*Migrate) Description() string {
-	return "Run every pending migration: framework, then Core"
+	return "Run every pending migration: framework, Core, then modules"
 }
 
 func (m *Migrate) Flags(flags *flag.FlagSet) {
@@ -66,12 +66,17 @@ func (m *Migrate) Run(ctx context.Context, c *console.Console) error {
 		return fmt.Errorf("core migrations: %w", err)
 	}
 
-	if framework+core == 0 {
+	modules, err := services.From(ctx).Modules.Migrate(ctx, conn.Pool())
+	if err != nil {
+		return fmt.Errorf("module migrations: %w", err)
+	}
+
+	if framework+core+modules == 0 {
 		c.Info("The database is already up to date.")
 
 		return nil
 	}
-	c.Successf("Migrations applied: %d framework, %d Core.", framework, core)
+	c.Successf("Migrations applied: %d framework, %d Core, %d of modules.", framework, core, modules)
 
 	return nil
 }

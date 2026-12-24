@@ -18,6 +18,7 @@ import (
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/laraveltest"
 
@@ -69,6 +70,13 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 func NewOn(t testing.TB, database Database, with ...laraveltest.Option) *laraveltest.Client {
 	t.Helper()
 
+	return NewFrom(t, bootstrap.Options(), database, with...)
+}
+
+// NewFrom returns a client of an application described by options, on the given database.
+func NewFrom(t testing.TB, options laravel.Options, database Database, with ...laraveltest.Option) *laraveltest.Client {
+	t.Helper()
+
 	with = append([]laraveltest.Option{
 		laraveltest.Env(map[string]string{
 			"APP_ENV":                "testing",
@@ -92,7 +100,7 @@ func NewOn(t testing.TB, database Database, with ...laraveltest.Option) *laravel
 		}),
 	}, with...)
 
-	return laraveltest.New(t, bootstrap.Options(), with...)
+	return laraveltest.New(t, options, with...)
 }
 
 // Shared returns the logins of the database that New uses.

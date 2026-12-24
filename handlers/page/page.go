@@ -6,9 +6,9 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
-	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/middleware"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // Render answers with a page component. The browser's tab shows the text of titleKey and the name
@@ -18,7 +18,7 @@ func Render(r *web.Request, component, titleKey string, props ...inertia.Props) 
 	if err != nil {
 		return web.Fail(err)
 	}
-	title, err := i18n.Core().Translate(middleware.CurrentLocale(r.Context()), titleKey, nil)
+	title, err := services.Texts(r.Context()).Translate(middleware.CurrentLocale(r.Context()), titleKey, nil)
 	if err != nil {
 		return web.Fail(err)
 	}

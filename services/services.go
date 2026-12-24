@@ -7,6 +7,8 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 
+	"github.com/adrianofreires/core-mkt/internal/core/i18n"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
 	"github.com/adrianofreires/core-mkt/internal/core/version"
 )
@@ -22,9 +24,11 @@ type Services struct {
 	VaultKeys *vault.KeyRing
 	// SourceURL is where people get the source code of what is running (AGPL-3.0, section 13).
 	SourceURL string
+	// Modules are the modules compiled into the binary.
+	Modules *modules.Registry
 }
 
-func New(env *config.Env, app *laravel.App) Services {
+func New(env *config.Env, registry *modules.Registry) Services {
 	// Register refuses keys that do not parse.
 	keys, _ := vault.ParseKeyRing(env.String("VAULT_KEYS", ""), "")
 
@@ -33,9 +37,13 @@ func New(env *config.Env, app *laravel.App) Services {
 		ControlURL:   env.String("DATABASE_CONTROL_URL", ""),
 		VaultKeys:    keys,
 		SourceURL:    cmp.Or(env.String("SOURCE_URL", ""), version.SourceURL()),
+		Modules:      registry,
 	}
 }
 
 func From(ctx context.Context) *Services {
 	return laravel.ServicesOf[*Services](ctx)
 }
+
+// Texts returns the translations of the Core and of the modules.
+func Texts(ctx context.Context) *i18n.Catalogs { return From(ctx).Modules.Texts() }

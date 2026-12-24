@@ -20,10 +20,10 @@ db-roles:
 	docker compose exec -T postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/01-bootstrap.sql'
 
 test:
-	go test ./sdk/... ./internal/core/... ./handlers/... ./jobs/... ./mails/... ./middleware/...
+	go test ./sdk/... ./internal/core/... ./handlers/... ./jobs/... ./mails/... ./middleware/... ./scripts/...
 
 test-race:
-	go test -race -count=1 ./sdk/... ./internal/core/... ./handlers/... ./jobs/... ./mails/... ./middleware/...
+	go test -race -count=1 ./sdk/... ./internal/core/... ./handlers/... ./jobs/... ./mails/... ./middleware/... ./scripts/...
 
 test-arch:
 	ARCH_MIGRATION_URL="$(ARCH_MIGRATION_URL)" ARCH_CONTROL_URL="$(ARCH_CONTROL_URL)" ARCH_APP_URL="$(ARCH_APP_URL)" go test -race -v -count=1 ./tests/arch/...
@@ -32,7 +32,7 @@ test-arch:
 test-feature:
 	TEST_ADMIN_URL="$(TEST_ADMIN_URL)" go test -race -v -count=1 ./tests/feature/...
 
-# Applies every pending migration (framework, then Core) with DATABASE_MIGRATION_URL from .env.
+# Applies every pending migration (framework, Core, then modules) with DATABASE_MIGRATION_URL from .env.
 migrate:
 	go run . erp:migrate
 

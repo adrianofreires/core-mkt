@@ -88,7 +88,8 @@ type Principal struct {
 	ImpersonatorUserID string
 	StepUpVerifiedAt   *time.Time
 	ExpiresAt          time.Time
-	Permissions        map[string]struct{}
+	// Permissions are those of the role, without those of modules that the agency has turned off.
+	Permissions map[string]struct{}
 	// HasSecondFactor reports that the person set up a second factor in this agency.
 	HasSecondFactor bool
 	// PassedSecondFactor reports that this session proved it.
@@ -111,6 +112,10 @@ func (p *Principal) CanManageTeam() bool { return p.canAdminister(manageTeam) }
 
 // CanManageRoles reports whether the principal may create and change roles.
 func (p *Principal) CanManageRoles() bool { return p.canAdminister(manageRoles) }
+
+// CanManageAgency reports whether the principal may change the settings of the agency, such as which
+// modules it uses.
+func (p *Principal) CanManageAgency() bool { return p.canAdminister(manageAgency) }
 
 // CanSeeClients reports whether the principal may open clients and contacts. Which ones depends on
 // the data scope, and the database decides (EM-41).

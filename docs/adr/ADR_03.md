@@ -4,7 +4,7 @@
 - **Date:** 2026-12-22
 - **Scope:** Extensibility, Go Package Architecture, `sdk/`, Docker Build
 - **Related ADRs:** ADR-01, ADR-02, ADR-04, ADR-05, ADR-06, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`
 
 ## Context
 
@@ -61,7 +61,7 @@ Todo módulo embute um `module.json` validado contra JSON Schema no CI, no build
 
 ### 6. Build Docker Extensível (`modules.yaml`) (`EM-36`)
 1. Lê `modules.yaml` (ou `modules.dev.yaml` em desenvolvimento local).
-2. Baixa os módulos Go, valida manifestos/compatibilidade/dependências (DAG em `requires`) e gera o arquivo de registro em `bootstrap/`.
+2. Baixa os módulos Go, valida manifestos/compatibilidade/dependências (DAG em `requires`) e gera o arquivo de registro em `bootstrap/`. Desde o `EM-56`, `go generate ./bootstrap` faz isso antes do commit, e não o build Docker.
 3. Compila apenas o frontend do Core com Node/Vite. Módulos híbridos (`ui_mode: "hybrid"`) já entregam `dist/` pré-compilado em formato ESM (`//go:embed`, servido em `/vendor/<namespace>/`), externalizando `react`, `react/jsx-runtime` e `@erp/ui-kit` via `rollupOptions.output.paths` apontando para os shims de mesma origem `/runtime/*.js` (`EM-36`, ADR-04).
 4. Gera o binário Go estático único e o empacota em imagem final mínima.
 
