@@ -655,6 +655,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	if !r.Inline {
 		names = append(names, "edit", "save", "saved", "back_to_one")
 	}
+	if len(r.Statuses) > 0 {
+		names = append(names, "status")
+	}
 	if r.Copy != nil {
 		names = append(names, "copied")
 	}

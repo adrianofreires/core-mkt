@@ -1,0 +1,307 @@
+import { useId, useState } from 'react';
+import {
+  Button,
+  CheckboxField,
+  IconButton,
+  IconX,
+  PeopleField,
+  RichField,
+  SelectField,
+  Tag,
+  TextAreaField,
+  TextField,
+  moduleText,
+  t,
+} from '../../../web/ui-kit';
+import { Checklists } from './Checklists';
+import { apply, type Checklist } from './checklists';
+import { choicesOf, encodeRow, rowOf, split, type Values } from './fields';
+import { H2, INPUT, MUTED } from './look';
+import { Options } from './Options';
+import { optionText, type Field, type Option } from './types';
+
+interface FieldsProps {
+  /** Every field of the form, because some limit the choices of others. */
+  form: Field[];
+  /** Those to show. */
+  fields: Field[];
+  values: Values;
+  errors: Partial<Record<string, string>>;
+  onChange: (name: string, value: string[]) => void;
+}
+
+/** Fields side by side, under the titles of their groups. */
+export function FormFields({ form, fields, values, errors, onChange }: FieldsProps) {
+  return split(fields, 'group').map((group) => {
+    const inputs = group.fields.map((field) => (
+      <div key={field.name} className={`min-w-0 ${field.half ? '' : 'sm:col-span-2'}`}>
+        <FieldInput
+          form={form}
+          field={field}
+          values={values}
+          error={errors[field.name]}
+          onChange={(value) => onChange(field.name, value)}
+        />
+      </div>
+    ));
+
+    return group.name ? (
+      <fieldset
+        key={group.name}
+        className="grid gap-x-5 gap-y-4 border-t border-[var(--border-subtle)] pt-5 first:border-0 first:pt-0 sm:col-span-2 sm:grid-cols-2"
+      >
+        <legend className={`float-start sm:col-span-2 ${H2}`}>{moduleText(group.name)}</legend>
+        {inputs}
+      </fieldset>
+    ) : (
+      inputs
+    );
+  });
+}
+
+export interface FieldInputProps {
+  form: Field[];
+  field: Field;
+  values: Values;
+  error?: string;
+  /** For a page that saves by itself: when the person finishes with the field. */
+  onDone?: () => void;
+  onChange: (value: string[]) => void;
+}
+
+export function FieldInput({ form, field, values, error, onDone, onChange }: FieldInputProps) {
+  const value = values[field.name] ?? [];
+  const label = moduleText(field.label);
+  const hint = field.hint ? moduleText(field.hint) : undefined;
+  const shared = {
+    name: field.name,
+    label,
+    hint,
+    error,
+    required: field.required,
+    value: value[0] ?? '',
+    onBlur: onDone,
+    onChange: (event: { target: { value: string } }) => onChange([event.target.value]),
+  };
+
+  switch (field.kind) {
+    case 'select':
+      return (
+        <SelectField {...shared}>
+          <Options options={choicesOf(form, values, field)} />
+        </SelectField>
+      );
+    case 'textarea':
+      return <TextAreaField {...shared} maxLength={field.max || undefined} />;
+    case 'date':
+      return <TextField {...shared} type="date" />;
+    case 'hours':
+      return <TextField {...shared} type="number" min={0} step="any" inputMode="decimal" />;
+    case 'check':
+      return (
+        <CheckboxField
+          name={field.name}
+          label={label}
+          hint={error ?? hint}
+          checked={value[0] === '1'}
+          onChange={(event) => onChange(event.target.checked ? ['1'] : [])}
+        />
+      );
+    case 'rich':
+      return (
+        <RichField label={label} error={error} value={field.value?.[0] ?? ''} onChange={(html) => onChange([html])} />
+      );
+    case 'tags':
+      return <TagsInput label={label} options={field.options ?? []} value={value} error={error} onChange={onChange} />;
+    case 'people': {
+      const leader = field.leader ? values[field.leader]?.[0] : undefined;
+
+      return (
+        <PeopleField
+          label={label}
+          hint={hint}
+          error={error}
+          choices={choicesOf(form, values, field).map((option) => ({
+            value: option.value,
+            label: optionText(option),
+            hint: [
+              option.detail,
+              option.value === leader ? t('core.form.leader_stays') : option.hint && moduleText(option.hint),
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            fixed: option.value === leader,
+          }))}
+          value={value}
+          onChange={onChange}
+          onClose={onDone}
+        />
+      );
+    }
+    case 'checklists': {
+      const lists = value[0] ? (JSON.parse(value[0]) as Checklist[]) : [];
+
+      return (
+        <Checklists
+          lists={lists}
+          error={error}
+          canEdit
+          canCheck={false}
+          onChange={(change) => {
+            const next = apply(lists, change, '');
+            onChange(next.length ? [JSON.stringify(next)] : []);
+          }}
+        />
+      );
+    }
+    case 'rows':
+      return <RowsInput form={form} field={field} values={values} error={error} onChange={onChange} />;
+    case 'hidden':
+      return null;
+    default:
+      return <TextField {...shared} autoComplete="off" maxLength={field.max || undefined} />;
+  }
+}
+
+const widthOf = (column: Field) =>
+  ({ select: 'md:w-44 max-md:order-2 max-md:flex-1', date: 'md:w-40 max-md:order-2 max-md:flex-1' })[
+    column.kind as string
+  ] ?? 'md:flex-1 max-md:w-[calc(100%-3.5rem)]';
+
+/** Small records that the form creates together with its own, one per line. */
+function RowsInput({ form, field, values, error, onChange }: FieldInputProps) {
+  const rows = (values[field.name] ?? []).map(rowOf);
+  const columns = field.columns ?? [];
+  const set = (next: string[][]) => onChange(next.map(encodeRow));
+  const add = () => set([...rows, columns.map(() => '')]);
+
+  return (
+    <div className="space-y-4">
+      {field.hint && <p className={`text-sm ${MUTED}`}>{moduleText(field.hint)}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-[var(--status-danger)]">
+          {error}
+        </p>
+      )}
+      {rows.length > 0 && (
+        <ul className="space-y-3">
+          {rows.map((row, index) => (
+            <li
+              key={index}
+              className="flex flex-wrap items-center gap-2 max-md:border-b max-md:border-[var(--border-subtle)] max-md:pb-3"
+            >
+              {columns.map((column, at) => {
+                if (column.kind === 'hidden') return null;
+                const shared = {
+                  'aria-label': t('core.form.row_field', { field: moduleText(column.label), number: index + 1 }),
+                  value: row[at],
+                  onChange: (event: { target: { value: string } }) =>
+                    set(rows.map((one, other) => (other === index ? one.with(at, event.target.value) : one))),
+                  className: `${INPUT} ${widthOf(column)}`,
+                };
+                if (column.kind === 'select') {
+                  return (
+                    <select key={column.name} {...shared}>
+                      <Options options={choicesOf(form, values, column)} />
+                    </select>
+                  );
+                }
+
+                return (
+                  <input
+                    key={column.name}
+                    {...shared}
+                    type={column.kind === 'date' ? 'date' : 'text'}
+                    autoComplete="off"
+                    autoFocus={at === 0 && index === rows.length - 1 && row.every((cell) => cell === '')}
+                    placeholder={moduleText(column.label)}
+                    maxLength={column.max || undefined}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter') return;
+                      event.preventDefault();
+                      if (row[0]) add();
+                    }}
+                  />
+                );
+              })}
+              <IconButton
+                label={t('core.form.remove_row', { number: index + 1 })}
+                onClick={() => set(rows.filter((_, other) => other !== index))}
+              >
+                <IconX />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
+      {rows.length < (field.max || Infinity) && <Button onClick={add}>{moduleText(field.label)}</Button>}
+    </div>
+  );
+}
+
+interface TagsInputProps {
+  label: string;
+  options: Option[];
+  value: string[];
+  error?: string;
+  onChange: (value: string[]) => void;
+}
+
+function TagsInput({ label, options, value, error, onChange }: TagsInputProps) {
+  const [text, setText] = useState('');
+  const list = useId();
+  const has = (name: string) => value.some((tag) => tag.toLowerCase() === name.toLowerCase());
+  const add = () => {
+    const name = text.trim();
+    if (name && !has(name)) onChange([...value, name]);
+    setText('');
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <TextField
+            label={label}
+            hint={t('core.form.tags_help')}
+            error={error}
+            list={list}
+            autoComplete="off"
+            maxLength={30}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || !text.trim()) return;
+              event.preventDefault();
+              add();
+            }}
+            // A tag that someone typed and did not add would be lost with the form.
+            onBlur={add}
+          />
+        </div>
+        <Button className="mt-[26px]" onClick={add} disabled={!text.trim()}>
+          {t('core.form.add_tag')}
+        </Button>
+      </div>
+      <datalist id={list}>
+        {options
+          .filter((option) => !has(option.value))
+          .map((option) => (
+            <option key={option.value} value={option.value} />
+          ))}
+      </datalist>
+      {value.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {value.map((tag) => (
+            <Tag
+              key={tag}
+              name={tag}
+              removeLabel={t('core.form.remove_tag', { name: tag })}
+              onRemove={() => onChange(value.filter((other) => other !== tag))}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

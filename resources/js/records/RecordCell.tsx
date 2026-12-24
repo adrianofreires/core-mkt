@@ -2,63 +2,17 @@ import { Link } from '@inertiajs/react';
 import {
   Avatar,
   ModuleIcon,
+  ProgressBar,
   Tag,
   Tooltip,
   formatDate,
   formatNumber,
   moduleText,
   t,
-  type ModuleIconName,
-  type TagColor,
 } from '../../../web/ui-kit';
+import type { Cell, Status } from './types';
 
-// The types of sdk/resource.go, as the server sends them. A Label or a Hint is the key of a text.
-
-export interface Status {
-  value: string;
-  label: string;
-  icon: ModuleIconName;
-  tone: '' | 'positive' | 'warning' | 'danger';
-}
-
-export interface RecordTag {
-  id: string;
-  name: string;
-  color: TagColor;
-}
-
-export interface Cell {
-  kind: 'none' | 'person' | 'client' | 'status' | 'date' | 'hours' | 'tags';
-  text?: string;
-  label?: string;
-  image?: string;
-  href?: string;
-  number?: number;
-  days?: number;
-  tags?: RecordTag[];
-}
-
-export interface Option {
-  value: string;
-  label?: string;
-  text?: string;
-  detail?: string;
-  hint?: string;
-}
-
-/** What every screen of records receives. */
-export interface RecordsProps {
-  /** The address of the list. */
-  path: string;
-  /** The start of the keys of the module's texts, such as "projects.project." */
-  texts: string;
-  statuses: Status[] | null;
-  canWrite: boolean;
-}
-
-export const optionText = (option: Option) => option.text ?? moduleText(option.label ?? '');
-
-const TONES = {
+export const TONES = {
   '': 'text-[var(--text-secondary)]',
   positive: 'text-[var(--status-positive)]',
   warning: 'text-[var(--status-warning)]',
@@ -70,7 +24,7 @@ export function StatusIcon({ status }: { status: Status }) {
 }
 
 /** The icon of a status. In a list its name shows on hover, and always on phones, which have no hover. */
-function StatusName({ status, compact }: { status: Status; compact: boolean }) {
+export function StatusName({ status, compact = false }: { status: Status; compact?: boolean }) {
   const name = moduleText(status.label);
 
   return (
@@ -87,6 +41,42 @@ function due(days: number | undefined): string {
   if (days === 1) return t('core.records.tomorrow');
 
   return days === 0 ? t('core.records.today') : t('core.records.days_late', { days: -days });
+}
+
+const FACES = 3;
+
+/** In a list only the faces fit, and the names show on hover. */
+function People({ names, compact }: { names: string[]; compact: boolean }) {
+  if (!compact) {
+    return (
+      <span className="flex flex-col gap-1.5">
+        {names.map((name, index) => (
+          <span key={index} className="inline-flex min-w-0 items-center gap-2">
+            <Avatar name={name} />
+            <bdi className="min-w-0 break-words">{name}</bdi>
+          </span>
+        ))}
+      </span>
+    );
+  }
+  if (names.length === 0)
+    return <span className="text-xs text-[var(--text-secondary)]">{t('core.records.nobody')}</span>;
+
+  return (
+    <span title={names.join(', ')} className="flex items-center">
+      <span className="sr-only">{names.join(', ')}</span>
+      <span aria-hidden="true" className="flex -space-x-1 rtl:space-x-reverse">
+        {names.slice(0, FACES).map((name, index) => (
+          <Avatar key={index} name={name} />
+        ))}
+      </span>
+      {names.length > FACES && (
+        <span aria-hidden="true" className="ms-1 text-xs text-[var(--text-secondary)] tabular-nums">
+          +{names.length - FACES}
+        </span>
+      )}
+    </span>
+  );
 }
 
 /** Draws a value of a record. In a list it is compact, and clients have no links of their own. */
@@ -118,7 +108,7 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
       const late = (cell.days ?? 0) < 0;
 
       return (
-        <span className="whitespace-nowrap tabular-nums">
+        <span className={`whitespace-nowrap tabular-nums ${compact ? 'max-lg:inline-flex max-lg:gap-1.5' : ''}`}>
           {formatDate(cell.text ?? '')}
           {hint && (
             <span
@@ -130,6 +120,17 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
         </span>
       );
     }
+    case 'people':
+      return <People names={cell.people ?? []} compact={compact} />;
+    case 'progress':
+      return cell.total ? (
+        <span className="block max-w-28 space-y-1.5 text-xs text-[var(--text-secondary)] tabular-nums">
+          {t('core.records.progress', { done: cell.number ?? 0, total: cell.total })}
+          <ProgressBar value={((cell.number ?? 0) / cell.total) * 100} />
+        </span>
+      ) : null;
+    case 'text':
+      return <bdi className="break-words">{cell.text || (cell.label ? moduleText(cell.label, cell.values) : '')}</bdi>;
     case 'hours':
       return (
         <span className="tabular-nums">

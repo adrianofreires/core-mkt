@@ -1,95 +1,100 @@
-import { useState, type FormEvent } from 'react';
-import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { useState, type ReactNode } from 'react';
+import { Link, usePage } from '@inertiajs/react';
 import {
-  Avatar,
   Button,
-  CheckboxField,
-  Drawer,
   IconCopy,
   IconDownload,
+  IconListChecks,
+  IconPencil,
+  IconTrash,
   Menu,
   Notice,
   SelectField,
   TabLinks,
-  TextAreaField,
-  TextField,
-  formatDateTime,
   moduleText,
   t,
 } from '../../../web/ui-kit';
-import { RecordCell, optionText, type Cell, type Option, type RecordsProps } from '../components/RecordCell';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
+import { ExportDrawer } from '../records/ExportDrawer';
+import { split } from '../records/fields';
+import { Fact, InlineFields, InlineText, RenameDialog, useInline } from '../records/InlineFields';
+import { CARD, H2, LINK, MUTED } from '../records/look';
+import { RecordPanel } from '../records/panels';
+import { RecordCell } from '../records/RecordCell';
+import { RecordListing } from '../records/RecordListing';
+import type { Cell, Field, Kind, Listing, Option, Panel, Tab } from '../records/types';
+import { useCreate } from '../records/useCreate';
+import { useRecordActions } from '../records/useRecordActions';
 
-interface Person {
-  id: string;
-  name: string;
-  /** The role in the agency. */
-  role_name?: string;
-}
-
-interface Entry {
-  id: string;
-  title?: string;
-  text?: string;
-  person?: string;
-  label?: string;
-  values?: Record<string, string>;
-  at: string;
-}
-
-interface Panel {
-  kind: 'text' | 'people' | 'notes' | 'events';
-  label: string;
-  hint?: string;
-  empty?: string;
-  text?: string;
-  people?: (Person & { role?: string })[];
-  candidates?: Person[];
-  entries?: Entry[];
-  /** Actions of the record, absent for whoever may not run them. */
-  add?: string;
-  remove?: string;
-}
-
-interface RecordProps extends RecordsProps {
+interface RecordProps extends Kind {
   id: string;
   record: {
     title: string;
     code?: string;
     status?: string;
-    tabs: { name: string; label: string; count?: number }[];
+    tabs: Tab[];
     tab: string;
     facts?: { label: string; cell: Cell }[];
     panels: Panel[] | null;
+    own?: boolean;
+    pending?: number;
+    hint?: string;
+    parent?: { title: string; href: string };
   };
   exports: Option[] | null;
+  /** The record can become a PDF. */
+  paper: boolean;
+  /** The fields that the page changes, for a kind that is inline. */
+  fields?: Field[];
+  /** The records that belong to this one. The list comes only on its tab. */
+  children?: (Listing & { quick?: string }) | null;
 }
 
-interface PanelProps {
-  panel: Panel;
-  /** The address of the actions of the record. */
-  actions: string;
-}
-
-const CARD = 'rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] text-start';
-const MUTED = 'text-[var(--text-secondary)]';
-const PANELS = { text: TextPanel, people: PeoplePanel, notes: NotesPanel, events: EventsPanel };
-
-/** One record of a module. The module chooses the tabs, the facts, and the panels. */
-export default function RecordPage({ path, texts, statuses, canWrite, id, record, exports }: RecordProps) {
-  const { status } = usePage<SharedProps>().props;
+/** One record of a module. The module chooses the tabs, the facts, the panels, and the fields. */
+export default function RecordPage({ id, record, exports, paper, fields = [], children, ...kind }: RecordProps) {
+  const { path, texts, statuses, canWrite, inline, deletion } = kind;
+  const { status: notice } = usePage<SharedProps>().props;
   const [exporting, setExporting] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const actions = useRecordActions(kind);
+  const create = useCreate(children, 'children');
+
   const address = `${path}/${id}`;
-  const facts = record.facts ?? [];
+  const subject = { ...record, id };
+  const changes = canWrite || !!record.own;
+  const editor = useInline(address, fields);
+  const name = fields[0];
+  const now = statuses?.find((one) => one.value === record.status);
+  const next = now?.final ? statuses?.find((one) => !one.final) : statuses?.find((one) => one.final);
 
   const more = [
+    ...(children?.canWrite && !children.list
+      ? [
+          {
+            id: 'create',
+            label: moduleText(`${children.texts}create`),
+            icon: <IconListChecks />,
+            onSelect: create.start,
+          },
+        ]
+      : []),
+    ...(name
+      ? [
+          {
+            id: 'rename',
+            label: t('core.records.rename'),
+            icon: <IconPencil />,
+            onSelect: () => setRenaming(true),
+          },
+        ]
+      : []),
     ...(canWrite
       ? [
           {
             id: 'copy',
             label: moduleText(`${texts}copy`),
             icon: <IconCopy />,
-            onSelect: () => router.visit(`${address}/copy`),
+            onSelect: () => actions.copy(subject),
           },
         ]
       : []),
@@ -103,12 +108,115 @@ export default function RecordPage({ path, texts, statuses, canWrite, id, record
           },
         ]
       : []),
+    ...(deletion
+      ? [
+          {
+            id: 'delete',
+            label: moduleText(`${texts}delete`),
+            icon: <IconTrash />,
+            onSelect: () => actions.remove(subject),
+          },
+        ]
+      : []),
   ];
-  const panels = (record.panels ?? []).map((panel) => {
-    const Panel = PANELS[panel.kind];
 
-    return <Panel key={`${record.tab}-${panel.label}`} panel={panel} actions={`${address}/actions`} />;
-  });
+  const panels = record.panels ?? [];
+  const facts = record.facts ?? [];
+  const statusField = statuses && record.status && (
+    <SelectField
+      label={moduleText(`${texts}status`)}
+      value={record.status}
+      onChange={(event) => {
+        const chosen = statuses.find((one) => one.value === event.target.value);
+        if (chosen) actions.setStatus(subject, chosen);
+      }}
+    >
+      {statuses.map((option) => (
+        <option key={option.value} value={option.value}>
+          {moduleText(option.label)}
+        </option>
+      ))}
+    </SelectField>
+  );
+  const factList = (
+    <dl className="space-y-3 text-sm">
+      {!changes && record.status && (
+        <Fact name={moduleText(`${texts}status`)}>
+          <RecordCell cell={{ kind: 'status', text: record.status }} statuses={statuses ?? []} />
+        </Fact>
+      )}
+      {facts.map((fact) => (
+        <Fact key={fact.label} name={moduleText(fact.label)}>
+          <RecordCell cell={fact.cell} statuses={statuses ?? []} />
+        </Fact>
+      ))}
+    </dl>
+  );
+  const main = (
+    <>
+      {fields
+        .filter((field) => field.kind === 'rich')
+        .map((field) => (
+          <InlineText key={field.name} inline={editor} field={field} />
+        ))}
+      {panels.map((panel) => (
+        <RecordPanel
+          key={`${record.tab}-${panel.label}`}
+          panel={panel}
+          actions={`${address}/actions`}
+          statuses={statuses ?? []}
+          titled={panels.length > 1}
+        />
+      ))}
+      {children?.list && (
+        <RecordListing
+          {...children}
+          list={children.list}
+          quickAdd={children.quick && children.canWrite ? `${address}/actions/${children.quick}` : undefined}
+        />
+      )}
+    </>
+  );
+
+  let content: ReactNode = main;
+  if (fields.length > 0) {
+    const aside = split(
+      fields.filter((field) => field !== name && field.name !== 'status' && field.kind !== 'rich'),
+      'group',
+    );
+    const unknown = Object.entries(editor.errors).find(([field]) => !fields.some((one) => one.name === field));
+    content = (
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_1fr]">
+        <aside className={`${CARD} space-y-4 p-5 lg:col-start-2`}>
+          {unknown && <Notice tone="danger">{unknown[1]}</Notice>}
+          {statusField}
+          <InlineFields inline={editor} fields={aside.find((part) => !part.name)?.fields ?? []} />
+          {facts.length > 0 && <div className="border-t border-[var(--border-subtle)] pt-4">{factList}</div>}
+        </aside>
+        <div className="space-y-4 max-lg:order-3 lg:col-start-2">
+          {aside
+            .filter((part) => part.name)
+            .map((part) => (
+              <section key={part.name} className={`${CARD} space-y-4 p-5`}>
+                <h2 className={H2}>{moduleText(part.name)}</h2>
+                <InlineFields inline={editor} fields={part.fields} />
+              </section>
+            ))}
+        </div>
+        <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">{main}</div>
+      </div>
+    );
+  } else if (facts.length > 0) {
+    content = (
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <aside className={`${CARD} space-y-4 p-5 lg:order-2`}>
+          {changes && statusField}
+          {factList}
+        </aside>
+        <div className="min-w-0 space-y-4">{main}</div>
+      </div>
+    );
+  }
 
   return (
     <AgencyLayout
@@ -116,353 +224,54 @@ export default function RecordPage({ path, texts, statuses, canWrite, id, record
       subtitle={record.code}
       actions={
         <>
-          {canWrite && (
-            <Link
-              href={`${address}/edit`}
-              className="rounded-md border border-[var(--border-strong)] px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)]"
-            >
+          {canWrite && !inline && (
+            <Link href={`${address}/edit`} className={LINK}>
               {t('core.records.edit')}
             </Link>
           )}
           {more.length > 0 && <Menu label={t('core.records.more')} choices={more} />}
+          {children?.list && children.canWrite && create.button}
+          {inline && changes && next && (
+            <Button variant={now?.final ? 'secondary' : 'primary'} onClick={() => actions.setStatus(subject, next)}>
+              {now?.final ? t('core.records.reopen') : t('core.records.finish')}
+            </Button>
+          )}
         </>
       }
     >
       <div className="space-y-4">
-        <Link href={path} className={`inline-block text-sm underline ${MUTED}`}>
-          {moduleText(`${texts}back`)}
+        <Link href={record.parent?.href ?? path} className={`inline-block text-start text-sm underline ${MUTED}`}>
+          {record.parent ? t('core.records.back_to', { name: record.parent.title }) : moduleText(`${texts}back`)}
         </Link>
-        <TabLinks
-          label={t('core.records.parts')}
-          linkComponent={Link}
-          current={record.tab}
-          tabs={record.tabs.map((tab, index) => ({
-            id: tab.name,
-            label: moduleText(tab.label),
-            count: tab.count,
-            href: index === 0 ? address : `${address}?tab=${tab.name}`,
-          }))}
-        />
-        {status && <Notice tone="positive">{status}</Notice>}
-
-        {facts.length === 0 ? (
-          panels
-        ) : (
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-            <aside className={`${CARD} space-y-4 p-5 lg:order-2`}>
-              {statuses && canWrite && (
-                <SelectField
-                  label={t('core.records.status')}
-                  value={record.status}
-                  onChange={(event) =>
-                    router.put(`${address}/status`, { status: event.target.value }, { preserveScroll: true })
-                  }
-                >
-                  {statuses.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {moduleText(option.label)}
-                    </option>
-                  ))}
-                </SelectField>
-              )}
-              <dl className="space-y-3 text-sm">
-                {statuses && !canWrite && record.status && (
-                  <div className="space-y-1">
-                    <dt className={`text-xs ${MUTED}`}>{t('core.records.status')}</dt>
-                    <dd>
-                      <RecordCell cell={{ kind: 'status', text: record.status }} statuses={statuses} />
-                    </dd>
-                  </div>
-                )}
-                {facts.map((fact) => (
-                  <div key={fact.label} className="space-y-1">
-                    <dt className={`text-xs ${MUTED}`}>{moduleText(fact.label)}</dt>
-                    <dd>
-                      <RecordCell cell={fact.cell} statuses={statuses ?? []} />
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </aside>
-            <div className="min-w-0 space-y-4">{panels}</div>
-          </div>
+        {record.tabs.length > 0 && (
+          <TabLinks
+            label={t('core.records.parts')}
+            linkComponent={Link}
+            current={record.tab}
+            tabs={record.tabs.map((tab, index) => ({
+              id: tab.name,
+              label: moduleText(tab.label),
+              count: tab.count,
+              href: index === 0 ? address : `${address}?tab=${tab.name}`,
+            }))}
+          />
         )}
+        {notice && <Notice tone="positive">{notice}</Notice>}
+        {record.hint && <p className={`text-start text-sm ${MUTED}`}>{moduleText(record.hint)}</p>}
+        {content}
       </div>
+      {actions.dialog}
+      {create.drawer}
+      {renaming && name && <RenameDialog inline={editor} field={name} onClose={() => setRenaming(false)} />}
       {exporting && (
-        <Export address={address} title={record.title} parts={exports ?? []} onClose={() => setExporting(false)} />
+        <ExportDrawer
+          address={address}
+          title={record.title}
+          parts={exports ?? []}
+          paper={paper}
+          onClose={() => setExporting(false)}
+        />
       )}
     </AgencyLayout>
-  );
-}
-
-function TextPanel({ panel }: PanelProps) {
-  return (
-    <section className={`${CARD} space-y-3 p-5`}>
-      <h2 className="text-[15px] font-semibold">{moduleText(panel.label)}</h2>
-      {panel.text ? (
-        <p dir="auto" className="max-w-[70ch] text-sm leading-relaxed break-words whitespace-pre-line">
-          {panel.text}
-        </p>
-      ) : (
-        <p className={`text-sm ${MUTED}`}>{moduleText(panel.empty ?? '')}</p>
-      )}
-    </section>
-  );
-}
-
-function PeoplePanel({ panel, actions }: PanelProps) {
-  const { errors } = usePage().props;
-  const [person, setPerson] = useState('');
-  const run = (action: string, value: string) =>
-    router.post(
-      `${actions}/${action}`,
-      { values: { person: [value] } },
-      { preserveScroll: true, onSuccess: () => setPerson('') },
-    );
-
-  return (
-    <section className={`${CARD} space-y-3 p-5`}>
-      <h2 className="text-[15px] font-semibold">{moduleText(panel.label)}</h2>
-      {errors.person && <Notice tone="danger">{errors.person}</Notice>}
-      <ul className="divide-y divide-[var(--border-subtle)]">
-        {panel.people?.map((member) => (
-          <li key={member.id} className="flex min-h-12 items-center gap-3 py-2 text-sm">
-            <Avatar name={member.name} />
-            <bdi className="min-w-0 flex-1 font-medium break-words">{member.name}</bdi>
-            {member.role ? (
-              <span className={`px-3 text-xs ${MUTED}`}>{moduleText(member.role)}</span>
-            ) : (
-              panel.remove && (
-                <Button
-                  variant="ghost"
-                  aria-label={t('core.records.remove_person_named', { name: member.name })}
-                  onClick={() => run(panel.remove!, member.id)}
-                >
-                  {t('core.records.remove_person')}
-                </Button>
-              )
-            )}
-          </li>
-        ))}
-      </ul>
-      {panel.add && panel.candidates && panel.candidates.length > 0 && (
-        <form
-          className="flex flex-wrap items-end gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (person) run(panel.add!, person);
-          }}
-        >
-          <div className="min-w-0 flex-1 basis-52 sm:max-w-xs">
-            <SelectField
-              label={t('core.records.add_person')}
-              value={person}
-              onChange={(event) => setPerson(event.target.value)}
-            >
-              <option value="">{t('core.records.choose')}</option>
-              {panel.candidates.map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {candidate.role_name ? `${candidate.name} (${candidate.role_name})` : candidate.name}
-                </option>
-              ))}
-            </SelectField>
-          </div>
-          <Button type="submit" disabled={!person}>
-            {t('core.records.add_person_action')}
-          </Button>
-        </form>
-      )}
-      {panel.hint && <p className={`text-xs ${MUTED}`}>{moduleText(panel.hint)}</p>}
-    </section>
-  );
-}
-
-function NotesPanel({ panel, actions }: PanelProps) {
-  const { user } = usePage<SharedProps>().props;
-  const [open, setOpen] = useState<Entry | null>(null);
-  const entries = panel.entries ?? [];
-
-  return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className={`text-sm ${MUTED}`}>{panel.hint && moduleText(panel.hint)}</p>
-        {panel.add && <Button onClick={() => setOpen({ id: '', at: '' })}>{t('core.records.note_new')}</Button>}
-      </div>
-      {entries.length === 0 ? (
-        <p className={`${CARD} px-5 py-12 text-sm ${MUTED}`}>{moduleText(panel.empty ?? '')}</p>
-      ) : (
-        <ul className={`${CARD} divide-y divide-[var(--border-subtle)]`}>
-          {entries.map((entry) => (
-            <li key={entry.id} className="relative space-y-1 px-5 py-4 hover:bg-[var(--surface-subtle)]">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <button
-                  type="button"
-                  onClick={() => setOpen(entry)}
-                  className="min-w-0 text-start text-sm font-medium break-words after:absolute after:inset-0"
-                >
-                  <bdi>{entry.title}</bdi>
-                </button>
-                <span className={`text-xs whitespace-nowrap tabular-nums ${MUTED}`}>
-                  {formatDateTime(entry.at, user.timeZone)}
-                </span>
-              </div>
-              <p dir="auto" className="max-w-[70ch] text-sm break-words whitespace-pre-line">
-                {entry.text}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
-      {open && <NoteDrawer note={open} panel={panel} actions={actions} onClose={() => setOpen(null)} />}
-    </>
-  );
-}
-
-function NoteDrawer({ note, panel, actions, onClose }: PanelProps & { note: Entry; onClose: () => void }) {
-  const [removing, setRemoving] = useState(false);
-  const form = useForm({ title: note.title ?? '', text: note.text ?? '' });
-  const send = (action: string) => {
-    form.transform(({ title, text }) => ({ values: { id: [note.id], title: [title], text: [text] } }));
-    form.post(`${actions}/${action}`, { preserveScroll: true, onSuccess: onClose });
-  };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    send(panel.add!);
-  };
-
-  return (
-    <Drawer
-      title={t('core.records.note_edit')}
-      onClose={onClose}
-      footer={
-        removing ? (
-          <>
-            <span className="text-sm">{t('core.records.note_delete_question')}</span>
-            <Button variant="danger" disabled={form.processing} onClick={() => send(panel.remove!)}>
-              {t('core.records.note_delete')}
-            </Button>
-            <Button variant="ghost" onClick={() => setRemoving(false)}>
-              {t('core.records.note_keep')}
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button type="submit" form="note" variant="primary" disabled={form.processing}>
-              {t('core.records.note_save')}
-            </Button>
-            <Button variant="ghost" onClick={onClose}>
-              {t('core.form.cancel')}
-            </Button>
-            {note.id && panel.remove && (
-              <Button variant="ghost" className="ms-auto" onClick={() => setRemoving(true)}>
-                {t('core.records.note_delete')}
-              </Button>
-            )}
-          </>
-        )
-      }
-    >
-      <form id="note" noValidate onSubmit={submit} className="space-y-5">
-        <TextField
-          label={t('core.records.note_title')}
-          required
-          maxLength={160}
-          autoComplete="off"
-          value={form.data.title}
-          error={form.errors.title}
-          onChange={(event) => form.setData('title', event.target.value)}
-        />
-        <TextAreaField
-          label={t('core.records.note_text')}
-          rows={12}
-          value={form.data.text}
-          error={form.errors.text}
-          onChange={(event) => form.setData('text', event.target.value)}
-        />
-      </form>
-    </Drawer>
-  );
-}
-
-function EventsPanel({ panel }: PanelProps) {
-  const { user } = usePage<SharedProps>().props;
-
-  return (
-    <>
-      <ol className={`${CARD} divide-y divide-[var(--border-subtle)]`}>
-        {panel.entries?.map((entry) => (
-          <li key={entry.id} className="flex items-center gap-3 px-5 py-3 text-sm">
-            <Avatar name={entry.person ?? ''} />
-            <span className="min-w-0 flex-1 break-words">
-              <bdi className="font-medium">{entry.person}</bdi> {moduleText(entry.label ?? '', entry.values)}
-            </span>
-            <span className={`text-xs tabular-nums sm:whitespace-nowrap ${MUTED}`}>
-              {formatDateTime(entry.at, user.timeZone)}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {panel.hint && <p className={`text-xs ${MUTED}`}>{moduleText(panel.hint)}</p>}
-    </>
-  );
-}
-
-function Export({
-  address,
-  title,
-  parts,
-  onClose,
-}: {
-  address: string;
-  title: string;
-  parts: Option[];
-  onClose: () => void;
-}) {
-  const [chosen, setChosen] = useState(parts.map((part) => part.value));
-
-  return (
-    <Drawer
-      title={t('core.records.export')}
-      onClose={onClose}
-      footer={
-        <>
-          <Button type="submit" form="export" variant="primary" disabled={chosen.length === 0}>
-            {t('core.records.export_action')}
-          </Button>
-          <Button variant="ghost" onClick={onClose}>
-            {t('core.records.close')}
-          </Button>
-        </>
-      }
-    >
-      {/* The browser itself sends this form, because the answer is a file. */}
-      <form id="export" action={`${address}/export`} className="space-y-5 text-sm">
-        <p className="break-words">
-          <bdi>{title}</bdi>
-        </p>
-        <SelectField label={t('core.records.export_format')} name="format" defaultValue="csv">
-          <option value="csv">{t('core.records.export_csv')}</option>
-          <option value="json">{t('core.records.export_json')}</option>
-        </SelectField>
-        <fieldset className="space-y-3">
-          <legend className="mb-3 font-medium">{t('core.records.export_parts')}</legend>
-          {parts.map((part) => (
-            <CheckboxField
-              key={part.value}
-              label={optionText(part)}
-              name="parts"
-              value={part.value}
-              checked={chosen.includes(part.value)}
-              onChange={(event) =>
-                setChosen(
-                  event.target.checked ? [...chosen, part.value] : chosen.filter((value) => value !== part.value),
-                )
-              }
-            />
-          ))}
-        </fieldset>
-        {chosen.length > 1 && <p className={`text-xs ${MUTED}`}>{t('core.records.export_zip_help')}</p>}
-      </form>
-    </Drawer>
   );
 }
