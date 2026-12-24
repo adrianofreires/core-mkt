@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adrianofreires/core-mkt/internal/core/i18n"
+	"go.laravel.com/laraveltest"
+
+	"github.com/adrianofreires/core-mkt/services"
 	"github.com/adrianofreires/core-mkt/tests"
 )
 
@@ -34,7 +36,7 @@ func TestThePageUsesTheLanguageOfTheAgency(t *testing.T) {
 		{"de", "pt-PT,pt;q=0.9", "pt-BR"},
 		{"de", "fr", "en"},
 	} {
-		want := `<html lang="` + test.want + `" dir="ltr" data-translations="` + catalogURL(test.want) + `">`
+		want := `<html lang="` + test.want + `" dir="ltr" data-translations="` + catalogURL(client, test.want) + `">`
 		if got := page(test.agency, test.browser); got != want {
 			t.Errorf("agency %s, browser %s: got %s, want %s", test.agency, test.browser, got, want)
 		}
@@ -45,23 +47,23 @@ func TestTheCatalogIsKeptForeverOnlyUnderItsOwnVersion(t *testing.T) {
 	client := tests.New(t)
 	domain := tests.NewAgency(t, client)
 
-	res := client.Do(tests.Request(domain, catalogURL("pt-BR"))).AssertOK().
+	res := client.Do(tests.Request(domain, catalogURL(client, "pt-BR"))).AssertOK().
 		AssertHeader("Content-Type", "application/json").
 		AssertHeader("Cache-Control", "public, max-age=31536000, immutable").
 		AssertHeaderMissing("Set-Cookie")
-	if want, _ := i18n.Core().File("pt-BR"); res.Body != string(want) {
+	if want, _ := services.Texts(client.Context()).File("pt-BR"); res.Body != string(want) {
 		t.Errorf("got %s", res.Body)
 	}
 
 	client.Do(tests.Request(domain, "/i18n/old/pt-BR.json")).AssertOK().AssertHeader("Cache-Control", "no-store")
-	client.Do(tests.Request(domain, catalogURL("xx"))).AssertNotFound()
-	client.Do(tests.Request(domain, strings.TrimSuffix(catalogURL("en"), ".json"))).AssertNotFound()
-	client.Do(tests.Request("unknown.agency.test", catalogURL("en"))).AssertNotFound()
+	client.Do(tests.Request(domain, catalogURL(client, "xx"))).AssertNotFound()
+	client.Do(tests.Request(domain, strings.TrimSuffix(catalogURL(client, "en"), ".json"))).AssertNotFound()
+	client.Do(tests.Request("unknown.agency.test", catalogURL(client, "en"))).AssertNotFound()
 }
 
-// catalogURL is the address of the texts of an application without modules.
-func catalogURL(locale string) string {
-	return "/i18n/" + i18n.Core().Version() + "/" + locale + ".json"
+// catalogURL is the address of the texts of the application, with those of its modules.
+func catalogURL(client *laraveltest.Client, locale string) string {
+	return "/i18n/" + services.Texts(client.Context()).Version() + "/" + locale + ".json"
 }
 
 func TestANewLanguageReloadsThePage(t *testing.T) {
@@ -76,6 +78,7 @@ func TestANewLanguageReloadsThePage(t *testing.T) {
 
 // The database names texts by key, so no compiler notices one that is missing.
 func TestEveryTextNamedByTheDatabaseExists(t *testing.T) {
+	texts := services.Texts(tests.New(t).Context())
 	db := openAs(t, tests.Shared(t).MigratorURL)
 	rows, err := db.Query(`SELECT description_key FROM core.permissions
 		UNION SELECT description_key FROM core.portal_policy_definitions`)
@@ -90,7 +93,7 @@ func TestEveryTextNamedByTheDatabaseExists(t *testing.T) {
 		if err := rows.Scan(&key); err != nil {
 			t.Fatal(err)
 		}
-		if count++; !i18n.Core().Has(key) {
+		if count++; !texts.Has(key) {
 			t.Errorf("the catalog has no %s", key)
 		}
 	}

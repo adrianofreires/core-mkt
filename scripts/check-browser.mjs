@@ -1,6 +1,6 @@
 // Uses a running installation with a real browser, as a team would: signs in and out, replaces a
-// forgotten password, invites someone, registers clients, and changes and removes that person's
-// access. It also acts as the authenticator app. A Mailpit mailbox receives the e-mails.
+// forgotten password, invites someone, registers clients and a project, and changes and removes that
+// person's access. It also acts as the authenticator app. A Mailpit mailbox receives the e-mails.
 // check-browser.mjs <address of the agency> <e-mail> <password> <address of Mailpit>
 import assert from 'node:assert/strict';
 import { appCode, setUpTwoFactor, signIn as signInAs, startBrowser } from './browser.mjs';
@@ -127,6 +127,25 @@ try {
   const probe = await newcomer.context().newPage();
   assert.equal((await probe.goto(bakery)).status(), 404, 'the address of a client of someone else works');
   console.log('OK: someone with limited access sees only their clients, also by the address');
+
+  await reader.getByRole('link', { name: 'Modules' }).click();
+  await reader.getByRole('button', { name: 'Turn on Projects' }).click();
+  await reader.getByText('Projects is on').waitFor();
+  await reader.getByRole('link', { name: 'Projects', exact: true }).click();
+  await reader.getByRole('link', { name: 'New project' }).first().click();
+  await reader.getByLabel('Name', { exact: true }).fill('New website');
+  await reader.getByLabel('Client', { exact: true }).selectOption({ label: 'Acme' });
+  await reader.getByLabel('Tags', { exact: true }).fill('Web');
+  // Typed key by key, because fill ignores the limits of a field.
+  await reader.getByLabel('Description').pressSequentially('What the client asked for.');
+  await reader.getByRole('button', { name: 'Create the project' }).click();
+  await reader.getByText('The project was created').waitFor();
+  await reader.getByText('What the client asked for.').waitFor();
+  const project = reader.url();
+  await reader.getByRole('link', { name: 'Projects', exact: true }).click();
+  await reader.getByRole('link', { name: 'New website' }).waitFor();
+  assert.equal((await probe.goto(project)).status(), 404, 'someone whose role lacks projects opens one');
+  console.log('OK: a module is turned on, and its first project keeps what was typed');
 
   await reader.getByRole('link', { name: 'Roles' }).click();
   await reader.getByRole('link', { name: 'New role' }).click();
