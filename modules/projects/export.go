@@ -9,9 +9,25 @@ import (
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
+// withheld are the parts of an export that the settings of the project hide from its page.
+func (p project) withheld() (parts []string) {
+	if !p.has("tasks") {
+		parts = append(parts, "tasks")
+	}
+	if !p.has("tasks") && !p.has("checklist") {
+		parts = append(parts, "checklists")
+	}
+	if !p.has("activity") {
+		parts = append(parts, "activity")
+	}
+
+	return parts
+}
+
 // contents is what an export of a project needs. Notes belong to who wrote them, so they never leave.
 type contents struct {
 	project
+	parts      []string // Those chosen that the project shows.
 	known      lookup
 	tasks      []task
 	show       taskLookup
@@ -24,11 +40,16 @@ func gather(ctx context.Context, tx sdk.Tx, id string, parts []string) (c conten
 	if c.project, err = find(ctx, tx, id); err != nil {
 		return c, err
 	}
+	withheld := c.withheld()
+	parts = slices.DeleteFunc(slices.Clone(parts), func(part string) bool { return slices.Contains(withheld, part) })
+	if c.parts = parts; len(parts) == 0 {
+		return c, sdk.ErrNotFound
+	}
 	if c.known, err = lookUp(ctx, tx, c.project); err != nil {
 		return c, err
 	}
 	tasks, lists := slices.Contains(parts, "tasks"), slices.Contains(parts, "checklists")
-	if tasks || lists {
+	if c.has("tasks") && (tasks || lists) {
 		rows, err := tx.Query(ctx, selectTasks+`
 			WHERE t.project_id = $1 ORDER BY t.done_at IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id`, id)
 		if c.tasks, err = sdk.Collect(rows, err, scanTask); err != nil {
@@ -46,6 +67,8 @@ func gather(ctx context.Context, tx sdk.Tx, id string, parts []string) (c conten
 		if c.ofTasks, err = checklistsOf(ctx, tx, "task_id", ids...); err != nil {
 			return c, err
 		}
+	}
+	if lists && c.has("checklist") {
 		own, err := checklistsOf(ctx, tx, "project_id", id)
 		if err != nil {
 			return c, err
@@ -65,7 +88,7 @@ func export(ctx context.Context, tx sdk.Tx, id string, parts []string) (string, 
 		return "", nil, err
 	}
 	var tables []sdk.Table
-	for _, part := range parts {
+	for _, part := range c.parts {
 		var table sdk.Table
 		switch part {
 		case "project":
@@ -193,6 +216,7 @@ func document(ctx context.Context, tx sdk.Tx, id string, parts []string) (string
 	if err != nil {
 		return "", nil, err
 	}
+	parts = c.parts
 	write := &writer{tx: tx}
 	doc := &sdk.Document{Title: c.Name, Code: c.Code}
 	if slices.Contains(parts, "project") {

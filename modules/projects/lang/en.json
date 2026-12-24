@@ -138,7 +138,7 @@
     "projects.settings.hides_tasks": "Leave the tasks of this project out of the list of all",
     "projects.settings.hides_tasks_help": "They stay in the project and in “My tasks” of whoever does them.",
     "projects.settings.tabs": "What the team sees in the project",
-    "projects.settings.tasks_help": "Hiding a part deletes nothing.",
+    "projects.settings.tasks_help": "Hiding a part deletes nothing. It only leaves the page and the export of the project.",
     "projects.settings.title": "Settings",
     "projects.status.active": "In progress",
     "projects.status.cancelled": "Cancelled",

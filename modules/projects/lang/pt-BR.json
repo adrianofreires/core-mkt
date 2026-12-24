@@ -138,7 +138,7 @@
     "projects.settings.hides_tasks": "Ocultar as tarefas deste projeto da lista geral",
     "projects.settings.hides_tasks_help": "Elas continuam no projeto e em “Minhas tarefas” de quem as faz.",
     "projects.settings.tabs": "O que a equipe vê no projeto",
-    "projects.settings.tasks_help": "Ocultar uma parte não exclui nada.",
+    "projects.settings.tasks_help": "Ocultar uma parte não exclui nada. Ela só sai da página e da exportação do projeto.",
     "projects.settings.title": "Configurações",
     "projects.status.active": "Em andamento",
     "projects.status.cancelled": "Cancelado",

@@ -177,7 +177,7 @@ func (p pages) show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	props := inertia.Props{"id": id, "exports": p.Exports, "paper": p.Document != nil}
+	props := inertia.Props{"id": id, "paper": p.Document != nil}
 	return p.read(r, func(ctx context.Context, tx sdk.Tx) error {
 		record, err := p.Show(ctx, tx, id, r.URL.Query().Get("tab"))
 		if err != nil {
@@ -188,6 +188,9 @@ func (p pages) show(r *web.Request) *web.Response {
 			record.Parent.Href = p.parentPath(r, record.Parent)
 		}
 		props["record"] = record
+		props["exports"] = slices.DeleteFunc(slices.Clone(p.Exports), func(part sdk.Option) bool {
+			return slices.Contains(record.Withheld, part.Value)
+		})
 		if p.Inline && (record.Own || tx.Can(p.Write)) {
 			if props["fields"], err = p.Form(ctx, tx, sdk.Target{Operation: sdk.Edit, ID: id}); err != nil {
 				return err

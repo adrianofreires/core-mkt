@@ -440,6 +440,17 @@ func TestExportingAProject(t *testing.T) {
 		t.Errorf("got %.40q", paper)
 	}
 
+	// What the settings of the project hide leaves its export too.
+	hidden := a.newProject(a.owner, "Quiet", url.Values{"tasks": {sdk.EncodeRow("Secret", "", "", "")}, "tab_tasks": {}, "tab_checklist": {}, "tab_activity": {}})
+	a.open(a.owner, hidden).AssertPropCount("exports", 2)
+	a.open(a.owner, project).AssertPropCount("exports", 5)
+	document = nil
+	left := a.open(a.owner, hidden+"/export?format=json&parts=project&parts=tasks&parts=checklists&parts=activity").Body
+	if err := json.Unmarshal([]byte(left), &document); err != nil || len(document) != 1 || document["project"] == nil {
+		t.Errorf("got %v, %v, want only the project", document, err)
+	}
+	a.open(a.owner, hidden+"/export?format=pdf&parts=tasks").AssertNotFound()
+
 	export("format=csv").AssertNotFound()
 	export("format=xml&parts=project").AssertNotFound()
 	assertAudited(t, a.domain, "projects.project.exported")

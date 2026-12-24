@@ -312,6 +312,9 @@ type Record struct {
 	// Own and Pending are those of [Row].
 	Own     bool `json:"own,omitzero"`
 	Pending int  `json:"pending,omitzero"`
+	// Withheld are the values of [Resource.Exports] that this record does not offer. Export and
+	// Document leave them out too, whatever they receive.
+	Withheld []string `json:"-"`
 	// Hint is the key of a line above the panels.
 	Hint string `json:"hint,omitempty"`
 	// Parent is the record that this one belongs to, if the person sees it.

@@ -28,7 +28,8 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	}
 	record := &sdk.Record{
 		Title: p.Name, Code: p.Code, Status: p.Status, Tab: "overview",
-		Tabs: []sdk.Tab{{Name: "overview", Label: "projects.tabs.overview"}},
+		Tabs:     []sdk.Tab{{Name: "overview", Label: "projects.tabs.overview"}},
+		Withheld: p.withheld(),
 	}
 	for _, name := range tabs {
 		if !p.has(name) {
