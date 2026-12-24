@@ -15,22 +15,29 @@ export interface PeopleChoice {
 
 export interface PeopleFieldProps {
   label: string;
+  hint?: string;
   error?: string;
   choices: PeopleChoice[];
   value: string[];
   onChange: (value: string[]) => void;
+  /** Runs when the list closes, for a page that saves without a button. */
+  onClose?: () => void;
 }
 
 const SHOWN = 2;
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** Chooses people from a list with a search. Closed, it takes the space of one field. */
-export function PeopleField({ label, error, choices, value, onChange }: PeopleFieldProps) {
+export function PeopleField({ label, hint, error, choices, value, onChange, onClose }: PeopleFieldProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
-  useDismiss(box, open, () => setOpen(false));
+  const close = () => {
+    setOpen(false);
+    onClose?.();
+  };
+  useDismiss(box, open, close);
 
   const isChosen = (choice: PeopleChoice) => choice.fixed || value.includes(choice.value);
   const names = choices.filter(isChosen).map((choice) => choice.label);
@@ -56,10 +63,11 @@ export function PeopleField({ label, error, choices, value, onChange }: PeopleFi
         type="button"
         aria-expanded={open}
         aria-labelledby={`${id}-label ${id}`}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
         onClick={() => {
+          if (open) return close();
           setSearch('');
-          setOpen(!open);
+          setOpen(true);
         }}
         className="flex w-full items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface-base)] px-3 py-2 text-start text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-solid)] max-md:text-base"
       >
@@ -113,6 +121,11 @@ export function PeopleField({ label, error, choices, value, onChange }: PeopleFi
             )}
           </div>
         </div>
+      )}
+      {hint && !error && (
+        <p id={`${id}-hint`} className="text-xs text-[var(--text-secondary)]">
+          {hint}
+        </p>
       )}
       {error && (
         <p id={`${id}-error`} className="text-xs text-[var(--status-danger)]">

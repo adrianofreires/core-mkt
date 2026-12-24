@@ -250,6 +250,65 @@ export function IconX(props: IconProps) {
   );
 }
 
+// The rest are declared by their paths alone.
+function lucide(...paths: string[]) {
+  return function Icon(props: IconProps) {
+    return (
+      <BaseIcon {...props}>
+        {paths.map((d) => (
+          <path key={d} d={d} />
+        ))}
+      </BaseIcon>
+    );
+  };
+}
+const CIRCLE = 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0';
+
+export const IconListChecks = lucide('m3 17 2 2 4-4', 'm3 7 2 2 4-4', 'M13 6h8', 'M13 12h8', 'M13 18h8');
+export const IconCircleDot = lucide(CIRCLE, 'M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0');
+export const IconClock = lucide(CIRCLE, 'M12 6v6l4 2');
+export const IconChevronUp = lucide('m18 15-6-6-6 6');
+export const IconChevronsUp = lucide('m17 11-5-5-5 5', 'm17 18-5-5-5 5');
+export const IconSquareCheck = lucide(
+  'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
+  'm9 12 2 2 4-4',
+);
+export const IconLink = lucide(
+  'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71',
+  'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+);
+export const IconTrash = lucide(
+  'M3 6h18',
+  'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6',
+  'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
+);
+export const IconPencil = lucide(
+  'M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z',
+  'm15 5 4 4',
+);
+export const IconGrip = lucide('M9 5h.01', 'M9 12h.01', 'M9 19h.01', 'M15 5h.01', 'M15 12h.01', 'M15 19h.01');
+export const IconArrow = lucide('M5 12h14', 'm12 5 7 7-7 7');
+export const IconText = lucide('M15 12H3', 'M17 18H3', 'M21 6H3');
+export const IconFilter = lucide('M3 6h18', 'M7 12h10', 'M10 18h4');
+export const IconBold = lucide('M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8');
+export const IconItalic = lucide('M19 4h-9', 'M14 20H5', 'M15 4 9 20');
+export const IconUnderline = lucide('M6 4v6a6 6 0 0 0 12 0V4', 'M4 20h16');
+export const IconStrike = lucide('M16 4H9a3 3 0 0 0-2.83 4', 'M14 12a4 4 0 0 1 0 8H6', 'M4 12h16');
+export const IconList = lucide('M3 5h.01', 'M3 12h.01', 'M3 19h.01', 'M8 5h13', 'M8 12h13', 'M8 19h13');
+export const IconListOrdered = lucide(
+  'M11 5h10',
+  'M11 12h10',
+  'M11 19h10',
+  'M4 4h1v5',
+  'M4 9h2',
+  'M6.5 20H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02',
+);
+export const IconQuote = lucide('M17 5H3', 'M21 12H8', 'M21 19H8', 'M3 12v7');
+export const IconClearFormat = lucide('M4 7V4h16v3', 'M5 20h6', 'M13 4 8 20', 'm15 15 5 5', 'm20 15-5 5');
+export const IconUndo = lucide('M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11');
+export const IconRedo = lucide('m15 14 5-5-5-5', 'M20 9H9.5a5.5 5.5 0 0 0 0 11H13');
+export const IconLetter = lucide('m6 16 6-12 6 12', 'M8 12h8');
+
 /** The icons that a module may choose, by their names in the SDK (sdk.Icons). */
 export const MODULE_ICONS = {
   folder: IconFolder,
@@ -258,6 +317,14 @@ export const MODULE_ICONS = {
   'circle-pause': IconCirclePause,
   'circle-check': IconCheck,
   'circle-x': IconCircleX,
+  'list-checks': IconListChecks,
+  circle: IconCircle,
+  'circle-dot': IconCircleDot,
+  clock: IconClock,
+  'chevron-up': IconChevronUp,
+  'chevrons-up': IconChevronsUp,
+  'square-check': IconSquareCheck,
+  link: IconLink,
 } satisfies Record<string, ComponentType<IconProps>>;
 
 export type ModuleIconName = keyof typeof MODULE_ICONS;
