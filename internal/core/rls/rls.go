@@ -62,6 +62,31 @@ func WithSystemTx(ctx context.Context, db *sql.DB, tenantID string, opts *sql.Tx
 	return withSystemTx(ctx, db, tenantID, "", opts, fn)
 }
 
+// AsSystem runs fn as a trusted Core service inside a transaction of WithTenantTx, for an answer that the
+// person may have although Row-Level Security hides where it comes from, such as the name of a client.
+// The caller decides what to reveal. After an error, roll the transaction back.
+func AsSystem(ctx context.Context, tx *sql.Tx, fn func() error) (err error) {
+	var actor string
+	if err := tx.QueryRowContext(ctx, `SELECT current_setting('app.actor_type')`).Scan(&actor); err != nil {
+		return fmt.Errorf("rls: read the actor: %w", err)
+	}
+	set := func(actor string) error {
+		_, err := tx.ExecContext(ctx, `SELECT set_config('app.actor_type', $1, true)`, actor)
+
+		return err
+	}
+	if err := set(actorSystem); err != nil {
+		return fmt.Errorf("rls: act as the system: %w", err)
+	}
+	defer func() {
+		if restoreErr := set(actor); restoreErr != nil {
+			err = errors.Join(err, fmt.Errorf("rls: stop acting as the system: %w", restoreErr))
+		}
+	}()
+
+	return fn()
+}
+
 // WithIdentityLookupTx is WithSystemTx plus visibility of the single global identity that owns email,
 // even when it does not belong to tenantID yet (for example, inviting someone who works at another agency).
 func WithIdentityLookupTx(ctx context.Context, db *sql.DB, tenantID, email string, opts *sql.TxOptions, fn TxFunc) error {

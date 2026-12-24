@@ -14,8 +14,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -53,6 +51,8 @@ type Client struct {
 	ID string
 	Params
 	Archived bool
+	// Logo is the address of its image, or empty.
+	Logo string
 }
 
 // Store reads and writes clients.
@@ -73,15 +73,21 @@ type Query struct {
 
 const selectClients = `
 	SELECT p.id::text, p.kind, p.display_name, COALESCE(p.legal_name, ''), COALESCE(p.country_code, ''),
-		COALESCE(d.value, ''), COALESCE(p.primary_email, ''), COALESCE(p.primary_phone, ''), p.status = 'inactive'
+		COALESCE(d.value, ''), COALESCE(p.primary_email, ''), COALESCE(p.primary_phone, ''), p.status = 'inactive',
+		COALESCE(g.checksum, '')
 	FROM core.parties p
 	JOIN core.party_roles pr ON pr.tenant_id = p.tenant_id AND pr.party_id = p.id AND pr.role_type = 'client'
 	LEFT JOIN core.legal_identifiers d ON d.tenant_id = p.tenant_id AND d.party_id = p.id AND d.is_primary
 		AND d.country_code = COALESCE(p.country_code, '` + unknownCountry + `')
+	LEFT JOIN core.party_logos g ON g.tenant_id = p.tenant_id AND g.party_id = p.id
 	WHERE p.tenant_id = $1 AND p.deleted_at IS NULL`
 
 func (c *Client) scan(row interface{ Scan(...any) error }) error {
-	return row.Scan(&c.ID, &c.Kind, &c.Name, &c.LegalName, &c.Country, &c.Document, &c.Email, &c.Phone, &c.Archived)
+	var checksum string
+	err := row.Scan(&c.ID, &c.Kind, &c.Name, &c.LegalName, &c.Country, &c.Document, &c.Email, &c.Phone, &c.Archived, &checksum)
+	c.Logo = LogoPath(c.ID, checksum)
+
+	return err
 }
 
 // List returns a page of clients in the order of their names, and whether there are more.
@@ -381,8 +387,4 @@ func documentKey(text string) string {
 	}, text)
 }
 
-func isUUID(id string) bool {
-	var parsed pgtype.UUID
-
-	return len(id) == 36 && parsed.Scan(id) == nil
-}
+func isUUID(id string) bool { return sdk.IsID(id) }

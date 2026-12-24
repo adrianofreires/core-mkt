@@ -6,13 +6,13 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
+
+	"github.com/adrianofreires/core-mkt/sdk"
 )
 
 const (
@@ -22,34 +22,8 @@ const (
 	defaultKeyBytes         = 32
 )
 
-// NewUUIDv7 generates a time-ordered RFC 9562 UUIDv7 using crypto/rand without external dependencies.
-func NewUUIDv7() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("auth: read random bytes for uuidv7: %w", err)
-	}
-
-	ms := uint64(time.Now().UTC().UnixMilli())
-	b[0] = byte(ms >> 40)
-	b[1] = byte(ms >> 32)
-	b[2] = byte(ms >> 24)
-	b[3] = byte(ms >> 16)
-	b[4] = byte(ms >> 8)
-	b[5] = byte(ms)
-
-	// Version 7 (0111) in top 4 bits of byte 6.
-	b[6] = (b[6] & 0x0f) | 0x70
-	// RFC 4122/9562 variant (10xx) in top 2 bits of byte 8.
-	b[8] = (b[8] & 0x3f) | 0x80
-
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
-		binary.BigEndian.Uint32(b[0:4]),
-		binary.BigEndian.Uint16(b[4:6]),
-		binary.BigEndian.Uint16(b[6:8]),
-		binary.BigEndian.Uint16(b[8:10]),
-		b[10:16],
-	), nil
-}
+// NewUUIDv7 generates a time-ordered RFC 9562 UUIDv7. The error is always nil.
+func NewUUIDv7() (string, error) { return sdk.NewID(), nil }
 
 // GenerateOpaqueToken creates a URL-safe random bearer/cookie/handoff token and its SHA-256 hex hash.
 // Only the hash should be stored in PostgreSQL.
