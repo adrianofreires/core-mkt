@@ -16,7 +16,7 @@ const (
 	internal = "internal" // Without a client.
 )
 
-func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
+func listProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 	status := cmp.Or(q.Filters["status"], open)
 	statuses := []string{status}
 	switch status {
@@ -62,7 +62,7 @@ func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 	page := &sdk.List{
 		Columns: []sdk.Column{
 			{Label: "projects.project.client"}, {Label: "projects.project.lead", Wide: true},
-			{Label: "projects.project.status"}, {Label: "projects.project.due"},
+			{Label: "projects.project.status"}, {Label: "projects.tabs.tasks", Wide: true, Extra: true}, {Label: "projects.project.due"},
 		},
 		Rows: []sdk.Row{},
 	}
@@ -80,14 +80,41 @@ func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 	if err != nil {
 		return nil, err
 	}
+	progress, err := progressOf(ctx, tx, found)
+	if err != nil {
+		return nil, err
+	}
 	for _, p := range found {
 		page.Rows = append(page.Rows, sdk.Row{
 			ID: p.ID, Title: p.Name, Code: p.Code, Status: p.Status, Tags: show.tags[p.ID],
-			Cells: []sdk.Cell{show.client(p), sdk.PersonCell(show.people[p.LeadID]), sdk.StatusCell(p.Status), show.due(p)},
+			Cells: []sdk.Cell{show.client(p), sdk.PersonCell(show.people[p.LeadID]), sdk.StatusCell(p.Status), progress[p.ID], show.due(p)},
 		})
 	}
 
 	return page, nil
+}
+
+// progressOf says how many tasks of each project are done.
+func progressOf(ctx context.Context, tx sdk.Tx, projects []project) (map[string]sdk.Cell, error) {
+	type count struct {
+		id          string
+		done, total int64
+	}
+	cells, ids := map[string]sdk.Cell{}, []string{}
+	for _, p := range projects {
+		cells[p.ID] = sdk.NoValue("projects.project.no_tasks")
+		if p.has("tasks") {
+			ids = append(ids, p.ID)
+		}
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT project_id::text, count(done_at), count(*) FROM mod_projects.tasks WHERE project_id = ANY($1::uuid[]) GROUP BY 1`, ids)
+	counts, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *count) error { return row.Scan(&c.id, &c.done, &c.total) })
+	for _, c := range counts {
+		cells[c.id] = sdk.ProgressCell(c.done, c.total)
+	}
+
+	return cells, err
 }
 
 func filters(ctx context.Context, tx sdk.Tx, status, client, tag string, mine bool) ([]sdk.Filter, error) {

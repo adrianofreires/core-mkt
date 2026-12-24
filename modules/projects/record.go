@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -12,7 +11,6 @@ import (
 
 const (
 	maxNoteTitle = 160
-	maxNoteText  = 20000
 	// recentActivity is how much of the activity the screen shows. An export has all of it.
 	recentActivity = 100
 )
@@ -22,26 +20,49 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	var notes int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM mod_projects.notes WHERE project_id = $1`, id).Scan(&notes); err != nil {
+	var notes, count int
+	if err := tx.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM mod_projects.notes WHERE project_id = $1), (SELECT count(*) FROM mod_projects.tasks WHERE project_id = $1)`,
+		id).Scan(&notes, &count); err != nil {
 		return nil, err
 	}
 	record := &sdk.Record{
-		Title: p.Name, Code: p.Code, Status: p.Status, Tab: tab,
-		Tabs: []sdk.Tab{
-			{Name: "overview", Label: "projects.tabs.overview"},
-			{Name: "notes", Label: "projects.tabs.notes", Count: &notes},
-			{Name: "activity", Label: "projects.tabs.activity"},
-		},
+		Title: p.Name, Code: p.Code, Status: p.Status, Tab: "overview",
+		Tabs: []sdk.Tab{{Name: "overview", Label: "projects.tabs.overview"}},
 	}
-	switch tab {
+	for _, name := range tabs {
+		if !p.has(name) {
+			continue
+		}
+		one := sdk.Tab{Name: name, Label: "projects.tabs." + name}
+		switch name {
+		case "tasks":
+			one.Count = &count
+		case "notes":
+			one.Count = &notes
+		}
+		record.Tabs = append(record.Tabs, one)
+		if name == tab {
+			record.Tab = tab
+		}
+	}
+	if p.has("tasks") {
+		record.Children = &sdk.Children{Kind: taskKind, Tab: "tasks", With: map[string]string{"project": id}, Quick: "task_add"}
+	}
+	var panel sdk.Panel
+	switch record.Tab {
+	case "tasks": // The Core lists the children.
+	case "checklist":
+		panel, err = checklistsPanel(ctx, tx, ofProject(id), p.runs(tx))
 	case "notes":
-		record.Panels, err = notesPanel(ctx, tx, id)
+		panel, err = notesPanel(ctx, tx, ofProject(id))
 	case "activity":
-		record.Panels, err = activityPanel(ctx, tx, id)
+		panel, err = activityPanel(ctx, tx, ofProject(id))
 	default:
-		record.Tab = "overview"
 		record.Facts, record.Panels, err = overview(ctx, tx, p)
+	}
+	if panel.Kind != "" {
+		record.Panels = []sdk.Panel{panel}
 	}
 
 	return record, err
@@ -91,70 +112,60 @@ func overview(ctx context.Context, tx sdk.Tx, p project) ([]sdk.Fact, []sdk.Pane
 		}
 	}
 
-	return facts, []sdk.Panel{
-		{Kind: sdk.PanelText, Label: "projects.project.about", Text: p.Description, Empty: "projects.project.no_description"},
-		team,
-	}, nil
+	panels := []sdk.Panel{}
+	if p.has("tasks") {
+		numbers, err := taskNumbers(ctx, tx, p.ID, known.today)
+		if err != nil {
+			return nil, nil, err
+		}
+		if numbers.Total > 0 {
+			panels = append(panels, numbers)
+		}
+	}
+
+	return facts, append(panels,
+		sdk.Panel{Kind: sdk.PanelText, Label: "projects.project.about", Text: p.Description, Empty: "projects.project.no_description"},
+		team), nil
 }
 
-func notesPanel(ctx context.Context, tx sdk.Tx, id string) ([]sdk.Panel, error) {
+func taskNumbers(ctx context.Context, tx sdk.Tx, id, today string) (sdk.Panel, error) {
+	var total, finished, late int64
+	err := tx.QueryRow(ctx, `
+		SELECT count(*), count(done_at), count(*) FILTER (WHERE done_at IS NULL AND due_on < $2::date)
+		FROM mod_projects.tasks WHERE project_id = $1`, id, today).Scan(&total, &finished, &late)
+	tone := sdk.ToneNeutral
+	if late > 0 {
+		tone = sdk.ToneDanger
+	}
+
+	return sdk.Panel{
+		Kind: sdk.PanelNumbers, Label: "projects.tabs.tasks", Done: finished, Total: total,
+		Numbers: []sdk.Number{
+			{Label: "projects.numbers.total", Value: total},
+			{Label: "projects.numbers.open", Value: total - finished},
+			{Label: "projects.numbers.done", Value: finished},
+			{Label: "projects.numbers.late", Value: late, Tone: tone},
+		},
+	}, err
+}
+
+func notesPanel(ctx context.Context, tx sdk.Tx, of owner) (sdk.Panel, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT id::text, title, body, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-		FROM mod_projects.notes WHERE project_id = $1 ORDER BY id DESC`, id)
+		FROM mod_projects.notes WHERE `+of.column+` = $1 ORDER BY id DESC`, of.id)
 	notes, err := sdk.Collect(rows, err, func(row sdk.Scanner, n *sdk.Entry) error {
 		return row.Scan(&n.ID, &n.Title, &n.Text, &n.At)
 	})
 
-	return []sdk.Panel{{
+	panel := sdk.Panel{
 		Kind: sdk.PanelNotes, Label: "projects.tabs.notes", Hint: "projects.notes.private", Empty: "projects.notes.empty",
 		Entries: notes, Add: "note_save", Remove: "note_delete",
-	}}, err
-}
-
-func activityPanel(ctx context.Context, tx sdk.Tx, id string) ([]sdk.Panel, error) {
-	entries, err := activity(ctx, tx, id, recentActivity+1)
-	panel := sdk.Panel{Kind: sdk.PanelEvents, Label: "projects.tabs.activity", Entries: entries}
-	if len(entries) > recentActivity {
-		panel.Entries, panel.Hint = entries[:recentActivity], "projects.activity.recent"
+	}
+	if of.column == "task_id" {
+		panel.Empty = "projects.notes.empty_task"
 	}
 
-	return []sdk.Panel{panel}, err
-}
-
-// activity returns the latest events of a project, the newest first. Each name is the current one.
-func activity(ctx context.Context, tx sdk.Tx, id string, limit int) ([]sdk.Entry, error) {
-	rows, err := tx.Query(ctx, `
-		SELECT id::text, actor_id::text, 'projects.activity.' || action, details::text,
-			to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-		FROM mod_projects.activity WHERE project_id = $1 ORDER BY id DESC LIMIT NULLIF($2::int, 0)`, id, limit)
-	entries, err := sdk.Collect(rows, err, func(row sdk.Scanner, e *sdk.Entry) error {
-		var details string
-		if err := row.Scan(&e.ID, &e.Person, &e.Label, &details, &e.At); err != nil {
-			return err
-		}
-
-		return json.Unmarshal([]byte(details), &e.Values)
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var ids []string
-	for _, e := range entries {
-		ids = append(ids, e.Person)
-		if person, ok := e.Values["person"].(string); ok {
-			ids = append(ids, person)
-		}
-	}
-	people, err := tx.People(ctx, ids...)
-	for i := range entries {
-		entries[i].Person = people[entries[i].Person].Name
-		if person, ok := entries[i].Values["person"].(string); ok {
-			entries[i].Values["person"] = people[person].Name
-		}
-	}
-
-	return entries, err
+	return panel, err
 }
 
 func setStatus(ctx context.Context, tx sdk.Tx, id, status string) (string, error) {
@@ -167,7 +178,7 @@ func setStatus(ctx context.Context, tx sdk.Tx, id, status string) (string, error
 		return "", err
 	}
 
-	return p.Name, log(ctx, tx, id, "status_changed", map[string]string{"status": status})
+	return p.Name, changes{{"status", p.Status, status}}.log(ctx, tx, ofProject(id))
 }
 
 func addToTeam(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
@@ -187,7 +198,11 @@ func addToTeam(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) err
 		return nil
 	}
 
-	return changeTeam(ctx, tx, id, append(p.Team, person), "person_added", person)
+	if err := changeTeam(ctx, tx, id, append(p.Team, person)); err != nil {
+		return err
+	}
+
+	return log(ctx, tx, ofProject(id), "person_added", map[string]string{"person": person})
 }
 
 func removeFromTeam(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
@@ -203,61 +218,92 @@ func removeFromTeam(ctx context.Context, tx sdk.Tx, id string, values sdk.Values
 		return nil
 	}
 	// First the record of it, because whoever leaves may not see the project any more.
-	if err := log(ctx, tx, id, "person_removed", map[string]string{"person": person}); err != nil {
+	if err := log(ctx, tx, ofProject(id), "person_removed", map[string]string{"person": person}); err != nil {
+		return err
+	}
+	team := slices.DeleteFunc(p.Team, func(one string) bool { return one == person })
+	if err := sayWhoLeft(ctx, tx, id, team, "projects.project.team_alone"); err != nil {
 		return err
 	}
 
-	return changeTeam(ctx, tx, id, slices.DeleteFunc(p.Team, func(one string) bool { return one == person }), "", "")
+	return changeTeam(ctx, tx, id, team)
 }
 
-func changeTeam(ctx context.Context, tx sdk.Tx, id string, team []string, action, person string) error {
-	if _, err := tx.Exec(ctx, `
+// sayWhoLeft takes the open tasks of a project from who is not in the team, and tells how many are left
+// with nobody.
+func sayWhoLeft(ctx context.Context, tx sdk.Tx, id string, team []string, key string) error {
+	alone, err := leave(ctx, tx, id, team)
+	if alone > 0 {
+		tx.Say(key, map[string]any{"count": alone})
+	}
+
+	return err
+}
+
+func changeTeam(ctx context.Context, tx sdk.Tx, id string, team []string) error {
+	_, err := tx.Exec(ctx, `
 		UPDATE mod_projects.projects SET team = $2::uuid[], updated_at = NOW(), updated_by = $3 WHERE id = $1`,
-		id, team, tx.Person().UserID); err != nil {
-		return stay(err, "person")
-	}
-	if action == "" {
-		return nil
-	}
+		id, team, tx.Person().UserID)
 
-	return log(ctx, tx, id, action, map[string]string{"person": person})
+	return stay(err, "person")
 }
 
-func saveNote(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
-	title, text, note := strings.TrimSpace(values.Get("title")), strings.TrimSpace(values.Get("text")), values.Get("id")
+// deleteProject takes the project and all that is in it, the notes of everyone too.
+func deleteProject(ctx context.Context, tx sdk.Tx, id string) (title, code string, err error) {
+	p, err := lock(ctx, tx, id)
+	if err != nil {
+		return "", "", err
+	}
+	rows, err := tx.Query(ctx, `SELECT id::text FROM mod_projects.tasks WHERE project_id = $1`, id)
+	ids, err := sdk.Collect(rows, err, func(row sdk.Scanner, one *string) error { return row.Scan(one) })
+	if err != nil {
+		return "", "", err
+	}
+	if err := tx.DropTags(ctx, taskKind, ids...); err != nil {
+		return "", "", err
+	}
+	if err := tx.DropTags(ctx, kind, id); err != nil {
+		return "", "", err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM mod_projects.projects WHERE id = $1`, id)
+
+	return p.Name, p.Code, err
+}
+
+// saveNote writes a note in a record that the caller has found.
+func saveNote(ctx context.Context, tx sdk.Tx, of owner, values sdk.Values) error {
+	title, text, note := strings.TrimSpace(values.Get("title")), values.Get("text"), values.Get("id")
 	switch {
 	case title == "":
 		return &sdk.FieldError{Field: "title", Key: "projects.errors.note_title"}
 	case utf8.RuneCountInString(title) > maxNoteTitle:
 		return &sdk.FieldError{Field: "title", Key: "projects.errors.too_long"}
-	case utf8.RuneCountInString(text) > maxNoteText:
+	case len(text) > sdk.MaxRich:
 		return &sdk.FieldError{Field: "text", Key: "projects.errors.too_long"}
 	}
-	if _, err := find(ctx, tx, id); err != nil {
-		return err
-	}
+	text = sdk.Rich(text)
 	if note == "" {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO mod_projects.notes (id, tenant_id, project_id, author_id, title, body) VALUES ($1, $2, $3, $4, $5, $6)`,
-			sdk.NewID(), tx.Person().TenantID, id, tx.Person().MembershipID, title, text)
+			INSERT INTO mod_projects.notes (id, tenant_id, `+of.column+`, author_id, title, body) VALUES ($1, $2, $3, $4, $5, $6)`,
+			sdk.NewID(), tx.Person().TenantID, of.id, tx.Person().MembershipID, title, text)
 
 		return err
 	}
 
 	return onNote(ctx, tx, `
-		UPDATE mod_projects.notes SET title = $3, body = $4, updated_at = NOW() WHERE project_id = $1 AND id = $2`, id, note, title, text)
+		UPDATE mod_projects.notes SET title = $3, body = $4, updated_at = NOW() WHERE `+of.column+` = $1 AND id = $2`, of, note, title, text)
 }
 
-func deleteNote(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
-	return onNote(ctx, tx, `DELETE FROM mod_projects.notes WHERE project_id = $1 AND id = $2`, id, values.Get("id"))
+func deleteNote(ctx context.Context, tx sdk.Tx, of owner, values sdk.Values) error {
+	return onNote(ctx, tx, `DELETE FROM mod_projects.notes WHERE `+of.column+` = $1 AND id = $2`, of, values.Get("id"))
 }
 
 // onNote changes a note of the person. That of someone else does not exist for them.
-func onNote(ctx context.Context, tx sdk.Tx, query, projectID, noteID string, args ...any) error {
+func onNote(ctx context.Context, tx sdk.Tx, query string, of owner, noteID string, args ...any) error {
 	if !sdk.IsID(noteID) {
 		return sdk.ErrNotFound
 	}
-	changed, err := tx.Exec(ctx, query, append([]any{projectID, noteID}, args...)...)
+	changed, err := tx.Exec(ctx, query, append([]any{of.id, noteID}, args...)...)
 	if err == nil && changed == 0 {
 		return sdk.ErrNotFound
 	}
