@@ -1,7 +1,16 @@
 import '../../../web/ui-kit/tokens.css';
 import type { ReactNode } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { AgencyShell, Button, IconLogOut, SourceLink, t, type SourceLinkProps } from '../../../web/ui-kit';
+import {
+  AgencyShell,
+  Button,
+  IconLogOut,
+  SourceLink,
+  moduleText,
+  t,
+  type ModuleIconName,
+  type SourceLinkProps,
+} from '../../../web/ui-kit';
 
 export interface SharedProps {
   agency: { name: string; domain: string; currency: string; timeZone: string };
@@ -16,6 +25,8 @@ export interface SharedProps {
     canManageModules: boolean;
     hasSecondFactor: boolean;
   };
+  /** The pages of the modules that the person may open. */
+  menu: { id: string; path: string; label: string; icon: ModuleIconName }[];
   /** What is running, for the footer. */
   source: SourceLinkProps;
   /** A message from the page before, shown once. */
@@ -56,6 +67,13 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
               },
             ]
           : []),
+        ...props.menu.map((item) => ({
+          id: item.id,
+          label: moduleText(item.label),
+          href: item.path,
+          active: path === item.path || path.startsWith(`${item.path}/`),
+          icon: item.icon,
+        })),
         ...(props.user.canManageTeam
           ? [
               {
@@ -118,7 +136,11 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
             <p className="truncate text-sm font-medium">{props.user.name}</p>
             <p className="truncate text-xs text-[var(--text-secondary)]">{props.user.email}</p>
           </div>
-          <Button variant="ghost" aria-label={t('core.auth.sign_out')} onClick={() => router.post('/auth/agency/logout')}>
+          <Button
+            variant="ghost"
+            aria-label={t('core.auth.sign_out')}
+            onClick={() => router.post('/auth/agency/logout')}
+          >
             <IconLogOut />
           </Button>
         </div>

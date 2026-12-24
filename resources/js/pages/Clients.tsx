@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, router } from '@inertiajs/react';
-import { Button, TextField, t } from '../../../web/ui-kit';
+import { Avatar, Button, TextField, t } from '../../../web/ui-kit';
 import { AgencyLayout } from '../layouts/AgencyLayout';
 
 const PATH = '/app/clients';
@@ -16,6 +16,8 @@ export interface Client {
   email: string;
   phone: string;
   archived: boolean;
+  /** The address of the image, or empty. */
+  logo: string;
 }
 
 interface ClientsProps {
@@ -92,18 +94,21 @@ export default function Clients({ clients, more, laterPage, search, archived, ca
               <li key={client.id}>
                 <Link
                   href={`${PATH}/${client.id}`}
-                  className="block space-y-1 px-5 py-4 text-start hover:bg-[var(--surface-subtle)]"
+                  className="flex items-center gap-3 px-5 py-4 text-start hover:bg-[var(--surface-subtle)]"
                 >
-                  <p className="text-sm font-medium break-words">
-                    <bdi>{client.name}</bdi>
-                  </p>
-                  {(client.legalName || client.email) && (
-                    <p className="text-xs break-words text-[var(--text-secondary)]">
-                      {client.legalName && <bdi>{client.legalName}</bdi>}
-                      {client.legalName && client.email && ' · '}
-                      {client.email && <bdi>{client.email}</bdi>}
-                    </p>
-                  )}
+                  <Avatar name={client.name} image={client.logo} square />
+                  <span className="min-w-0 flex-1 space-y-1">
+                    <span className="block text-sm font-medium break-words">
+                      <bdi>{client.name}</bdi>
+                    </span>
+                    {(client.legalName || client.email) && (
+                      <span className="block text-xs break-words text-[var(--text-secondary)]">
+                        {client.legalName && <bdi>{client.legalName}</bdi>}
+                        {client.legalName && client.email && ' · '}
+                        {client.email && <bdi>{client.email}</bdi>}
+                      </span>
+                    )}
+                  </span>
                 </Link>
               </li>
             ))}

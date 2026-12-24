@@ -43,6 +43,14 @@ export function t(key: MessageKey, values?: MessageValues): string {
   }
 }
 
+/**
+ * Writes a text whose key the server sent, such as one of a module. The Go tests check that these
+ * exist, because the type check cannot.
+ */
+export function moduleText(key: string, values?: MessageValues): string {
+  return t(key as MessageKey, values);
+}
+
 /** Same result as internal/core/i18n on the server, for the ICU subset that it accepts. */
 export function formatMessage(locale: string, text: string, values?: MessageValues): string {
   const id = `${locale}\n${text}`;

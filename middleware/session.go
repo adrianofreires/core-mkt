@@ -70,6 +70,11 @@ func (RequireSignIn) Handle(r *web.Request, next web.Next) *web.Response {
 		return web.Redirect(SignInPath)
 	}
 
-	// Shared computers: no copy of the page stays after the session ends.
-	return next(r).WithHeader("Cache-Control", "no-store")
+	// Shared computers: no copy of the page stays after the session ends. Only a logo asks for more.
+	res := next(r)
+	if res.Header.Get("Cache-Control") != "" {
+		return res
+	}
+
+	return res.WithHeader("Cache-Control", "no-store")
 }

@@ -27,6 +27,7 @@ type Registry struct {
 	nodes      []migrator.ModuleNode
 	migrations []sdk.Migration
 	texts      *i18n.Catalogs
+	resources  []*Resource
 }
 
 type module struct {
@@ -61,6 +62,9 @@ func New(entries []Entry) (*Registry, error) {
 	}
 	for _, id := range order {
 		r.modules = append(r.modules, byID[id])
+		if err := r.addResources(byID[id]); err != nil {
+			return nil, err
+		}
 	}
 
 	return r, nil

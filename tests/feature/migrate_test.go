@@ -52,7 +52,7 @@ func TestMigrateBuildsAnEmptyDatabaseOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	var applied int
-	if err := migrator.QueryRow(`SELECT count(*) FROM core.schema_migrations`).Scan(&applied); err != nil {
+	if err := migrator.QueryRow(`SELECT count(*) FROM core.schema_migrations WHERE module_id = 'core'`).Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
 	if applied != len(want) {

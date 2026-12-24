@@ -10,8 +10,9 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/clients"
 	"github.com/adrianofreires/core-mkt/handlers/home"
 	"github.com/adrianofreires/core-mkt/handlers/invitations"
-	"github.com/adrianofreires/core-mkt/handlers/modules"
+	moduleshandler "github.com/adrianofreires/core-mkt/handlers/modules"
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
+	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/roles"
 	"github.com/adrianofreires/core-mkt/handlers/secondfactor"
 	"github.com/adrianofreires/core-mkt/handlers/sessions"
@@ -19,11 +20,17 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/team"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/middleware"
 )
 
-func Web(route *routing.Router, cfg *config.Config) {
+// Web returns the routes of the Core and of the modules.
+func Web(registry *modules.Registry) func(*routing.Router, *config.Config) {
+	return func(route *routing.Router, _ *config.Config) { pages(route, registry) }
+}
+
+func pages(route *routing.Router, registry *modules.Registry) {
 	route.Get("/", home.Root)
 
 	route.Get(middleware.SignInPath, signin.Show)
@@ -61,6 +68,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 			route.Post(secondfactor.RecoveryCodesPath, secondfactor.RenewRecoveryCodes)
 		})
 
+		// Also for whoever sees only the projects of a client. Its checksum gives access.
+		route.Get(clients.LogosPath+"/{client}/{checksum}", clients.Logo)
+		records.Routes(route, registry)
+
 		// Which clients each person sees is up to the database (EM-41). The others answer 404.
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanSeeClients}).Group(func(route *routing.Router) {
 			route.Get(clients.Path, clients.Index)
@@ -72,6 +83,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 				route.Put(clients.Path+"/{client}", clients.Update)
 				route.Post(clients.Path+"/{client}/archive", clients.Archive)
 				route.Delete(clients.Path+"/{client}/archive", clients.Restore)
+				route.Post(clients.Path+"/{client}/logo", clients.StoreLogo)
+				route.Delete(clients.Path+"/{client}/logo", clients.DestroyLogo)
 
 				route.Get(clients.Path+"/{client}/contacts/new", clients.CreateContact)
 				route.Post(clients.Path+"/{client}/contacts", clients.StoreContact)
@@ -105,10 +118,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		})
 
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageAgency}).Group(func(route *routing.Router) {
-			route.Get(modules.Path, modules.Index)
+			route.Get(moduleshandler.Path, moduleshandler.Index)
 			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
-				route.Post(modules.Path+"/{module}/activation", modules.Enable)
-				route.Delete(modules.Path+"/{module}/activation", modules.Disable)
+				route.Post(moduleshandler.Path+"/{module}/activation", moduleshandler.Enable)
+				route.Delete(moduleshandler.Path+"/{module}/activation", moduleshandler.Disable)
 			})
 		})
 

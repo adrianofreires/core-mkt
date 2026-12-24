@@ -18,7 +18,6 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/middleware"
-	"github.com/adrianofreires/core-mkt/routes"
 	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/tests"
 	"github.com/adrianofreires/core-mkt/tests/fixture"
@@ -34,10 +33,11 @@ func newWithModules(t *testing.T, database tests.Database, added ...*fixture.Mod
 		entries[i] = modules.Entry{ID: m.Declared.ID, Version: m.Declared.Version, Module: m}
 	}
 	options := bootstrap.OptionsWith(entries)
+	declared := options.Routes.Web
 	options.Routes.Web = func(route *routing.Router, cfg *config.Config) {
 		route.Middleware(middleware.RequireSignIn{}, middleware.RequireModule{Permission: "notes.read"}).
 			Get("/app/notes", func(*web.Request) *web.Response { return web.Text("the notes") })
-		routes.Web(route, cfg)
+		declared(route, cfg)
 	}
 
 	return tests.NewFrom(t, options, database)
@@ -55,7 +55,7 @@ func activation(browser *laraveltest.Client, domain, module string, on bool) *we
 // An installation without modules, with an agency in use, gets a version that has one.
 func TestAnUpdateBringsAModuleToAnAgencyThatExists(t *testing.T) {
 	database := tests.EmptyDatabase(t)
-	before := tests.NewOn(t, database)
+	before := newWithModules(t, database)
 	before.Command("erp:migrate").AssertSuccessful()
 	domain := tests.NewAgency(t, before)
 	password := tests.NewPassword(t, before, domain)
@@ -220,7 +220,7 @@ func TestRolesShowThePermissionsOfModulesThatAreOn(t *testing.T) {
 	}
 
 	// A version without the module still serves the page.
-	without := tests.NewOn(t, database)
+	without := newWithModules(t, database)
 	tests.SignIn(t, without, domain, password).Do(tests.Request(domain, rolesPath+"/new")).AssertInertia("Role")
 }
 

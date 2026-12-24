@@ -1,7 +1,8 @@
 import type { FormEvent } from 'react';
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { Button, CheckboxField, Notice, countryName, t } from '../../../web/ui-kit';
+import { Avatar, Button, CheckboxField, Notice, countryName, t } from '../../../web/ui-kit';
 import type { DataScope } from '../components/DataScopeField';
+import { LogoField } from '../components/LogoField';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 import type { Client as ClientData } from './Clients';
 
@@ -29,8 +30,7 @@ interface ClientProps {
   team?: Colleague[];
 }
 
-const SECTION =
-  'space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-5 text-start';
+const SECTION = 'space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-5 text-start';
 const ACTION =
   'rounded-md border border-[var(--border-strong)] px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)]';
 
@@ -64,6 +64,11 @@ export default function Client({ client, contacts, canEdit, team }: ClientProps)
 
         <section className={SECTION}>
           <h2 className="text-sm font-semibold">{t('core.clients.details')}</h2>
+          {canEdit ? (
+            <LogoField path={path} name={client.name} logo={client.logo} />
+          ) : (
+            client.logo && <Avatar name={client.name} image={client.logo} square />
+          )}
           <dl className="space-y-2 text-sm">
             {details.map(([label, value]) => (
               <div key={label} className="flex flex-wrap gap-x-4">
