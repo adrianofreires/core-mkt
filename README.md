@@ -2,7 +2,7 @@
 
 Open-source, multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture. Built with Go, PostgreSQL Row-Level Security (RLS), and React.
 
-> **Status:** Pre-alpha. The database, tenant isolation, sessions, and secrets vault exist as tested libraries (Milestone 1). Milestone 2 is wiring them into a running application: the team can sign in with a second factor, recover a password, invite people, and manage the team and its roles. There is no backup guide yet, so do not use it with real data.
+> **Status:** Alpha (`0.1.0-alpha`). An agency can install it on its own server, sign in with a second factor, invite the team, manage roles, and register clients and contacts, with daily backups and a tested restore. There are no projects, tasks, finance, or Client Portal yet, and nobody outside the project has reviewed its security. Keep a copy of the backups outside the server.
 
 ## Vision & Core Principles
 
@@ -80,8 +80,8 @@ A new agency has three roles: owner, administrator, and team member. The agency 
 
 1. **Milestone 0 (done):** Governance, ADRs, Design System, framework bootstrap, and CI architectural gates.
 2. **Milestone 1 (done):** Core schema with forced RLS, domain tenancy, RBAC and Data Scope, Portal Preview, Guest Links, Secrets Vault, and the 3 Shells, as tested libraries.
-3. **Milestone 2 (current), `0.1.0-alpha`:** The running application: single migration command, team login with second factor, invitations, clients and contacts, English and Portuguese, and installation with Docker, HTTPS, and backup.
-4. **Milestone 3 onwards:** Domain modules on the ERP Module SDK, starting with projects and tasks, then the Client Portal.
+3. **Milestone 2 (done), `0.1.0-alpha`:** The running application: single migration command, team login with second factor, invitations, clients and contacts, English and Portuguese, and installation with Docker, HTTPS, and backup.
+4. **Milestone 3 (next) onwards:** Domain modules on the ERP Module SDK, starting with projects and tasks, then the Client Portal.
 
 ## Contributing & Governance
 
