@@ -224,8 +224,7 @@ func ensureSchema(ctx context.Context, conn *sql.Conn, schema string) error {
 	return nil
 }
 
-// run executes one migration. That of a module starts in the module's schema, and must leave no table
-// there that one agency could read from another.
+// run executes one migration. That of a module starts in the module's schema.
 func run(ctx context.Context, tx *sql.Tx, schema, statements string) error {
 	if schema == "" {
 		_, err := tx.ExecContext(ctx, statements)
@@ -239,14 +238,44 @@ func run(ctx context.Context, tx *sql.Tx, schema, statements string) error {
 	if _, err := tx.ExecContext(ctx, statements); err != nil {
 		return err
 	}
+
+	return isolate(ctx, tx, schema)
+}
+
+// isolate refuses a table of a module without forced Row-Level Security or without a tenant_id, and
+// adds to each one a restrictive policy that keeps agencies apart. The module's own policies can only
+// narrow it, so a mistake in one never shows an agency the rows of another. It runs after every
+// migration, because one could drop that policy.
+func isolate(ctx context.Context, tx *sql.Tx, schema string) error {
 	var open string
-	err := tx.QueryRowContext(ctx, `
-		SELECT COALESCE(string_agg(relname, ', ' ORDER BY relname), '') FROM pg_class
-		WHERE relnamespace = $1::regnamespace AND relkind IN ('r', 'p') AND NOT (relrowsecurity AND relforcerowsecurity)`,
-		schema).Scan(&open)
-	if err == nil && open != "" {
-		err = fmt.Errorf("every table of a module needs ENABLE and FORCE ROW LEVEL SECURITY, missing in %s: %s", schema, open)
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE(string_agg(c.relname, ', ' ORDER BY c.relname), '') FROM pg_class c
+		WHERE c.relnamespace = $1::regnamespace AND c.relkind IN ('r', 'p')
+		  AND NOT (c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (
+			SELECT 1 FROM pg_attribute a
+			WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND a.atttypid = 'uuid'::regtype AND a.attnotnull AND NOT a.attisdropped))`,
+		schema).Scan(&open); err != nil {
+		return err
 	}
+	if open != "" {
+		return fmt.Errorf("every table of a module needs ENABLE and FORCE ROW LEVEL SECURITY, and a tenant_id UUID NOT NULL, missing in %s: %s", schema, open)
+	}
+
+	const isolateTables = `
+		DO $$
+		DECLARE target regclass;
+		BEGIN
+			FOR target IN SELECT oid FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relkind IN ('r', 'p') LOOP
+				EXECUTE format('DROP POLICY IF EXISTS core_tenant_isolation ON %s', target);
+				EXECUTE format('CREATE POLICY core_tenant_isolation ON %s AS RESTRICTIVE FOR ALL TO erp_app
+					USING (tenant_id = core.rls_tenant_id()) WITH CHECK (tenant_id = core.rls_tenant_id())', target);
+			END LOOP;
+		END $$`
+	// The migration may have changed the search_path that names the schema.
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('search_path', $1, true)`, schema); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, isolateTables)
 
 	return err
 }

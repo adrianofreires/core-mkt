@@ -251,15 +251,54 @@ func TestAModuleThatCannotStartStaysOff(t *testing.T) {
 }
 
 func TestMigrateRefusesAModuleTableWithoutIsolation(t *testing.T) {
+	for name, statements := range map[string]string{
+		"without FORCE":     `CREATE TABLE open (tenant_id UUID NOT NULL); ALTER TABLE open ENABLE ROW LEVEL SECURITY;`,
+		"without tenant_id": `CREATE TABLE open (id INT); ALTER TABLE open ENABLE ROW LEVEL SECURITY; ALTER TABLE open FORCE ROW LEVEL SECURITY;`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			notes := fixture.Notes()
+			notes.SQL = append(notes.SQL, sdk.Migration{ModuleID: "notes", Version: "0002", Name: "open", UpSQL: statements})
+			database := tests.EmptyDatabase(t)
+
+			newWithModules(t, database, notes).Command("erp:migrate").AssertFailed()
+
+			if n := countTables(t, openAs(t, database.MigratorURL), "mod_notes"); n != 1 {
+				t.Errorf("got %d tables, want only the one that is isolated", n)
+			}
+		})
+	}
+}
+
+// The module forgets the agency in its policy, and even drops the one that the Core added.
+func TestAWrongPolicyOfAModuleDoesNotMixAgencies(t *testing.T) {
 	notes := fixture.Notes()
-	notes.SQL = append(notes.SQL, sdk.Migration{
-		ModuleID: "notes", Version: "0002", Name: "open", UpSQL: `CREATE TABLE open (id INT); ALTER TABLE open ENABLE ROW LEVEL SECURITY;`,
-	})
+	notes.SQL = append(notes.SQL, sdk.Migration{ModuleID: "notes", Version: "0002", Name: "wrong", UpSQL: `
+		DROP POLICY core_tenant_isolation ON notes;
+		CREATE POLICY everyone ON notes FOR ALL USING (true) WITH CHECK (true);
+		SET search_path = framework;`})
 	database := tests.EmptyDatabase(t)
+	client := newWithModules(t, database, notes)
+	client.Command("erp:migrate").AssertSuccessful()
+	mine, theirs := tenantIn(t, database, tests.NewAgency(t, client)), tenantIn(t, database, tests.NewAgency(t, client))
 
-	newWithModules(t, database, notes).Command("erp:migrate").AssertFailed()
+	app := openAs(t, database.AppURL)
+	insert := func(tenant string) error {
+		return rls.WithSystemTx(t.Context(), app, mine, nil, func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `INSERT INTO mod_notes.notes (tenant_id, body) VALUES ($1, 'x')`, tenant)
 
-	if n := countTables(t, openAs(t, database.MigratorURL), "mod_notes"); n != 1 {
-		t.Errorf("got %d tables, want only the one that is isolated", n)
+			return err
+		})
+	}
+	if err := insert(mine); err != nil {
+		t.Fatal(err)
+	}
+	if insert(theirs) == nil {
+		t.Error("one agency wrote into another")
+	}
+	var seen int
+	if err := rls.WithSystemTx(t.Context(), app, theirs, nil, func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT count(*) FROM mod_notes.notes`).Scan(&seen)
+	}); err != nil || seen != 0 {
+		t.Errorf("another agency sees %d notes, %v, want none", seen, err)
 	}
 }

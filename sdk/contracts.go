@@ -21,7 +21,9 @@ type Migration struct {
 type Module interface {
 	Manifest() Manifest
 	// Migrations run as the owner of the module's schema, where a name without a schema ends up. The
-	// Core creates that schema, and refuses a table without forced Row-Level Security.
+	// Core creates that schema, and refuses a table without forced Row-Level Security or tenant_id. It
+	// also keeps agencies apart in each table, so the module's policies decide only who sees what
+	// inside one agency.
 	Migrations() []Migration
 	// Translations holds lang/<locale>.json for each language, "en" at least. The Core needs the texts
 	// of NameKey, DescriptionKey, and PermissionTextKey.
