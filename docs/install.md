@@ -77,6 +77,8 @@ Apply the change and send a test:
 
 If the test cannot connect, your server's company may block port 587. Ask it to open the port, or try port 2525, which Brevo and others also accept.
 
+**Some providers rewrite the links to count clicks**, and Brevo does it in every e-mail. The links of invitations and passwords then pass through the provider and stay in its records. Each one works only once and for a limited time, but whoever enters the account of the provider can see it before that. Protect this account with a second factor and give few people access. Brevo turns the tracking off only for Enterprise accounts. With another provider, turn it off in its panel.
+
 ## 6. Turn on the daily backup
 
 This makes a backup every day at 3:00, in the time zone of the server, and keeps the last 14:
