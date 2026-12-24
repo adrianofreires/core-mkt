@@ -28,8 +28,26 @@ type Invalid struct {
 // CheckForm reads what a person sent for the fields of a form. A module receives only the values that
 // its own fields allow, so a client or a person out of someone's reach never arrives there.
 func CheckForm(fields []sdk.Field, sent map[string][]string) (sdk.Values, []Invalid) {
-	values, invalid := sdk.Values{}, []Invalid{}
+	return check(fields, fields, sent)
+}
+
+// CheckSome is CheckForm for a page that changes one field at a time: a field that nobody sent keeps
+// the value that it has, and is not among the values.
+func CheckSome(fields []sdk.Field, sent map[string][]string) (sdk.Values, []Invalid) {
+	var some []sdk.Field
 	for _, field := range fields {
+		if _, ok := sent[field.Name]; ok {
+			some = append(some, field)
+		}
+	}
+
+	return check(fields, some, sent)
+}
+
+func check(all, some []sdk.Field, sent map[string][]string) (sdk.Values, []Invalid) {
+	values, invalid := sdk.Values{}, []Invalid{}
+	for _, field := range some {
+		field.Options = within(all, field, sent)
 		checked, key, details := checkField(field, sent)
 		if key != "" {
 			invalid = append(invalid, Invalid{field.Name, key, details})
@@ -38,6 +56,35 @@ func CheckForm(fields []sdk.Field, sent map[string][]string) (sdk.Values, []Inva
 	}
 
 	return values, invalid
+}
+
+// within returns the options that the field named in Within leaves.
+func within(all []sdk.Field, field sdk.Field, sent map[string][]string) []sdk.Option {
+	at := slices.IndexFunc(all, func(other sdk.Field) bool { return other.Name == field.Within })
+	if field.Within == "" || at < 0 {
+		return field.Options
+	}
+	other := all[at]
+	chosen, ok := sent[other.Name]
+	if !ok {
+		chosen = other.Value
+	}
+	members := chosen
+	if other.Kind == sdk.FieldSelect {
+		members = nil
+		for _, option := range other.Options {
+			if len(chosen) > 0 && option.Value == strings.TrimSpace(chosen[0]) {
+				members = option.Members
+			}
+		}
+		if len(members) == 0 {
+			return field.Options
+		}
+	}
+
+	return slices.DeleteFunc(slices.Clone(field.Options), func(option sdk.Option) bool {
+		return option.Value != "" && !slices.Contains(members, option.Value)
+	})
 }
 
 func checkField(field sdk.Field, sent map[string][]string) (values []string, problem string, details map[string]any) {
@@ -65,6 +112,16 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 		}
 
 		return people, "", nil
+	case sdk.FieldRows:
+		return checkRows(field, values)
+	case sdk.FieldRich:
+		return checkRich(values)
+	case sdk.FieldChecklists:
+		if _, err := (sdk.Values{field.Name: values}).Checklists(field.Name); err != nil {
+			return nil, sdk.ErrChecklist.Key, nil
+		}
+
+		return values, "", nil
 	}
 
 	if len(values) == 0 {
@@ -84,6 +141,8 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 		if !allowed(value) {
 			return nil, "core.form.choose", nil
 		}
+	case sdk.FieldCheck:
+		values = []string{"1"}
 	case sdk.FieldDate:
 		if day, err := time.Parse(time.DateOnly, value); err != nil || day.Year() < 1900 || day.Year() > 9999 {
 			return nil, "core.form.date", nil
@@ -105,6 +164,43 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 	}
 
 	return values, "", nil
+}
+
+func checkRich(values []string) (text []string, problem string, details map[string]any) {
+	if len(values) == 0 {
+		return nil, "", nil
+	}
+	if len(values[0]) > sdk.MaxRich {
+		return nil, "core.form.rich_too_long", nil
+	}
+	if clean := sdk.Rich(values[0]); clean != "" {
+		text = []string{clean}
+	}
+
+	return text, "", nil
+}
+
+// checkRows checks each cell of each row as the field of its column.
+func checkRows(field sdk.Field, values []string) (rows []string, problem string, details map[string]any) {
+	if len(values) > field.Max {
+		return nil, "core.form.too_many_rows", map[string]any{"max": field.Max}
+	}
+	for _, sent := range (sdk.Values{field.Name: values}).Rows(field.Name) {
+		if len(sent) != len(field.Columns) {
+			return nil, "core.form.choose", nil
+		}
+		row := make([]string, len(sent))
+		for i, column := range field.Columns {
+			value, problem, details := checkField(column, map[string][]string{column.Name: {sent[i]}})
+			if problem != "" {
+				return nil, problem, details
+			}
+			row[i] = sdk.Values{column.Name: value}.Get(column.Name)
+		}
+		rows = append(rows, sdk.EncodeRow(row...))
+	}
+
+	return rows, "", nil
 }
 
 func checkTags(names []string) (tags []string, problem string, details map[string]any) {

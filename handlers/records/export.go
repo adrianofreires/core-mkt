@@ -9,9 +9,14 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"go.laravel.com/web"
 
+	"github.com/adrianofreires/core-mkt/handlers/form"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/paper"
+	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -25,23 +30,59 @@ func (p pages) export(r *web.Request) *web.Response {
 			parts = append(parts, part.Value)
 		}
 	}
-	if !sdk.IsID(id) || len(parts) == 0 || format != "csv" && format != "json" {
+	if !sdk.IsID(id) || len(parts) == 0 || !slices.Contains([]string{"csv", "json"}, format) && (format != "pdf" || p.Document == nil) {
 		return web.Abort(http.StatusNotFound)
 	}
 
-	var name string
+	var name, day string
 	var tables []sdk.Table
-	return p.change(r, "", "exported", func(ctx context.Context, tx sdk.Tx) (_ string, err error) {
-		name, tables, err = p.Export(ctx, tx, id, parts)
+	var document *sdk.Document
+	return p.change(r, "", "exported", &modules.Outcome{}, func(ctx context.Context, tx sdk.Tx) (_ string, err error) {
+		if format != "pdf" {
+			name, tables, err = p.Export(ctx, tx, id, parts)
+
+			return id, err
+		}
+		if day, err = tx.Today(ctx); err != nil {
+			return "", err
+		}
+		if day, err = tx.Date(day); err != nil {
+			return "", err
+		}
+		name, document, err = p.Document(ctx, tx, id, parts)
 
 		return id, err
 	}, func() *web.Response {
+		if document != nil {
+			file, err := draw(r, document, day)
+			if err != nil {
+				return web.Fail(err)
+			}
+
+			return web.Attachment(name+".pdf", bytes.NewReader(file))
+		}
 		file, extension, err := encode(tables, format, middleware.CurrentLocale(r.Context()))
 		if err != nil {
 			return web.Fail(err)
 		}
 
 		return web.Attachment(name+extension, bytes.NewReader(file))
+	})
+}
+
+// draw makes the PDF of a document, with the name of the agency and the date on it.
+func draw(r *web.Request, document *sdk.Document, day string) ([]byte, error) {
+	tenant, err := tenancy.MustFromContext(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	numbers, err := form.Text(r, "core.records.paper_page", map[string]any{"page": "{page}", "pages": "{pages}"})
+	if err != nil {
+		return nil, err
+	}
+
+	return paper.Draw(document, paper.Sheet{
+		Agency: tenant.DisplayName, Date: day, Page: numbers, Lang: middleware.CurrentLocale(r.Context()), Made: time.Now(),
 	})
 }
 

@@ -5,7 +5,9 @@ package records
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -39,20 +41,34 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 		route.Middleware(middleware.RequireModule{Permission: resource.Read}).Group(func(route *routing.Router) {
 			route.Get(p.path(), p.index)
 			route.Get(p.path()+"/{record}", p.show)
-			// Each action has its own permission, which run checks.
+			// Each of these has its own permission, which change checks.
 			route.Post(p.path()+"/{record}/actions/{action}", p.run)
+			if resource.SetStatus != nil {
+				route.Put(p.path()+"/{record}/status", p.setStatus)
+			}
+			if resource.Inline {
+				route.Patch(p.path()+"/{record}", p.patch)
+			}
+			if resource.Delete != nil {
+				route.Delete(p.path()+"/{record}", p.delete)
+			}
 			if resource.Export != nil {
 				route.Get(p.path()+"/{record}/export", p.export)
 			}
 			route.Middleware(middleware.RequireModule{Permission: resource.Write}).Group(func(route *routing.Router) {
-				route.Get(p.path()+"/new", p.create)
 				route.Post(p.path(), p.store)
+				if resource.Copy != nil {
+					route.Post(p.path()+"/{record}/copy", p.copyNow)
+				}
+				if resource.Inline {
+					return
+				}
+				route.Get(p.path()+"/new", p.create)
 				route.Get(p.path()+"/{record}/edit", p.edit)
 				route.Put(p.path()+"/{record}", p.update)
-				route.Get(p.path()+"/{record}/copy", p.copy)
-				route.Post(p.path()+"/{record}/copy", p.storeCopy)
-				if resource.SetStatus != nil {
-					route.Put(p.path()+"/{record}/status", p.setStatus)
+				if resource.Copy == nil {
+					route.Get(p.path()+"/{record}/copy", p.copy)
+					route.Post(p.path()+"/{record}/copy", p.storeCopy)
 				}
 			})
 		})
@@ -84,7 +100,17 @@ func (p pages) path() string { return "/app/" + p.Path }
 
 func (p pages) key(name string) string { return p.Key(p.Module, name) }
 
-func (p pages) index(r *web.Request) *web.Response {
+// writes is the permission to change a record. The module checks a record that may be the person's own.
+func (p pages) writes() string {
+	if p.Own {
+		return ""
+	}
+
+	return p.Write
+}
+
+// queryOf reads the search and the filters of a list from the address.
+func queryOf(r *web.Request) sdk.ListQuery {
 	query := sdk.ListQuery{Filters: map[string]string{}}
 	for name, values := range r.URL.Query() {
 		value := clean(values[0])
@@ -92,6 +118,9 @@ func (p pages) index(r *web.Request) *web.Response {
 			value = ""
 		}
 		switch name {
+		case "tab":
+			query.Tab = value
+		case "new":
 		case "search":
 			query.Search = strings.TrimSpace(value)
 		case "after":
@@ -103,16 +132,39 @@ func (p pages) index(r *web.Request) *web.Response {
 		}
 	}
 
-	var list *sdk.List
+	return query
+}
+
+// listing reads a page of the list and, when the person opened it, the drawer that creates a record.
+func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[string]string, list bool) (inertia.Props, error) {
+	props := inertia.Props{}
+	if list {
+		query := queryOf(r)
+		query.With = with
+		page, err := p.List(ctx, tx, query)
+		if err != nil {
+			return nil, err
+		}
+		props["list"], props["search"], props["laterPage"] = page, query.Search, query.After != ""
+	}
+	if p.Inline && tx.Can(p.Write) && r.URL.Query().Get("new") == "1" {
+		fields, err := p.Form(ctx, tx, sdk.Target{Operation: sdk.Create, With: with})
+		if err != nil {
+			return nil, err
+		}
+		props["form"] = fields
+	}
+
+	return props, nil
+}
+
+func (p pages) index(r *web.Request) *web.Response {
+	var props inertia.Props
 	return p.read(r, func(ctx context.Context, tx sdk.Tx) (err error) {
-		list, err = p.List(ctx, tx, query)
+		props, err = p.listing(ctx, tx, r, nil, true)
 
 		return err
-	}, func(who modules.Who) *web.Response {
-		return p.render(r, who, "RecordList", inertia.Props{
-			"list": list, "search": query.Search, "laterPage": query.After != "",
-		})
-	})
+	}, func(who modules.Who) *web.Response { return p.render(r, who, "RecordList", props) })
 }
 
 func (p pages) show(r *web.Request) *web.Response {
@@ -120,15 +172,76 @@ func (p pages) show(r *web.Request) *web.Response {
 	if !sdk.IsID(id) {
 		return web.Abort(http.StatusNotFound)
 	}
+	who, err := whoOf(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 
-	var record *sdk.Record
-	return p.read(r, func(ctx context.Context, tx sdk.Tx) (err error) {
-		record, err = p.Show(ctx, tx, id, r.URL.Query().Get("tab"))
+	props := inertia.Props{"id": id, "exports": p.Exports, "paper": p.Document != nil}
+	return p.read(r, func(ctx context.Context, tx sdk.Tx) error {
+		record, err := p.Show(ctx, tx, id, r.URL.Query().Get("tab"))
+		if err != nil {
+			return err
+		}
+		purify(record)
+		if record.Parent != nil {
+			record.Parent.Href = p.parentPath(r, record.Parent)
+		}
+		props["record"] = record
+		if p.Inline && (record.Own || tx.Can(p.Write)) {
+			if props["fields"], err = p.Form(ctx, tx, sdk.Target{Operation: sdk.Edit, ID: id}); err != nil {
+				return err
+			}
+		}
+		if record.Children != nil {
+			props["children"], err = p.children(ctx, tx, r, who, record)
+		}
 
 		return err
-	}, func(who modules.Who) *web.Response {
-		return p.render(r, who, "Record", inertia.Props{"id": id, "record": record, "exports": p.Exports})
-	})
+	}, func(who modules.Who) *web.Response { return p.render(r, who, "Record", props) })
+}
+
+// children lists the records of another kind in one tab of a record. On the other tabs the person may
+// still create one.
+func (p pages) children(ctx context.Context, tx sdk.Tx, r *web.Request, who modules.Who, record *sdk.Record) (inertia.Props, error) {
+	resource := services.From(r.Context()).Modules.Sibling(p.Resource, record.Children.Kind)
+	if resource == nil || !tx.Can(resource.Read) {
+		return nil, nil
+	}
+	child := pages{resource}
+	props, err := child.listing(ctx, tx, r, record.Children.With, record.Tab == record.Children.Tab)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(props, child.about(who))
+	props["quick"] = record.Children.Quick
+
+	return props, nil
+}
+
+func (p pages) parentPath(r *web.Request, parent *sdk.Parent) string {
+	resource := services.From(r.Context()).Modules.Sibling(p.Resource, parent.Kind)
+	if resource == nil {
+		return ""
+	}
+
+	return pages{resource}.path() + "/" + parent.ID + "?tab=" + url.QueryEscape(parent.Tab)
+}
+
+// purify drops from the texts what could run in the browser, even if a module saved it as it came.
+func purify(record *sdk.Record) {
+	for i := range record.Panels {
+		panel := &record.Panels[i]
+		panel.Text = sdk.Rich(panel.Text)
+		for j := range panel.Entries {
+			switch entry := &panel.Entries[j]; panel.Kind {
+			case sdk.PanelNotes:
+				entry.Text = sdk.Rich(entry.Text)
+			case sdk.PanelLinks:
+				entry.Text, _ = sdk.WebAddress(entry.Text)
+			}
+		}
+	}
 }
 
 func (p pages) create(r *web.Request) *web.Response { return p.form(r, sdk.Create) }
@@ -176,6 +289,7 @@ func (p pages) save(r *web.Request, operation sdk.Operation) *web.Response {
 	}
 
 	var id string
+	var outcome modules.Outcome
 	action, done := "created", "created"
 	switch operation {
 	case sdk.Edit:
@@ -183,7 +297,7 @@ func (p pages) save(r *web.Request, operation sdk.Operation) *web.Response {
 	case sdk.Copy:
 		action = "copied"
 	}
-	return p.change(r, p.Write, action, func(ctx context.Context, tx sdk.Tx) (string, error) {
+	return p.change(r, p.Write, action, &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
 		// The same fields that the person saw, with the choices that they have.
 		fields, err := p.Form(ctx, tx, target)
 		if err != nil {
@@ -196,7 +310,100 @@ func (p pages) save(r *web.Request, operation sdk.Operation) *web.Response {
 		id, err = p.Save(ctx, tx, target, values)
 
 		return id, err
-	}, func() *web.Response { return form.Done(r, p.path()+"/"+id, p.key(done), nil) })
+	}, func() *web.Response {
+		if p.Inline {
+			return back(r, outcome, p.key(done), nil)
+		}
+		if outcome.Key != "" {
+			done = outcome.Key
+		} else {
+			done = p.key(done)
+		}
+
+		return form.Done(r, p.path()+"/"+id, done, outcome.Values)
+	})
+}
+
+// patch saves only the fields that the person changed on the page of the record.
+func (p pages) patch(r *web.Request) *web.Response {
+	target, ok := targetOf(r, sdk.Edit)
+	if !ok {
+		return web.Abort(http.StatusNotFound)
+	}
+	sent, err := valuesOf(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	var outcome modules.Outcome
+	return p.change(r, p.writes(), "saved", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
+		fields, err := p.Form(ctx, tx, target)
+		if err != nil {
+			return "", err
+		}
+		values, invalid := modules.CheckSome(fields, sent)
+		if len(invalid) > 0 {
+			return "", refusal(invalid)
+		}
+
+		return p.Save(ctx, tx, target, values)
+	}, func() *web.Response { return back(r, outcome, "", nil) })
+}
+
+func (p pages) copyNow(r *web.Request) *web.Response {
+	id := r.PathValue("record")
+	if !sdk.IsID(id) {
+		return web.Abort(http.StatusNotFound)
+	}
+	var title string
+	var outcome modules.Outcome
+	return p.change(r, p.Write, "copied", &outcome, func(ctx context.Context, tx sdk.Tx) (_ string, err error) {
+		title, err = p.Copy(ctx, tx, id)
+
+		return id, err
+	}, func() *web.Response { return back(r, outcome, p.key("copied"), map[string]any{"name": title}) })
+}
+
+// delete takes a record away for good. Its name stays in the audit trail.
+func (p pages) delete(r *web.Request) *web.Response {
+	id := r.PathValue("record")
+	if !sdk.IsID(id) {
+		return web.Abort(http.StatusNotFound)
+	}
+	sent, err := valuesOf(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	var title string
+	var outcome modules.Outcome
+	next := p.path()
+	return p.change(r, p.Delete.Permission, "deleted", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
+		record, err := p.Show(ctx, tx, id, "")
+		if err != nil {
+			return "", err
+		}
+		if record.Parent != nil {
+			next = p.parentPath(r, record.Parent)
+		}
+		var code string
+		if title, code, err = p.Delete.Run(ctx, tx, id); err != nil {
+			return "", err
+		}
+		if p.Delete.Typed && !strings.EqualFold(strings.TrimSpace(sent.Get("code")), code) {
+			return "", &sdk.FieldError{Field: "code", Key: "core.records.delete_code"}
+		}
+		outcome.Details = map[string]any{"title": title, "code": code}
+
+		return id, nil
+	}, func() *web.Response {
+		values := map[string]any{"name": title}
+		if strings.Contains(r.Header.Get("Referer"), id) { // The page of the record is no more.
+			return form.Done(r, next, p.key("deleted"), values)
+		}
+
+		return back(r, outcome, p.key("deleted"), values)
+	})
 }
 
 func (p pages) setStatus(r *web.Request) *web.Response {
@@ -213,7 +420,8 @@ func (p pages) setStatus(r *web.Request) *web.Response {
 	}
 
 	var title string
-	return p.change(r, p.Write, "status_changed", func(ctx context.Context, tx sdk.Tx) (_ string, err error) {
+	var outcome modules.Outcome
+	return p.change(r, p.writes(), "status_changed", &outcome, func(ctx context.Context, tx sdk.Tx) (_ string, err error) {
 		title, err = p.SetStatus(ctx, tx, id, fields.Status)
 
 		return id, err
@@ -223,7 +431,7 @@ func (p pages) setStatus(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 
-		return back(r, "core.records.status_saved", map[string]any{"name": title, "status": label})
+		return back(r, outcome, "core.records.status_saved", map[string]any{"name": title, "status": label})
 	})
 }
 
@@ -239,16 +447,34 @@ func (p pages) run(r *web.Request) *web.Response {
 	}
 	action := p.Actions[at]
 
-	return p.change(r, action.Permission, action.Name, func(ctx context.Context, tx sdk.Tx) (string, error) {
+	var outcome modules.Outcome
+	return p.change(r, action.Permission, action.Name, &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
 		return id, action.Run(ctx, tx, id, values)
-	}, func() *web.Response { return back(r, p.key(action.Name+"_done"), nil) })
+	}, func() *web.Response {
+		if action.Quiet {
+			return back(r, outcome, "", nil)
+		}
+
+		return back(r, outcome, p.key(action.Name+"_done"), nil)
+	})
 }
 
-// render adds what the three pages share. The browser composes the keys of the texts from "texts".
-func (p pages) render(r *web.Request, who modules.Who, component string, props inertia.Props) *web.Response {
-	return page.Render(r, component, p.key("title"), inertia.Props{
+// about is what the screens need to know of a kind of record. The browser composes the keys of its texts
+// from "texts".
+func (p pages) about(who modules.Who) inertia.Props {
+	props := inertia.Props{
 		"path": p.path(), "texts": p.key(""), "statuses": p.Statuses, "canWrite": who.Principal.HasPermission(p.Write),
-	}, props)
+		"inline": p.Inline, "copiesAtOnce": p.Copy != nil,
+	}
+	if p.Delete != nil && who.Principal.HasPermission(p.Delete.Permission) {
+		props["deletion"] = map[string]bool{"typed": p.Delete.Typed}
+	}
+
+	return props
+}
+
+func (p pages) render(r *web.Request, who modules.Who, component string, props inertia.Props) *web.Response {
+	return page.Render(r, component, p.key("title"), p.about(who), props)
 }
 
 func (p pages) read(r *web.Request, fn func(context.Context, sdk.Tx) error, done func(modules.Who) *web.Response) *web.Response {
@@ -263,12 +489,12 @@ func (p pages) read(r *web.Request, fn func(context.Context, sdk.Tx) error, done
 	return done(who)
 }
 
-func (p pages) change(r *web.Request, permission, action string, fn func(context.Context, sdk.Tx) (string, error), done func() *web.Response) *web.Response {
+func (p pages) change(r *web.Request, permission, action string, outcome *modules.Outcome, fn func(context.Context, sdk.Tx) (string, error), done func() *web.Response) *web.Response {
 	who, err := whoOf(r)
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := services.From(r.Context()).Modules.Change(r.Context(), db.From(r).Pool(), who, p.Resource, permission, action, fn); err != nil {
+	if err := services.From(r.Context()).Modules.Change(r.Context(), db.From(r).Pool(), who, p.Resource, permission, action, outcome, fn); err != nil {
 		return failure(r, err)
 	}
 
@@ -298,6 +524,7 @@ func valuesOf(r *web.Request) (sdk.Values, error) {
 	}
 	fields := sdk.Values{}
 	for name, values := range sent.Values {
+		fields[name] = []string{} // Sent, even if it is empty now.
 		for _, value := range values {
 			if value != nil {
 				fields[name] = append(fields[name], clean(*value))
@@ -342,7 +569,15 @@ func failure(r *web.Request, err error) *web.Response {
 	return web.Fail(err)
 }
 
-func back(r *web.Request, key string, values map[string]any) *web.Response {
+// back returns to the page where the person was and says what the module chose, or the usual text of
+// key. Without either, the page itself shows the change.
+func back(r *web.Request, outcome modules.Outcome, key string, values map[string]any) *web.Response {
+	if outcome.Key != "" {
+		key, values = outcome.Key, outcome.Values
+	}
+	if key == "" {
+		return web.Back()
+	}
 	message, err := form.Text(r, key, values)
 	if err != nil {
 		return web.Fail(err)
