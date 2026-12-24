@@ -65,6 +65,8 @@ Depois teste no console do `core-mkt_operator`:
 core-mkt mail:test --to voce@exemplo.com.br
 ```
 
+**Alguns provedores reescrevem os links para contar cliques**, e a Brevo faz isso em todos os e-mails. Os links de convite e de senha passam então pelo provedor e ficam nos registros dele. Cada um funciona uma vez só e por tempo limitado, mas quem entrar na conta do provedor pode vê-lo antes disso. Proteja essa conta com segundo fator e dê acesso a poucas pessoas. A Brevo só desliga o rastreamento em contas Enterprise. Em outro provedor, desligue no painel dele.
+
 ## Backups
 
 O `core-mkt_operator` faz um por dia, depois das 3h no fuso horário de `TZ`, e guarda os últimos 14. Ele também faz um antes de cada versão nova mudar o banco. No console dele, `core-mkt backup` faz um agora e `core-mkt backups` mostra a lista.
@@ -72,7 +74,8 @@ O `core-mkt_operator` faz um por dia, depois das 3h no fuso horário de `TZ`, e 
 **Um backup que fica só no servidor se perde junto com ele.** Os arquivos ficam em `/var/lib/docker/volumes/core-mkt_backups/_data`. Copie para outro lugar, por exemplo a partir do seu computador:
 
 ```bash
-scp -r root@erp.exemplo.com.br:/var/lib/docker/volumes/core-mkt_backups/_data ./backups-core-mkt
+mkdir -p ~/backups-core-mkt
+scp 'root@erp.exemplo.com.br:/var/lib/docker/volumes/core-mkt_backups/_data/*.dump' ~/backups-core-mkt/
 ```
 
 Eles têm os dados dos seus clientes e não são cifrados, então escolha um lugar que os cifre. Ninguém avisa quando um backup falha: olhe a lista de vez em quando.
@@ -99,6 +102,39 @@ docker exec -i $(docker ps -q -f name=core-mkt_operator) sh -c 'cat > /backups/a
 3. Rode `core-mkt restore antigo.dump` no console e aponte o DNS para o servidor novo.
 
 O comando pede para você digitar `restore`. Antes de trocar qualquer coisa ele confere o arquivo e a chave mestra, e não muda nada se algo estiver errado. Ele guarda o que havia antes, e todos precisam entrar de novo. Um backup feito pela [outra instalação](./install.pt-BR.md) também serve aqui. Se a chave mestra se perdeu, acrescente `--lost-key` e depois rode `core-mkt user:reset-two-factor --domain erp.exemplo.com.br --email ana@exemplo.com.br` para cada pessoa que tem segundo fator.
+
+### Testar um backup no seu computador
+
+Um backup só vale depois de restaurado. Este teste não mexe no servidor nem no DNS. Ele precisa do Docker, de 2 GB de memória livre e das portas 80 e 443 livres. Foi testado em Linux; no Mac, use o Docker Desktop.
+
+1. Instale uma cópia, com certificados próprios:
+
+```bash
+git clone https://github.com/adrianofreires/core-mkt.git ~/core-mkt-teste
+cd ~/core-mkt-teste/deploy
+CADDY_OPTIONS=local_certs ./core-mkt install
+```
+
+2. Em `~/core-mkt-teste/deploy/.env`, troque a linha `VAULT_KEYS` pela do servidor e restaure:
+
+```bash
+./core-mkt restore ~/backups-core-mkt/core-mkt-20260131T030000.dump
+```
+
+3. Abra um Chrome separado, em que só o domínio da agência vai para o seu computador. No Mac:
+
+```bash
+open -na "Google Chrome" --args --user-data-dir=/tmp/core-mkt-teste --host-resolver-rules="MAP erp.exemplo.com.br 127.0.0.1" --ignore-certificate-errors https://erp.exemplo.com.br
+```
+
+No Linux, rode `google-chrome` com as mesmas opções. Entre com a sua senha e o código do aplicativo e procure os seus clientes. Use essa janela só para o teste, porque ela não confere certificados.
+
+4. Feche a janela e apague a cópia, que tem os dados dos seus clientes:
+
+```bash
+docker compose down --volumes
+cd ~ && rm -rf ~/core-mkt-teste /tmp/core-mkt-teste
+```
 
 ## Atualizar
 

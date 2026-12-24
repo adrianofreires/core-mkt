@@ -77,6 +77,8 @@ Aplique a mudança e envie um teste:
 
 Se o teste não conseguir conectar, a empresa do servidor pode bloquear a porta 587. Peça a liberação ou tente a porta 2525, que a Brevo e outros provedores também aceitam.
 
+**Alguns provedores reescrevem os links para contar cliques**, e a Brevo faz isso em todos os e-mails. Os links de convite e de senha passam então pelo provedor e ficam nos registros dele. Cada um funciona uma vez só e por tempo limitado, mas quem entrar na conta do provedor pode vê-lo antes disso. Proteja essa conta com segundo fator e dê acesso a poucas pessoas. A Brevo só desliga o rastreamento em contas Enterprise. Em outro provedor, desligue no painel dele.
+
 ## 6. Ligar o backup diário
 
 Isto faz um backup todo dia às 3h, no fuso horário do servidor, e guarda os últimos 14:
