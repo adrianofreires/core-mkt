@@ -1,0 +1,105 @@
+package projects
+
+import (
+	"context"
+	"slices"
+
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error) {
+	t, err := findTask(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return nil, err
+	}
+	known, err := lookUpTasks(ctx, tx, today, t)
+	if err != nil {
+		return nil, err
+	}
+	record := &sdk.Record{Title: t.Title, Status: t.Status, Own: t.isFor(tx), Tabs: []sdk.Tab{}}
+	record.Pending = known.items[id][1] - known.items[id][0]
+	if p, ok := known.projects[t.ProjectID]; ok {
+		record.Parent = &sdk.Parent{Kind: kind, ID: p.ID, Title: p.Name, Tab: "tasks"}
+	}
+	if !record.Own {
+		record.Hint = "projects.task.read_only"
+		if slices.Contains(t.Followers, tx.Person().MembershipID) {
+			record.Hint = "projects.task.you_follow"
+		}
+	}
+	record.Facts = known.facts(t, record.Own)
+
+	if !record.Own {
+		record.Panels = append(record.Panels, sdk.Panel{
+			Kind: sdk.PanelText, Label: "projects.project.about", Text: t.Description, Empty: "projects.project.no_description",
+		})
+	}
+	lists, err := checklistsPanel(ctx, tx, ofTask(id), record.Own)
+	if err != nil {
+		return nil, err
+	}
+	links := sdk.Panel{Kind: sdk.PanelLinks, Label: "projects.task.links"}
+	if record.Own {
+		links.Add, links.Remove = "link_add", "link_remove"
+	}
+	if links.Entries, err = linksOf(ctx, tx, id); err != nil {
+		return nil, err
+	}
+	notes, err := notesPanel(ctx, tx, ofTask(id))
+	if err != nil {
+		return nil, err
+	}
+	events, err := activityPanel(ctx, tx, ofTask(id))
+	record.Panels = append(record.Panels, lists)
+	if record.Own || len(links.Entries) > 0 {
+		record.Panels = append(record.Panels, links)
+	}
+	record.Panels = append(record.Panels, notes, events)
+
+	return record, err
+}
+
+// facts has what nobody changes on the page. Whoever only reads the task gets the rest as facts too.
+func (l taskLookup) facts(t task, canChange bool) []sdk.Fact {
+	facts := []sdk.Fact{}
+	people := func(ids []string) sdk.Cell {
+		if len(ids) == 0 {
+			return sdk.NoValue("projects.task.nobody")
+		}
+
+		return sdk.PeopleCell(namesOf(l.people, ids))
+	}
+	if !canChange {
+		start, spent := sdk.NoValue("projects.project.no_start"), sdk.NoValue("projects.project.no_hours")
+		if t.StartsOn != "" {
+			start = sdk.DateCell(t.StartsOn)
+		}
+		if t.Minutes > 0 {
+			spent = sdk.HoursCell(t.Minutes)
+		}
+		facts = append(facts,
+			sdk.Fact{Label: "projects.task.people", Cell: people(t.People)},
+			sdk.Fact{Label: "projects.task.followers", Cell: people(t.Followers)},
+			sdk.Fact{Label: "projects.project.start", Cell: start},
+			sdk.Fact{Label: "projects.project.due", Cell: l.due(t)},
+			sdk.Fact{Label: "projects.task.priority", Cell: sdk.LabelCell("projects.priority." + t.Priority)},
+			sdk.Fact{Label: "projects.project.hours", Cell: spent},
+		)
+		if tags := l.tags[t.ID]; len(tags) > 0 {
+			facts = append(facts, sdk.Fact{Label: "projects.project.tags", Cell: sdk.TagsCell(tags)})
+		}
+	}
+	client := t.ClientID
+	if p, ok := l.projects[t.ProjectID]; ok {
+		client = p.ClientID
+	}
+	if client != "" {
+		facts = append(facts, sdk.Fact{Label: "projects.project.client", Cell: sdk.ClientCell(l.clients[client])})
+	}
+
+	return append(facts, sdk.Fact{Label: "projects.task.author", Cell: sdk.PersonCell(l.people[t.AuthorID])})
+}

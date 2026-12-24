@@ -36,6 +36,14 @@ export { PasswordField } from './PasswordField';
 export { PeopleField } from './PeopleField';
 export type { PeopleChoice, PeopleFieldProps } from './PeopleField';
 
+export { ProgressBar } from './ProgressBar';
+export type { ProgressBarProps } from './ProgressBar';
+
+export { RichField } from './RichField';
+export type { RichFieldProps } from './RichField';
+
+export { RichText } from './RichText';
+
 export { QRCode } from './QRCode';
 export type { QRCodeProps } from './QRCode';
 
@@ -70,25 +78,4 @@ export {
   languageName,
 } from './format';
 
-export {
-  IconBlocks,
-  IconBuilding,
-  IconCheck,
-  IconCircle,
-  IconCopy,
-  IconDashboard,
-  IconDownload,
-  IconEye,
-  IconFolder,
-  IconKey,
-  IconLock,
-  IconLogOut,
-  IconMail,
-  IconMore,
-  IconSearch,
-  IconShield,
-  IconUsers,
-  IconX,
-  ModuleIcon,
-} from './icons';
-export type { ModuleIconName } from './icons';
+export * from './icons';

@@ -39,6 +39,19 @@
   --status-portal-on-solid: #FFFFFF;
   --status-portal-soft: rgba(79, 70, 229, 0.10);
 
+  /* What people write in the editor: the colors that it offers, and how light a letter may be here */
+  --ink-1: #B91C1C;
+  --ink-2: #C2410C;
+  --ink-3: #B45309;
+  --ink-4: #15803D;
+  --ink-5: #0F766E;
+  --ink-6: #1D4ED8;
+  --ink-7: #BE185D;
+  --ink-8: #7C4A21;
+  --ink-9: #525252;
+  --ink-from: 0;
+  --ink-to: 0.58;
+
   /* QR codes: the same in every theme, because readers need dark on light */
   --qr-dark: #000000;
   --qr-light: #FFFFFF;
@@ -94,6 +107,9 @@
 }
 
 [data-theme="dark"] {
+  /* The controls that the browser draws, such as a calendar or a checkbox. */
+  color-scheme: dark;
+
   --surface-canvas: #111111;
   --surface-base: #181818;
   --surface-subtle: #202020;
@@ -141,6 +157,9 @@
   --tag-brown-bg: #2E241E;
   --tag-brown-fg: #D6BBA6;
 
+  --ink-from: 0.7;
+  --ink-to: 1;
+
   --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 12px rgba(0, 0, 0, 0.40);
   --shadow-lg: 0 1px 0 rgba(255, 255, 255, 0.10), 0 16px 40px rgba(0, 0, 0, 0.55);
 }
@@ -165,6 +184,12 @@
 [data-density="editorial"] {
   --row-height: 52px;
   --section-gap: 24px;
+}
+
+/* The color that someone chose for a text (EM-58). Only its lightness changes, when the theme would hide it. */
+[data-ink] {
+  --ink: currentcolor;
+  --ink-readable: oklch(from var(--ink) clamp(var(--ink-from), l, var(--ink-to)) c h);
 }
 
 /* Global numeric precision & calm focus ring */

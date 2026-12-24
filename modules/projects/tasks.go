@@ -1,0 +1,418 @@
+package projects
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+const taskKind = "task"
+
+// done is the last status: whoever finishes a task puts it there.
+const done = "done"
+
+var (
+	taskStatuses = []sdk.Status{
+		{Value: "todo", Label: "projects.task_status.todo", Icon: sdk.IconTodo},
+		{Value: "doing", Label: "projects.task_status.doing", Icon: sdk.IconActive},
+		{Value: "review", Label: "projects.task_status.review", Icon: sdk.IconReview},
+		{Value: "client", Label: "projects.task_status.client", Icon: sdk.IconWaiting, Tone: sdk.ToneWarning},
+		{Value: done, Label: "projects.task_status.done", Icon: sdk.IconDone, Tone: sdk.TonePositive, Final: true},
+	}
+	priorities = []string{"low", "normal", "high", "urgent"}
+)
+
+func tasks() sdk.Resource {
+	return sdk.Resource{
+		Kind: taskKind, Path: "projects-tasks", Icon: sdk.IconTasks, Read: read, Write: write, Inline: true, Own: true,
+		Statuses: taskStatuses,
+		Actions: []sdk.Action{
+			// Each one checks that the person does the task, or may change any.
+			{Name: "checklist", Quiet: true, Run: taskChecklist},
+			{Name: "link_add", Quiet: true, Run: addLink},
+			{Name: "link_remove", Quiet: true, Run: removeLink},
+			{Name: "note_save", Run: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
+				if _, err := findTask(ctx, tx, id); err != nil {
+					return err
+				}
+
+				return saveNote(ctx, tx, ofTask(id), values)
+			}},
+			{Name: "note_delete", Run: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
+				return deleteNote(ctx, tx, ofTask(id), values)
+			}},
+		},
+		Delete: &sdk.Deletion{Permission: write, Run: deleteTask},
+		List:   listTasks, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
+	}
+}
+
+// task is a row of mod_projects.tasks. What is missing is empty.
+type task struct {
+	ID, Title, Description string
+	ProjectID, ClientID    string
+	Status, Priority       string
+	StartsOn, DueOn        string
+	Minutes                int64
+	People, Followers      []string
+	Everyone               bool
+	AuthorID               string // A membership.
+}
+
+const taskColumns = `t.id::text, t.title, t.description, COALESCE(t.project_id::text, ''), COALESCE(t.client_id::text, ''), t.status, t.priority,
+		COALESCE(t.starts_on::text, ''), COALESCE(t.due_on::text, ''), t.estimated_minutes,
+		ARRAY_TO_STRING(t.people, ','), ARRAY_TO_STRING(t.followers, ','), t.everyone, t.author_id::text`
+
+const selectTasks = `SELECT ` + taskColumns + ` FROM mod_projects.tasks t`
+
+func scanTask(row sdk.Scanner, t *task) error {
+	var people, followers string
+	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.ProjectID, &t.ClientID, &t.Status, &t.Priority,
+		&t.StartsOn, &t.DueOn, &t.Minutes, &people, &followers, &t.Everyone, &t.AuthorID)
+	t.People, t.Followers = split(people), split(followers)
+
+	return err
+}
+
+func findTask(ctx context.Context, tx sdk.Tx, id string) (t task, err error) {
+	return t, scanTask(tx.QueryRow(ctx, selectTasks+` WHERE t.id = $1`, id), &t)
+}
+
+// lockTask is findTask for a change, by someone who may change the task.
+func lockTask(ctx context.Context, tx sdk.Tx, id string) (t task, err error) {
+	if err := scanTask(tx.QueryRow(ctx, selectTasks+` WHERE t.id = $1 FOR UPDATE`, id), &t); err != nil {
+		return t, err
+	}
+	if !t.isFor(tx) {
+		return t, sdk.ErrNotFound
+	}
+
+	return t, nil
+}
+
+// isFor reports whether the person may change the task: who does it may, and who changes any project.
+// Followers only read.
+func (t task) isFor(tx sdk.Tx) bool {
+	return tx.Can(write) || slices.Contains(t.People, tx.Person().MembershipID)
+}
+
+// relation is what the task belongs to, as the form has it.
+func (t task) relation() string {
+	switch {
+	case t.ProjectID != "":
+		return "project:" + t.ProjectID
+	case t.ClientID != "":
+		return "client:" + t.ClientID
+	}
+
+	return ""
+}
+
+func (t *task) relate(value string) {
+	t.ProjectID, t.ClientID = "", ""
+	if id, ok := strings.CutPrefix(value, "project:"); ok {
+		t.ProjectID = id
+	} else if id, ok := strings.CutPrefix(value, "client:"); ok {
+		t.ClientID = id
+	}
+}
+
+// keepTeam leaves in the task only who works on its project. Nobody does it and follows it.
+func (t *task) keepTeam(ctx context.Context, tx sdk.Tx) error {
+	if t.ProjectID != "" {
+		known, err := projectsByID(ctx, tx, t.ProjectID)
+		if err != nil {
+			return err
+		}
+		if p, ok := known[t.ProjectID]; ok {
+			t.People, t.Followers = intersect(t.People, p.Team), intersect(t.Followers, p.Team)
+		}
+	}
+	t.Followers = slices.DeleteFunc(slices.Clone(t.Followers), func(id string) bool { return slices.Contains(t.People, id) })
+
+	return nil
+}
+
+// insertTask creates a task and the first line of its history.
+func insertTask(ctx context.Context, tx sdk.Tx, t *task, tags []string) error {
+	who := tx.Person()
+	t.ID, t.AuthorID = sdk.NewID(), who.MembershipID
+	if err := t.keepTeam(ctx, tx); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO mod_projects.tasks (id, tenant_id, project_id, client_id, title, description, status, priority, starts_on, due_on,
+			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by)
+		VALUES ($1, $2, NULLIF($3, '')::uuid, NULLIF($4, '')::uuid, $5, $6, $7, $8, NULLIF($9, '')::date, NULLIF($10, '')::date,
+			$11, $12::uuid[], $13::uuid[], $14, CASE WHEN $7 = 'done' THEN NOW() END, $15, $16, $16)`,
+		t.ID, who.TenantID, t.ProjectID, t.ClientID, t.Title, t.Description, t.Status, t.Priority, t.StartsOn, t.DueOn,
+		t.Minutes, list(t.People), list(t.Followers), t.Everyone, who.MembershipID, who.UserID); err != nil {
+		return err
+	}
+	if err := tx.SetTags(ctx, taskKind, t.ID, tags); err != nil {
+		return err
+	}
+	if err := log(ctx, tx, ofTask(t.ID), "task_created", nil); err != nil {
+		return err
+	}
+
+	return logInProject(ctx, tx, *t, "task_added")
+}
+
+// updateTask saves what the caller changed in a task that it has locked. tags is nil when they stay.
+func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) error {
+	if err := t.keepTeam(ctx, tx); err != nil {
+		return err
+	}
+	var all changes
+	all.add("title", before.Title, t.Title)
+	all.add("description", before.Description, t.Description)
+	all.add("relation", before.relation(), t.relation())
+	all.add("task_status", before.Status, t.Status)
+	all.add("priority", before.Priority, t.Priority)
+	all.add("start", before.StartsOn, t.StartsOn)
+	all.add("due", before.DueOn, t.DueOn)
+	all.add("hours", strconv.FormatInt(before.Minutes, 10), strconv.FormatInt(t.Minutes, 10))
+	all.addSet("people", before.People, t.People)
+	all.addSet("followers", before.Followers, t.Followers)
+	all.add("everyone", strconv.FormatBool(before.Everyone), strconv.FormatBool(t.Everyone))
+	if tags != nil {
+		had, err := tx.TagsOf(ctx, taskKind, t.ID)
+		if err != nil {
+			return err
+		}
+		all.addTags(had[t.ID], *tags)
+		if err := tx.SetTags(ctx, taskKind, t.ID, *tags); err != nil {
+			return err
+		}
+	}
+	if len(all) == 0 {
+		return nil
+	}
+
+	// The history goes first, because the person may leave the task with this change.
+	if err := all.log(ctx, tx, ofTask(t.ID)); err != nil {
+		return err
+	}
+	if t.Status != before.Status && (t.Status == done || before.Status == done) {
+		action := "task_finished"
+		if before.Status == done {
+			action = "task_reopened"
+		}
+		if err := logInProject(ctx, tx, t, action); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `
+		UPDATE mod_projects.tasks SET project_id = NULLIF($2, '')::uuid, client_id = NULLIF($3, '')::uuid, title = $4, description = $5,
+			status = $6, priority = $7, starts_on = NULLIF($8, '')::date, due_on = NULLIF($9, '')::date, estimated_minutes = $10,
+			people = $11::uuid[], followers = $12::uuid[], everyone = $13,
+			done_at = CASE WHEN $6 = 'done' THEN COALESCE(done_at, NOW()) END, updated_at = NOW(), updated_by = $14
+		WHERE id = $1`,
+		t.ID, t.ProjectID, t.ClientID, t.Title, t.Description, t.Status, t.Priority, t.StartsOn, t.DueOn, t.Minutes,
+		list(t.People), list(t.Followers), t.Everyone, tx.Person().UserID)
+
+	return err
+}
+
+func setTaskStatus(ctx context.Context, tx sdk.Tx, id, status string) (string, error) {
+	before, err := lockTask(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+	t := before
+	t.Status = status
+
+	return t.Title, updateTask(ctx, tx, before, t, nil)
+}
+
+func deleteTask(ctx context.Context, tx sdk.Tx, id string) (title, code string, err error) {
+	t, err := lockTask(ctx, tx, id)
+	if err != nil {
+		return "", "", err
+	}
+	if err := logInProject(ctx, tx, t, "task_deleted"); err != nil {
+		return "", "", err
+	}
+	if err := tx.DropTags(ctx, taskKind, id); err != nil {
+		return "", "", err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM mod_projects.tasks WHERE id = $1`, id)
+
+	return t.Title, "", err
+}
+
+func copyTask(ctx context.Context, tx sdk.Tx, id string) (string, error) {
+	t, err := findTask(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+	if t.Title, err = copyName(tx, "projects.project.copy_name", t.Title); err != nil {
+		return "", err
+	}
+
+	return t.Title, again(ctx, tx, id, t)
+}
+
+// again creates t as the same work of the task that has the ID, not started: with its tags, links, and
+// checklists, and without its notes and its history.
+func again(ctx context.Context, tx sdk.Tx, original string, t task) error {
+	tags, err := tx.TagsOf(ctx, taskKind, original)
+	if err != nil {
+		return err
+	}
+	lists, err := checklistsOf(ctx, tx, "task_id", original)
+	if err != nil {
+		return err
+	}
+	links, err := linksOf(ctx, tx, original)
+	if err != nil {
+		return err
+	}
+	t.Status = "todo"
+	if t.People, err = active(ctx, tx, t.People); err != nil {
+		return err
+	}
+	if t.Followers, err = active(ctx, tx, t.Followers); err != nil {
+		return err
+	}
+	if err := insertTask(ctx, tx, &t, tagNames(tags[original])); err != nil {
+		return err
+	}
+	for _, link := range links {
+		if err := insertLink(ctx, tx, t.ID, link.Title, link.Text); err != nil {
+			return err
+		}
+	}
+
+	return addChecklists(ctx, tx, ofTask(t.ID), lists[original])
+}
+
+// active leaves out who no longer works in the agency.
+func active(ctx context.Context, tx sdk.Tx, ids []string) ([]string, error) {
+	people, err := tx.People(ctx, ids...)
+
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !people[id].Active }), err
+}
+
+// leave takes whoever is not in the team out of the open tasks of a project, and returns how many of
+// them nobody does any more.
+func leave(ctx context.Context, tx sdk.Tx, projectID string, team []string) (alone int, err error) {
+	rows, err := tx.Query(ctx, selectTasks+`
+		WHERE t.project_id = $1 AND t.done_at IS NULL AND NOT (t.people || t.followers) <@ $2::uuid[] ORDER BY t.id FOR UPDATE`, projectID, team)
+	affected, err := sdk.Collect(rows, err, scanTask)
+	if err != nil {
+		return 0, err
+	}
+	for _, t := range affected {
+		var all changes
+		people, followers := intersect(t.People, team), intersect(t.Followers, team)
+		all.addSet("people", t.People, people)
+		all.addSet("followers", t.Followers, followers)
+		if err := all.log(ctx, tx, ofTask(t.ID)); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE mod_projects.tasks SET people = $2::uuid[], followers = $3::uuid[], updated_at = NOW(), updated_by = $4 WHERE id = $1`,
+			t.ID, list(people), list(followers), tx.Person().UserID); err != nil {
+			return 0, err
+		}
+		if len(people) == 0 && len(t.People) > 0 {
+			alone++
+		}
+	}
+
+	return alone, nil
+}
+
+func addLink(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
+	if _, err := lockTask(ctx, tx, id); err != nil {
+		return err
+	}
+	links, err := linksOf(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	typed := strings.TrimSpace(values.Get("url"))
+	if typed != "" && !strings.Contains(typed, ":") {
+		typed = "https://" + typed
+	}
+	address, ok := sdk.WebAddress(typed)
+	title := strings.TrimSpace(values.Get("title"))
+	switch {
+	case !ok, len(address) > 2000:
+		return &sdk.FieldError{Field: "url", Key: "projects.errors.link"}
+	case len([]rune(title)) > maxLinkTitle:
+		return &sdk.FieldError{Field: "title", Key: "projects.errors.too_long"}
+	case len(links) >= maxLinks:
+		return &sdk.FieldError{Field: "url", Key: "projects.errors.too_many_links"}
+	}
+	if title == "" {
+		_, rest, _ := strings.Cut(address, ":")
+		title, _, _ = strings.Cut(strings.TrimLeft(rest, "/"), "/")
+	}
+	if err := insertLink(ctx, tx, id, title, address); err != nil {
+		return err
+	}
+
+	return log(ctx, tx, ofTask(id), "link_added", map[string]string{"title": title})
+}
+
+const (
+	maxLinks     = 50
+	maxLinkTitle = 80
+)
+
+func insertLink(ctx context.Context, tx sdk.Tx, taskID, title, url string) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO mod_projects.links (id, tenant_id, task_id, title, url, created_by) VALUES ($1, $2, $3, $4, $5, $6)`,
+		sdk.NewID(), tx.Person().TenantID, taskID, title, url, tx.Person().UserID)
+
+	return err
+}
+
+func removeLink(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
+	if _, err := lockTask(ctx, tx, id); err != nil {
+		return err
+	}
+	link := values.Get("id")
+	if !sdk.IsID(link) {
+		return sdk.ErrNotFound
+	}
+	var title string
+	if err := tx.QueryRow(ctx, `DELETE FROM mod_projects.links WHERE id = $1 AND task_id = $2 RETURNING title`, link, id).Scan(&title); err != nil {
+		return err
+	}
+
+	return log(ctx, tx, ofTask(id), "link_removed", map[string]string{"title": title})
+}
+
+func linksOf(ctx context.Context, tx sdk.Tx, id string) ([]sdk.Entry, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id::text, title, url, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+		FROM mod_projects.links WHERE task_id = $1 ORDER BY id`, id)
+
+	return sdk.Collect(rows, err, func(row sdk.Scanner, e *sdk.Entry) error { return row.Scan(&e.ID, &e.Title, &e.Text, &e.At) })
+}
+
+func intersect(ids, team []string) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !slices.Contains(team, id) })
+}
+
+// list is what PostgreSQL takes for an array: nil would be NULL.
+func list(ids []string) []string {
+	if ids == nil {
+		return []string{}
+	}
+
+	return ids
+}
+
+func number(text string) int64 {
+	n, _ := strconv.ParseInt(text, 10, 64)
+
+	return n
+}

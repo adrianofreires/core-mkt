@@ -22,4 +22,6 @@ This project incorporates open-source dependencies governed by their respective 
 including:
 - Laravel Go (go.laravel.com)
 - Lucide Icons (ISC License)
+- Tiptap (MIT License)
+- fpdf (codeberg.org/go-pdf/fpdf, MIT License)
 - Inter & JetBrains Mono fonts (SIL Open Font License 1.1)

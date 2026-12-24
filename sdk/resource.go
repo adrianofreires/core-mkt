@@ -3,6 +3,7 @@ package sdk
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 )
 
@@ -27,6 +28,14 @@ type Resource struct {
 	Exports []Option
 	// Actions are the other changes to a record. A [Panel] says which of them it uses.
 	Actions []Action
+	// Inline suits a small record, such as a task: a drawer over the list creates it, and its page changes
+	// one field at a time. Save then receives only the fields that changed. The first field is the name.
+	Inline bool
+	// Own lets whoever only reads change the records that the module marks as theirs ([Row.Own] and
+	// [Record.Own]). Save and SetStatus then run without the permission Write, and must check it.
+	Own bool
+	// Delete takes a record away for good, or is nil.
+	Delete *Deletion
 
 	// List returns a page of records.
 	List func(ctx context.Context, tx Tx, q ListQuery) (*List, error)
@@ -35,11 +44,25 @@ type Resource struct {
 	// Form returns the fields to create, change, or copy a record, with their values.
 	Form func(ctx context.Context, tx Tx, target Target) ([]Field, error)
 	// Save receives values that the Core checked against the fields of Form, and returns the record's ID.
+	// While editing, a field that is not in values stays as it is.
 	Save func(ctx context.Context, tx Tx, target Target, values Values) (id string, err error)
+	// Copy copies a record at once and returns the name of the copy. Without it, a copy starts in the form.
+	Copy func(ctx context.Context, tx Tx, id string) (title string, err error)
 	// SetStatus changes only the situation, to one of Statuses, and returns the name of the record.
 	SetStatus func(ctx context.Context, tx Tx, id, status string) (title string, err error)
 	// Export returns the chosen parts of a record, and a name for the file.
 	Export func(ctx context.Context, tx Tx, id string, parts []string) (name string, tables []Table, err error)
+	// Document returns the same parts to read on paper, or is nil. The Core makes the PDF.
+	Document func(ctx context.Context, tx Tx, id string, parts []string) (name string, doc *Document, err error)
+}
+
+// Deletion takes a record away, with everything that belongs to it. Nobody brings it back.
+type Deletion struct {
+	Permission string
+	// Typed makes the person write the code of the record first.
+	Typed bool
+	// Run returns the name and the code of the record that it deleted.
+	Run func(ctx context.Context, tx Tx, id string) (title, code string, err error)
 }
 
 // ResourceProvider is implemented by a module that has screens for the agency.
@@ -57,10 +80,19 @@ const (
 	IconPaused    Icon = "circle-pause"
 	IconDone      Icon = "circle-check"
 	IconCancelled Icon = "circle-x"
+	IconTasks     Icon = "list-checks"
+	IconTodo      Icon = "circle"
+	IconReview    Icon = "circle-dot"
+	IconWaiting   Icon = "clock"
+	IconHigh      Icon = "chevron-up"
+	IconUrgent    Icon = "chevrons-up"
+	IconChecklist Icon = "square-check"
+	IconLink      Icon = "link"
 )
 
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
-var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled}
+var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
+	IconHigh, IconUrgent, IconChecklist, IconLink}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -78,6 +110,8 @@ type Status struct {
 	Label string `json:"label"`
 	Icon  Icon   `json:"icon"`
 	Tone  Tone   `json:"tone"`
+	// Final ends the work. The Core asks first when the checklists of the record have open items.
+	Final bool `json:"final,omitzero"`
 }
 
 // Option is a choice of a field or a filter: Label is the key of a text, and Text is data, such as the
@@ -90,6 +124,11 @@ type Option struct {
 	// shows them.
 	Detail string `json:"detail,omitempty"`
 	Hint   string `json:"hint,omitempty"`
+	// Group is the key of the title above the choices that share it, in a FieldSelect or a filter.
+	Group string `json:"group,omitempty"`
+	// Members are the only choices that a field with [Field.Within] offers while this one is chosen.
+	// Without any, it offers all.
+	Members []string `json:"members,omitempty"`
 }
 
 // Tag is a label that the whole agency shares. Color is a token of the design system.
@@ -132,11 +171,17 @@ type Cell struct {
 	Href   string         `json:"href,omitempty"`
 	Number int64          `json:"number,omitzero"`
 	Days   *int           `json:"days,omitzero"`
+	Total  int64          `json:"total,omitzero"`
 	Tags   []Tag          `json:"tags,omitempty"`
+	People []string       `json:"people,omitempty"`
 }
 
 // NoValue shows a text in place of a value that is missing.
 func NoValue(label string) Cell { return Cell{Kind: "none", Label: label} }
+
+// TextCell shows a text that is data, and LabelCell the text of a key.
+func TextCell(text string) Cell   { return Cell{Kind: "text", Text: text} }
+func LabelCell(label string) Cell { return Cell{Kind: "text", Label: label} }
 
 // PersonCell shows someone of the team.
 func PersonCell(p Person) Cell { return Cell{Kind: "person", Text: p.Name} }
@@ -162,28 +207,55 @@ func HoursCell(minutes int64) Cell { return Cell{Kind: "hours", Number: minutes}
 // TagsCell shows tags.
 func TagsCell(tags []Tag) Cell { return Cell{Kind: "tags", Tags: tags} }
 
+// PeopleCell shows some people of the team.
+func PeopleCell(names []string) Cell { return Cell{Kind: "people", People: names} }
+
+// ProgressCell shows how many of something are done.
+func ProgressCell(done, total int64) Cell { return Cell{Kind: "progress", Number: done, Total: total} }
+
 // PageSize is how many records a page of a list has.
 const PageSize = 50
 
 // ListQuery is what a person asks of a list.
 type ListQuery struct {
+	// Tab is one of the lists that a List names in Tabs, or anything else for the first one.
+	Tab    string
 	Search string
 	// Filters has what the address says for each filter. The module checks it, because people write
 	// addresses too.
 	Filters map[string]string
 	// After is the last record of the page before.
 	After string
+	// With narrows the list to the records of another one: see [Children].
+	With map[string]string
 }
 
 // List is a page of records, of at most [PageSize].
 type List struct {
-	Filters []Filter `json:"filters"`
-	Columns []Column `json:"columns"`
-	Rows    []Row    `json:"rows"`
+	// Tabs are several lists of the same records, such as mine and all, or none. Tab is the open one.
+	Tabs []Tab  `json:"tabs,omitempty"`
+	Tab  string `json:"tab,omitempty"`
+	// Description is the key of the line below the title, when it is not the one of the resource.
+	Description string   `json:"description,omitempty"`
+	Filters     []Filter `json:"filters"`
+	Columns     []Column `json:"columns"`
+	Rows        []Row    `json:"rows"`
+	// Groups split the rows, which come in the same order, or there are none.
+	Groups []Group `json:"groups,omitempty"`
 	// More reports that there is another page.
 	More bool `json:"more"`
 	// Empty is the key of the text for a page without records.
 	Empty string `json:"empty"`
+	// Hint is the key of a line below the list, with HintValues.
+	Hint       string         `json:"hint,omitempty"`
+	HintValues map[string]any `json:"hint_values,omitempty"`
+}
+
+// Group is a part of a list. Name is that of the rows in it, and Count has those of every page.
+type Group struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
 }
 
 // Filter narrows a list: with options it is a choice, and without them a box to check, whose value is 1.
@@ -197,8 +269,9 @@ type Filter struct {
 // Column is a column after the name of the record.
 type Column struct {
 	Label string `json:"label"`
-	// Wide columns hide on small screens.
-	Wide bool `json:"wide,omitzero"`
+	// Wide columns hide on small screens, and Extra ones on all but the largest.
+	Wide  bool `json:"wide,omitzero"`
+	Extra bool `json:"extra,omitzero"`
 }
 
 // Row is a record in a list. It has a cell for each column.
@@ -208,7 +281,21 @@ type Row struct {
 	Code   string `json:"code,omitempty"`
 	Status string `json:"status,omitempty"`
 	Tags   []Tag  `json:"tags,omitempty"`
+	Marks  []Mark `json:"marks,omitempty"`
 	Cells  []Cell `json:"cells"`
+	Group  string `json:"group,omitempty"`
+	// Own reports that the person may change this record without the permission: see [Resource.Own].
+	Own bool `json:"own,omitzero"`
+	// Pending counts the open items of its checklists.
+	Pending int `json:"pending,omitzero"`
+}
+
+// Mark is a detail below the name of a row. With Text, Label only explains it.
+type Mark struct {
+	Icon  Icon   `json:"icon,omitempty"`
+	Label string `json:"label,omitempty"`
+	Text  string `json:"text,omitempty"`
+	Tone  Tone   `json:"tone,omitempty"`
 }
 
 // Record is the page of one record.
@@ -222,6 +309,39 @@ type Record struct {
 	// Facts stay beside the panels of the open tab.
 	Facts  []Fact  `json:"facts,omitempty"`
 	Panels []Panel `json:"panels"`
+	// Own and Pending are those of [Row].
+	Own     bool `json:"own,omitzero"`
+	Pending int  `json:"pending,omitzero"`
+	// Withheld are the values of [Resource.Exports] that this record does not offer. Export and
+	// Document leave them out too, whatever they receive.
+	Withheld []string `json:"-"`
+	// Hint is the key of a line above the panels.
+	Hint string `json:"hint,omitempty"`
+	// Parent is the record that this one belongs to, if the person sees it.
+	Parent *Parent `json:"parent,omitempty"`
+	// Children are records of another kind that belong to this one.
+	Children *Children `json:"-"`
+}
+
+// Parent leads back from a record to the one that it belongs to.
+type Parent struct {
+	Kind  string `json:"-"`
+	ID    string `json:"-"`
+	Tab   string `json:"-"`
+	Title string `json:"title"`
+	// Href is filled in by the Core.
+	Href string `json:"href"`
+}
+
+// Children lists the records of another kind of the module that belong to a record, in one of its tabs,
+// and lets the person create one there.
+type Children struct {
+	Kind string
+	Tab  string
+	// With reaches the List and the Form of that kind.
+	With map[string]string
+	// Quick names an action of the parent that creates one from the value "name", or is empty.
+	Quick string
 }
 
 // Tab is a part of a record.
@@ -241,31 +361,49 @@ type Fact struct {
 type PanelKind string
 
 const (
-	// PanelText shows Text, as it was typed.
+	// PanelText shows Text, a rich text: see [Rich].
 	PanelText PanelKind = "text"
 	// PanelPeople shows People. Add puts one of Candidates there, and Remove takes someone out. Both
 	// actions receive the value "person".
 	PanelPeople PanelKind = "people"
-	// PanelNotes shows Entries with a title and a text. Add saves one, with the values "id" (empty for a
+	// PanelNotes shows Entries with a title and a rich text. Add saves one, with the values "id" (empty for a
 	// new one), "title", and "text", and Remove deletes the one of the value "id".
 	PanelNotes PanelKind = "notes"
 	// PanelEvents shows Entries that say what someone did.
 	PanelEvents PanelKind = "events"
+	// PanelNumbers shows Numbers, and how much of Total is Done.
+	PanelNumbers PanelKind = "numbers"
+	// PanelChecklists shows Checklists. Add changes them: it receives a [ChecklistChange].
+	PanelChecklists PanelKind = "checklists"
+	// PanelLinks shows Entries whose Text is an address. Add receives the values "url" and "title", and
+	// Remove the value "id".
+	PanelLinks PanelKind = "links"
 )
 
 // Panel is a block of a record. Label, Hint, and Empty are keys of texts.
 type Panel struct {
-	Kind       PanelKind `json:"kind"`
-	Label      string    `json:"label"`
-	Hint       string    `json:"hint,omitempty"`
-	Empty      string    `json:"empty,omitempty"`
-	Text       string    `json:"text,omitempty"`
-	People     []Member  `json:"people,omitempty"`
-	Candidates []Person  `json:"candidates,omitempty"`
-	Entries    []Entry   `json:"entries,omitempty"`
+	Kind       PanelKind   `json:"kind"`
+	Label      string      `json:"label"`
+	Hint       string      `json:"hint,omitempty"`
+	Empty      string      `json:"empty,omitempty"`
+	Text       string      `json:"text,omitempty"`
+	People     []Member    `json:"people,omitempty"`
+	Candidates []Person    `json:"candidates,omitempty"`
+	Entries    []Entry     `json:"entries,omitempty"`
+	Numbers    []Number    `json:"numbers,omitempty"`
+	Done       int64       `json:"done,omitzero"`
+	Total      int64       `json:"total,omitzero"`
+	Checklists []Checklist `json:"checklists,omitempty"`
 	// Add and Remove name actions of the resource. Leave them empty for whoever may not run them.
 	Add    string `json:"add,omitempty"`
 	Remove string `json:"remove,omitempty"`
+}
+
+// Number is a figure of a panel.
+type Number struct {
+	Label string `json:"label"`
+	Value int64  `json:"value"`
+	Tone  Tone   `json:"tone,omitempty"`
 }
 
 // Member is a person of a panel. Whoever has a role there, which is the key of a text, stays.
@@ -283,6 +421,9 @@ type Entry struct {
 	Person string         `json:"person,omitempty"`
 	Label  string         `json:"label,omitempty"`
 	Values map[string]any `json:"values,omitempty"`
+	// From and To are what the event changed.
+	From *Cell `json:"from,omitempty"`
+	To   *Cell `json:"to,omitempty"`
 	// At is an instant of RFC 3339.
 	At string `json:"at"`
 }
@@ -301,6 +442,8 @@ const (
 type Target struct {
 	Operation Operation
 	ID        string
+	// With is that of the [Children] where the person creates the record.
+	With map[string]string
 }
 
 // FieldKind says how the Core draws a [Field] and which values it accepts.
@@ -319,6 +462,16 @@ const (
 	FieldTags FieldKind = "tags"
 	// FieldPeople accepts any of Options.
 	FieldPeople FieldKind = "people"
+	// FieldCheck is a box to check, whose value is 1 or empty.
+	FieldCheck FieldKind = "check"
+	// FieldRich accepts a rich text: see [Rich].
+	FieldRich FieldKind = "rich"
+	// FieldChecklists accepts checklists: see [Values.Checklists].
+	FieldChecklists FieldKind = "checklists"
+	// FieldRows accepts any number of small records with the fields of Columns, up to Max: see
+	// [Values.Rows]. FieldHidden is a column that nobody sees.
+	FieldRows   FieldKind = "rows"
+	FieldHidden FieldKind = "hidden"
 )
 
 // Field is a field of a form. Label and Hint are keys of texts.
@@ -334,8 +487,19 @@ type Field struct {
 	Value   []string `json:"value"`
 	// Leader names a FieldSelect whose person always belongs to this FieldPeople.
 	Leader string `json:"leader,omitempty"`
+	// Within names another field that limits the choices of this one: to the Members of the choice of a
+	// FieldSelect, or to who is chosen in a FieldPeople.
+	Within string `json:"within,omitempty"`
+	// Except names a FieldPeople whose people cannot be in this one too.
+	Except string `json:"except,omitempty"`
+	// Section is the key of the part of the form that has the field. A form with sections shows them as
+	// tabs.
+	Section string `json:"section,omitempty"`
+	// Group is the key of the title of the fields that share it, next to each other.
+	Group string `json:"group,omitempty"`
 	// Half puts two fields side by side.
-	Half bool `json:"half,omitzero"`
+	Half    bool    `json:"half,omitzero"`
+	Columns []Field `json:"columns,omitempty"`
 }
 
 // Values are what a person sent, by the name of the field.
@@ -350,13 +514,42 @@ func (v Values) Get(name string) string {
 	return v[name][0]
 }
 
+// Has reports that the person sent a field, even if it is empty now.
+func (v Values) Has(name string) bool {
+	_, ok := v[name]
+
+	return ok
+}
+
+// Rows returns the values of a FieldRows: a list of cells for each row, in the order of the columns.
+func (v Values) Rows(name string) [][]string {
+	rows := [][]string{}
+	for _, value := range v[name] {
+		var row []string
+		if json.Unmarshal([]byte(value), &row) == nil {
+			rows = append(rows, row)
+		}
+	}
+
+	return rows
+}
+
+// EncodeRow makes a value of a FieldRows.
+func EncodeRow(cells ...string) string {
+	row, _ := json.Marshal(cells) // Texts always become JSON.
+
+	return string(row)
+}
+
 // Action is a change to a record. The Core records in the audit trail that it ran.
 type Action struct {
 	// Name starts the key of its text, "<name>_done".
 	Name string
 	// Permission is what a person needs besides reading. It may be empty.
 	Permission string
-	Run        func(ctx context.Context, tx Tx, id string, values Values) error
+	// Quiet says nothing when it works, for changes that the person already sees.
+	Quiet bool
+	Run   func(ctx context.Context, tx Tx, id string, values Values) error
 }
 
 // Table is a part of an export. Column names are stable, for programs.
@@ -402,6 +595,12 @@ type Tx interface {
 	// Text translates a text into the language of the person. The screens translate keys by themselves,
 	// so it is only for texts that become data, such as "Copy of {name}".
 	Text(key string, values map[string]any) (string, error)
+	// Date writes a civil date as the person reads it, and Moments instants of RFC 3339, in the time zone of
+	// the agency. They too are only for texts that become data.
+	Date(day string) (string, error)
+	Moments(ctx context.Context, at ...string) ([]string, error)
+	// Say replaces the text that tells the person that a change worked.
+	Say(key string, values map[string]any)
 
 	// NextCode takes the next readable code of a kind of record, such as PRJ-2026-0042. Others wait for
 	// this transaction to end, so call it late.
@@ -423,6 +622,8 @@ type Tx interface {
 	TagsOf(ctx context.Context, kind string, ids ...string) (map[string][]Tag, error)
 	// SetTags gives a record exactly these tags, and creates those that do not exist.
 	SetTags(ctx context.Context, kind, id string, names []string) error
+	// DropTags forgets the tags of records that no longer exist.
+	DropTags(ctx context.Context, kind string, ids ...string) error
 	// WithTag returns the IDs of the records that have a tag, and FindByTag of those with a tag whose
 	// name has a text.
 	WithTag(ctx context.Context, kind, tagID string) ([]string, error)
@@ -453,11 +654,26 @@ func (r *Resource) Key(moduleID, name string) string { return moduleID + "." + r
 // TextKeys lists the texts that the Core needs from the module for this resource.
 func (r *Resource) TextKeys(moduleID string) []string {
 	var keys []string
-	for _, name := range []string{"title", "description", "create", "create_action", "edit", "copy", "save", "created", "saved", "back", "back_to_one"} {
+	names := []string{"title", "description", "search_help", "create", "create_action", "copy", "created", "back"}
+	if !r.Inline {
+		names = append(names, "edit", "save", "saved", "back_to_one")
+	}
+	if len(r.Statuses) > 0 {
+		names = append(names, "status")
+	}
+	if r.Copy != nil {
+		names = append(names, "copied")
+	}
+	if r.Delete != nil {
+		names = append(names, "delete", "delete_question", "delete_help", "deleted")
+	}
+	for _, name := range names {
 		keys = append(keys, r.Key(moduleID, name))
 	}
 	for _, action := range r.Actions {
-		keys = append(keys, r.Key(moduleID, action.Name+"_done"))
+		if !action.Quiet {
+			keys = append(keys, r.Key(moduleID, action.Name+"_done"))
+		}
 	}
 	for _, status := range r.Statuses {
 		keys = append(keys, status.Label)

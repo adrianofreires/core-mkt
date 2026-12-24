@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -17,24 +18,23 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	if err != nil {
 		return nil, err
 	}
-	p := project{Status: "planned", StartsOn: today, LeadID: tx.Person().MembershipID, Team: []string{tx.Person().MembershipID}}
+	p := project{Status: "planned", StartsOn: today, LeadID: tx.Person().MembershipID, Team: []string{tx.Person().MembershipID}, Tabs: tabs}
 	if target.Operation != sdk.Create {
 		if p, err = find(ctx, tx, target.ID); err != nil {
 			return nil, err
 		}
 	}
+	started := today
 	known, err := lookUp(ctx, tx, p)
 	if err != nil {
 		return nil, err
 	}
 	if target.Operation == sdk.Copy {
-		if p.Name, err = tx.Text("projects.project.copy_name", map[string]any{"name": p.Name}); err != nil {
+		if p.Name, err = copyName(tx, "projects.project.copy_name", p.Name); err != nil {
 			return nil, err
 		}
-		if runes := []rune(p.Name); len(runes) > maxName {
-			p.Name = string(runes[:maxName])
-		}
 		p.Status = "planned"
+		started = p.StartsOn
 		p.StartsOn, p.DueOn = moved(p.StartsOn, p.DueOn, today)
 	}
 
@@ -46,24 +46,12 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	if err != nil {
 		return nil, err
 	}
-	all, err := tx.Tags(ctx)
+	tags, names, err := tagOptions(ctx, tx, kind, p.ID)
 	if err != nil {
 		return nil, err
 	}
-	tags := []sdk.Option{}
-	for _, tag := range all {
-		tags = append(tags, sdk.Option{Value: tag.Name, Text: tag.Name})
-	}
-	names := []string{}
-	for _, tag := range known.tags[p.ID] {
-		names = append(names, tag.Name)
-	}
-	hours := ""
-	if p.Minutes > 0 {
-		hours = strconv.FormatFloat(float64(p.Minutes)/60, 'f', -1, 64)
-	}
 
-	return []sdk.Field{
+	fields := []sdk.Field{
 		{Name: "name", Kind: sdk.FieldText, Label: "projects.project.name", Required: true, Max: maxName, Value: []string{p.Name}},
 		{Name: "client", Kind: sdk.FieldSelect, Label: "projects.project.client", Options: clients, Value: []string{p.ClientID}, Half: true},
 		{Name: "status", Kind: sdk.FieldSelect, Label: "projects.project.status", Options: statusOptions(), Value: []string{p.Status}, Half: true},
@@ -71,10 +59,178 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		{Name: "due", Kind: sdk.FieldDate, Label: "projects.project.due", Hint: "projects.project.due_help", Value: []string{p.DueOn}, Half: true},
 		{Name: "lead", Kind: sdk.FieldSelect, Label: "projects.project.lead", Options: leads, Value: []string{p.LeadID}, Half: true},
 		{Name: "team", Kind: sdk.FieldPeople, Label: "projects.project.team", Options: team, Value: p.Team, Leader: "lead", Half: true},
-		{Name: "hours", Kind: sdk.FieldHours, Label: "projects.project.hours", Value: []string{hours}, Half: true},
+		{Name: "hours", Kind: sdk.FieldHours, Label: "projects.project.hours", Value: []string{hours(p.Minutes)}, Half: true},
 		{Name: "tags", Kind: sdk.FieldTags, Label: "projects.project.tags", Options: tags, Value: names, Half: true},
-		{Name: "description", Kind: sdk.FieldTextArea, Label: "projects.project.about", Value: []string{p.Description}},
-	}, nil
+		{Name: "description", Kind: sdk.FieldRich, Label: "projects.project.about", Value: []string{p.Description}},
+	}
+	for i := range fields {
+		fields[i].Section = "projects.project.one"
+	}
+	if target.Operation != sdk.Edit {
+		first, err := firstTasks(ctx, tx, p, target, daysBetween(cmp.Or(started, today), today))
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields, first)
+	}
+
+	return append(fields, settings(p)...), nil
+}
+
+// settings are what the team of the project sees.
+func settings(p project) []sdk.Field {
+	const section = "projects.settings.title"
+	check := func(on bool) []string {
+		if on {
+			return []string{"1"}
+		}
+
+		return nil
+	}
+	var fields []sdk.Field
+	for _, tab := range tabs {
+		field := sdk.Field{
+			Name: "tab_" + tab, Kind: sdk.FieldCheck, Label: "projects.tabs." + tab, Value: check(p.has(tab)),
+			Section: section, Group: "projects.settings.tabs", Half: true,
+		}
+		if tab == "tasks" {
+			field.Hint = "projects.settings.tasks_help"
+		}
+		fields = append(fields, field)
+	}
+
+	return append(fields, sdk.Field{
+		Name: "hides_tasks", Kind: sdk.FieldCheck, Label: "projects.settings.hides_tasks", Hint: "projects.settings.hides_tasks_help",
+		Value: check(p.HidesTasks), Section: section, Group: "projects.settings.general",
+	})
+}
+
+const maxFirstTasks = 300
+
+// firstTasks creates tasks together with the project. A copy starts with those of the original, as many
+// days later as the project.
+func firstTasks(ctx context.Context, tx sdk.Tx, p project, target sdk.Target, days int) (sdk.Field, error) {
+	people, err := tx.Team(ctx)
+	if err != nil {
+		return sdk.Field{}, err
+	}
+	doers := []sdk.Option{{Label: "projects.first_tasks.nobody"}}
+	for _, person := range people {
+		doers = append(doers, sdk.Option{Value: person.ID, Text: person.Name})
+	}
+	field := sdk.Field{
+		Name: "tasks", Kind: sdk.FieldRows, Label: "projects.first_tasks.add", Hint: "projects.first_tasks.help", Section: "projects.tabs.tasks", Max: maxFirstTasks,
+		Columns: []sdk.Field{
+			{Name: "title", Kind: sdk.FieldText, Label: "projects.task.name", Max: maxName},
+			{Name: "person", Kind: sdk.FieldSelect, Label: "projects.task.person", Options: doers, Within: "team"},
+			{Name: "due", Kind: sdk.FieldDate, Label: "projects.project.due"},
+			{Name: "from", Kind: sdk.FieldHidden, Max: 36},
+		},
+		Value: []string{},
+	}
+	if target.Operation != sdk.Copy {
+		return field, nil
+	}
+	rows, err := tx.Query(ctx, selectTasks+` WHERE t.project_id = $1 ORDER BY t.id LIMIT $2`, target.ID, maxFirstTasks)
+	all, err := sdk.Collect(rows, err, scanTask)
+	for _, t := range all {
+		person := ""
+		if len(t.People) > 0 && slices.ContainsFunc(doers, func(one sdk.Option) bool { return one.Value == t.People[0] }) {
+			person = t.People[0]
+		}
+		field.Value = append(field.Value, sdk.EncodeRow(t.Title, person, later(t.DueOn, days), t.ID))
+	}
+
+	return field, err
+}
+
+// createFirstTasks saves the rows of firstTasks. days is how much later than the original a copy starts.
+func createFirstTasks(ctx context.Context, tx sdk.Tx, p project, original string, rows [][]string, days int) error {
+	for _, row := range rows {
+		title, person, due, from := row[0], row[1], row[2], row[3]
+		if title == "" {
+			continue
+		}
+		t := task{Title: title, ProjectID: p.ID, Status: "todo", Priority: "normal", DueOn: due}
+		if person != "" {
+			t.People = []string{person}
+		}
+		if from == "" || original == "" {
+			if err := insertTask(ctx, tx, &t, nil); err != nil {
+				return err
+			}
+			continue
+		}
+		if !sdk.IsID(from) {
+			return sdk.ErrNotFound
+		}
+		old, err := findTask(ctx, tx, from)
+		if err != nil {
+			return err
+		}
+		if old.ProjectID != original {
+			return sdk.ErrNotFound
+		}
+		// The others who do it stay, unless the person chose someone else.
+		if len(old.People) > 0 && (person == old.People[0] || person == "" && !slices.Contains(p.Team, old.People[0])) {
+			t.People = old.People
+		}
+		t.Description, t.Priority, t.Minutes, t.Followers, t.Everyone = old.Description, old.Priority, old.Minutes, old.Followers, old.Everyone
+		if t.StartsOn = later(old.StartsOn, days); t.DueOn != "" && t.StartsOn > t.DueOn {
+			t.StartsOn = t.DueOn
+		}
+		if err := again(ctx, tx, from, t); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func later(date string, days int) string {
+	if date == "" {
+		return ""
+	}
+	day, _ := time.Parse(time.DateOnly, date) // It comes from the database.
+
+	return day.AddDate(0, 0, days).Format(time.DateOnly)
+}
+
+// copyName fits "Copy of ..." in a name.
+func copyName(tx sdk.Tx, key, name string) (string, error) {
+	copied, err := tx.Text(key, map[string]any{"name": name})
+	if runes := []rune(copied); len(runes) > maxName {
+		copied = string(runes[:maxName])
+	}
+
+	return copied, err
+}
+
+// tagOptions has the tags of the agency, and the names of those of a record.
+func tagOptions(ctx context.Context, tx sdk.Tx, kind, id string) (options []sdk.Option, names []string, err error) {
+	all, err := tx.Tags(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	options, names = []sdk.Option{}, []string{}
+	for _, tag := range all {
+		options = append(options, sdk.Option{Value: tag.Name, Text: tag.Name})
+	}
+	if id == "" {
+		return options, names, nil
+	}
+	mine, err := tx.TagsOf(ctx, kind, id)
+
+	return options, append(names, tagNames(mine[id])...), err
+}
+
+func personOption(person sdk.Person) sdk.Option {
+	option := sdk.Option{Value: person.ID, Text: person.Name, Detail: person.RoleName}
+	if !person.Active {
+		option.Hint = "projects.project.left"
+	}
+
+	return option
 }
 
 const maxName = 160
@@ -111,11 +267,7 @@ func peopleOptions(ctx context.Context, tx sdk.Tx, p project, known map[string]s
 		if person.Active || person.ID == p.LeadID {
 			leads = append(leads, sdk.Option{Value: person.ID, Text: person.Name})
 		}
-		option := sdk.Option{Value: person.ID, Text: person.Name, Detail: person.RoleName}
-		if !person.Active {
-			option.Hint = "projects.project.left"
-		}
-		team = append(team, option)
+		team = append(team, personOption(person))
 	}
 
 	return leads, team, nil
@@ -144,34 +296,48 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 	}
 	p.Minutes, _ = strconv.ParseInt(values.Get("hours"), 10, 64)
 
-	var err error
+	for _, tab := range tabs {
+		if values.Get("tab_"+tab) != "" {
+			p.Tabs = append(p.Tabs, tab)
+		}
+	}
+	p.HidesTasks = values.Get("hides_tasks") != ""
+
 	if target.Operation == sdk.Edit {
 		p.ID = target.ID
-		err = update(ctx, tx, p, values["tags"])
-	} else {
-		p.ID = sdk.NewID()
-		err = insert(ctx, tx, p, target)
-	}
-	if err != nil {
-		return "", err
-	}
 
-	return p.ID, tx.SetTags(ctx, kind, p.ID, values["tags"])
+		return p.ID, update(ctx, tx, p, values["tags"])
+	}
+	p.ID = sdk.NewID()
+
+	return p.ID, insert(ctx, tx, p, target, values)
 }
 
-func insert(ctx context.Context, tx sdk.Tx, p project, target sdk.Target) error {
+func insert(ctx context.Context, tx sdk.Tx, p project, target sdk.Target, values sdk.Values) error {
 	who := tx.Person()
 	// Whoever does not see every project works on those that they create, or could not open them.
 	if who.DataScope != sdk.DataScopeAll && who.DataScope != sdk.DataScopeOwnOnly && !slices.Contains(p.Team, who.MembershipID) {
 		p.Team = append(p.Team, who.MembershipID)
 	}
-	action, details := "created", map[string]string(nil)
+	action, details, days := "created", map[string]string(nil), 0
+	var lists []sdk.Checklist
 	if target.Operation == sdk.Copy {
 		original, err := find(ctx, tx, target.ID)
 		if err != nil {
 			return err
 		}
-		action, details = "copied", map[string]string{"code": original.Code}
+		today, err := tx.Today(ctx)
+		if err != nil {
+			return err
+		}
+		if original.StartsOn != "" {
+			days = daysBetween(original.StartsOn, cmp.Or(p.StartsOn, today))
+		}
+		known, err := checklistsOf(ctx, tx, "project_id", target.ID)
+		if err != nil {
+			return err
+		}
+		action, details, lists = "copied", map[string]string{"code": original.Code}, known[target.ID]
 	}
 	code, err := tx.NextCode(ctx, kind, "PRJ")
 	if err != nil {
@@ -179,13 +345,24 @@ func insert(ctx context.Context, tx sdk.Tx, p project, target sdk.Target) error 
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO mod_projects.projects (id, tenant_id, code, name, description, client_id, status, starts_on, due_on,
-			estimated_minutes, lead_id, team, created_by, updated_by)
-		VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::uuid, $7, NULLIF($8, '')::date, NULLIF($9, '')::date, $10, $11, $12::uuid[], $13, $13)`,
-		p.ID, who.TenantID, code, p.Name, p.Description, p.ClientID, p.Status, p.StartsOn, p.DueOn, p.Minutes, p.LeadID, p.Team, who.UserID); err != nil {
+			estimated_minutes, lead_id, team, tabs, hides_tasks, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::uuid, $7, NULLIF($8, '')::date, NULLIF($9, '')::date, $10, $11, $12::uuid[], $13::text[], $14, $15, $15)`,
+		p.ID, who.TenantID, code, p.Name, p.Description, p.ClientID, p.Status, p.StartsOn, p.DueOn, p.Minutes, p.LeadID, p.Team,
+		list(p.Tabs), p.HidesTasks, who.UserID); err != nil {
 		return err
 	}
 
-	return log(ctx, tx, p.ID, action, details)
+	if err := log(ctx, tx, ofProject(p.ID), action, details); err != nil {
+		return err
+	}
+	if err := tx.SetTags(ctx, kind, p.ID, values["tags"]); err != nil {
+		return err
+	}
+	if err := addChecklists(ctx, tx, ofProject(p.ID), lists); err != nil {
+		return err
+	}
+
+	return createFirstTasks(ctx, tx, p, target.ID, values.Rows("tasks"), days)
 }
 
 func update(ctx context.Context, tx sdk.Tx, p project, tags []string) error {
@@ -197,45 +374,60 @@ func update(ctx context.Context, tx sdk.Tx, p project, tags []string) error {
 	if err != nil {
 		return err
 	}
+	var all changes
+	all.add("name", before.Name, p.Name)
+	all.add("description", before.Description, p.Description)
+	all.add("client", before.ClientID, p.ClientID)
+	all.add("status", before.Status, p.Status)
+	all.add("start", before.StartsOn, p.StartsOn)
+	all.add("due", before.DueOn, p.DueOn)
+	all.add("hours", strconv.FormatInt(before.Minutes, 10), strconv.FormatInt(p.Minutes, 10))
+	all.add("lead", before.LeadID, p.LeadID)
+	all.addSet("team", before.Team, p.Team)
+	all.addTags(had[p.ID], tags)
+	all.addSet("settings", before.shown(), p.shown())
 	// The records go first, because the person may leave the project with this change.
-	if p.Status != before.Status {
-		if err := log(ctx, tx, p.ID, "status_changed", map[string]string{"status": p.Status}); err != nil {
-			return err
-		}
+	if err := all.log(ctx, tx, ofProject(p.ID)); err != nil {
+		return err
 	}
-	if !sameSet(p.Team, before.Team) {
-		if err := log(ctx, tx, p.ID, "team_changed", nil); err != nil {
-			return err
-		}
+	if err := tx.SetTags(ctx, kind, p.ID, tags); err != nil {
+		return err
 	}
-	names := []string{}
-	for _, tag := range had[p.ID] {
-		names = append(names, strings.ToLower(tag.Name))
-	}
-	wanted := []string{}
-	for _, tag := range tags {
-		wanted = append(wanted, strings.ToLower(tag))
-	}
-	if p.Name != before.Name || p.Description != before.Description || p.ClientID != before.ClientID || p.StartsOn != before.StartsOn ||
-		p.DueOn != before.DueOn || p.Minutes != before.Minutes || p.LeadID != before.LeadID || !sameSet(names, wanted) {
-		if err := log(ctx, tx, p.ID, "edited", nil); err != nil {
-			return err
-		}
+	if err := sayWhoLeft(ctx, tx, p.ID, p.Team, "projects.project.saved_alone"); err != nil {
+		return err
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE mod_projects.projects SET name = $2, description = $3, client_id = NULLIF($4, '')::uuid, status = $5,
 			starts_on = NULLIF($6, '')::date, due_on = NULLIF($7, '')::date, estimated_minutes = $8, lead_id = $9, team = $10::uuid[],
-			updated_at = NOW(), updated_by = $11
+			tabs = $11::text[], hides_tasks = $12, updated_at = NOW(), updated_by = $13
 		WHERE id = $1`,
-		p.ID, p.Name, p.Description, p.ClientID, p.Status, p.StartsOn, p.DueOn, p.Minutes, p.LeadID, p.Team, tx.Person().UserID)
+		p.ID, p.Name, p.Description, p.ClientID, p.Status, p.StartsOn, p.DueOn, p.Minutes, p.LeadID, p.Team,
+		list(p.Tabs), p.HidesTasks, tx.Person().UserID)
 
 	return stay(err, "team")
+}
+
+// shown lists the settings of the project for its history.
+func (p project) shown() []string {
+	if p.HidesTasks {
+		return append(slices.Clone(p.Tabs), "hides_tasks")
+	}
+
+	return p.Tabs
 }
 
 // stay explains why someone cannot take themselves out of the only thing that shows them the project.
 func stay(err error, field string) error {
 	if errors.Is(err, sdk.ErrOutOfScope) {
 		return &sdk.FieldError{Field: field, Key: "projects.errors.stay"}
+	}
+
+	return err
+}
+
+func stayInTask(err error) error {
+	if errors.Is(err, sdk.ErrOutOfScope) {
+		return &sdk.FieldError{Field: "people", Key: "projects.errors.stay_in_task"}
 	}
 
 	return err

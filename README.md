@@ -33,7 +33,7 @@ Open-source, multi-tenant ERP for marketing agencies with a white-label Client P
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-56`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-58`)](./docs/adr/amendments-log.md)
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
 ## Local Development

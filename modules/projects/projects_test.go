@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -16,7 +17,7 @@ func TestEveryTextExistsInEveryLanguage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyRe := regexp.MustCompile(`"(projects\.[a-z]+\.[a-z_]+)"`)
+	keyRe := regexp.MustCompile(`"(projects\.[a-z_]+\.[a-z_]*[a-z])"`)
 	for _, file := range files {
 		code, err := os.ReadFile(file)
 		if err != nil {
@@ -27,8 +28,25 @@ func TestEveryTextExistsInEveryLanguage(t *testing.T) {
 		}
 	}
 	// These are composed in the code.
-	for _, action := range []string{"created", "copied", "edited", "status_changed", "team_changed", "person_added", "person_removed"} {
-		named["projects.activity."+action] = true
+	for area, names := range map[string]string{
+		"activity": `created copied edited status_changed team_changed person_added person_removed task_created task_added task_finished
+			task_reopened task_deleted link_added link_removed list_add list_rename list_remove list_restore item_add items_add item_edit
+			item_check item_uncheck item_remove item_restore changed_name changed_title changed_description changed_client changed_status
+			changed_task_status changed_start changed_due changed_hours changed_lead changed_team changed_tags changed_settings
+			changed_relation changed_priority changed_people changed_followers changed_everyone`,
+		"priority":  strings.Join(priorities, " "),
+		"tabs":      strings.Join(tabs, " "),
+		"task":      "about_mine about_following about_all",
+		"task_time": "late today week later undated done",
+	} {
+		for _, name := range strings.Fields(names) {
+			named["projects."+area+"."+name] = true
+		}
+	}
+	for _, resource := range (module{}).Resources() {
+		for _, key := range resource.TextKeys("projects") {
+			named[key] = true
+		}
 	}
 	if len(named) < 50 {
 		t.Fatalf("got only %d keys from the code", len(named))

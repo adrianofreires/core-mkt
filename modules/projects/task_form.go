@@ -1,0 +1,249 @@
+package projects
+
+import (
+	"context"
+	"slices"
+	"strconv"
+
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error) {
+	editing := target.Operation == sdk.Edit
+	t := task{Status: "todo", Priority: "normal", People: []string{tx.Person().MembershipID}}
+	var err error
+	if editing {
+		if t, err = findTask(ctx, tx, target.ID); err != nil {
+			return nil, err
+		}
+		if !t.isFor(tx) {
+			return nil, sdk.ErrNotFound
+		}
+	} else {
+		if t.StartsOn, err = tx.Today(ctx); err != nil {
+			return nil, err
+		}
+		if id := target.With["project"]; id != "" {
+			t.ProjectID = id
+			if err := t.keepTeam(ctx, tx); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	relations, err := relationOptions(ctx, tx, t)
+	if err != nil {
+		return nil, err
+	}
+	people, err := workerOptions(ctx, tx, t, editing)
+	if err != nil {
+		return nil, err
+	}
+	tags, named, err := tagOptions(ctx, tx, taskKind, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	var ranks []sdk.Option
+	for _, priority := range priorities {
+		ranks = append(ranks, sdk.Option{Value: priority, Label: "projects.priority." + priority})
+	}
+	everyone := []string{}
+	if t.Everyone {
+		everyone = []string{"1"}
+	}
+	everyoneHint := "projects.task.everyone_help"
+	if t.ProjectID != "" {
+		everyoneHint = "projects.task.everyone_help_project"
+	}
+
+	fields := []sdk.Field{{Name: "title", Kind: sdk.FieldText, Label: "projects.task.name", Required: true, Max: maxName, Value: []string{t.Title}}}
+	// Whoever only does the task does not move it to another project.
+	if tx.Can(write) {
+		fields = append(fields, sdk.Field{Name: "relation", Kind: sdk.FieldSelect, Label: "projects.task.relation", Options: relations, Value: []string{t.relation()}})
+	}
+	fields = append(fields,
+		sdk.Field{Name: "status", Kind: sdk.FieldSelect, Label: "projects.task.status", Options: taskStatusOptions(), Value: []string{t.Status}, Half: true},
+		sdk.Field{Name: "priority", Kind: sdk.FieldSelect, Label: "projects.task.priority", Options: ranks, Value: []string{t.Priority}, Half: true},
+		sdk.Field{Name: "people", Kind: sdk.FieldPeople, Label: "projects.task.people", Hint: "projects.task.people_help", Options: people, Value: list(t.People), Within: "relation", Half: true},
+		sdk.Field{Name: "followers", Kind: sdk.FieldPeople, Label: "projects.task.followers", Hint: "projects.task.followers_help", Options: people, Value: list(t.Followers), Within: "relation", Except: "people", Half: true},
+		sdk.Field{Name: "start", Kind: sdk.FieldDate, Label: "projects.project.start", Value: []string{t.StartsOn}, Half: true},
+		sdk.Field{Name: "due", Kind: sdk.FieldDate, Label: "projects.project.due", Value: []string{t.DueOn}, Half: true},
+		sdk.Field{Name: "hours", Kind: sdk.FieldHours, Label: "projects.project.hours", Value: []string{hours(t.Minutes)}, Half: true},
+		sdk.Field{Name: "tags", Kind: sdk.FieldTags, Label: "projects.project.tags", Options: tags, Value: named},
+		sdk.Field{Name: "description", Kind: sdk.FieldRich, Label: "projects.project.about", Value: []string{t.Description}},
+	)
+	if !editing {
+		fields = append(fields, sdk.Field{Name: "checklists", Kind: sdk.FieldChecklists, Label: "projects.tabs.checklist"})
+	}
+
+	return append(fields, sdk.Field{Name: "everyone", Kind: sdk.FieldCheck, Label: "projects.task.everyone", Hint: everyoneHint, Group: "projects.task.who_sees", Value: everyone}), nil
+}
+
+// relationOptions has the open projects and the clients that the person sees, and what the task belongs
+// to now.
+func relationOptions(ctx context.Context, tx sdk.Tx, t task) ([]sdk.Option, error) {
+	rows, err := tx.Query(ctx, selectProjects+`
+		WHERE p.tenant_id = core.rls_tenant_id() AND (p.id = NULLIF($1, '')::uuid OR p.status IN ('planned', 'active', 'paused') AND 'tasks' = ANY(p.tabs))
+		ORDER BY LOWER(p.name), p.id`, t.ProjectID)
+	open, err := sdk.Collect(rows, err, scan)
+	if err != nil {
+		return nil, err
+	}
+	options := []sdk.Option{{Label: "projects.task.internal"}}
+	if t.ProjectID != "" && !slices.ContainsFunc(open, func(p project) bool { return p.ID == t.ProjectID }) {
+		options = append(options, sdk.Option{Value: t.relation(), Label: "projects.task.other_project"})
+	}
+	for _, p := range open {
+		options = append(options, sdk.Option{Value: "project:" + p.ID, Text: p.Name, Group: "projects.project.title", Members: p.Team})
+	}
+	known, err := tx.ClientsByID(ctx, split(t.ClientID)...)
+	if err != nil {
+		return nil, err
+	}
+	clients, err := clientOptions(ctx, tx, known[t.ClientID])
+	for _, client := range clients {
+		if client.Value != "" {
+			options = append(options, sdk.Option{Value: "client:" + client.Value, Text: client.Text, Group: "projects.task.clients"})
+		}
+	}
+
+	return options, err
+}
+
+// workerOptions has who may take part in a task: the team of its project, or of the agency. While
+// editing, whoever is in it but left the agency is there too.
+func workerOptions(ctx context.Context, tx sdk.Tx, t task, editing bool) ([]sdk.Option, error) {
+	people, err := tx.Team(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if editing {
+		now := slices.Concat(t.People, t.Followers)
+		if t.ProjectID != "" {
+			known, err := projectsByID(ctx, tx, t.ProjectID)
+			if err != nil {
+				return nil, err
+			}
+			p, ok := known[t.ProjectID]
+			people = slices.DeleteFunc(people, func(one sdk.Person) bool {
+				// Whoever does not see the project does not learn who works on it either.
+				return !slices.Contains(p.Team, one.ID) && (ok || !slices.Contains(now, one.ID))
+			})
+		}
+		known, err := tx.People(ctx, now...)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range now {
+			if person, ok := known[id]; ok && !person.Active {
+				people = append(people, person)
+			}
+		}
+	}
+	options := []sdk.Option{}
+	for _, person := range people {
+		options = append(options, personOption(person))
+	}
+
+	return options, nil
+}
+
+func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) (string, error) {
+	t := task{}
+	if target.Operation == sdk.Edit {
+		var err error
+		if t, err = lockTask(ctx, tx, target.ID); err != nil {
+			return "", err
+		}
+	}
+	before := t
+	for name, value := range map[string]*string{
+		"title": &t.Title, "description": &t.Description, "status": &t.Status, "priority": &t.Priority, "start": &t.StartsOn, "due": &t.DueOn,
+	} {
+		if values.Has(name) {
+			*value = values.Get(name)
+		}
+	}
+	if values.Has("relation") {
+		t.relate(values.Get("relation"))
+	}
+	if values.Has("hours") {
+		t.Minutes = number(values.Get("hours"))
+	}
+	if values.Has("people") {
+		t.People = values["people"]
+	}
+	if values.Has("followers") {
+		t.Followers = values["followers"]
+	}
+	if values.Has("everyone") {
+		t.Everyone = values.Get("everyone") != ""
+	}
+	if t.StartsOn != "" && t.DueOn != "" && t.DueOn < t.StartsOn {
+		field := "due"
+		if !values.Has("due") {
+			field = "start"
+		}
+
+		return "", &sdk.FieldError{Field: field, Key: "projects.errors.due_before_start"}
+	}
+
+	if target.Operation == sdk.Edit {
+		var tags *[]string
+		if named, ok := values["tags"]; ok {
+			tags = &named
+		}
+
+		return t.ID, stayInTask(updateTask(ctx, tx, before, t, tags))
+	}
+	lists, err := values.Checklists("checklists")
+	if err != nil {
+		return "", err
+	}
+	if err := insertTask(ctx, tx, &t, values["tags"]); err != nil {
+		return "", err
+	}
+
+	return t.ID, addChecklists(ctx, tx, ofTask(t.ID), lists)
+}
+
+// addQuickly creates a task of a project from a name.
+func addQuickly(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
+	p, err := find(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	fields, err := taskForm(ctx, tx, sdk.Target{Operation: sdk.Create, With: map[string]string{"project": p.ID}})
+	if err != nil {
+		return err
+	}
+	name := []rune(values.Get("name"))
+	if len(name) == 0 || len(name) > maxName {
+		return &sdk.FieldError{Field: "name", Key: "projects.errors.task_name"}
+	}
+	filled := sdk.Values{}
+	for _, field := range fields {
+		filled[field.Name] = field.Value
+	}
+	filled["title"], filled["hours"] = []string{string(name)}, nil
+	_, err = saveTask(ctx, tx, sdk.Target{Operation: sdk.Create}, filled)
+
+	return err
+}
+
+func taskStatusOptions() []sdk.Option {
+	var options []sdk.Option
+	for _, status := range taskStatuses {
+		options = append(options, sdk.Option{Value: status.Value, Label: status.Label})
+	}
+
+	return options
+}
+
+func hours(minutes int64) string {
+	if minutes == 0 {
+		return ""
+	}
+
+	return strconv.FormatFloat(float64(minutes)/60, 'f', -1, 64)
+}

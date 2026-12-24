@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 
+	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/tests"
 )
 
@@ -46,8 +48,18 @@ func (a *agencyTeam) form(browser *laraveltest.Client, method, path string, fiel
 		sent["values["+name+"][]"] = values
 	}
 	browser = browser.From(a.url(projectsPath))
-	if method == http.MethodPut {
+	switch method {
+	case http.MethodPut:
 		return browser.Put(a.url(path), sent)
+	case http.MethodPatch, http.MethodDelete: // As JSON, which also says that a list is empty.
+		body, err := json.Marshal(map[string]any{"values": fields})
+		if err != nil {
+			a.t.Fatal(err)
+		}
+		request := httptest.NewRequest(method, a.url(path), bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+
+		return browser.Do(request)
 	}
 
 	return browser.Post(a.url(path), sent)
@@ -57,6 +69,9 @@ func (a *agencyTeam) form(browser *laraveltest.Client, method, path string, fiel
 func (a *agencyTeam) newProject(browser *laraveltest.Client, name string, more url.Values) string {
 	a.t.Helper()
 	fields := url.Values{"name": {name}, "status": {"active"}, "lead": {a.member("owner")}}
+	for _, tab := range []string{"tasks", "checklist", "notes", "activity"} {
+		fields.Set("tab_"+tab, "1")
+	}
 	for field, values := range more {
 		fields[field] = values
 	}
@@ -114,9 +129,9 @@ func TestTheProjectsOfTheAgency(t *testing.T) {
 
 	a.open(a.owner, projectsPath).
 		AssertProp("list.rows.0.cells.0.text", "Padaria São João").AssertProp("list.rows.0.tags.0.name", "Urgente").
-		AssertProp("list.rows.1.cells.3.text", "2099-12-01").AssertPropMissing("list.rows.1.cells.3.days").
+		AssertProp("list.rows.1.cells.4.text", "2099-12-01").AssertPropMissing("list.rows.1.cells.4.days").
 		AssertProp("list.rows.2.cells.0.label", "projects.project.internal")
-	if days := a.open(a.owner, projectsPath).Prop[int]("list.rows.0.cells.3.days"); days > -365 {
+	if days := a.open(a.owner, projectsPath).Prop[int]("list.rows.0.cells.4.days"); days > -365 {
 		t.Errorf("got %d days left, want a project that is years late", days)
 	}
 	a.assertProjects(a.owner, "", "Site novo", "Natal", "Blog da agência")
@@ -144,7 +159,11 @@ func TestTheProjectsOfTheAgency(t *testing.T) {
 	a.form(a.owner, http.MethodPut, launch, url.Values{"name": {"Site"}, "status": {"active"}, "lead": {bia}}).
 		AssertProp("status", "The project was saved.").AssertProp("record.title", "Site").
 		AssertProp("record.code", fmt.Sprintf("PRJ-%d-0001", year)).
-		AssertProp("record.facts.0.cell.label", "projects.project.internal").AssertPropCount("record.panels.1.people", 1)
+		AssertProp("record.facts.0.cell.label", "projects.project.internal").AssertPropCount("record.panels.1.people", 1).
+		// Nobody checked any tab in this form.
+		AssertPropCount("record.tabs", 1).AssertPropMissing("children")
+	a.form(a.owner, http.MethodPut, launch, url.Values{"name": {"Site"}, "status": {"active"}, "lead": {bia}, "tab_activity": {"1"}, "hides_tasks": {"1"}}).
+		AssertPropCount("record.tabs", 2)
 
 	// The team, whose lead stays.
 	act := func(name string, fields url.Values) *webtest.Response {
@@ -160,13 +179,21 @@ func TestTheProjectsOfTheAgency(t *testing.T) {
 		Person string            `json:"person"`
 		Label  string            `json:"label"`
 		Values map[string]string `json:"values"`
+		From   struct {
+			Text   string   `json:"text"`
+			People []string `json:"people"`
+		} `json:"from"`
 	}]("record.panels.0.entries")
 	labels := []string{}
 	for _, event := range events {
 		labels = append(labels, strings.TrimPrefix(event.Label, "projects.activity."))
 	}
-	if want := []string{"person_removed", "person_added", "edited", "team_changed", "status_changed", "status_changed", "created"}; !slices.Equal(labels, want) ||
-		events[0].Person != "Ana" || events[0].Values["person"] != "Ana" {
+	// The history keeps what each field was before.
+	if want := []string{
+		"person_removed", "person_added", "changed_settings", "changed_settings", "changed_tags", "changed_team", "changed_lead", "changed_hours",
+		"changed_due", "changed_start", "changed_status", "changed_client", "changed_description", "changed_name", "changed_status", "created",
+	}; !slices.Equal(labels, want) || events[4].From.Text != "Urgente, Web" || !slices.Equal(events[6].From.People, []string{"Ana"}) ||
+		events[11].From.Text != "Padaria São João" || events[13].From.Text != "Site novo" || events[0].Person != "Ana" || events[0].Values["person"] != "Ana" {
 		t.Errorf("got the events %v, %v, want %v", labels, events[0], want)
 	}
 	assertAudited(t, a.domain, "projects.project.created")
@@ -227,7 +254,7 @@ func TestOnlyTheProjectsInReachExist(t *testing.T) {
 
 	hidden := func(browser *laraveltest.Client, project string) {
 		t.Helper()
-		for _, path := range []string{"", "?tab=notes", "/edit", "/copy", "/export?format=json&parts=project"} {
+		for _, path := range []string{"", "?tab=notes", "?tab=tasks", "/edit", "/copy", "/export?format=json&parts=project"} {
 			a.open(browser, project+path).AssertNotFound()
 		}
 		fields := url.Values{"name": {"Meu"}, "status": {"done"}, "lead": {a.member("owner")}}
@@ -237,6 +264,9 @@ func TestOnlyTheProjectsInReachExist(t *testing.T) {
 		a.form(browser, http.MethodPost, project+"/actions/team_add", url.Values{"person": {a.member("bia")}}).AssertNotFound()
 		a.form(browser, http.MethodPost, project+"/actions/team_remove", url.Values{"person": {a.member("bia")}}).AssertNotFound()
 		a.form(browser, http.MethodPost, project+"/actions/note_save", url.Values{"title": {"x"}}).AssertNotFound()
+		a.form(browser, http.MethodPost, project+"/actions/task_add", url.Values{"name": {"x"}}).AssertNotFound()
+		a.form(browser, http.MethodPost, project+"/actions/checklist", url.Values{"change": {`{"op":"list_add","list":"` + sdk.NewID() + `","name":"x"}`}}).AssertNotFound()
+		a.form(browser, http.MethodDelete, project, url.Values{"code": {"PRJ"}}).AssertNotFound()
 	}
 	hidden(onTeam, padaria)
 	hidden(onTeam, interno)
@@ -308,11 +338,11 @@ func TestNotesArePrivateToTheirAuthor(t *testing.T) {
 
 	note(bia, "note_save", url.Values{"title": {" "}}).AssertProp("errors.title", "Give the note a title.")
 	note(bia, "note_save", url.Values{"title": {"Senha do wi-fi"}, "text": {"abc"}}).AssertProp("status", "The note was saved.")
-	id := a.open(bia, project+"?tab=notes").AssertProp("record.tabs.1.count", 1).
+	id := a.open(bia, project+"?tab=notes").AssertProp("record.tabs.3.count", 1).
 		AssertProp("record.panels.0.entries.0.title", "Senha do wi-fi").Prop[string]("record.panels.0.entries.0.id")
 
 	// Not even the owner of the agency.
-	a.open(a.owner, project+"?tab=notes").AssertProp("record.tabs.1.count", 0).AssertPropMissing("record.panels.0.entries")
+	a.open(a.owner, project+"?tab=notes").AssertProp("record.tabs.3.count", 0).AssertPropMissing("record.panels.0.entries")
 	note(a.owner, "note_save", url.Values{"id": {id}, "title": {"x"}}).AssertNotFound()
 	note(a.owner, "note_delete", url.Values{"id": {id}}).AssertNotFound()
 	note(bia, "note_delete", url.Values{"id": {"wrong"}}).AssertNotFound()
@@ -320,7 +350,7 @@ func TestNotesArePrivateToTheirAuthor(t *testing.T) {
 	note(bia, "note_save", url.Values{"id": {id}, "title": {"Wi-fi"}, "text": {"def"}}).AssertProp("status", "The note was saved.")
 	a.open(bia, project+"?tab=notes").AssertPropCount("record.panels.0.entries", 1).AssertProp("record.panels.0.entries.0.text", "def")
 	note(bia, "note_delete", url.Values{"id": {id}}).AssertProp("status", "The note was deleted.")
-	a.open(bia, project+"?tab=notes").AssertProp("record.tabs.1.count", 0)
+	a.open(bia, project+"?tab=notes").AssertProp("record.tabs.3.count", 0)
 
 	// The activity, which the whole team reads, says nothing about them.
 	a.open(a.owner, project+"?tab=activity").AssertPropCount("record.panels.0.entries", 1)
@@ -368,7 +398,7 @@ func TestCopyingAProject(t *testing.T) {
 		t.Fatal("the copy is the original")
 	}
 	year := time.Now().UTC().Year()
-	a.open(a.owner, projectsPath+"/"+copied+"?tab=activity").AssertProp("record.tabs.1.count", 0).
+	a.open(a.owner, projectsPath+"/"+copied+"?tab=activity").AssertProp("record.tabs.3.count", 0).
 		AssertPropCount("record.panels.0.entries", 1).AssertProp("record.panels.0.entries.0.values.code", fmt.Sprintf("PRJ-%d-0001", year))
 }
 
@@ -378,8 +408,8 @@ func TestExportingAProject(t *testing.T) {
 	code := fmt.Sprintf("PRJ-%d-0001", time.Now().UTC().Year())
 	export := func(query string) *webtest.Response { return a.open(a.owner, project+"/export?"+query) }
 
-	sheet := export("format=csv&parts=project").AssertDownload(code + ".csv").Body
-	if !strings.HasPrefix(sheet, "\ufeffcode,name,") || !strings.Contains(sheet, code+",'=1+1,,In progress,") || !strings.Contains(sheet, `"Olá, ""mundo"""`) {
+	sheet := export("format=csv&parts=description").AssertDownload(code + ".csv").Body
+	if !strings.HasPrefix(sheet, "\ufeffcode,name,") || !strings.Contains(sheet, code+",'=1+1,") || !strings.Contains(sheet, `"Olá, ""mundo"""`) {
 		t.Errorf("got the spreadsheet %q", sheet)
 	}
 
@@ -403,6 +433,23 @@ func TestExportingAProject(t *testing.T) {
 	if got, _ := io.ReadAll(file); !strings.Contains(string(got), "Ana,created the project") {
 		t.Errorf("got %q", got)
 	}
+
+	// The same, on paper.
+	paper := export("format=pdf&parts=project&parts=description&parts=tasks&parts=checklists&parts=activity").AssertDownload(code + ".pdf").Body
+	if !strings.HasPrefix(paper, "%PDF-") {
+		t.Errorf("got %.40q", paper)
+	}
+
+	// What the settings of the project hide leaves its export too.
+	hidden := a.newProject(a.owner, "Quiet", url.Values{"tasks": {sdk.EncodeRow("Secret", "", "", "")}, "tab_tasks": {}, "tab_checklist": {}, "tab_activity": {}})
+	a.open(a.owner, hidden).AssertPropCount("exports", 2)
+	a.open(a.owner, project).AssertPropCount("exports", 5)
+	document = nil
+	left := a.open(a.owner, hidden+"/export?format=json&parts=project&parts=tasks&parts=checklists&parts=activity").Body
+	if err := json.Unmarshal([]byte(left), &document); err != nil || len(document) != 1 || document["project"] == nil {
+		t.Errorf("got %v, %v, want only the project", document, err)
+	}
+	a.open(a.owner, hidden+"/export?format=pdf&parts=tasks").AssertNotFound()
 
 	export("format=csv").AssertNotFound()
 	export("format=xml&parts=project").AssertNotFound()

@@ -1,0 +1,112 @@
+/* What people write: the only place where they choose the font, the size, and the color (EM-58). */
+.rich {
+  max-width: 70ch;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.rich > * + * {
+  margin-block-start: 0.7em;
+}
+.rich h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.rich h3 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.rich ul,
+.rich ol {
+  padding-inline-start: 1.4em;
+}
+.rich ul {
+  list-style: disc;
+}
+.rich ol {
+  list-style: decimal;
+}
+.rich li + li {
+  margin-block-start: 0.25em;
+}
+.rich blockquote {
+  border-inline-start: 2px solid var(--border-strong);
+  padding-inline-start: 1em;
+  color: var(--text-secondary);
+}
+.rich a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  /* Above a row that opens something as a whole. */
+  position: relative;
+  z-index: 1;
+}
+.rich [data-ink] {
+  color: var(--ink-readable);
+}
+
+/* The fonts and the sizes of sdk.RichFonts and sdk.RichSizes. A large text keeps its lines apart. */
+.rich [data-font='arial'] {
+  font-family: Arial, sans-serif;
+}
+.rich [data-font='georgia'] {
+  font-family: Georgia, serif;
+}
+.rich [data-font='times'] {
+  font-family: 'Times New Roman', serif;
+}
+.rich [data-font='verdana'] {
+  font-family: Verdana, sans-serif;
+}
+.rich [data-font='mono'] {
+  font-family: var(--font-mono);
+}
+.rich [data-font='courier'] {
+  font-family: 'Courier New', monospace;
+}
+.rich [data-size] {
+  line-height: 1.35;
+}
+.rich [data-size='10'] {
+  font-size: 10px;
+}
+.rich [data-size='12'] {
+  font-size: 12px;
+}
+.rich [data-size='14'] {
+  font-size: 14px;
+}
+.rich [data-size='16'] {
+  font-size: 16px;
+}
+.rich [data-size='18'] {
+  font-size: 18px;
+}
+.rich [data-size='20'] {
+  font-size: 20px;
+}
+.rich [data-size='24'] {
+  font-size: 24px;
+}
+.rich [data-size='28'] {
+  font-size: 28px;
+}
+.rich [data-size='32'] {
+  font-size: 32px;
+}
+.rich [data-size='40'] {
+  font-size: 40px;
+}
+.rich [data-size='48'] {
+  font-size: 48px;
+}
+
+/* While someone writes. */
+.rich.ProseMirror {
+  min-height: 7rem;
+  max-width: none;
+  outline: none;
+  white-space: pre-wrap;
+}

@@ -9,6 +9,7 @@ export function useDismiss(box: RefObject<HTMLElement | null>, open: boolean, cl
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      event.preventDefault(); // A drawer around the box stays open.
       close();
       box.current?.querySelector('button')?.focus();
     };

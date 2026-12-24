@@ -44,6 +44,16 @@ func (r *Registry) Resources() []*Resource {
 	return r.resources
 }
 
+// Sibling returns another kind of record of the same module, or nil.
+func (r *Registry) Sibling(res *Resource, kind string) *Resource {
+	at := slices.IndexFunc(r.resources, func(other *Resource) bool { return other.Module == res.Module && other.Kind == kind })
+	if at < 0 {
+		return nil
+	}
+
+	return r.resources[at]
+}
+
 func (r *Registry) addResources(m module) error {
 	provider, ok := m.Module.(sdk.ResourceProvider)
 	if !ok {
@@ -81,8 +91,10 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		return fmt.Errorf("the path %q belongs to the Core", r.Path)
 	case r.List == nil || r.Show == nil || r.Form == nil || r.Save == nil:
 		return errors.New("List, Show, Form, and Save are required")
-	case (len(r.Statuses) > 0) != (r.SetStatus != nil), (len(r.Exports) > 0) != (r.Export != nil):
-		return errors.New("SetStatus goes with Statuses, and Export with Exports")
+	case (len(r.Statuses) > 0) != (r.SetStatus != nil), (len(r.Exports) > 0) != (r.Export != nil), r.Document != nil && r.Export == nil:
+		return errors.New("SetStatus goes with Statuses, and Export and Document with Exports")
+	case r.Delete != nil && r.Delete.Run == nil:
+		return errors.New("Delete needs Run")
 	}
 	icons := []sdk.Icon{r.Icon}
 	for _, status := range r.Statuses {
@@ -94,6 +106,9 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		}
 	}
 	permissions := []string{r.Read, r.Write}
+	if r.Delete != nil {
+		permissions = append(permissions, r.Delete.Permission)
+	}
 	for _, action := range r.Actions {
 		if action.Run == nil || !kindRe.MatchString(action.Name) {
 			return fmt.Errorf("the action %q needs a lowercase name and Run", action.Name)
@@ -113,31 +128,44 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 
 // Read runs fn in a read-only transaction as the person, who needs to read the resource.
 func (r *Registry) Read(ctx context.Context, db *sql.DB, who Who, res *Resource, fn func(context.Context, sdk.Tx) error) error {
-	return r.run(ctx, db, who, res, true, "", func(ctx context.Context, tx sdk.Tx) (string, error) { return "", fn(ctx, tx) })
+	return r.run(ctx, db, who, res, true, "", &Outcome{}, func(ctx context.Context, tx sdk.Tx) (string, error) { return "", fn(ctx, tx) })
+}
+
+// Outcome is what a change leaves for whoever asked for it.
+type Outcome struct {
+	// Key is the text that the module chose with sdk.Tx.Say, or empty.
+	Key    string
+	Values map[string]any
+	// Details go to the audit trail. They must not hold secrets.
+	Details map[string]any
 }
 
 // Change runs fn in a transaction as the person, who needs to read the resource and also permission,
 // unless it is empty. The audit trail records the action on the record whose ID fn returns.
-func (r *Registry) Change(ctx context.Context, db *sql.DB, who Who, res *Resource, permission, action string, fn func(context.Context, sdk.Tx) (id string, err error)) error {
+func (r *Registry) Change(ctx context.Context, db *sql.DB, who Who, res *Resource, permission, action string, outcome *Outcome, fn func(context.Context, sdk.Tx) (id string, err error)) error {
 	if permission != "" && !who.Principal.HasPermission(permission) {
 		return sdk.ErrNotFound
 	}
 
-	return r.run(ctx, db, who, res, false, action, fn)
+	return r.run(ctx, db, who, res, false, action, outcome, fn)
 }
 
-func (r *Registry) run(ctx context.Context, db *sql.DB, who Who, res *Resource, readOnly bool, action string, fn func(context.Context, sdk.Tx) (string, error)) error {
+func (r *Registry) run(ctx context.Context, db *sql.DB, who Who, res *Resource, readOnly bool, action string, outcome *Outcome, fn func(context.Context, sdk.Tx) (string, error)) error {
 	p := who.Principal
 	if !p.HasPermission(res.Read) {
 		return sdk.ErrNotFound
 	}
 
 	return rls.WithTenantTx(sdk.WithTenantContext(ctx, p.ToTenantContext()), db, &sql.TxOptions{ReadOnly: readOnly}, func(ctx context.Context, tx *sql.Tx) error {
-		id, err := fn(ctx, &request{tx, r, res.Module, who})
+		id, err := fn(ctx, &request{tx, r, res.Module, who, outcome})
 		if err != nil || action == "" {
 			return err
 		}
 
-		return auth.Audit(ctx, tx, p.TenantID, p.UserID, res.Module+"."+res.Kind+"."+action, res.Kind, id, who.IP)
+		if outcome.Details == nil {
+			outcome.Details = map[string]any{}
+		}
+
+		return auth.AuditChange(ctx, tx, p, res.Module+"."+res.Kind+"."+action, res.Kind, id, who.IP, outcome.Details)
 	})
 }

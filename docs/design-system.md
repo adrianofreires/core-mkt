@@ -155,6 +155,7 @@ Oito tokens semânticos dessaturados (proibido hex livre; índigo/violeta reserv
 ### 6.3 Botões, Inputs Especiais, Loading e Confirmações
 - **Botões (`sm: 28px`, `md: 34px`, `lg: 40px`):** `Primary` (máx. 1 por tela), `Secondary`, `Ghost` e `Danger` (sólido apenas no modal final). Estado *loading* preserva a largura original.
 - **Inputs especiais:** moeda em `dir="ltr"` + `tabular-nums` + prefixo ISO 4217; `DATE` sem fuso vs. `TIMESTAMPTZ` com sigla de fuso + tooltip UTC; *Toggle* apenas para gravação imediata/políticas e *Checkbox* para formulários com *Salvar*.
+- **Editor de texto (`EM-58`):** o texto que a pessoa escreve pode ter fonte, tamanho e cor livres. É a única exceção à paleta, vale só dentro da classe `.rich` e nunca para rótulos, botões ou números da tela. A cor passa por `--ink-readable`, que muda só a luminosidade para manter o contraste nos dois temas. As cores sugeridas são `--ink-1` a `--ink-9`.
 - **Carregamento:** *skeletons* planos em `--surface-subtle` para *Deferred Props* / *WhenVisible*; barra superior de `2px` em `--accent-solid` em transições Inertia acima de `150ms`.
 - **4 Níveis de Confirmação:** (1) Reversível via toast *"Desfazer"*; (2) Simples com verbo explícito; (3) Destrutiva exigindo digitar o slug/nome exato; (4) **Modal de *Step-Up Auth*** (reautenticação ~10 min para domínios, admins, API keys, SSO e expurgo).
 

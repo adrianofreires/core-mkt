@@ -1,0 +1,100 @@
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useForm } from '@inertiajs/react';
+import { Button, Drawer, moduleText, t } from '../../../web/ui-kit';
+import { FormFields } from './FieldInput';
+import { settle, valuesOf } from './fields';
+import type { Field, Kind } from './types';
+
+interface FormDrawerProps {
+  title: string;
+  submitLabel: string;
+  processing: boolean;
+  /** Something is written that closing would lose, so it asks first. */
+  dirty: boolean;
+  onSubmit: () => void;
+  onClose: () => void;
+  /** Another button of the footer. */
+  extra?: ReactNode;
+  children: ReactNode;
+}
+
+/** A form in a drawer. */
+export function FormDrawer(props: FormDrawerProps) {
+  const { title, submitLabel, processing, dirty, onSubmit, onClose, extra, children } = props;
+  const [leaving, setLeaving] = useState(false);
+  const id = useId();
+  // The drawer has opened by now, and gave the focus to its close button.
+  useEffect(() => document.getElementById(id)?.querySelector('input')?.focus(), [id]);
+
+  return (
+    <Drawer
+      title={title}
+      onClose={() => (dirty && !leaving ? setLeaving(true) : onClose())}
+      footer={
+        leaving ? (
+          <>
+            <span className="text-sm">{t('core.records.discard_question')}</span>
+            <Button variant="danger" onClick={onClose}>
+              {t('core.records.discard')}
+            </Button>
+            <Button variant="ghost" onClick={() => setLeaving(false)}>
+              {t('core.records.keep_writing')}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button type="submit" form={id} variant="primary" disabled={processing}>
+              {submitLabel}
+            </Button>
+            <Button variant="ghost" onClick={() => (dirty ? setLeaving(true) : onClose())}>
+              {t('core.form.cancel')}
+            </Button>
+            {extra}
+          </>
+        )
+      }
+    >
+      <form
+        id={id}
+        noValidate
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+        className="space-y-5"
+      >
+        {children}
+      </form>
+    </Drawer>
+  );
+}
+
+/** Creates a record over the page where the person is. */
+export function CreateDrawer({ kind, fields, onClose }: { kind: Kind; fields: Field[]; onClose: () => void }) {
+  const form = useForm(valuesOf(fields));
+  const values = settle(fields, form.data);
+
+  return (
+    <FormDrawer
+      title={moduleText(`${kind.texts}create`)}
+      submitLabel={moduleText(`${kind.texts}create_action`)}
+      processing={form.processing}
+      dirty={form.isDirty}
+      onClose={onClose}
+      onSubmit={() => {
+        form.transform(() => ({ values }));
+        form.post(kind.path, { preserveScroll: true, preserveState: true, onSuccess: onClose });
+      }}
+    >
+      <div className="grid gap-5 sm:grid-cols-2">
+        <FormFields
+          form={fields}
+          fields={fields}
+          values={values}
+          errors={form.errors}
+          onChange={(name, value) => form.setData((data) => ({ ...data, [name]: value }))}
+        />
+      </div>
+    </FormDrawer>
+  );
+}

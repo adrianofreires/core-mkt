@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"slices"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -15,6 +16,7 @@ import (
 const (
 	read  = "projects.read"
 	write = "projects.write"
+	erase = "projects.delete"
 	kind  = "project"
 )
 
@@ -26,6 +28,9 @@ var texts embed.FS
 
 //go:embed migrations/0001_projects.sql
 var createProjects string
+
+//go:embed migrations/0002_tasks.sql
+var createTasks string
 
 type module struct{ manifest sdk.Manifest }
 
@@ -42,7 +47,10 @@ func New() sdk.Module {
 func (m module) Manifest() sdk.Manifest { return m.manifest }
 
 func (module) Migrations() []sdk.Migration {
-	return []sdk.Migration{{ModuleID: "projects", Version: "0001", Name: "projects", UpSQL: createProjects}}
+	return []sdk.Migration{
+		{ModuleID: "projects", Version: "0001", Name: "projects", UpSQL: createProjects},
+		{ModuleID: "projects", Version: "0002", Name: "tasks", UpSQL: createTasks},
+	}
 }
 
 func (module) Translations() fs.FS { return texts }
@@ -61,17 +69,31 @@ func (module) Resources() []sdk.Resource {
 		},
 		Exports: []sdk.Option{
 			{Value: "project", Label: "projects.export.project"},
-			{Value: "activity", Label: "projects.export.activity"},
+			{Value: "description", Label: "projects.project.about"},
+			{Value: "tasks", Label: "projects.tabs.tasks"},
+			{Value: "checklists", Label: "projects.export.checklists"},
+			{Value: "activity", Label: "projects.tabs.activity"},
 		},
 		Actions: []sdk.Action{
 			{Name: "team_add", Permission: write, Run: addToTeam},
 			{Name: "team_remove", Permission: write, Run: removeFromTeam},
 			// Whoever only reads a project may still take notes about it.
-			{Name: "note_save", Run: saveNote},
-			{Name: "note_delete", Run: deleteNote},
+			{Name: "note_save", Run: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
+				if _, err := find(ctx, tx, id); err != nil {
+					return err
+				}
+
+				return saveNote(ctx, tx, ofProject(id), values)
+			}},
+			{Name: "note_delete", Run: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
+				return deleteNote(ctx, tx, ofProject(id), values)
+			}},
+			{Name: "checklist", Quiet: true, Run: projectChecklist},
+			{Name: "task_add", Permission: write, Quiet: true, Run: addQuickly},
 		},
-		List: list, Show: show, Form: form, Save: save, SetStatus: setStatus, Export: export,
-	}}
+		Delete: &sdk.Deletion{Permission: erase, Typed: true, Run: deleteProject},
+		List:   listProjects, Show: show, Form: form, Save: save, SetStatus: setStatus, Export: export, Document: document,
+	}, tasks()}
 }
 
 // project is a row of mod_projects.projects. Dates and the client are empty when they are missing.
@@ -82,18 +104,30 @@ type project struct {
 	Minutes                     int64
 	LeadID                      string
 	Team                        []string
+	Tabs                        []string
+	HidesTasks                  bool
+}
+
+// tabs are the parts of a project that its team may hide.
+var tabs = []string{"tasks", "checklist", "notes", "activity"}
+
+func (p project) has(tab string) bool { return slices.Contains(p.Tabs, tab) }
+
+// runs reports whether the person may change the checklists of the project: its team may.
+func (p project) runs(tx sdk.Tx) bool {
+	return tx.Can(write) || slices.Contains(p.Team, tx.Person().MembershipID)
 }
 
 const selectProjects = `
 	SELECT p.id::text, p.code, p.name, p.description, COALESCE(p.client_id::text, ''), p.status,
 		COALESCE(p.starts_on::text, ''), COALESCE(p.due_on::text, ''), p.estimated_minutes, p.lead_id::text,
-		ARRAY_TO_STRING(p.team, ',')
+		ARRAY_TO_STRING(p.team, ','), ARRAY_TO_STRING(p.tabs, ','), p.hides_tasks
 	FROM mod_projects.projects p`
 
 func scan(row sdk.Scanner, p *project) error {
-	var team string
-	err := row.Scan(&p.ID, &p.Code, &p.Name, &p.Description, &p.ClientID, &p.Status, &p.StartsOn, &p.DueOn, &p.Minutes, &p.LeadID, &team)
-	p.Team = split(team)
+	var team, tabs string
+	err := row.Scan(&p.ID, &p.Code, &p.Name, &p.Description, &p.ClientID, &p.Status, &p.StartsOn, &p.DueOn, &p.Minutes, &p.LeadID, &team, &tabs, &p.HidesTasks)
+	p.Team, p.Tabs = split(team), split(tabs)
 
 	return err
 }
@@ -108,17 +142,18 @@ func lock(ctx context.Context, tx sdk.Tx, id string) (p project, err error) {
 	return p, scan(tx.QueryRow(ctx, selectProjects+` WHERE p.id = $1 FOR UPDATE`, id), &p)
 }
 
-func log(ctx context.Context, tx sdk.Tx, projectID, action string, details map[string]string) error {
-	if details == nil {
-		details = map[string]string{}
+// projectsByID finds those that the person sees. An empty ID is none.
+func projectsByID(ctx context.Context, tx sdk.Tx, ids ...string) (map[string]project, error) {
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !sdk.IsID(id) })
+	found := map[string]project{}
+	if len(ids) == 0 {
+		return found, nil
 	}
-	raw, err := json.Marshal(details)
-	if err != nil {
-		return err
+	rows, err := tx.Query(ctx, selectProjects+` WHERE p.id = ANY($1::uuid[])`, ids)
+	all, err := sdk.Collect(rows, err, scan)
+	for _, p := range all {
+		found[p.ID] = p
 	}
-	_, err = tx.Exec(ctx, `
-		INSERT INTO mod_projects.activity (id, tenant_id, project_id, actor_id, action, details) VALUES ($1, $2, $3, $4, $5, $6)`,
-		sdk.NewID(), tx.Person().TenantID, projectID, tx.Person().MembershipID, action, string(raw))
 
-	return err
+	return found, err
 }

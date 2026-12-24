@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
@@ -19,6 +20,7 @@ type request struct {
 	reg    *Registry
 	module string
 	who    Who
+	*Outcome
 }
 
 // Row-Level Security trusts the settings of the transaction. A module that changed one by mistake would
@@ -81,6 +83,42 @@ func (r *request) Can(permission string) bool { return r.who.Principal.HasPermis
 
 func (r *request) Text(key string, values map[string]any) (string, error) {
 	return r.reg.texts.Translate(r.who.Locale, key, values)
+}
+
+func (r *request) Say(key string, values map[string]any) {
+	r.Outcome.Key, r.Outcome.Values = key, values
+}
+
+func (r *request) Date(day string) (string, error) {
+	date, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return "", err
+	}
+
+	return r.Text("core.format.date", map[string]any{"year": date.Format("2006"), "month": date.Format("01"), "day": date.Format("02")})
+}
+
+func (r *request) Moments(ctx context.Context, at ...string) ([]string, error) {
+	// PostgreSQL has every time zone, whatever the machine has.
+	type local struct{ day, clock string }
+	rows, err := r.tx.QueryContext(ctx, `
+		SELECT to_char(m.at AT TIME ZONE t.default_timezone, 'YYYY-MM-DD'), to_char(m.at AT TIME ZONE t.default_timezone, 'HH24:MI')
+		FROM core.tenants t, UNNEST($2::timestamptz[]) WITH ORDINALITY m (at, n) WHERE t.id = $1 ORDER BY m.n`, r.tenant(), at)
+	found, err := sdk.Collect(rows, err, func(row sdk.Scanner, l *local) error { return row.Scan(&l.day, &l.clock) })
+	texts := []string{}
+	for _, one := range found {
+		date, err := r.Date(one.day)
+		if err != nil {
+			return nil, err
+		}
+		text, err := r.Text("core.format.moment", map[string]any{"date": date, "time": one.clock})
+		if err != nil {
+			return nil, err
+		}
+		texts = append(texts, text)
+	}
+
+	return texts, err
 }
 
 func (r *request) Today(ctx context.Context) (day string, err error) {
@@ -273,6 +311,16 @@ func (r *request) SetTags(ctx context.Context, kind, id string, names []string) 
 		SELECT $1, t.id, $2, $3, $5 FROM core.tags t JOIN UNNEST($4::text[]) n (name) ON LOWER(n.name) = LOWER(t.name) WHERE t.tenant_id = $1
 		ON CONFLICT DO NOTHING`, r.tenant(), r.entity(kind), id, names, r.who.Principal.UserID); err != nil {
 		return fmt.Errorf("modules: add tags: %w", explain(err))
+	}
+
+	return nil
+}
+
+func (r *request) DropTags(ctx context.Context, kind string, ids ...string) error {
+	if _, err := r.tx.ExecContext(ctx, `
+		DELETE FROM core.tag_links WHERE tenant_id = $1 AND entity_type = $2 AND entity_id = ANY($3::uuid[])`,
+		r.tenant(), r.entity(kind), ids); err != nil {
+		return fmt.Errorf("modules: drop tags: %w", explain(err))
 	}
 
 	return nil

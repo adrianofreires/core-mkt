@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
+import { IconChevronDown } from './icons';
 import { useDismiss } from './useDismiss';
 
 export interface MenuChoice {
@@ -14,20 +15,35 @@ export interface MenuChoice {
 
 export interface MenuProps {
   label: string;
-  /** Without an icon, the button shows the label. */
+  /** Without an icon or a text, the button shows the label. */
   icon?: ReactNode;
+  /** What the button shows in place of its label, such as the value that the menu changes. */
+  text?: ReactNode;
   choices: MenuChoice[];
   className?: string;
 }
 
+// Of the list, in pixels: w-60 and some air.
+const WIDTH = 256;
+
 /** A button that opens a list of actions. */
-export function Menu({ label, icon, choices, className = '' }: MenuProps) {
+export function Menu({ label, icon, text, choices, className = '' }: MenuProps) {
   const [open, setOpen] = useState(false);
+  const [fromStart, setFromStart] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
 
   useDismiss(box, open, () => setOpen(false));
 
-  const toggle = { 'aria-expanded': open, onClick: () => setOpen(!open) };
+  const toggle = {
+    'aria-expanded': open,
+    onClick: () => {
+      // Near the start of a small screen, a list that ends with the button would leave it.
+      const { left = 0, right = 0 } = box.current?.getBoundingClientRect() ?? {};
+      const room = getComputedStyle(document.documentElement).direction === 'rtl' ? window.innerWidth - left : right;
+      setFromStart(room < WIDTH);
+      setOpen(!open);
+    },
+  };
 
   return (
     <span ref={box} className={`relative inline-flex ${className}`}>
@@ -35,6 +51,16 @@ export function Menu({ label, icon, choices, className = '' }: MenuProps) {
         <IconButton label={label} {...toggle}>
           {icon}
         </IconButton>
+      ) : text ? (
+        <button
+          type="button"
+          aria-label={label}
+          className="-ms-2 inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-start hover:bg-[var(--surface-canvas)] focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] max-lg:min-h-10"
+          {...toggle}
+        >
+          {text}
+          <IconChevronDown className="size-3.5 shrink-0 text-[var(--text-secondary)]" />
+        </button>
       ) : (
         <Button {...toggle}>{label}</Button>
       )}
@@ -42,7 +68,7 @@ export function Menu({ label, icon, choices, className = '' }: MenuProps) {
         <span
           role="group"
           aria-label={label}
-          className="absolute end-0 top-full z-30 mt-1 flex w-60 flex-col rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-1 shadow-[var(--shadow-sm)]"
+          className={`absolute ${text ? '-start-2' : fromStart ? 'start-0' : 'end-0'} top-full z-30 mt-1 flex w-60 flex-col rounded-md border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-1 shadow-[var(--shadow-sm)]`}
         >
           {choices.map((choice) => (
             <button
