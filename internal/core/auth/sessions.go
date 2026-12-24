@@ -283,10 +283,9 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 
 		// Load role permissions scoped to this tenant and role.
 		permRows, permErr := tx.QueryContext(innerCtx, `
-			SELECT permission_key
-			FROM core.role_permissions
-			WHERE tenant_id = $1 AND role_id = $2
-		`, tenantID, p.RoleID)
+			SELECT rp.permission_key
+			FROM core.role_permissions rp JOIN core.permissions pm ON pm.key = rp.permission_key
+			WHERE rp.tenant_id = $1 AND rp.role_id = $2 AND `+moduleOn, tenantID, p.RoleID)
 		if permErr != nil {
 			return fmt.Errorf("auth: query role_permissions: %w", permErr)
 		}

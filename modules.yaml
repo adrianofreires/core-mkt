@@ -1,19 +1,15 @@
 # Core MKT Module Composition Manifest (ADR-03 / ADR-05)
 # Domain modules and Country Packs declared here are compiled into the single immutable binary
 # through the public ERP Module SDK (`github.com/adrianofreires/core-mkt/sdk`).
+# After a change here, run `go generate ./bootstrap` and commit bootstrap/modules_gen.go: CI rejects a
+# file that does not match. The package at `source` has a function New that returns the sdk.Module.
 # External proprietary apps connect via `/api/v1/*`, Webhooks, and Level 2B iframe widgets.
 
 schema_version: 1
 core_sdk_version: "0.1.0"
 
 modules: []
-  # Example (Milestone 2 pilot modules):
-  # - id: creative_approvals
-  #   source: ./modules/creative_approvals
-  #   version: 0.1.0
+  # Example:
   # - id: projects
   #   source: ./modules/projects
-  #   version: 0.1.0
-  # - id: retainers
-  #   source: ./modules/retainers
   #   version: 0.1.0

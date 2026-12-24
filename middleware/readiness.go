@@ -79,7 +79,11 @@ func (m *Readiness) check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if pending > 0 {
+	fromModules, err := services.From(ctx).Modules.Pending(ctx, conn.Pool())
+	if err != nil {
+		return err
+	}
+	if pending+fromModules > 0 {
 		return errDatabaseBehind
 	}
 	m.migrated.Store(true)

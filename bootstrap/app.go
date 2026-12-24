@@ -21,6 +21,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
 	"github.com/adrianofreires/core-mkt/internal/core/version"
@@ -33,8 +34,13 @@ import (
 	"github.com/adrianofreires/core-mkt/services"
 )
 
-func Options() laravel.Options {
+// Options describes the application with the modules of modules.yaml.
+func Options() laravel.Options { return OptionsWith(declared) }
+
+// OptionsWith describes the application with other modules, for tests.
+func OptionsWith(entries []modules.Entry) laravel.Options {
 	var proxies []string
+	registry, registryErr := modules.New(entries)
 
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
@@ -75,12 +81,15 @@ func Options() laravel.Options {
 		ViewFuncs: func(ctx context.Context) template.FuncMap {
 			return template.FuncMap{
 				"textDirection":  func() string { return i18n.Direction(middleware.CurrentLocale(ctx)) },
-				"translationURL": func() string { return translations.URL(middleware.CurrentLocale(ctx)) },
+				"translationURL": func() string { return translations.URL(ctx) },
 			}
 		},
 		Translations: lang.Framework,
 
 		Register: func(app *laravel.Registrar) error {
+			if registryErr != nil {
+				return registryErr
+			}
 			if keys := app.Env().String("VAULT_KEYS", ""); keys != "" {
 				if _, err := vault.ParseKeyRing(keys, ""); err != nil {
 					return fmt.Errorf("VAULT_KEYS: %w", err)
@@ -109,7 +118,9 @@ func Options() laravel.Options {
 		Commands: commands.All,
 		Jobs:     jobs.All,
 
-		Services: laravel.BuildServices(services.New),
+		Services: laravel.BuildServices(func(env *config.Env, _ *laravel.App) services.Services {
+			return services.New(env, registry)
+		}),
 	}
 }
 
@@ -132,13 +143,15 @@ func share(r *web.Request) (inertia.Props, error) {
 	}
 	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
 		props["user"] = map[string]any{
-			"name":            principal.FullName,
-			"email":           principal.Email,
-			"timeZone":        principal.Timezone,
-			"canSeeClients":   principal.CanSeeClients(),
-			"canManageTeam":   principal.CanManageTeam(),
-			"canManageRoles":  principal.CanManageRoles(),
-			"hasSecondFactor": principal.HasSecondFactor,
+			"name":           principal.FullName,
+			"email":          principal.Email,
+			"timeZone":       principal.Timezone,
+			"canSeeClients":  principal.CanSeeClients(),
+			"canManageTeam":  principal.CanManageTeam(),
+			"canManageRoles": principal.CanManageRoles(),
+			// Nobody needs an empty page when the binary has no modules.
+			"canManageModules": principal.CanManageAgency() && !services.From(r.Context()).Modules.Empty(),
+			"hasSecondFactor":  principal.HasSecondFactor,
 		}
 	}
 
@@ -150,5 +163,5 @@ func share(r *web.Request) (inertia.Props, error) {
 func pageVersion(r *web.Request) string {
 	assets, _ := vite.From(r).ManifestHash()
 
-	return assets + translations.URL(middleware.CurrentLocale(r.Context()))
+	return assets + translations.URL(r.Context())
 }

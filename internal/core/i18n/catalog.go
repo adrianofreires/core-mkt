@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -96,6 +97,45 @@ func (c *Catalogs) checkCoverage() error {
 	return nil
 }
 
+// With returns these catalogs together with the lang/<locale>.json of a module. Its texts start with
+// the module's id, and a language that it lacks shows them in the source language.
+func (c *Catalogs) With(moduleID string, files fs.FS) (*Catalogs, error) {
+	module, err := Load(files, "lang")
+	if err != nil {
+		return nil, fmt.Errorf("module %s: %w", moduleID, err)
+	}
+	for key := range module.messages[Source] {
+		if !strings.HasPrefix(key, moduleID+".") {
+			return nil, fmt.Errorf("i18n: module %s: %s must start with %q", moduleID, key, moduleID+".")
+		}
+	}
+
+	all := &Catalogs{locales: c.locales, files: map[string][]byte{}, messages: map[string]map[string]Message{}}
+	hash := sha256.New()
+	for _, locale := range c.locales {
+		from := locale
+		if _, ok := module.files[locale]; !ok {
+			from = Source
+		}
+		all.messages[locale] = maps.Clone(c.messages[locale])
+		maps.Copy(all.messages[locale], module.messages[from])
+
+		texts := map[string]string{}
+		for _, raw := range [][]byte{c.files[locale], module.files[from]} {
+			if err := json.Unmarshal(raw, &texts); err != nil {
+				return nil, fmt.Errorf("i18n: %w", err)
+			}
+		}
+		if all.files[locale], err = json.Marshal(texts); err != nil {
+			return nil, fmt.Errorf("i18n: %w", err)
+		}
+		fmt.Fprintf(hash, "%s %d\n%s", locale, len(all.files[locale]), all.files[locale])
+	}
+	all.version = hex.EncodeToString(hash.Sum(nil))[:16]
+
+	return all, nil
+}
+
 // Locales returns the available languages, sorted, such as "en" and "pt-BR".
 func (c *Catalogs) Locales() []string { return slices.Clone(c.locales) }
 
@@ -169,7 +209,8 @@ func base(locale string) string {
 	return strings.ToLower(language)
 }
 
-// Core returns the catalogs built into the binary. CI loads the same files, so an invalid one
+// Core returns the catalogs of the Core alone. Those of the application, with the texts of its modules,
+// come from modules.Registry. CI loads the same files, so an invalid one
 // cannot reach a release.
 var Core = sync.OnceValue(func() *Catalogs {
 	c, err := Load(lang.Core, "core")

@@ -63,9 +63,15 @@ func assertAudited(t *testing.T, domain, action string) {
 	}
 }
 
-func tenantOf(t *testing.T, domain string) (id string) {
+func tenantOf(t *testing.T, domain string) string {
 	t.Helper()
-	err := openAs(t, tests.Shared(t).ControlURL).QueryRow(`SELECT tenant_id FROM core.tenant_domains WHERE hostname = $1`, domain).Scan(&id)
+
+	return tenantIn(t, tests.Shared(t), domain)
+}
+
+func tenantIn(t *testing.T, database tests.Database, domain string) (id string) {
+	t.Helper()
+	err := openAs(t, database.ControlURL).QueryRow(`SELECT tenant_id FROM core.tenant_domains WHERE hostname = $1`, domain).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
 	}

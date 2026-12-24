@@ -3,6 +3,7 @@ package sdk
 import (
 	"context"
 	"io"
+	"io/fs"
 )
 
 // Migration represents a single SQL migration owned by Core or a registered module.
@@ -19,7 +20,14 @@ type Migration struct {
 // Domain modules register solely through the SDK single gate and never import internal/core.
 type Module interface {
 	Manifest() Manifest
+	// Migrations run as the owner of the module's schema, where a name without a schema ends up. The
+	// Core creates that schema, and refuses a table without forced Row-Level Security.
 	Migrations() []Migration
+	// Translations holds lang/<locale>.json for each language, "en" at least. The Core needs the texts
+	// of NameKey, DescriptionKey, and PermissionTextKey.
+	Translations() fs.FS
+	// OnTenantEnable runs each time an agency turns the module on, so it must be idempotent. An error
+	// leaves the module off.
 	OnTenantEnable(ctx context.Context, tenantID string) error
 }
 

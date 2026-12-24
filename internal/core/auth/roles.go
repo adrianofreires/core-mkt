@@ -161,13 +161,19 @@ func (r *RoleDetails) find(ctx context.Context, tx *sql.Tx, p *Principal, mine, 
 	return err
 }
 
+// moduleOn, about core.permissions pm, leaves out those of modules that the agency $1 has turned off.
+// Roles keep them for when the module comes back.
+const moduleOn = `(pm.module_id = 'core' OR EXISTS (
+	SELECT 1 FROM core.tenant_modules tm
+	WHERE tm.tenant_id = $1 AND tm.module_id = pm.module_id AND tm.enabled AND tm.status = 'active'))`
+
 // Permissions lists everything that a role of the team can allow.
 func (s *SessionStore) Permissions(ctx context.Context, p *Principal) ([]Permission, error) {
 	var permissions []Permission
 	err := s.asMember(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT key, description_key, is_dangerous FROM core.permissions
-			WHERE actor_scope = 'agency' ORDER BY is_dangerous, key`)
+			SELECT pm.key, pm.description_key, pm.is_dangerous FROM core.permissions pm
+			WHERE pm.actor_scope = 'agency' AND `+moduleOn+` ORDER BY pm.is_dangerous, pm.module_id <> 'core', pm.key`, p.TenantID)
 		if err != nil {
 			return err
 		}

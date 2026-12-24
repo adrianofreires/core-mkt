@@ -47,7 +47,12 @@ type agencyTeam struct {
 
 func newTeam(t *testing.T) *agencyTeam {
 	t.Helper()
-	client := tests.New(t)
+
+	return newTeamOn(t, tests.New(t))
+}
+
+func newTeamOn(t *testing.T, client *laraveltest.Client) *agencyTeam {
+	t.Helper()
 	emails := mailtest.New(client)
 	domain := tests.NewAgency(t, client)
 

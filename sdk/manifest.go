@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -58,6 +59,7 @@ type Manifest struct {
 
 var (
 	slugRe   = regexp.MustCompile(`^[a-z][a-z0-9_]{1,47}$`)
+	keyRe    = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
 	semverRe = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
 )
 
@@ -65,6 +67,9 @@ var (
 func (m Manifest) Validate() error {
 	if !slugRe.MatchString(m.ID) {
 		return fmt.Errorf("sdk: invalid module id %q (must match ^[a-z][a-z0-9_]{1,47}$)", m.ID)
+	}
+	if m.ID == "core" {
+		return errors.New("sdk: the module id \"core\" belongs to the Core")
 	}
 	if !semverRe.MatchString(m.Version) {
 		return fmt.Errorf("sdk: module %q has invalid SemVer version %q", m.ID, m.Version)
@@ -101,6 +106,17 @@ func (m Manifest) Validate() error {
 		}
 	}
 
+	seen := map[string]bool{}
+	for _, key := range slices.Concat(m.Permissions.Agency, m.Permissions.Portal) {
+		if !keyRe.MatchString(key) || !strings.HasPrefix(key, m.ID+".") {
+			return fmt.Errorf("sdk: permission %q must be lowercase and start with %q", key, m.ID+".")
+		}
+		if seen[key] {
+			return fmt.Errorf("sdk: module %q declares the permission %q twice", m.ID, key)
+		}
+		seen[key] = true
+	}
+
 	for _, pol := range m.PortalPolicies {
 		if pol.DefaultEnabled {
 			return fmt.Errorf("sdk: portal policy %q in module %q must be closed by default (EM-04)", pol.Key, m.ID)
@@ -115,4 +131,25 @@ func (m Manifest) Validate() error {
 	}
 
 	return nil
+}
+
+// Schema returns the only database schema that the module writes to.
+func (m Manifest) Schema() string {
+	if m.Kind == ModuleKindCountryPack {
+		return "pack_" + m.ID
+	}
+
+	return "mod_" + m.ID
+}
+
+// NameKey is the text with the name of the module.
+func (m Manifest) NameKey() string { return m.ID + ".module.name" }
+
+// DescriptionKey is the text that says what the module is for.
+func (m Manifest) DescriptionKey() string { return m.ID + ".module.description" }
+
+// PermissionTextKey is the text that says what a permission of the module allows: "projects.tasks.write"
+// has the text "projects.permissions.tasks_write".
+func (m Manifest) PermissionTextKey(permission string) string {
+	return m.ID + ".permissions." + strings.ReplaceAll(strings.TrimPrefix(permission, m.ID+"."), ".", "_")
 }

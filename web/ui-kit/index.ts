@@ -39,6 +39,7 @@ export type { MessageKey, MessageValues } from './i18n';
 export { countryName, currencyName, formatDate, formatDateTime, formatMoney, formatNumber, languageName } from './format';
 
 export {
+  IconBlocks,
   IconBuilding,
   IconCheck,
   IconDashboard,

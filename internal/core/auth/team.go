@@ -20,8 +20,9 @@ const (
 )
 
 const (
-	manageTeam  = "core.memberships.manage"
-	manageRoles = "core.roles.manage"
+	manageTeam   = "core.memberships.manage"
+	manageRoles  = "core.roles.manage"
+	manageAgency = "core.tenants.manage"
 )
 
 // withinReach limits p, whose role is $2, to the roles that hold nothing p lacks. Only owners reach
@@ -212,6 +213,14 @@ func (s *SessionStore) SetMemberStatus(ctx context.Context, p *Principal, member
 
 		return Audit(ctx, tx, p.TenantID, p.UserID, action, "membership", m.ID, ip)
 	})
+}
+
+// LockSettings makes changes to the settings of one agency happen one at a time, and returns
+// ErrForbidden unless p may still make them.
+func LockSettings(ctx context.Context, tx *sql.Tx, p *Principal) error {
+	_, err := lockTeam(ctx, tx, p, manageAgency)
+
+	return err
 }
 
 // lockTeam makes changes to the team and its roles of one agency happen one at a time, and checks

@@ -123,13 +123,14 @@ func CreateAgency(ctx context.Context, control, app *sql.DB, agency Agency) (Cre
 			  VALUES ($1, $2, 'owner', 'core.roles.owner', 'agency', 'all', TRUE)`, []any{roleID, tenantID}},
 			{`INSERT INTO core.role_permissions (tenant_id, role_id, permission_key, actor_scope)
 			  SELECT $1, $2, key, actor_scope FROM core.permissions WHERE actor_scope = 'agency'`, []any{tenantID, roleID}},
-			// Starting points that the agency can change, so that not everyone becomes an owner.
+			// Starting points that the agency can change, so that not everyone becomes an owner. Only
+			// owners start with the permissions of modules, as in agencies that already exist.
 			{`INSERT INTO core.roles (id, tenant_id, slug, name_key, actor_scope, default_data_scope)
 			  VALUES ($1, $3, 'admin', 'core.roles.admin', 'agency', 'all'),
 			         ($2, $3, 'member', 'core.roles.member', 'agency', 'assigned_accounts')`, []any{adminRoleID, memberRoleID, tenantID}},
 			{`INSERT INTO core.role_permissions (tenant_id, role_id, permission_key, actor_scope)
 			  SELECT $1::uuid, $2::uuid, key, actor_scope FROM core.permissions
-			  WHERE actor_scope = 'agency' AND key NOT IN ('core.tenants.manage', 'core.domains.manage', 'core.secrets.manage')
+			  WHERE actor_scope = 'agency' AND module_id = 'core' AND key NOT IN ('core.tenants.manage', 'core.domains.manage', 'core.secrets.manage')
 			  UNION ALL
 			  SELECT $1::uuid, $3::uuid, key, actor_scope FROM core.permissions
 			  WHERE key IN ('core.parties.read', 'core.parties.write')`, []any{tenantID, adminRoleID, memberRoleID}},

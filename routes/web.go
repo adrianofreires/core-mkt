@@ -10,6 +10,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/clients"
 	"github.com/adrianofreires/core-mkt/handlers/home"
 	"github.com/adrianofreires/core-mkt/handlers/invitations"
+	"github.com/adrianofreires/core-mkt/handlers/modules"
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
 	"github.com/adrianofreires/core-mkt/handlers/roles"
 	"github.com/adrianofreires/core-mkt/handlers/secondfactor"
@@ -100,6 +101,14 @@ func Web(route *routing.Router, cfg *config.Config) {
 				route.Post(team.Path+"/{member}/suspension", team.Suspend)
 				route.Delete(team.Path+"/{member}/suspension", team.Reactivate)
 				route.Delete(team.Path+"/{member}/two-factor", team.ResetSecondFactor)
+			})
+		})
+
+		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageAgency}).Group(func(route *routing.Router) {
+			route.Get(modules.Path, modules.Index)
+			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+				route.Post(modules.Path+"/{module}/activation", modules.Enable)
+				route.Delete(modules.Path+"/{module}/activation", modules.Disable)
 			})
 		})
 

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -17,6 +19,9 @@ const DefaultAdvisoryLockKey int64 = 481516234201
 type ModuleNode struct {
 	ID       string
 	Requires []string
+	// Schema is the only one that a module writes to. It is empty for the Core, whose schema comes from
+	// database/init.
+	Schema string
 }
 
 // SortModules returns a deterministic topological ordering of modules where every dependency in
@@ -153,6 +158,16 @@ func (r Runner) Apply(ctx context.Context, db *sql.DB, nodes []ModuleNode, migra
 		return 0, fmt.Errorf("migrator: ensure core.schema_migrations: %w", err)
 	}
 
+	schemas := make(map[string]string, len(nodes))
+	for _, node := range nodes {
+		if node.Schema != "" {
+			schemas[node.ID] = node.Schema
+			if err := ensureSchema(ctx, conn, node.Schema); err != nil {
+				return 0, err
+			}
+		}
+	}
+
 	applied := 0
 	for _, m := range ordered {
 		var exists bool
@@ -172,7 +187,7 @@ func (r Runner) Apply(ctx context.Context, db *sql.DB, nodes []ModuleNode, migra
 		if err != nil {
 			return applied, fmt.Errorf("migrator: begin tx %s/%s: %w", m.ModuleID, m.Version, err)
 		}
-		if _, err := tx.ExecContext(ctx, m.UpSQL); err != nil {
+		if err := run(ctx, tx, schemas[m.ModuleID], m.UpSQL); err != nil {
 			_ = tx.Rollback()
 			return applied, fmt.Errorf("migrator: exec %s/%s (%s): %w", m.ModuleID, m.Version, m.Name, err)
 		}
@@ -191,4 +206,74 @@ func (r Runner) Apply(ctx context.Context, db *sql.DB, nodes []ModuleNode, migra
 	}
 
 	return applied, nil
+}
+
+// ensureSchema creates the schema of a module and lets the application use what will be in it. The
+// defaults of database/init reach only the schemas of the framework and the Core.
+func ensureSchema(ctx context.Context, conn *sql.Conn, schema string) error {
+	name := pgx.Identifier{schema}.Sanitize()
+	_, err := conn.ExecContext(ctx, `
+		CREATE SCHEMA IF NOT EXISTS `+name+`;
+		GRANT USAGE ON SCHEMA `+name+` TO erp_app;
+		ALTER DEFAULT PRIVILEGES IN SCHEMA `+name+` GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO erp_app;
+		ALTER DEFAULT PRIVILEGES IN SCHEMA `+name+` GRANT USAGE, SELECT ON SEQUENCES TO erp_app;`)
+	if err != nil {
+		return fmt.Errorf("migrator: prepare the schema %s: %w", schema, err)
+	}
+
+	return nil
+}
+
+// run executes one migration. That of a module starts in the module's schema, and must leave no table
+// there that one agency could read from another.
+func run(ctx context.Context, tx *sql.Tx, schema, statements string) error {
+	if schema == "" {
+		_, err := tx.ExecContext(ctx, statements)
+
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('search_path', $1, true)`, schema); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, statements); err != nil {
+		return err
+	}
+	var open string
+	err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE(string_agg(relname, ', ' ORDER BY relname), '') FROM pg_class
+		WHERE relnamespace = $1::regnamespace AND relkind IN ('r', 'p') AND NOT (relrowsecurity AND relforcerowsecurity)`,
+		schema).Scan(&open)
+	if err == nil && open != "" {
+		err = fmt.Errorf("every table of a module needs ENABLE and FORCE ROW LEVEL SECURITY, missing in %s: %s", schema, open)
+	}
+
+	return err
+}
+
+// Pending counts the migrations that the database has not run. It only reads, so the application role
+// can call it.
+func Pending(ctx context.Context, db *sql.DB, migrations []sdk.Migration) (int, error) {
+	var exists bool
+	if err := db.QueryRowContext(ctx, `SELECT to_regclass('core.schema_migrations') IS NOT NULL`).Scan(&exists); err != nil {
+		return 0, fmt.Errorf("migrator: find core.schema_migrations: %w", err)
+	}
+	if !exists {
+		return len(migrations), nil
+	}
+
+	modules, versions := make([]string, len(migrations)), make([]string, len(migrations))
+	for i, m := range migrations {
+		modules[i], versions[i] = m.ModuleID, m.Version
+	}
+	var pending int
+	err := db.QueryRowContext(ctx, `
+		SELECT count(*) FROM UNNEST($1::text[], $2::text[]) wanted (module_id, version)
+		WHERE NOT EXISTS (SELECT 1 FROM core.schema_migrations m
+			WHERE m.module_id = wanted.module_id AND m.version = wanted.version)`, modules, versions).Scan(&pending)
+	if err != nil {
+		return 0, fmt.Errorf("migrator: read core.schema_migrations: %w", err)
+	}
+
+	return pending, nil
 }

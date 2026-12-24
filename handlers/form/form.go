@@ -12,13 +12,13 @@ import (
 	"go.laravel.com/rate"
 	"go.laravel.com/web"
 
-	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/middleware"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // Text returns a text of the catalog in the language of the request.
 func Text(r *web.Request, key string, values map[string]any) (string, error) {
-	return i18n.Core().Translate(middleware.CurrentLocale(r.Context()), key, values)
+	return services.Texts(r.Context()).Translate(middleware.CurrentLocale(r.Context()), key, values)
 }
 
 // Refuse returns to the form with a message above its fields.

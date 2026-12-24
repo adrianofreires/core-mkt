@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/tests"
 )
@@ -35,7 +34,7 @@ func TestThePageUsesTheLanguageOfTheAgency(t *testing.T) {
 		{"de", "pt-PT,pt;q=0.9", "pt-BR"},
 		{"de", "fr", "en"},
 	} {
-		want := `<html lang="` + test.want + `" dir="ltr" data-translations="` + translations.URL(test.want) + `">`
+		want := `<html lang="` + test.want + `" dir="ltr" data-translations="` + catalogURL(test.want) + `">`
 		if got := page(test.agency, test.browser); got != want {
 			t.Errorf("agency %s, browser %s: got %s, want %s", test.agency, test.browser, got, want)
 		}
@@ -46,7 +45,7 @@ func TestTheCatalogIsKeptForeverOnlyUnderItsOwnVersion(t *testing.T) {
 	client := tests.New(t)
 	domain := tests.NewAgency(t, client)
 
-	res := client.Do(tests.Request(domain, translations.URL("pt-BR"))).AssertOK().
+	res := client.Do(tests.Request(domain, catalogURL("pt-BR"))).AssertOK().
 		AssertHeader("Content-Type", "application/json").
 		AssertHeader("Cache-Control", "public, max-age=31536000, immutable").
 		AssertHeaderMissing("Set-Cookie")
@@ -55,9 +54,14 @@ func TestTheCatalogIsKeptForeverOnlyUnderItsOwnVersion(t *testing.T) {
 	}
 
 	client.Do(tests.Request(domain, "/i18n/old/pt-BR.json")).AssertOK().AssertHeader("Cache-Control", "no-store")
-	client.Do(tests.Request(domain, translations.URL("xx"))).AssertNotFound()
-	client.Do(tests.Request(domain, strings.TrimSuffix(translations.URL("en"), ".json"))).AssertNotFound()
-	client.Do(tests.Request("unknown.agency.test", translations.URL("en"))).AssertNotFound()
+	client.Do(tests.Request(domain, catalogURL("xx"))).AssertNotFound()
+	client.Do(tests.Request(domain, strings.TrimSuffix(catalogURL("en"), ".json"))).AssertNotFound()
+	client.Do(tests.Request("unknown.agency.test", catalogURL("en"))).AssertNotFound()
+}
+
+// catalogURL is the address of the texts of an application without modules.
+func catalogURL(locale string) string {
+	return "/i18n/" + i18n.Core().Version() + "/" + locale + ".json"
 }
 
 func TestANewLanguageReloadsThePage(t *testing.T) {
