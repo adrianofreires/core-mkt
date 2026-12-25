@@ -39,3 +39,25 @@ func TestPlainText(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestMentions(t *testing.T) {
+	const ana, bia = "0190a1b2-0000-7000-8000-000000000001", "0190a1b2-0000-7000-8000-000000000002"
+	names := map[string]string{ana: `Ana <"Lima">`, sdk.EveryoneID: "Everyone"}
+	for name, test := range map[string]struct{ text, want string }{
+		"name of now":  {`<p>Hi <span data-mention="` + ana + `" class="x" onclick="y">@Old <b>name</b></span>!</p>`, `<p>Hi <span data-mention="` + ana + `">@Ana &lt;&#34;Lima&#34;&gt;</span>!</p>`},
+		"only a call":  {`<p><span data-mention="all"></span></p>`, `<p><span data-mention="all">@Everyone</span></p>`},
+		"nobody":       {`<p><span data-mention="` + bia + `">@Bia</span></p>`, `<p>@Bia</p>`},
+		"not a person": {`<p><span data-mention="x&quot;y">@X</span></p>`, `<p>@X</p>`},
+	} {
+		if got := sdk.RichTalk(test.text, names); got != test.want {
+			t.Errorf("%s: got  %s\nwant %s", name, got, test.want)
+		}
+	}
+	text := `<p><span data-mention="` + bia + `">@Bia</span> <strong><span data-mention="all">@x</span></strong> <span data-mention="` + bia + `"></span></p>`
+	if got := sdk.RichMentions(text); len(got) != 2 || got[0] != bia || got[1] != sdk.EveryoneID {
+		t.Errorf("got %q", got)
+	}
+	if got := sdk.Rich(text); got != `<p>@Bia <strong>@x</strong> </p>` {
+		t.Errorf("a text that is not a comment kept a mention: %s", got)
+	}
+}

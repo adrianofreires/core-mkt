@@ -9,10 +9,11 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/tags"
+	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-// Forget takes away the tags, the notices, and the reminders of records that no longer exist, those of other
-// people too.
+// Forget takes away the tags, the notices, the reminders, and the comments of records that no longer exist,
+// those of other people too.
 func Forget(ctx context.Context, tx *sql.Tx, tenantID, key string, ids ...string) error {
 	if len(ids) == 0 {
 		return nil
@@ -22,7 +23,7 @@ func Forget(ctx context.Context, tx *sql.Tx, tenantID, key string, ids ...string
 		if err := (tags.Of{Tenant: tenantID, Entity: key}).Drop(ctx, tx, ids...); err != nil {
 			return err
 		}
-		for _, table := range []string{"notifications", "notification_mutes", "reminders"} {
+		for _, table := range []string{"notifications", "notification_mutes", "reminders", "comments"} {
 			if _, err := tx.ExecContext(ctx, `
 				DELETE FROM core.`+table+` WHERE tenant_id = $1 AND record_key = $2 AND record_id = ANY($3::uuid[])`, tenantID, key, ids); err != nil {
 				return fmt.Errorf("entity: forget the %s: %w", table, err)
@@ -31,4 +32,18 @@ func Forget(ctx context.Context, tx *sql.Tx, tenantID, key string, ids ...string
 
 		return nil
 	})
+}
+
+// Commented returns which of these records have comments of anyone.
+func Commented(ctx context.Context, tx *sql.Tx, tenantID, key string, ids ...string) (found []string, err error) {
+	err = rls.AsSystem(ctx, tx, func() error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT DISTINCT record_id::text FROM core.comments
+			WHERE tenant_id = $1 AND record_key = $2 AND record_id = ANY($3::uuid[]) AND deleted_at IS NULL`, tenantID, key, ids)
+		found, err = sdk.Collect(rows, err, func(row sdk.Scanner, id *string) error { return row.Scan(id) })
+
+		return err
+	})
+
+	return found, err
 }

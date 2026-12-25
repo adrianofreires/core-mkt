@@ -18,6 +18,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"github.com/adrianofreires/core-mkt/handlers/comments"
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
@@ -172,7 +173,7 @@ func queryOf(r *web.Request) sdk.ListQuery {
 		switch name {
 		case "tab":
 			query.Tab = first
-		case "new", "view", "at", "by": // Of the page, and not filters.
+		case "new", "view", "at", "by", "talk", "comment": // Of the page, and not filters.
 		case "search":
 			query.Search = strings.TrimSpace(first)
 		case "after":
@@ -203,6 +204,13 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 		}
 		props["list"], props["search"], props["laterPage"], props["with"] = page, query.Search, query.After != "", with
 		if err := p.saved(ctx, tx, props); err != nil {
+			return nil, err
+		}
+		rows := []*sdk.Row{}
+		for i := range page.Rows {
+			rows = append(rows, &page.Rows[i])
+		}
+		if err := p.countComments(ctx, tx, rows...); err != nil {
 			return nil, err
 		}
 		if err := p.boardOf(ctx, tx, r, &query, props); err != nil {
@@ -264,6 +272,9 @@ func (p pages) show(r *web.Request) *web.Response {
 			return err
 		}
 		purify(record)
+		if err := p.countInRecord(ctx, tx, id, record); err != nil {
+			return err
+		}
 		if record.Parent != nil {
 			record.Parent.Href = p.parentPath(r, record.Parent)
 		}
@@ -288,6 +299,11 @@ func (p pages) show(r *web.Request) *web.Response {
 				return failure(r, err)
 			}
 			props["about"] = about
+		}
+		if record, ok := props["record"].(*sdk.Record); ok && p.Talk != nil && p.Talk.Tab == record.Tab {
+			if props["talk"], err = comments.Of(r, who, p.ListKey(), id); err != nil {
+				return failure(r, err)
+			}
 		}
 
 		return p.render(r, who, "Record", props)

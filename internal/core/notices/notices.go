@@ -23,7 +23,17 @@ import (
 const (
 	Morning  = "morning"
 	Reminder = "reminder"
+
+	// Those of a comment: it calls the person by name, or everyone; it answers a conversation that they are
+	// in; or it is about something that they work on.
+	Mention  = "mention"
+	Everyone = "everyone"
+	Reply    = "reply"
+	Comment  = "comment"
 )
+
+// commentKinds go from the most important one. Someone receives only the first that they have.
+var commentKinds = []sdk.NoticeKind{Mention, Everyone, Reply, Comment}
 
 const (
 	// many of the same kind, from one change, become one notice.
@@ -48,6 +58,8 @@ type Details struct {
 	On   string `json:"on,omitempty"`
 	Work []Work `json:"work,omitempty"`
 	Text string `json:"text,omitempty"`
+	// Comments are those that the notice is about, the latest last. Their text is never here.
+	Comments []string `json:"comments,omitempty"`
 }
 
 // Line is one change.
@@ -153,8 +165,16 @@ func deliver(ctx context.Context, tx *sql.Tx, reg *modules.Registry, tenant stri
 	for _, event := range told.Events {
 		to = append(to, event.To...)
 	}
+	if len(to) == 0 {
+		return nil
+	}
+	if id := told.Events[0].Comment; id != "" {
+		if there, err := isThere(ctx, tx, tenant, id); err != nil || !there {
+			return err
+		}
+	}
 	people, err := auth.Members(ctx, tx, tenant, to...)
-	if err != nil || len(to) == 0 {
+	if err != nil {
 		return err
 	}
 	// Always in the same order, so that two workers never wait for each other.
@@ -235,7 +255,7 @@ func visible(ctx context.Context, tx *sql.Tx, reg *modules.Registry, p *auth.Pri
 	return slices.DeleteFunc(events, func(event modules.Event) bool {
 		_, sees := seen[event.Key()][event.ID]
 
-		return !sees || event.Notice != sdk.NoticeAssigned && slices.Contains(muted[event.Key()], event.ID)
+		return !sees || event.Notice != sdk.NoticeAssigned && event.Notice != Mention && slices.Contains(muted[event.Key()], event.ID)
 	}), nil
 }
 
@@ -254,6 +274,13 @@ func who(p *auth.Principal) modules.Who { return modules.Who{Principal: p, Local
 
 // group makes the notices of one person from the events of one change.
 func group(events []modules.Event, actor string) (notices []one) {
+	if len(events) > 0 && events[0].Comment != "" { // A comment is a change of its own.
+		first := slices.MinFunc(events, func(a, b modules.Event) int {
+			return slices.Index(commentKinds, a.Notice) - slices.Index(commentKinds, b.Notice)
+		})
+
+		return []one{{Kind: string(first.Notice), Key: first.Key(), ID: first.ID, Details: Details{Actors: []string{actor}, Comments: []string{first.Comment}}}}
+	}
 	// Someone who has just received a task, or whose task is done, does not need its other changes.
 	covered := map[string]bool{}
 	for _, event := range events {
@@ -300,13 +327,22 @@ func group(events []modules.Event, actor string) (notices []one) {
 
 // write joins a change to the notice about the same record that the person has not read, or adds one.
 func write(ctx context.Context, tx *sql.Tx, p *auth.Principal, notice one, at time.Time) error {
-	if joins(notice) {
+	if len(notice.Details.Comments) > 0 { // One that somebody deleted and brought back may come twice.
+		var had bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM core.notifications
+				WHERE tenant_id = $1 AND membership_id = $2 AND record_key = $3 AND record_id = $4 AND kind = $5 AND details->'comments' ? $6)`,
+			p.TenantID, p.MembershipID, notice.Key, notice.ID, notice.Kind, notice.Details.Comments[0]).Scan(&had); err != nil || had {
+			return err
+		}
+	}
+	if with := joins(notice); with != nil {
 		var id string
 		var raw []byte
 		err := tx.QueryRowContext(ctx, `
 			SELECT id::text, details FROM core.notifications
-			WHERE tenant_id = $1 AND membership_id = $2 AND read_at IS NULL AND kind IN ('status', 'due') AND record_key = $3 AND record_id = $4
-			ORDER BY happened_at DESC LIMIT 1 FOR UPDATE`, p.TenantID, p.MembershipID, notice.Key, notice.ID).Scan(&id, &raw)
+			WHERE tenant_id = $1 AND membership_id = $2 AND read_at IS NULL AND kind = ANY($5) AND record_key = $3 AND record_id = $4
+			ORDER BY happened_at DESC LIMIT 1 FOR UPDATE`, p.TenantID, p.MembershipID, notice.Key, notice.ID, with).Scan(&id, &raw)
 		if err == nil {
 			var before Details
 			if err := json.Unmarshal(raw, &before); err != nil {
@@ -318,6 +354,7 @@ func write(ctx context.Context, tx *sql.Tx, p *auth.Principal, notice one, at ti
 				}
 			}
 			notice.Details.Changes += before.Changes
+			notice.Details.Comments = append(before.Comments, notice.Details.Comments...)
 			notice.Details.Lines = append(before.Lines, notice.Details.Lines...)
 			notice.Details.Lines = notice.Details.Lines[max(0, len(notice.Details.Lines)-shownLines):]
 			details, err := json.Marshal(notice.Details)
@@ -346,6 +383,16 @@ func write(ctx context.Context, tx *sql.Tx, p *auth.Principal, notice one, at ti
 	return err
 }
 
-func joins(notice one) bool {
-	return notice.ID != "" && (notice.Kind == string(sdk.NoticeStatus) || notice.Kind == string(sdk.NoticeDue))
+// joins returns the kinds that a notice becomes one with, or nil.
+func joins(notice one) []string {
+	changes := []string{string(sdk.NoticeStatus), string(sdk.NoticeDue)}
+	switch {
+	case notice.ID == "":
+	case slices.Contains(changes, notice.Kind):
+		return changes
+	case notice.Kind == Comment:
+		return []string{Comment}
+	}
+
+	return nil
 }

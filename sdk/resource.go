@@ -78,6 +78,8 @@ type Resource struct {
 	// Notices are the kinds that these records tell. Each one needs the text notice_<kind>, which receives how
 	// many records it is about in {count}, or how many days are left in {days}.
 	Notices []NoticeKind
+	// Talk lets the team comment on these records, or is nil. It needs Briefs.
+	Talk *Talk
 	// Day returns what waits for the person of tx, for the summary of the morning, or is nil.
 	Day func(ctx context.Context, tx Tx, q DayQuery) (DayWork, error)
 	// Import brings records of this kind from a file, or is nil. It needs the permission Write.
@@ -403,6 +405,8 @@ type Row struct {
 	Repeats bool `json:"repeats,omitzero"`
 	// Pending counts the open items of its checklists.
 	Pending int `json:"pending,omitzero"`
+	// Comments counts what the team wrote about it. The Core fills it in.
+	Comments int `json:"comments,omitzero"`
 	// PartOf takes the place of Within in a part. Parts are the records inside this one, in their order. In
 	// a Nested list, those that pass the filters have cells, and the others only count.
 	PartOf *Whole `json:"part_of,omitempty"`
@@ -817,8 +821,11 @@ type Tx interface {
 	SetTags(ctx context.Context, kind, id string, names []string) error
 	// AddTags gives new records their tags, by the ID of each record, and creates those that do not exist.
 	AddTags(ctx context.Context, kind string, tags map[string][]string) error
-	// Forget takes away what the Core keeps about records that no longer exist: their tags, notices, and
-	// reminders.
+	// Commented returns which of these records have comments, for a change that would lose them without anyone
+	// asking for it, such as [Import.Undo].
+	Commented(ctx context.Context, kind string, ids ...string) ([]string, error)
+	// Forget takes away what the Core keeps about records that no longer exist: their tags, notices, reminders,
+	// and comments.
 	Forget(ctx context.Context, kind string, ids ...string) error
 	// WithTag returns the IDs of the records that have any of these tags, and FindByTag of those with a tag
 	// whose name has a text.
@@ -893,6 +900,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if len(r.Notices) > 0 {
 		names = append(names, "notice_mute")
+	}
+	if r.Talk != nil {
+		names = append(names, "talk_this", "talk_all")
 	}
 	if r.Day != nil {
 		names = append(names, "day_late", "day_today", "day_tomorrow")

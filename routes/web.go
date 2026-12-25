@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/clients"
+	"github.com/adrianofreires/core-mkt/handlers/comments"
 	"github.com/adrianofreires/core-mkt/handlers/home"
 	"github.com/adrianofreires/core-mkt/handlers/invitations"
 	"github.com/adrianofreires/core-mkt/handlers/live"
@@ -86,6 +87,14 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Post(notices.RemindersPath, notices.Remind)
 		route.Get(notices.RemindersPath+"/people", notices.People)
 		route.Delete(notices.RemindersPath+"/{reminder}", notices.Forget)
+
+		// Who sees the record decides who reaches its comments.
+		route.Get(comments.Path+"/people", comments.People)
+		route.Post(comments.Path, comments.Store)
+		route.Put(comments.Path+"/{comment}", comments.Update)
+		route.Delete(comments.Path+"/{comment}", comments.Destroy)
+		route.Post(comments.Path+"/{comment}/restore", comments.Restore)
+		route.Put(comments.Path+"/{comment}/aware", comments.Mark)
 
 		// Also for whoever sees only the projects of a client. Its checksum gives access.
 		route.Get(clients.LogosPath+"/{client}/{checksum}", clients.Logo)

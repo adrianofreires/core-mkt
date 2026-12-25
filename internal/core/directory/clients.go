@@ -411,3 +411,10 @@ func clientBriefs(ctx context.Context, tx sdk.Tx, ids []string) (map[string]sdk.
 
 	return briefs, err
 }
+
+// clientCrowd has who works with a client. Nobody hears of every comment on it, because it has no owner.
+func clientCrowd(ctx context.Context, tx sdk.Tx, id string) (sdk.Crowd, error) {
+	people, err := workers(ctx, tx, []string{id})
+
+	return sdk.Crowd{All: people[id]}, err
+}

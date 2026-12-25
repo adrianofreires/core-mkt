@@ -149,12 +149,8 @@ type Watcher struct {
 // Without a record it lists nobody: a reminder about nothing is always for who writes it.
 func Watchers(ctx context.Context, db *sql.DB, reg *modules.Registry, person modules.Who, key, id string) (able []Watcher, err error) {
 	err = as(ctx, db, person.Principal, true, func(ctx context.Context, tx *sql.Tx) error {
-		found, err := reg.Briefs(ctx, tx, person, key, []string{id})
-		if err != nil {
+		if _, err := Seen(ctx, tx, reg, person, key, id); err != nil {
 			return err
-		}
-		if _, sees := found[id]; !sees {
-			return sdk.ErrNotFound
 		}
 		able, err = watchers(ctx, tx, reg, person.Principal.TenantID, key, id)
 
@@ -162,6 +158,25 @@ func Watchers(ctx context.Context, db *sql.DB, reg *modules.Registry, person mod
 	})
 
 	return able, err
+}
+
+// Seen names a record that the person sees, or answers sdk.ErrNotFound. The transaction has their policies.
+func Seen(ctx context.Context, tx *sql.Tx, reg *modules.Registry, person modules.Who, key, id string) (sdk.Brief, error) {
+	found, err := reg.Briefs(ctx, tx, person, key, []string{id})
+	brief, sees := found[id]
+	if err == nil && !sees {
+		err = sdk.ErrNotFound
+	}
+
+	return brief, err
+}
+
+// Sees reports whether someone of the team sees a record. tx is of the system.
+func Sees(ctx context.Context, tx *sql.Tx, reg *modules.Registry, p *auth.Principal, key, id string) (bool, error) {
+	found, err := briefsAs(ctx, tx, reg, p, key, []string{id})
+	_, sees := found[id]
+
+	return sees, err
 }
 
 func watchers(ctx context.Context, tx *sql.Tx, reg *modules.Registry, tenant, key, id string) (able []Watcher, err error) {
@@ -175,11 +190,11 @@ func watchers(ctx context.Context, tx *sql.Tx, reg *modules.Registry, tenant, ke
 			return err
 		}
 		for _, one := range team {
-			found, err := briefsAs(ctx, tx, reg, one, key, []string{id})
+			sees, err := Sees(ctx, tx, reg, one, key, id)
 			if err != nil {
 				return err
 			}
-			if _, sees := found[id]; sees {
+			if sees {
 				able = append(able, Watcher{one.MembershipID, one.FullName})
 			}
 		}
@@ -216,7 +231,7 @@ func Reminders(ctx context.Context, db *sql.DB, reg *modules.Registry, person mo
 				records[one.key] = append(records[one.key], one.record)
 			}
 		}
-		names, err := namesOf(ctx, tx, p.TenantID, people)
+		names, err := NamesOf(ctx, tx, p.TenantID, people)
 		if err != nil {
 			return err
 		}

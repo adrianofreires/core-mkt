@@ -120,8 +120,9 @@ func (module) Resources() []sdk.Resource {
 
 			return bearNow(ctx, tx, ofProject(id), false)
 		}},
+		Talk:   &sdk.Talk{Tab: talkTab, Crowd: projectCrowd},
 		Briefs: projectBriefs, Day: projectDay, Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeDeadline},
-		List:   listProjects, Show: show, Form: form, Save: save, SetStatus: setStatus, Export: export, Document: document,
+		List: listProjects, Show: show, Form: form, Save: save, SetStatus: setStatus, Export: export, Document: document,
 		Matching: matchingProjects, Bulk: projectBulk(), ExportMany: exportProjects,
 		Import: importProjects(),
 	}, tasks()}

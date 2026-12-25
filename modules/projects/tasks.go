@@ -54,9 +54,10 @@ func tasks() sdk.Resource {
 
 			return bearNow(ctx, tx, ofTask(id), false)
 		}},
+		Talk:   &sdk.Talk{Crowd: taskCrowd},
 		Briefs: taskBriefs, Day: taskDay,
 		Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeStatus, sdk.NoticeDue, sdk.NoticeDone},
-		List:   listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
+		List:    listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
 		Matching: matchingTasks, Bulk: taskBulk(), ExportMany: exportTasks, ExportHelp: "projects.bulk.export_help",
 		Wholes: findWholes, Import: importTasks(),
 	}
