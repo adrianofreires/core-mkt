@@ -56,6 +56,7 @@ func gather(ctx context.Context, tx sdk.Tx, id string, parts []string) (c conten
 		if c.tasks, err = sdk.Collect(rows, err, scanTask); err != nil {
 			return c, err
 		}
+		c.tasks = arrange(c.tasks)
 		if c.show, err = lookUpTasks(ctx, tx, c.known.today, c.tasks...); err != nil {
 			return c, err
 		}
@@ -131,7 +132,7 @@ func (l lookup) projectTable(tx sdk.Tx, name string, projects ...project) (sdk.T
 // table has one line for each task. Those of one project do not repeat it.
 func (l taskLookup) table(tx sdk.Tx, tasks []task, alone bool) (sdk.Table, error) {
 	table := sdk.Table{Name: "tasks", Rows: [][]string{}, Columns: []string{
-		"name", "status", "priority", "people", "followers", "start", "due", "estimated_hours", "tags", "description",
+		"name", "part_of", "status", "priority", "people", "followers", "start", "due", "estimated_hours", "subtasks_hours", "tags", "description",
 	}}
 	if alone {
 		table.Columns = append([]string{"client", "project"}, table.Columns...)
@@ -145,9 +146,14 @@ func (l taskLookup) table(tx sdk.Tx, tasks []task, alone bool) (sdk.Table, error
 		if err != nil {
 			return table, err
 		}
+		// Each hour is in one line of the first column, so that its sum is right.
+		own, inside := plainHours(t.Minutes), ""
+		if parts := l.inside[t.ID]; len(parts) > 0 {
+			own, inside = "", plainHours(sumOf(parts))
+		}
 		row := []string{
-			t.Title, status, priority, strings.Join(namesOf(l.people, t.People), ", "), strings.Join(namesOf(l.people, t.Followers), ", "),
-			t.StartsOn, t.DueOn, plainHours(t.Minutes), strings.Join(tagNames(l.tags[t.ID]), ", "), sdk.PlainText(t.Description),
+			t.Title, t.ParentTitle, status, priority, strings.Join(namesOf(l.people, t.People), ", "), strings.Join(namesOf(l.people, t.Followers), ", "),
+			t.StartsOn, t.DueOn, own, inside, strings.Join(tagNames(l.tags[t.ID]), ", "), sdk.PlainText(t.Description),
 		}
 		if alone {
 			row = append([]string{l.forWhom(t).Text, l.projects[t.ProjectID].Name}, row...)
@@ -290,6 +296,9 @@ func document(ctx context.Context, tx sdk.Tx, id string, parts []string) (string
 func (l taskLookup) onPaper(write *writer, t task) string {
 	status, err := l.statuses.name(write.tx, t.Status)
 	write.err = cmp.Or(write.err, err)
+	if t.ParentID != "" {
+		status = write.textOf("projects.task.part_of", map[string]any{"name": t.ParentTitle}) + " · " + status
+	}
 
 	return strings.Join([]string{
 		status,

@@ -130,7 +130,7 @@ func progressOf(ctx context.Context, tx sdk.Tx, projects []project) (map[string]
 		}
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT project_id::text, count(done_at), count(*) FROM mod_projects.tasks WHERE project_id = ANY($1::uuid[]) GROUP BY 1`, ids)
+		SELECT project_id::text, count(done_at), count(*) FROM mod_projects.tasks WHERE project_id = ANY($1::uuid[]) AND parent_id IS NULL GROUP BY 1`, ids)
 	counts, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *count) error { return row.Scan(&c.id, &c.done, &c.total) })
 	for _, c := range counts {
 		cells[c.id] = sdk.ProgressCell(c.done, c.total)

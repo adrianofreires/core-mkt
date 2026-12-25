@@ -37,6 +37,9 @@ var createTasks string
 //go:embed migrations/0003_statuses.sql
 var createStatuses string
 
+//go:embed migrations/0004_subtasks.sql
+var createSubtasks string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -56,6 +59,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "projects", Version: "0001", Name: "projects", UpSQL: createProjects},
 		{ModuleID: "projects", Version: "0002", Name: "tasks", UpSQL: createTasks},
 		{ModuleID: "projects", Version: "0003", Name: "statuses", UpSQL: createStatuses},
+		{ModuleID: "projects", Version: "0004", Name: "subtasks", UpSQL: createSubtasks},
 	}
 }
 

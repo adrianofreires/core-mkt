@@ -23,7 +23,7 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	}
 	var notes, count int
 	if err := tx.QueryRow(ctx, `
-		SELECT (SELECT count(*) FROM mod_projects.notes WHERE project_id = $1), (SELECT count(*) FROM mod_projects.tasks WHERE project_id = $1)`,
+		SELECT (SELECT count(*) FROM mod_projects.notes WHERE project_id = $1), (SELECT count(*) FROM mod_projects.tasks WHERE project_id = $1 AND parent_id IS NULL)`,
 		id).Scan(&notes, &count); err != nil {
 		return nil, err
 	}
@@ -134,7 +134,7 @@ func taskNumbers(ctx context.Context, tx sdk.Tx, id, today string) (sdk.Panel, e
 	var total, finished, late int64
 	err := tx.QueryRow(ctx, `
 		SELECT count(*), count(done_at), count(*) FILTER (WHERE done_at IS NULL AND due_on < $2::date)
-		FROM mod_projects.tasks WHERE project_id = $1`, id, today).Scan(&total, &finished, &late)
+		FROM mod_projects.tasks WHERE project_id = $1 AND parent_id IS NULL`, id, today).Scan(&total, &finished, &late)
 	tone := sdk.ToneNeutral
 	if late > 0 {
 		tone = sdk.ToneDanger

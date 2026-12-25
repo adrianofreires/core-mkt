@@ -65,6 +65,9 @@ func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (
 	if chosen := q.Chosen("status", open); len(chosen) > 0 {
 		where.And(`t.status = ANY(?::text[]) OR '`+open+`' = ANY(?::text[]) AND t.done_at IS NULL`, chosen, chosen)
 	}
+	if chosen := q.Chosen("level"); len(chosen) > 0 {
+		where.And(`CASE WHEN t.parent_id IS NULL THEN 'main' ELSE 'part' END = ANY(?::text[])`, chosen)
+	}
 	if chosen := q.Chosen("client"); len(chosen) > 0 {
 		// Whoever does not see the project of a task does not learn whether it has a client.
 		where.And(clientOfTask+`::text = ANY(?::text[]) OR '`+nobody+`' = ANY(?::text[]) AND `+clientOfTask+` IS NULL
@@ -96,7 +99,7 @@ func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (
 		if err != nil {
 			return nil, err
 		}
-		where.And(`STRPOS(core.search_text(t.title || ' ' || REGEXP_REPLACE(t.description, '<[^>]*>', ' ', 'g')), core.search_text(?)) > 0
+		where.And(`STRPOS(core.search_text(CONCAT_WS(' ', t.title, t.parent_title) || ' ' || REGEXP_REPLACE(t.description, '<[^>]*>', ' ', 'g')), core.search_text(?)) > 0
 			OR t.id = ANY(?::uuid[]) OR t.client_id = ANY(?::uuid[]) OR t.project_id IN (
 				SELECT p.id FROM mod_projects.projects p
 				WHERE p.client_id = ANY(?::uuid[]) OR STRPOS(core.search_text(p.name), core.search_text(?)) > 0)`,
@@ -105,6 +108,10 @@ func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (
 
 	return where, nil
 }
+
+// topTasks are the tasks that a list shows on lines of their own. A subtask is inside its task when both are
+// in the list.
+const topTasks = ` FROM found t WHERE (t.parent_id IS NULL OR NOT EXISTS (SELECT 1 FROM found m WHERE m.id = t.parent_id))`
 
 const fromTasks = ` FROM mod_projects.tasks t WHERE true`
 
@@ -142,7 +149,7 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.QueryRow(ctx, `SELECT count(*)`+fromTasks+where.String(), where.Args...).Scan(&page.Total); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*), count(t.parent_id)`+fromTasks+where.String(), where.Args...).Scan(&page.Total, &page.Parts); err != nil {
 		return nil, err
 	}
 	if q.View != "" { // The board has the tasks.
@@ -160,11 +167,17 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 		task
 		group string
 	}
-	if q.After != "" {
-		where.And(`(t.done_at IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id) > (
-			SELECT l.done_at IS NOT NULL, COALESCE(l.due_on, DATE 'infinity'), l.id FROM mod_projects.tasks l WHERE l.id = ?::uuid)`, q.After)
+	// What a person has to do goes by date, each subtask on its own.
+	page.Nested = scope != mine && scope != following
+	with, from := ``, fromTasks+where.String()
+	if page.Nested {
+		with, from = `WITH found AS (SELECT t.*`+from+`) `, topTasks
 	}
-	rows, err := tx.Query(ctx, `SELECT `+taskColumns+`, `+taskTime+fromTasks+where.String()+orderOfTasks+` LIMIT `+where.Arg(sdk.PageSize+1), where.Args...)
+	if q.After != "" {
+		from += ` AND (t.done_at IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id) > (
+			SELECT l.done_at IS NOT NULL, COALESCE(l.due_on, DATE 'infinity'), l.id FROM mod_projects.tasks l WHERE l.id = ` + where.Arg(q.After) + `::uuid)`
+	}
+	rows, err := tx.Query(ctx, with+`SELECT `+taskColumns+`, `+taskTime+from+orderOfTasks+` LIMIT `+where.Arg(sdk.PageSize+1), where.Args...)
 	found, err := sdk.Collect(rows, err, func(s sdk.Scanner, r *row) error { return scanTask(withGroup{s, &r.group}, &r.task) })
 	if err != nil {
 		return nil, err
@@ -183,6 +196,7 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 	}
 	for _, one := range found {
 		line := show.row(tx, one.task, alone)
+		line.Parts = show.partsIn(tx, one.task, page.Nested)
 		if scope == mine {
 			line.Group = one.group
 		}
@@ -248,6 +262,15 @@ func taskFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, scope string) 
 		Name: "status", Label: "projects.task.status", Options: statusChoices(statuses.now), Value: q.Chosen("status", open), Usual: []string{open},
 	}}
 
+	parts, err := ids(`CASE WHEN t.parent_id IS NOT NULL THEN 'part' END`)
+	if err != nil {
+		return nil, err
+	}
+	if len(parts) > 0 {
+		filters = append(filters, sdk.Filter{Name: "level", Label: "projects.task.level", Value: q.Chosen("level"), Options: []sdk.Option{
+			{Value: "main", Label: "projects.task.level_main", Icon: sdk.IconTasks}, {Value: "part", Label: "projects.task.parts", Icon: sdk.IconPart},
+		}})
+	}
 	if len(q.With) == 0 {
 		clientIDs, err := ids(clientOfTask + `::text`)
 		if err != nil {
@@ -325,10 +348,23 @@ type taskLookup struct {
 	projects map[string]project
 	items    map[string][2]int // How many items are done, of how many.
 	statuses statusSet
+	inside   map[string][]task // The subtasks of each task.
 }
 
 func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l taskLookup, err error) {
 	var ids, projects, clients, people []string
+	for _, t := range tasks {
+		if t.ParentID == "" {
+			ids = append(ids, t.ID)
+		}
+	}
+	if l.inside, err = partsOf(ctx, tx, ids...); err != nil {
+		return l, err
+	}
+	for _, parts := range l.inside {
+		tasks = append(slices.Clip(tasks), parts...)
+	}
+	ids = nil
 	for _, t := range tasks {
 		ids, projects = append(ids, t.ID), append(projects, t.ProjectID)
 		people = append(append(append(people, t.People...), t.Followers...), t.AuthorID)
@@ -405,7 +441,7 @@ func (l taskLookup) forWhom(t task) sdk.Cell {
 func (l taskLookup) row(tx sdk.Tx, t task, alone bool) sdk.Row {
 	row := sdk.Row{
 		ID: t.ID, Title: t.Title, Status: t.Status, Tags: l.tags[t.ID], Own: t.isFor(tx),
-		Pending: l.items[t.ID][1] - l.items[t.ID][0], Muted: t.Status == done,
+		Pending: l.items[t.ID][1] - l.items[t.ID][0], Muted: t.Status == done, PartOf: t.wholeOf(),
 	}
 	if alone {
 		client := l.forWhom(t)
@@ -416,6 +452,20 @@ func (l taskLookup) row(tx sdk.Tx, t task, alone bool) sdk.Row {
 	row.Cells = []sdk.Cell{sdk.StatusCell(t.Status), sdk.PeopleCell(namesOf(l.people, t.People)), due}
 
 	return row
+}
+
+// partsIn are the subtasks of a task, for a line, a card, or a page that has it. Only a list has cells.
+func (l taskLookup) partsIn(tx sdk.Tx, t task, cells bool) []sdk.Card {
+	parts := []sdk.Card{}
+	for _, part := range l.inside[t.ID] {
+		card := l.card(tx, part, false)
+		if cells {
+			card.Cells = l.row(tx, part, false).Cells
+		}
+		parts = append(parts, card)
+	}
+
+	return parts
 }
 
 // markOf calls attention to a high priority.

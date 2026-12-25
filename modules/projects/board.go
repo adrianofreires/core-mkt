@@ -48,7 +48,9 @@ func taskBoard(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Board, err
 		return nil, err
 	}
 	for _, t := range tasks {
-		board.Cards = append(board.Cards, show.card(tx, t, len(q.With) == 0))
+		card := show.card(tx, t, len(q.With) == 0)
+		card.Parts = show.partsIn(tx, t, false)
+		board.Cards = append(board.Cards, card)
 	}
 	if q.View == sdk.ViewTimeline {
 		board.Groups = show.groups(tasks)
@@ -90,8 +92,8 @@ func columnsOfTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, where *sdk.
 	}
 
 	return tasksIn(ctx, tx, `SELECT `+taskColumns+` FROM (
-			SELECT t.*, row_number() OVER (PARTITION BY t.status ORDER BY t.done_at DESC, COALESCE(t.due_on, DATE 'infinity'), t.id) AS place`+
-		fromTasks+where.String()+`) t WHERE t.place <= `+where.Arg(columnCards)+` ORDER BY t.place`, where.Args...)
+			SELECT t.*, row_number() OVER (PARTITION BY t.status ORDER BY t.done_at DESC, COALESCE(t.due_on, DATE 'infinity'), t.id) AS position`+
+		fromTasks+where.String()+`) t WHERE t.position <= `+where.Arg(columnCards)+` ORDER BY t.position`, where.Args...)
 }
 
 // calendarOfTasks has the tasks that are due between two days, and the open ones without a due date.

@@ -131,7 +131,7 @@ func firstTasks(ctx context.Context, tx sdk.Tx, p project, target sdk.Target, da
 	if target.Operation != sdk.Copy {
 		return field, nil
 	}
-	rows, err := tx.Query(ctx, selectTasks+` WHERE t.project_id = $1 ORDER BY t.id LIMIT $2`, target.ID, maxFirstTasks)
+	rows, err := tx.Query(ctx, selectTasks+` WHERE t.project_id = $1 AND t.parent_id IS NULL ORDER BY t.id LIMIT $2`, target.ID, maxFirstTasks)
 	all, err := sdk.Collect(rows, err, scanTask)
 	for _, t := range all {
 		person := ""
@@ -168,7 +168,7 @@ func createFirstTasks(ctx context.Context, tx sdk.Tx, p project, original string
 		if err != nil {
 			return err
 		}
-		if old.ProjectID != original {
+		if old.ProjectID != original || old.ParentID != "" {
 			return sdk.ErrNotFound
 		}
 		// The others who do it stay, unless the person chose someone else.
@@ -179,7 +179,10 @@ func createFirstTasks(ctx context.Context, tx sdk.Tx, p project, original string
 		if t.StartsOn = later(old.StartsOn, days); t.DueOn != "" && t.StartsOn > t.DueOn {
 			t.StartsOn = t.DueOn
 		}
-		if err := again(ctx, tx, from, t); err != nil {
+		if t.ID, err = again(ctx, tx, from, t); err != nil {
+			return err
+		}
+		if _, err := copyParts(ctx, tx, from, t, days); err != nil {
 			return err
 		}
 	}
