@@ -464,8 +464,11 @@ func offerWhole(ctx context.Context, tx sdk.Tx, before, t task) error {
 
 // offerShift offers to move the open subtasks as much as the due date of their task moved.
 func offerShift(ctx context.Context, tx sdk.Tx, before, t task) error {
-	if t.ParentID != "" || before.DueOn == "" || t.DueOn == "" || before.DueOn == t.DueOn {
+	if t.ParentID != "" || before.DueOn == t.DueOn {
 		return nil
+	}
+	if offered, err := offerRepeat(ctx, tx, ofTask(t.ID), t.Title, before.DueOn, t.DueOn); err != nil || offered || before.DueOn == "" || t.DueOn == "" {
+		return err
 	}
 	var count int
 	if err := tx.QueryRow(ctx, `
@@ -574,6 +577,7 @@ func copyParts(ctx context.Context, tx sdk.Tx, original string, whole task, days
 	for _, part := range parts[original] {
 		from := part.ID
 		part.join(whole)
+		part.Born = whole.Born
 		part.StartsOn, part.DueOn = later(part.StartsOn, days), later(part.DueOn, days)
 		if _, err := again(ctx, tx, from, part); err != nil {
 			return 0, err

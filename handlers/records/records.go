@@ -22,6 +22,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/services"
@@ -280,7 +281,17 @@ func (p pages) show(r *web.Request) *web.Response {
 		}
 
 		return err
-	}, func(who modules.Who) *web.Response { return p.render(r, who, "Record", props) })
+	}, func(who modules.Who) *web.Response {
+		if p.Briefs != nil {
+			about, err := notices.Of(r.Context(), db.From(r).Pool(), services.From(r.Context()).Modules, who, p.ListKey(), id)
+			if err != nil {
+				return failure(r, err)
+			}
+			props["about"] = about
+		}
+
+		return p.render(r, who, "Record", props)
+	})
 }
 
 // children lists the records of another kind in one tab of a record. On the other tabs the person may
@@ -478,6 +489,11 @@ func (p pages) delete(r *web.Request) *web.Response {
 		if record.PartOf != nil && record.PartOf.ID != "" {
 			next = p.path() + "/" + record.PartOf.ID
 		}
+		if p.Delete.Skip != nil && sent.Get("skip") != "" && record.Repeating != nil && record.Repeating.Rule != nil {
+			if err := p.Delete.Skip(ctx, tx, id); err != nil {
+				return "", err
+			}
+		}
 		var code string
 		if title, code, err = p.Delete.Run(ctx, tx, id); err != nil {
 			return "", err
@@ -496,7 +512,7 @@ func (p pages) delete(r *web.Request) *web.Response {
 				key, values = outcome.Key, outcome.Values
 			}
 
-			return form.Done(r, next, key, values)
+			return p.to(r, web.Redirect(next), outcome, key, values)
 		}
 
 		return p.back(r, outcome, p.key("deleted"), values)
@@ -553,9 +569,20 @@ func (p pages) run(r *web.Request) *web.Response {
 	action := p.Actions[at]
 
 	var outcome modules.Outcome
+	gone := false
 	return p.change(r, action.Permission, action.Name, &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
-		return id, action.Run(ctx, tx, id, values)
+		if err := action.Run(ctx, tx, id, values); err != nil || action.Name != sdk.Unfollow {
+			return id, err
+		}
+		seen, err := p.Briefs(ctx, tx, []string{id})
+		_, sees := seen[id]
+		gone = !sees
+
+		return id, err
 	}, func() *web.Response {
+		if gone { // Following it was all that showed it to the person.
+			return form.Done(r, p.path(), p.key(action.Name+"_done"), nil)
+		}
 		if action.Quiet {
 			return p.back(r, outcome, "", nil)
 		}
@@ -712,9 +739,12 @@ func failure(r *web.Request, err error) *web.Response {
 func (p pages) offer(r *web.Request, offer *sdk.Offer) (map[string]any, error) {
 	label, err := form.Text(r, offer.Label, offer.LabelValues)
 
-	return map[string]any{
-		"label": label, "address": p.path() + "/" + offer.ID + "/actions/" + offer.Action, "values": offer.Values,
-	}, err
+	address := p.path() + "/" + offer.ID
+	if offer.Action == "" {
+		return map[string]any{"label": label, "opens": address}, err
+	}
+
+	return map[string]any{"label": label, "address": address + "/actions/" + offer.Action, "values": offer.Values}, err
 }
 
 // back returns to the page where the person was and says what the module chose, or the usual text of
@@ -726,12 +756,18 @@ func (p pages) back(r *web.Request, outcome modules.Outcome, key string, values 
 	if key == "" {
 		return web.Back()
 	}
+
+	return p.to(r, web.Back(), outcome, key, values)
+}
+
+// to says a text on another page, with the button of the module if there is one.
+func (p pages) to(r *web.Request, response *web.Response, outcome modules.Outcome, key string, values map[string]any) *web.Response {
 	message, err := form.Text(r, key, values)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	response := web.Back().With("status", message)
+	response = response.With("status", message)
 	if outcome.Offer == nil {
 		return response
 	}

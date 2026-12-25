@@ -24,3 +24,11 @@ test('it stops when nobody is there', () => {
   expect(due(MINUTE, 14 * MINUTE)).toBe(true);
   expect(due(MINUTE, 15 * MINUTE)).toBe(false);
 });
+
+test('what the server tells is asked at once, unless someone is typing', () => {
+  const told = (sinceAsked: number, sinceTouched: number) =>
+    isDue({ now: MINUTE, asked: MINUTE - sinceAsked, touched: MINUTE - sinceTouched, back: false, told: true });
+  expect(told(1000, 3000)).toBe(true);
+  expect(told(500, 3000)).toBe(false);
+  expect(told(1000, 1000)).toBe(false);
+});

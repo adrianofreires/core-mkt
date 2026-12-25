@@ -1,4 +1,4 @@
-import { useState, type ElementType, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, type ElementType, type ReactNode } from 'react';
 import {
   IconBlocks,
   IconBuilding,
@@ -40,6 +40,8 @@ export interface AgencyShellProps {
   /** The version and its source code. */
   footer?: ReactNode;
   onOpenCommandPalette?: () => void;
+  /** What waits for the person: at the end of the page's header, and beside the menu on phones. */
+  bell?: ReactNode;
   children: ReactNode;
 }
 
@@ -65,6 +67,14 @@ function renderNavIcon(icon?: AgencyNavItem['icon']) {
   }
 }
 
+const DESKTOP = '(min-width: 48rem)';
+const onResize = (tell: () => void) => {
+  const query = matchMedia(DESKTOP);
+  query.addEventListener('change', tell);
+
+  return () => query.removeEventListener('change', tell);
+};
+
 /**
  * Official Agency Shell (ADR-04 / docs/design-system.md — "Calma Operacional").
  * - Pure neutral achromatic base surfaces (--surface-canvas, --surface-base, --surface-subtle).
@@ -83,11 +93,14 @@ export function AgencyShell({
   account,
   footer,
   onOpenCommandPalette,
+  bell,
   children,
 }: AgencyShellProps) {
   // On phones the navigation stays closed, so that each page starts with its own content.
   const [open, setOpen] = useState(false);
   const onPhone = open ? '' : 'max-md:hidden';
+  // One bell in one place: it asks the server for what it shows.
+  const wide = useSyncExternalStore(onResize, () => matchMedia(DESKTOP).matches);
 
   return (
     <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-primary)] flex flex-col md:flex-row">
@@ -105,11 +118,12 @@ export function AgencyShell({
               <p className="text-sm font-semibold truncate">{agencyName}</p>
               <p className="text-xs text-[var(--text-tertiary)] font-mono truncate">{workspaceDomain}</p>
             </div>
+            {!wide && bell && <span className="ms-auto inline-flex">{bell}</span>}
             <button
               type="button"
               aria-expanded={open}
               onClick={() => setOpen(!open)}
-              className="ms-auto min-h-10 rounded-md border border-[var(--border-strong)] px-3 text-sm font-medium md:hidden"
+              className={`${bell ? '' : 'ms-auto '}min-h-10 rounded-md border border-[var(--border-strong)] px-3 text-sm font-medium md:hidden`}
             >
               {open ? t('core.shell.close_menu') : t('core.shell.open_menu')}
             </button>
@@ -182,6 +196,7 @@ export function AgencyShell({
           <div className="flex items-center gap-2.5">
             {secondaryActions}
             {primaryAction}
+            {wide && bell}
           </div>
         </header>
 

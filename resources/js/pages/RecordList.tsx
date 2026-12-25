@@ -18,7 +18,7 @@ interface Page {
 export default function RecordList({ pages, ...props }: Listing & { list: List; pages?: Page[] }) {
   const { path, texts, creates, imports, inline, list } = props;
   const { notice, bar } = useSaid();
-  useFresh(['list', 'board', 'statuses']);
+  useFresh(['list', 'board', 'statuses'], props.module);
   const create = useCreate(props.creates ? props : null);
 
   return (

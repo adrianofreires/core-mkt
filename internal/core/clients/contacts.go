@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/entity"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -223,7 +224,7 @@ func RemoveContact(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string
 		return fmt.Errorf("clients: remove a contact: %w", err)
 	}
 	if gone > 0 {
-		if err := tagged(p, ContactTags).Drop(ctx, tx, id); err != nil {
+		if err := entity.Forget(ctx, tx, p.TenantID, ContactTags, id); err != nil {
 			return err
 		}
 	}

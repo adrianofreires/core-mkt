@@ -43,6 +43,9 @@ var createSubtasks string
 //go:embed migrations/0005_imports.sql
 var allowImports string
 
+//go:embed migrations/0006_repeats.sql
+var createRepeats string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -64,6 +67,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "projects", Version: "0003", Name: "statuses", UpSQL: createStatuses},
 		{ModuleID: "projects", Version: "0004", Name: "subtasks", UpSQL: createSubtasks},
 		{ModuleID: "projects", Version: "0005", Name: "imports", UpSQL: allowImports},
+		{ModuleID: "projects", Version: "0006", Name: "repeats", UpSQL: createRepeats},
 	}
 }
 
@@ -92,7 +96,7 @@ func (module) Resources() []sdk.Resource {
 			{Value: "checklists", Label: "projects.export.checklists"},
 			{Value: "activity", Label: "projects.tabs.activity"},
 		},
-		Actions: []sdk.Action{
+		Actions: append([]sdk.Action{
 			{Name: "team_add", Permission: write, Run: addToTeam},
 			{Name: "team_remove", Permission: write, Run: removeFromTeam},
 			// Whoever only reads a project may still take notes about it.
@@ -108,8 +112,15 @@ func (module) Resources() []sdk.Resource {
 			}},
 			{Name: "checklist", Quiet: true, Run: projectChecklist},
 			{Name: "task_add", Permission: write, Quiet: true, Run: addQuickly},
-		},
-		Delete: &sdk.Deletion{Permission: erase, Typed: true, Run: deleteProject},
+		}, repeatActions(projectAction)...),
+		Delete: &sdk.Deletion{Permission: erase, Typed: true, Run: deleteProject, Skip: func(ctx context.Context, tx sdk.Tx, id string) error {
+			if _, err := lock(ctx, tx, id); err != nil {
+				return err
+			}
+
+			return bearNow(ctx, tx, ofProject(id), false)
+		}},
+		Briefs: projectBriefs, Day: projectDay, Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeDeadline},
 		List:   listProjects, Show: show, Form: form, Save: save, SetStatus: setStatus, Export: export, Document: document,
 		Matching: matchingProjects, Bulk: projectBulk(), ExportMany: exportProjects,
 		Import: importProjects(),

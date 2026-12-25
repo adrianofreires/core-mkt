@@ -1,0 +1,40 @@
+import { formatDate, formatList, moduleText, t } from '../../../web/ui-kit';
+import type { Pile, Said, Told } from './types';
+
+/** What someone did, without the name. */
+export function saidText(one: Said): string {
+  const value = (text?: string, label?: string) =>
+    label ? moduleText(label) : one.dates && text ? formatDate(text) : (text ?? '');
+
+  return moduleText(one.label, { from: value(one.from, one.from_label), to: value(one.to, one.to_label) });
+}
+
+/** What a notice says after the names of who did it, or on its own when nobody did. */
+export function noticeText(one: Told): string {
+  if (one.kind === 'morning') return formatList((one.work ?? []).flatMap(pileTexts));
+  if (one.kind === 'reminder') return one.text ?? '';
+  if (one.kind === 'deadline') return moduleText(`${one.texts}notice_deadline`, { days: one.days });
+  if ((one.changes ?? 0) > 1) {
+    return t(one.who.length > 1 ? 'core.notices.changes_many' : 'core.notices.changes', { count: one.changes ?? 0 });
+  }
+  if (one.lines.length === 1 && !one.records) return saidText(one.lines[0]);
+
+  return moduleText(`${one.texts}notice_${one.kind}`, { count: one.records || 1 });
+}
+
+function pileTexts({ texts, today, late, tomorrow }: Pile): string[] {
+  const found: string[] = [];
+  for (const [name, count] of Object.entries({ day_today: today, day_late: late, day_tomorrow: tomorrow })) {
+    // Only the first one names what it counts.
+    if (count > 0) found.push(moduleText(`${texts}${name}`, { count, first: found.length === 0 ? 'yes' : 'no' }));
+  }
+
+  return found;
+}
+
+/** A record of a summary, with why it is there. */
+export function itemText(item: Pile['items'][number], on: string): string {
+  if (item.due < on) return t('core.notices.late_since', { title: item.title, date: formatDate(item.due) });
+
+  return t(item.due === on ? 'core.notices.due_today' : 'core.notices.due_tomorrow', { title: item.title });
+}

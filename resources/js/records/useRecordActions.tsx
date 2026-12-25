@@ -7,7 +7,7 @@ import { openParts } from './parts';
 import { inTurn } from './queue';
 import type { Kind, Row, Status } from './types';
 
-type Subject = Pick<Row, 'id' | 'title' | 'code' | 'status' | 'pending' | 'parts'>;
+type Subject = Pick<Row, 'id' | 'title' | 'code' | 'status' | 'pending' | 'parts' | 'repeats'>;
 
 export interface RecordActions {
   setStatus: (record: Subject, status: Status) => void;
@@ -135,6 +135,7 @@ function DeleteDialog({ record, address, texts, typed, onClose }: DeleteDialogPr
   const [code, setCode] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [ends, setEnds] = useState(false);
   const parts = record.parts ?? [];
   const others = [...new Set(parts.flatMap((part) => part.people ?? []))];
   const matches = !typed || code.trim().toLowerCase() === record.code?.toLowerCase();
@@ -151,7 +152,9 @@ function DeleteDialog({ record, address, texts, typed, onClose }: DeleteDialogPr
           inTurn((done) =>
             router.delete(address, {
               ...STAY,
-              data: typed ? { values: { code: [code] } } : {},
+              data: {
+                values: { ...(typed && { code: [code] }), ...(record.repeats && !ends && { skip: ['1'] }) },
+              },
               onSuccess: onClose,
               onError: (errors) => setError(errors.code),
               onFinish: () => {
@@ -186,6 +189,23 @@ function DeleteDialog({ record, address, texts, typed, onClose }: DeleteDialogPr
               setError(undefined);
             }}
           />
+        )}
+        {record.repeats && (
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-medium">{moduleText(`${texts}repeat_turns`)}</legend>
+            {[false, true].map((all) => (
+              <label key={String(all)} className="flex items-center gap-2.5 text-sm max-md:min-h-10">
+                <input
+                  type="radio"
+                  name="turns"
+                  checked={ends === all}
+                  onChange={() => setEnds(all)}
+                  className="size-4 accent-[var(--accent-solid)]"
+                />
+                {all ? t('core.records.delete_all_turns') : moduleText(`${texts}repeat_skip`)}
+              </label>
+            ))}
+          </fieldset>
         )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>

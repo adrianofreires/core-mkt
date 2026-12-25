@@ -18,6 +18,10 @@ type TxFunc func(ctx context.Context, tx *sql.Tx) error
 // so modules can neither name it nor obtain it through WithTenantTx.
 const actorSystem = "system"
 
+// actorScheduler marks the worker while it asks which agencies have something to do. It belongs to no agency,
+// and its policies let it read only that.
+const actorScheduler = "scheduler"
+
 // ErrNotControlPlane is returned when WithControlPlaneTx receives a pool that is not logged in as erp_control.
 var ErrNotControlPlane = errors.New("rls: control plane requires a connection authenticated as erp_control")
 
@@ -68,36 +72,75 @@ func WithSystemTx(ctx context.Context, db *sql.DB, tenantID string, opts *sql.Tx
 // person may have although Row-Level Security hides where it comes from, such as the name of a client.
 // The caller decides what to reveal. After an error, roll the transaction back.
 func AsSystem(ctx context.Context, tx *sql.Tx, fn func() error) error {
-	return withSetting(ctx, tx, "app.actor_type", actorSystem, fn)
+	return withSettings(ctx, tx, [][2]string{{"app.actor_type", actorSystem}}, fn)
 }
 
 // WithWholeScope runs fn as the same person, but as if they saw every record of the agency, for a rule
 // that also depends on those that they do not see. The caller must not reveal what fn finds, only what the
 // rule says.
 func WithWholeScope(ctx context.Context, tx *sql.Tx, fn func() error) error {
-	return withSetting(ctx, tx, "app.data_scope", string(sdk.DataScopeAll), fn)
+	return withSettings(ctx, tx, [][2]string{{"app.data_scope", string(sdk.DataScopeAll)}}, fn)
 }
 
-func withSetting(ctx context.Context, tx *sql.Tx, name, value string, fn func() error) (err error) {
-	var before string
-	if err := tx.QueryRowContext(ctx, `SELECT current_setting($1)`, name).Scan(&before); err != nil {
-		return fmt.Errorf("rls: read %s: %w", name, err)
+// AsPerson runs fn with the policies of someone of the team inside a transaction of WithSystemTx, to know
+// what they see before the Core tells them about it. person is of the same agency, and the caller has read
+// their role from the database.
+func AsPerson(ctx context.Context, tx *sql.Tx, person sdk.TenantContext, fn func() error) error {
+	if person.ActorType != sdk.ActorAgencyMember || person.IsPreview {
+		return fmt.Errorf("rls: %q is not someone of the team", person.ActorType)
 	}
-	set := func(value string) error {
+
+	return withSettings(ctx, tx, [][2]string{
+		{"app.actor_type", string(person.ActorType)},
+		{"app.data_scope", string(person.DataScope)},
+		{"app.current_user_id", person.UserID},
+		{"app.current_membership_id", person.MembershipID},
+	}, fn)
+}
+
+// InNameOf runs fn inside a transaction of WithSystemTx, still as the Core, for work that someone of the
+// team set up before, such as a repetition. What fn creates has them as its author.
+func InNameOf(ctx context.Context, tx *sql.Tx, person sdk.TenantContext, fn func() error) error {
+	return withSettings(ctx, tx, [][2]string{
+		{"app.current_user_id", person.UserID},
+		{"app.current_membership_id", person.MembershipID},
+	}, fn)
+}
+
+func withSettings(ctx context.Context, tx *sql.Tx, settings [][2]string, fn func() error) (err error) {
+	set := func(name, value string) error {
 		_, err := tx.ExecContext(ctx, `SELECT set_config($1, $2, true)`, name, value)
 
 		return err
 	}
-	if err := set(value); err != nil {
-		return fmt.Errorf("rls: set %s: %w", name, err)
+	before := make([]string, len(settings))
+	for i, one := range settings {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(current_setting($1, true), '')`, one[0]).Scan(&before[i]); err != nil {
+			return fmt.Errorf("rls: read %s: %w", one[0], err)
+		}
 	}
 	defer func() {
-		if restoreErr := set(before); restoreErr != nil {
-			err = errors.Join(err, fmt.Errorf("rls: restore %s: %w", name, restoreErr))
+		for i, one := range settings {
+			if restoreErr := set(one[0], before[i]); restoreErr != nil {
+				err = errors.Join(err, fmt.Errorf("rls: restore %s: %w", one[0], restoreErr))
+
+				return
+			}
 		}
 	}()
+	for _, one := range settings {
+		if err := set(one[0], one[1]); err != nil {
+			return fmt.Errorf("rls: set %s: %w", one[0], err)
+		}
+	}
 
 	return fn()
+}
+
+// WithSchedulerTx opens a read-only transaction that belongs to no agency, for the worker to ask which ones
+// have something to do. It sees the active agencies and the events that wait, and nothing else.
+func WithSchedulerTx(ctx context.Context, db *sql.DB, fn TxFunc) error {
+	return runTx(ctx, db, &sql.TxOptions{ReadOnly: true}, [][2]string{{"app.actor_type", actorScheduler}}, fn)
 }
 
 // WithIdentityLookupTx is WithSystemTx plus visibility of the single global identity that owns email,

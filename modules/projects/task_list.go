@@ -359,6 +359,7 @@ type taskLookup struct {
 	items    map[string][2]int // How many items are done, of how many.
 	statuses statusSet
 	inside   map[string][]task // The subtasks of each task.
+	repeats  map[string]bool
 }
 
 func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l taskLookup, err error) {
@@ -397,6 +398,9 @@ func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l
 		return l, err
 	}
 	if l.tags, err = tx.TagsOf(ctx, taskKind, ids...); err != nil {
+		return l, err
+	}
+	if l.repeats, err = repeatingAmong(ctx, tx, "task_id", ids); err != nil {
 		return l, err
 	}
 	type count struct {
@@ -451,7 +455,7 @@ func (l taskLookup) forWhom(t task) sdk.Cell {
 func (l taskLookup) row(tx sdk.Tx, t task, alone bool) sdk.Row {
 	row := sdk.Row{
 		ID: t.ID, Title: t.Title, Status: t.Status, Tags: l.tags[t.ID], Own: t.isFor(tx),
-		Pending: l.items[t.ID][1] - l.items[t.ID][0], Muted: t.Status == done, PartOf: t.wholeOf(),
+		Pending: l.items[t.ID][1] - l.items[t.ID][0], Muted: t.Status == done, PartOf: t.wholeOf(), Repeats: l.repeats[t.ID],
 	}
 	if alone {
 		client := l.forWhom(t)

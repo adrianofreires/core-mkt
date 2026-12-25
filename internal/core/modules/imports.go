@@ -97,7 +97,7 @@ func (r *Registry) byKey(key string) *Resource {
 
 // as is the same transaction for another kind of record, whose module may be another one too.
 func (r *request) as(res *Resource) *request {
-	return &request{tx: r.tx, reg: r.reg, module: res.Module, who: r.who, Outcome: &Outcome{}}
+	return &request{tx: r.tx, reg: r.reg, module: res.Module, who: r.who, told: r.told, chore: r.chore, Outcome: &Outcome{}}
 }
 
 func fold(text string) string {

@@ -312,7 +312,7 @@ func undoTasks(ctx context.Context, tx sdk.Tx, ids []string) (left []sdk.Left, e
 		SELECT t.id::text, t.title, COALESCE(t.parent_id, t.id)::text, COALESCE(t.project_id::text, ''),
 			t.id <> ALL($1::uuid[]) OR t.id = ANY($2::uuid[]) OR t.updated_at > t.created_at
 				OR EXISTS (SELECT 1 FROM mod_projects.activity a WHERE a.task_id = t.id AND a.created_at > t.created_at)
-		FROM mod_projects.tasks t WHERE t.id = ANY($1::uuid[]) OR t.parent_id = ANY($1::uuid[]) ORDER BY t.id FOR UPDATE`, ids, notes)
+		FROM mod_projects.tasks t WHERE t.id = ANY($1::uuid[]) OR t.parent_id = ANY($1::uuid[]) ORDER BY t.parent_id IS NOT NULL, t.id FOR UPDATE`, ids, notes)
 	all, err := sdk.Collect(rows, err, func(row sdk.Scanner, b *brought) error {
 		return row.Scan(&b.id, &b.title, &b.unit, &b.project, &b.changed)
 	})
@@ -341,7 +341,7 @@ func undoTasks(ctx context.Context, tx sdk.Tx, ids []string) (left []sdk.Left, e
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.DropTags(ctx, taskKind, gone...); err != nil {
+	if err := tx.Forget(ctx, taskKind, gone...); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM mod_projects.tasks WHERE id = ANY($1::uuid[]) AND parent_id IS NULL`, gone); err != nil {
@@ -495,7 +495,7 @@ func undoProjects(ctx context.Context, tx sdk.Tx, ids []string) (left []sdk.Left
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.DropTags(ctx, kind, gone...); err != nil {
+	if err := tx.Forget(ctx, kind, gone...); err != nil {
 		return nil, err
 	}
 	_, err = tx.Exec(ctx, `DELETE FROM mod_projects.projects WHERE id = ANY($1::uuid[])`, gone)

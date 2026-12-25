@@ -5,14 +5,12 @@ import type { Offer, SharedProps } from '../layouts/AgencyLayout';
 import { FLOATING } from './look';
 import { inTurn } from './queue';
 
-export const accept = (offer: Offer) =>
+export const accept = ({ opens, address = '', values }: Offer) => {
+  if (opens) return router.visit(opens);
   inTurn((done) =>
-    router.post(
-      offer.address,
-      { values: offer.values ?? {} },
-      { preserveScroll: true, preserveState: true, onFinish: done },
-    ),
+    router.post(address, { values: values ?? {} }, { preserveScroll: true, preserveState: true, onFinish: done }),
   );
+};
 
 /** The text of the last change of the page. With an offer it floats, so that the person finds the button. */
 export function useSaid(): { notice: ReactNode; bar: ReactNode } {

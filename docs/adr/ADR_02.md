@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
 - **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`
 
 ## Context
 
@@ -68,7 +68,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 #### Bloco E — Serviços Transversais
 - `core.attachments` (`EM-01`, `EM-06`): `disk`, `object_key`, `original_name`, `mime_type`, `size_bytes`, `checksum_sha256`, **`party_id`** (opcional/nulo para arquivos internos sem cliente), `visibility`, `owner_module`, `owner_entity_type`, `owner_entity_id`, `scan_status` (`pending` | `clean` | `quarantined` — apenas `clean` é servível ao portal), **`parent_attachment_id`** e **`variant_kind`** (`original` | `thumbnail` | `poster` | `web_preview` — variantes herdam `visibility` do pai). Upload de arquivos grandes usa **upload direto multipart pré-assinado** para S3/MinIO.
 - `core.sequences` (`EM-18`): `scope_key` (suporta escopo composto, ex.: `projects.task:<project_id>`), `period_key`, `prefix_template`, `next_value`, `padding`. Códigos emitidos são **imutáveis**; atualizar ao final da transação reduz *lock contention*.
-- `core.notifications` (`EM-17`): caixa unificada in-app (`recipient_user_id`, `module_id`, `kind`, `title_key`, `payload` JSONB, `action_url`, `read_at`) + `core.notification_preferences` (canais por usuário/agência).
+- `core.notifications` (`EM-17`, `EM-63`): avisos de cada pessoa (`membership_id`, `kind`, `record_key`, `record_id`, `details`, `read_at`), sem o nome do registro, + `core.notification_preferences`, `core.notification_mutes` e `core.reminders`. Só a própria pessoa lê o que é dela; um lembrete, quem o escreveu e quem o recebe.
 - `core.user_preferences`: preferências de UI por usuário/tenant (JSONB).
 
 #### Bloco F — Auditoria e Eventos Confiáveis
@@ -94,7 +94,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 
 ### 5. Fila Nativa vs. Transactional Outbox
 - **Fila nativa (`jobs`):** tarefas diretas e pontuais na mesma transação (e-mails, thumbnails, PDFs).
-- **Outbox (`core.outbox_events`):** fatos de domínio entre módulos e integrações externas. Um relay no `worker` consome eventos com `SKIP LOCKED` e faz *fan-out* para listeners inscritos (entrega *at-least-once*, exigindo consumidores idempotentes).
+- **Outbox (`core.outbox_events`):** fatos de domínio entre módulos e integrações externas. Um relay no `worker` consome eventos com `SKIP LOCKED` e faz *fan-out* para listeners inscritos (entrega *at-least-once*, exigindo consumidores idempotentes). O primeiro consumidor são os avisos (`EM-63`), escritos na mesma transação que marca o evento, então cada um chega uma vez só.
 
 ### 6. Ordem de Migrations e Atualizações Seguras (`EM-35`)
 - **Execução em fases:** `framework` → `core` → módulos em **ordem topológica** (respeitando `requires` no `module.json` — grafo sem ciclos / DAG). Timestamps ordenam apenas migrations internas do mesmo módulo.

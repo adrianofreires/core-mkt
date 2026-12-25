@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 // Resource is a kind of record of a module, such as a project, and its screens in the Agency Shell. The
@@ -71,6 +72,14 @@ type Resource struct {
 	SetStatus func(ctx context.Context, tx Tx, id, status, seen string) (title string, err error)
 	// Wholes finds the records that may take one inside them, for the action [PartInto], or is nil.
 	Wholes Wholes
+	// Briefs names records outside of their pages, and reports which ones someone sees. A kind of record
+	// needs it for notices and reminders.
+	Briefs Briefs
+	// Notices are the kinds that these records tell. Each one needs the text notice_<kind>, which receives how
+	// many records it is about in {count}, or how many days are left in {days}.
+	Notices []NoticeKind
+	// Day returns what waits for the person of tx, for the summary of the morning, or is nil.
+	Day func(ctx context.Context, tx Tx, q DayQuery) (DayWork, error)
 	// Import brings records of this kind from a file, or is nil. It needs the permission Write.
 	Import *Import
 	// Export returns the chosen parts of a record, and a name for the file.
@@ -86,6 +95,9 @@ type Deletion struct {
 	Typed bool
 	// Run returns the name and the code of the record that it deleted.
 	Run func(ctx context.Context, tx Tx, id string) (title, code string, err error)
+	// Skip creates the next one of a repetition before Run takes this one away, or is nil. Without it, the
+	// repetition ends with the record.
+	Skip func(ctx context.Context, tx Tx, id string) error
 }
 
 // Exported is what leaves of many records. Left has the records that stay.
@@ -129,12 +141,13 @@ const (
 	IconNormal    Icon = "minus"
 	IconExport    Icon = "download"
 	IconPart      Icon = "list-tree"
+	IconRepeat    Icon = "repeat"
 )
 
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
 var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
 	IconHigh, IconUrgent, IconChecklist, IconLink, IconPeople, IconPerson, IconDate, IconTag, IconDelete, IconArchive, IconRestore,
-	IconLow, IconNormal, IconExport, IconPart}
+	IconLow, IconNormal, IconExport, IconPart, IconRepeat}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -386,6 +399,8 @@ type Row struct {
 	Group   string `json:"group,omitempty"`
 	// Own reports that the person may change this record without the permission: see [Resource.Own].
 	Own bool `json:"own,omitzero"`
+	// Repeats reports that another one comes after it.
+	Repeats bool `json:"repeats,omitzero"`
 	// Pending counts the open items of its checklists.
 	Pending int `json:"pending,omitzero"`
 	// PartOf takes the place of Within in a part. Parts are the records inside this one, in their order. In
@@ -436,7 +451,26 @@ type Record struct {
 	Parent *Parent `json:"parent,omitempty"`
 	// Children are records of another kind that belong to this one.
 	Children *Children `json:"-"`
+	// Repeating is about its repetition, or nil when it cannot have one.
+	Repeating *Repeating `json:"repeating,omitempty"`
+	// Following is about who receives its notices, or nil.
+	Following *Following `json:"following,omitempty"`
 }
+
+// Following says why a person receives the notices of a record: they work on it (Takes) or follow it. Can
+// reports that they may start to follow it, with the actions [Follow] and [Unfollow].
+type Following struct {
+	Followers []string `json:"followers"`
+	Takes     bool     `json:"takes"`
+	Follows   bool     `json:"follows"`
+	Can       bool     `json:"can"`
+}
+
+// The names of the actions of a kind of record that people follow.
+const (
+	Follow   = "follow"
+	Unfollow = "unfollow"
+)
 
 // Parent leads back from a record to the one that it belongs to.
 type Parent struct {
@@ -546,6 +580,8 @@ type Entry struct {
 	To   *Cell `json:"to,omitempty"`
 	// At is an instant of RFC 3339.
 	At string `json:"at"`
+	// Mine reports that the person did it.
+	Mine bool `json:"mine,omitzero"`
 }
 
 // Operation is what a form does.
@@ -747,6 +783,13 @@ type Tx interface {
 	Say(key string, values map[string]any)
 	Offer(offer Offer)
 
+	// Tell gives people a notice of what happened. It leaves together with the change, or not at all, and a
+	// worker delivers it a moment later. Many of the same kind, from one change, become one notice.
+	Tell(event Event)
+	// DueChanged moves the reminders that follow the date of a record. Without a date they stay where they
+	// are.
+	DueChanged(ctx context.Context, kind, id, due string) error
+
 	// WholeAgency runs fn with every record of the agency, also those that the person does not see, for a
 	// change that is not about one record, such as taking a status away. The policies of the module decide
 	// what it reaches: core.rls_actor() is then 'system'. Never show what fn reads.
@@ -774,8 +817,9 @@ type Tx interface {
 	SetTags(ctx context.Context, kind, id string, names []string) error
 	// AddTags gives new records their tags, by the ID of each record, and creates those that do not exist.
 	AddTags(ctx context.Context, kind string, tags map[string][]string) error
-	// DropTags forgets the tags of records that no longer exist.
-	DropTags(ctx context.Context, kind string, ids ...string) error
+	// Forget takes away what the Core keeps about records that no longer exist: their tags, notices, and
+	// reminders.
+	Forget(ctx context.Context, kind string, ids ...string) error
 	// WithTag returns the IDs of the records that have any of these tags, and FindByTag of those with a tag
 	// whose name has a text.
 	WithTag(ctx context.Context, kind string, tagIDs ...string) ([]string, error)
@@ -810,6 +854,12 @@ var partTexts = []string{
 	"parts_late", "parts_none", "parts_of", "parts_open", "parts_read_only", "parts_share", "parts_sum",
 }
 
+// repeatTexts are those of a kind of record that repeats.
+var repeatTexts = []string{
+	"repeat_action", "repeat_changed", "repeat_dates", "repeat_help", "repeat_last", "repeat_name", "repeat_next", "repeat_next_done", "repeat_note",
+	"repeat_skip", "repeat_takes", "repeat_takes_title", "repeat_turn", "repeat_turns", "repeat_when", "repeat_when_calendar", "repeat_when_done",
+}
+
 // TextKeys lists the texts that the Core needs from the module for this resource.
 func (r *Resource) TextKeys(moduleID string) []string {
 	var keys []string
@@ -831,6 +881,24 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Wholes != nil {
 		names = append(names, partTexts...)
+	}
+	if slices.ContainsFunc(r.Actions, func(action Action) bool { return action.Name == RepeatSet }) {
+		names = append(names, repeatTexts...)
+	}
+	if slices.ContainsFunc(r.Actions, func(action Action) bool { return action.Name == Follow }) {
+		names = append(names, "notices", "notices_followed", "notices_none", "notices_taken")
+	}
+	for _, notice := range r.Notices {
+		names = append(names, "notice_"+string(notice))
+	}
+	if len(r.Notices) > 0 {
+		names = append(names, "notice_mute")
+	}
+	if r.Day != nil {
+		names = append(names, "day_late", "day_today", "day_tomorrow")
+	}
+	if r.Briefs != nil && r.Save != nil {
+		names = append(names, "before")
 	}
 	if r.Import != nil && r.Save != nil {
 		names = append(names, "import_people")

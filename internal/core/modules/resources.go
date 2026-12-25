@@ -64,7 +64,7 @@ type Who struct {
 }
 
 // corePaths are the pages of the Core below /app, which no module may take.
-var corePaths = []string{"clients", "contacts", "filters", "invitations", "logos", "modules", "roles", "sessions", "team", "two-factor"}
+var corePaths = []string{"clients", "contacts", "filters", "invitations", "live", "logos", "modules", "notices", "reminders", "roles", "sessions", "team", "two-factor"}
 
 var (
 	kindRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -152,6 +152,8 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		return errors.New("Wholes goes with the action " + sdk.PartInto)
 	case r.Import != nil && (r.Import.Fields == nil || r.Import.Known == nil || r.Import.Save == nil || r.Import.Undo == nil):
 		return errors.New("Import needs Fields, Known, Save, and Undo")
+	case r.Briefs == nil && (len(r.Notices) > 0 || r.Day != nil), slices.ContainsFunc(r.Notices, func(kind sdk.NoticeKind) bool { return !slices.Contains(sdk.NoticeKinds, kind) }):
+		return errors.New("Notices and Day need Briefs, and Notices only has kinds of sdk.NoticeKinds")
 	case r.Delete != nil && r.Delete.Run == nil:
 		return errors.New("Delete needs Run")
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
@@ -247,8 +249,12 @@ func (r *Registry) run(ctx context.Context, db *sql.DB, who Who, res *Resource, 
 	}
 
 	return rls.WithTenantTx(sdk.WithTenantContext(ctx, p.ToTenantContext()), db, &sql.TxOptions{ReadOnly: readOnly}, func(ctx context.Context, tx *sql.Tx) error {
-		id, err := fn(ctx, &request{tx: tx, reg: r, module: res.Module, who: who, Outcome: outcome})
+		run := &request{tx: tx, reg: r, module: res.Module, who: who, told: &[]Event{}, Outcome: outcome}
+		id, err := fn(ctx, run)
 		if err != nil || action == "" {
+			return err
+		}
+		if err := run.leave(ctx); err != nil {
 			return err
 		}
 

@@ -82,8 +82,21 @@ func taskBulk() []sdk.Bulk {
 			},
 			First: partsFirst,
 			Warn: func(ctx context.Context, tx sdk.Tx, ids []string, _ sdk.Values) (sdk.Notice, error) {
-				return warnCount(ctx, tx, "projects.bulk.parts_go", `
+				parts, err := warnCount(ctx, tx, "projects.bulk.parts_go", `
 					SELECT count(*) FROM mod_projects.tasks WHERE parent_id = ANY($1::uuid[]) AND NOT id = ANY($1::uuid[])`, ids)
+				if err != nil {
+					return parts, err
+				}
+				repeats, err := warnCount(ctx, tx, "projects.bulk.repeats_stop", `
+					SELECT count(*) FROM mod_projects.repeats WHERE task_id = ANY($1::uuid[])`, ids)
+				if err != nil || repeats.Key == "" {
+					return parts, err
+				}
+				if parts.Key != "" {
+					repeats.Key, repeats.Values["parts"] = "projects.bulk.parts_go_repeats_stop", parts.Values["count"]
+				}
+
+				return repeats, nil
 			},
 			Done: said("core.bulk.deleted"),
 		},

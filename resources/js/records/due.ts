@@ -5,6 +5,8 @@ const SOON = 5_000;
 const STILL = 3_000;
 // Nobody is there: asking on would also keep the session of an empty chair alive.
 const AWAY = 15 * 60_000;
+// Changes that come together are one question.
+const TOLD = 1_000;
 
 interface Moment {
   now: number;
@@ -14,8 +16,10 @@ interface Moment {
   touched: number;
   /** The person has just come back to the tab. */
   back: boolean;
+  /** The server said that something changed. */
+  told?: boolean;
 }
 
 /** Whether it is time to ask the server for what others changed. */
-export const isDue = ({ now, asked, touched, back }: Moment): boolean =>
-  now - asked >= (back ? SOON : EVERY) && now - touched >= (back ? 0 : STILL) && now - touched < AWAY;
+export const isDue = ({ now, asked, touched, back, told }: Moment): boolean =>
+  now - asked >= (told ? TOLD : back ? SOON : EVERY) && now - touched >= (back ? 0 : STILL) && now - touched < AWAY;

@@ -44,6 +44,16 @@ func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error)
 		}
 	}
 	record.Facts = known.facts(t, record.Own)
+	record.Following = followingOf(t, known, tx.Person().MembershipID)
+	if t.ParentID == "" && (record.Own || known.repeats[id]) {
+		s, err := seriesOf(ctx, tx, ofTask(id))
+		if err != nil {
+			return nil, err
+		}
+		if s != nil || tx.Can(write) && isOpen(t) {
+			record.Repeating = repeating(s, t.StartsOn, t.DueOn, tx.Can(write), false, today)
+		}
+	}
 
 	if !record.Own {
 		record.Panels = append(record.Panels, sdk.Panel{

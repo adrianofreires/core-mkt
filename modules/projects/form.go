@@ -365,6 +365,8 @@ func insert(ctx context.Context, tx sdk.Tx, p project, target sdk.Target, values
 		return err
 	}
 
+	tellTeam(tx, p.ID, nil, p.Team)
+
 	return createFirstTasks(ctx, tx, p, target.ID, values.Rows("tasks"), days)
 }
 
@@ -406,8 +408,26 @@ func update(ctx context.Context, tx sdk.Tx, p project, tags []string) error {
 		WHERE id = $1`,
 		p.ID, p.Name, p.Description, p.ClientID, p.Status, p.StartsOn, p.DueOn, p.Minutes, p.LeadID, p.Team,
 		list(p.Tabs), p.HidesTasks, tx.Person().UserID)
+	if err != nil {
+		return stay(err, "team")
+	}
+	tellTeam(tx, p.ID, before.Team, p.Team)
+	if p.DueOn != before.DueOn {
+		if err := tx.DueChanged(ctx, kind, p.ID, p.DueOn); err != nil {
+			return err
+		}
+	}
+	if p.Name != before.Name {
+		if err := renameNext(ctx, tx, ofProject(p.ID), before.Name, p.Name); err != nil {
+			return err
+		}
+	}
+	if p.Status == "done" && before.Status != "done" {
+		return bearNow(ctx, tx, ofProject(p.ID), true)
+	}
+	_, err = offerRepeat(ctx, tx, ofProject(p.ID), p.Name, before.StartsOn, p.StartsOn)
 
-	return stay(err, "team")
+	return err
 }
 
 // shown lists the settings of the project for its history.

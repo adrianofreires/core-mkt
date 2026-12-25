@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/entity"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -26,7 +27,7 @@ func UndoContacts(ctx context.Context, tx *sql.Tx, p *auth.Principal, ids []stri
 	return undo(ctx, tx, p, ContactTags, "core.contacts.undone", ids, ip)
 }
 
-func undo(ctx context.Context, tx *sql.Tx, p *auth.Principal, entity, action string, ids []string, ip string) (left []sdk.Left, err error) {
+func undo(ctx context.Context, tx *sql.Tx, p *auth.Principal, key, action string, ids []string, ip string) (left []sdk.Left, err error) {
 	for _, id := range ids {
 		var name string
 		var changed, used bool
@@ -61,7 +62,7 @@ func undo(ctx context.Context, tx *sql.Tx, p *auth.Principal, entity, action str
 			left = append(left, sdk.Left{ID: id, Title: name, Why: ErrInUse})
 			continue
 		}
-		if err := tagged(p, entity).Drop(ctx, tx, id); err != nil {
+		if err := entity.Forget(ctx, tx, p.TenantID, key, id); err != nil {
 			return nil, err
 		}
 		if err := auth.Audit(ctx, tx, p.TenantID, p.UserID, action, "party", id, ip); err != nil {

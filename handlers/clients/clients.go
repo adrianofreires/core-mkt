@@ -16,6 +16,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/services"
@@ -81,6 +82,10 @@ func Show(r *web.Request) *web.Response {
 			contacts[i] = presentContact(&people[i])
 		}
 		props := inertia.Props{"client": present(found), "contacts": contacts, "canEdit": p.CanEditClients()}
+		who := modules.Who{Principal: p, Locale: middleware.CurrentLocale(r.Context())}
+		if props["about"], err = notices.Of(r.Context(), db.From(r).Pool(), services.From(r.Context()).Modules, who, clients.ClientTags, id); err != nil {
+			return web.Fail(err)
+		}
 		if p.CanAssignClients() {
 			team, err := store(r).Colleagues(r, p, id)
 			if err != nil {

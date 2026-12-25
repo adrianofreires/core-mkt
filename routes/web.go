@@ -10,7 +10,9 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/clients"
 	"github.com/adrianofreires/core-mkt/handlers/home"
 	"github.com/adrianofreires/core-mkt/handlers/invitations"
+	"github.com/adrianofreires/core-mkt/handlers/live"
 	moduleshandler "github.com/adrianofreires/core-mkt/handlers/modules"
+	"github.com/adrianofreires/core-mkt/handlers/notices"
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/roles"
@@ -67,6 +69,23 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Delete(secondfactor.Path, secondfactor.Destroy)
 			route.Post(secondfactor.RecoveryCodesPath, secondfactor.RenewRecoveryCodes)
 		})
+
+		route.Get(live.Path, live.Show)
+		route.Get(notices.Path, notices.Index)
+		route.Get(notices.Path+"/latest", notices.Latest)
+		route.Post(notices.Path+"/read", notices.MarkAll)
+		route.Post(notices.Path+"/off", notices.TurnOff)
+		route.Put(notices.Path+"/mutes", notices.SetMute)
+		route.Get(notices.PreferencesPath, notices.Preferences)
+		route.Put(notices.PreferencesPath, notices.SavePreferences)
+		route.Post(notices.Path+"/{notice}/open", notices.Open)
+		route.Post(notices.Path+"/{notice}/read", notices.Mark)
+		route.Post(notices.Path+"/{notice}/later", notices.Later)
+		route.Post(notices.Path+"/{notice}/mute", notices.Mute)
+		route.Get(notices.RemindersPath, notices.Reminders)
+		route.Post(notices.RemindersPath, notices.Remind)
+		route.Get(notices.RemindersPath+"/people", notices.People)
+		route.Delete(notices.RemindersPath+"/{reminder}", notices.Forget)
 
 		// Also for whoever sees only the projects of a client. Its checksum gives access.
 		route.Get(clients.LogosPath+"/{client}/{checksum}", clients.Logo)
