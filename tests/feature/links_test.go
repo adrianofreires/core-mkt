@@ -15,6 +15,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
+	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/internal/core/provisioning"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/mails"
@@ -347,6 +348,8 @@ func TestEveryEmailExistsInEveryLanguage(t *testing.T) {
 			mails.Test{Locale: locale},
 			mails.PasswordReset{URL: "https://erp.test", Reset: &auth.PasswordReset{Token: "tok", Name: "<b>Ana</b>", Agency: "Acme", Locale: locale}},
 			mails.Invitation{URL: "https://erp.test", Invitation: &auth.IssuedInvitation{Token: "tok", InvitedBy: "Ana", Agency: "Acme", Locale: locale}},
+			mails.Reminder{URL: "https://erp.test", Mail: notices.Mail{Text: "<b>Ana</b>", Agency: "Acme", Locale: locale}},
+			mails.Reminder{URL: "https://erp.test", Mail: notices.Mail{Text: "Call", Title: "<b>Ana</b>", From: "Bia", Path: "/x", Agency: "Acme", Locale: locale}},
 		} {
 			email, err := mail.Render(client.Context(), mailable)
 			if err != nil {

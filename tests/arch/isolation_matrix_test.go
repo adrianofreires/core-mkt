@@ -131,6 +131,15 @@ type tableRule struct {
 	noTenantColumn bool
 }
 
+// ownMember is the membership of the actor, or that of the admin for an actor that has none.
+func ownMember(f fixture, tc sdk.TenantContext) string {
+	if tc.MembershipID == "" {
+		return f.memberAdmin()
+	}
+
+	return tc.MembershipID
+}
+
 var isolationMatrix = map[string]tableRule{
 	"tenants": {
 		rows: map[string]int{
@@ -288,7 +297,7 @@ var isolationMatrix = map[string]tableRule{
 			"api": 1, "preview_agency": 1, "system": 1,
 		},
 		writes: map[string]string{
-			"admin": "IUD", "staff_accounts": "I", "staff_records": "I", "staff_own": "I", "staff_no_scope": "I", "api": "I",
+			"admin": "IUD", "staff_accounts": "I", "staff_records": "I", "staff_own": "I", "staff_no_scope": "I", "api": "I", "system": "I",
 		},
 		update: `updated_at = NOW()`,
 		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
@@ -298,14 +307,58 @@ var isolationMatrix = map[string]tableRule{
 	"tag_links": {
 		// A module reads the links only of the records that its own policies show.
 		rows: map[string]int{
-			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "api": 1, "preview_agency": 1,
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "api": 1, "preview_agency": 1, "system": 1,
 		},
 		writes: map[string]string{
-			"admin": "ID", "staff_accounts": "ID", "staff_records": "ID", "staff_own": "ID", "staff_no_scope": "ID", "api": "ID",
+			"admin": "ID", "staff_accounts": "ID", "staff_records": "ID", "staff_own": "ID", "staff_no_scope": "ID", "api": "ID", "system": "ID",
 		},
 		update: `created_at = NOW()`,
 		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
 			return `INSERT INTO core.tag_links (tenant_id, tag_id, entity_type, entity_id) VALUES ($1, $2, 'projects.project', $3)`, []any{f.tenant(), f.id(71), f.fresh()}
+		},
+	},
+	// What is of a person stays with them, not even an owner reads it. Only the Core writes a notice.
+	"notifications": {
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "preview_agency": 1, "system": 2,
+		},
+		writes: map[string]string{"admin": "U", "staff_accounts": "U", "staff_records": "U", "staff_own": "U", "staff_no_scope": "U", "system": "IUD"},
+		update: `read_at = NOW()`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.notifications (id, tenant_id, membership_id, kind) VALUES ($1, $2, $3, 'morning')`,
+				[]any{f.fresh(), f.tenant(), ownMember(f, tc)}
+		},
+	},
+	"notification_preferences": {
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "preview_agency": 1, "system": 2,
+		},
+		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "staff_own": "IUD", "staff_no_scope": "IUD", "system": "IUD"},
+		update: `morning = FALSE`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.notification_preferences (tenant_id, membership_id) VALUES ($1, $2)`, []any{f.tenant(), ownMember(f, tc)}
+		},
+	},
+	"notification_mutes": {
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "preview_agency": 1, "system": 2,
+		},
+		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "staff_own": "IUD", "staff_no_scope": "IUD", "system": "IUD"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.notification_mutes (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, 'projects.task', $3)`,
+				[]any{f.tenant(), ownMember(f, tc), f.fresh()}
+		},
+	},
+	"reminders": {
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "preview_agency": 1, "system": 2,
+		},
+		writes: map[string]string{"admin": "ID", "staff_accounts": "ID", "staff_records": "ID", "staff_own": "ID", "staff_no_scope": "ID", "system": "IUD"},
+		update: `sent_at = NOW()`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.reminders (id, tenant_id, author_id, membership_id, text, day, clock) VALUES ($1, $2, $3, $3, 'Call', '2030-01-01', '09:00')`,
+				[]any{f.fresh(), f.tenant(), ownMember(f, tc)}
 		},
 	},
 	// Each person sees only what they brought.
@@ -680,6 +733,9 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.password_resets (tenant_id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)`, tid, f.userAdmin(), "reset-"+sfx, exp)
 			exec(tx, `INSERT INTO core.user_second_factors (tenant_id, user_id, kek_id, wrapped_dek, ciphertext, last_step) VALUES ($1, $2, 'v1', '\x00', '\x00', 0)`, tid, f.userAdmin())
 			exec(tx, `INSERT INTO core.recovery_codes (tenant_id, user_id, code_hash) VALUES ($1, $2, 'hash')`, tid, f.userAdmin())
+			for i, member := range []string{f.memberAdmin(), f.memberStaff()} {
+				exec(tx, `INSERT INTO core.notifications (id, tenant_id, membership_id, kind) VALUES ($1, $2, $3, 'morning')`, f.id(82+i), tid, member)
+			}
 			for i, c := range []struct{ party, user, member, link string }{
 				{f.party1(), f.userClient1(), f.memberClient1(), f.link1()},
 				{f.party2(), f.userClient2(), f.memberClient2(), f.id(53)},
@@ -701,6 +757,9 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				exec(tx, `INSERT INTO core.saved_filters (id, tenant_id, membership_id, list_key, name, filters) VALUES ($1, $2, $3, 'projects.task', 'Mine', '{}')`, f.id(76+i), f.tenant(), tc.MembershipID)
 				exec(tx, `INSERT INTO core.imports (id, tenant_id, membership_id, list_key, file_name) VALUES ($1, $2, $3, 'projects.task', 'mine.csv')`, f.id(78+i), f.tenant(), tc.MembershipID)
 				exec(tx, `INSERT INTO core.import_records (tenant_id, import_id, membership_id, list_key, record_id) VALUES ($1, $2, $3, 'projects.task', $4)`, f.tenant(), f.id(78+i), tc.MembershipID, f.resource())
+				exec(tx, `INSERT INTO core.notification_preferences (tenant_id, membership_id) VALUES ($1, $2)`, f.tenant(), tc.MembershipID)
+				exec(tx, `INSERT INTO core.notification_mutes (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, 'projects.task', $3)`, f.tenant(), tc.MembershipID, f.resource())
+				exec(tx, `INSERT INTO core.reminders (id, tenant_id, author_id, membership_id, text, day, clock) VALUES ($1, $2, $3, $3, 'Call', '2030-01-01', '09:00')`, f.id(80+i), f.tenant(), tc.MembershipID)
 				return nil
 			}); err != nil {
 				t.Fatalf("seed what belongs to a person: %v", err)
@@ -894,6 +953,13 @@ func TestIsolationAttacks(t *testing.T) {
 	deny("change the documents of the agency itself", "staff_accounts",
 		`INSERT INTO core.legal_identifiers (id, tenant_id, country_code, kind, value) VALUES ($1, $2, 'BR', 'cnpj', '1')`,
 		own.fresh(), own.tenant())
+	deny("write a reminder in the name of a colleague", "staff_accounts",
+		`INSERT INTO core.reminders (id, tenant_id, author_id, membership_id, text, day, clock) VALUES ($1, $2, $3, $4, 'Call', '2030-01-01', '09:00')`,
+		own.fresh(), own.tenant(), own.memberAdmin(), own.memberStaff())
+	deny("hand a notice to a colleague", "staff_accounts", `UPDATE core.notifications SET membership_id = $1`, own.memberAdmin())
+	deny("silence a record for a colleague", "staff_accounts",
+		`INSERT INTO core.notification_mutes (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, 'projects.task', $3)`,
+		own.tenant(), own.memberAdmin(), own.fresh())
 	for _, tbl := range globalCatalogs {
 		deny("erase global catalog "+tbl, "system", `DELETE FROM core.`+tbl)
 	}
@@ -1062,4 +1128,36 @@ func TestIsolationAttacks(t *testing.T) {
 			}
 		})
 	})
+}
+
+// The worker asks which agencies have something to do before it enters any of them.
+func TestTheSchedulerReadsOnlyWhoWaits(t *testing.T) {
+	_, appDB, controlDB := openMatrixDBs(t)
+	own, foreign := seedMatrix(t, appDB, controlDB)
+	seen := map[string]int{"tenants": 2, "outbox_events": 4}
+	err := rls.WithSchedulerTx(t.Context(), appDB, func(_ context.Context, tx *sql.Tx) error {
+		for table, rule := range isolationMatrix {
+			column := "tenant_id"
+			if rule.noTenantColumn {
+				if table != "tenants" {
+					continue
+				}
+				column = "id"
+			}
+			var n int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM core.`+table+` WHERE `+column+` IN ($1, $2)`, own.tenant(), foreign.tenant()).Scan(&n); err != nil {
+				return fmt.Errorf("%s: %w", table, err)
+			}
+			if n != seen[table] {
+				t.Errorf("it reads %d rows of %s, want %d", n, table, seen[table])
+			}
+		}
+		_, err := tx.Exec(`UPDATE core.outbox_events SET status = 'dispatched'`)
+
+		return err
+	})
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "25006" { // read_only_sql_transaction
+		t.Errorf("a change answers %v", err)
+	}
 }
