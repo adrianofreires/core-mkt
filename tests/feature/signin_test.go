@@ -144,6 +144,8 @@ func TestRepeatedAttemptsAreRefused(t *testing.T) {
 	domain := tests.NewAgency(t, client)
 	password := tests.NewPassword(t, client, domain)
 
+	// The limit gives attempts back as time passes, and a slow machine takes that long.
+	client.Freeze()
 	for range 5 {
 		signIn(client, domain, "owner@"+domain, "wrong").AssertProp("errors.form", "The e-mail or the password is wrong")
 	}
@@ -163,6 +165,8 @@ func TestAnAccountIsProtectedFromManyNetworks(t *testing.T) {
 		return signIn(browser, domain, "owner@"+domain, "wrong").Prop[string]("errors.form")
 	}
 
+	// The limit gives an attempt back every 72 seconds, and a slow machine takes that long.
+	client.Freeze()
 	for i := range 50 {
 		if got := attempt(i / 5); strings.Contains(got, "Too many") {
 			t.Fatalf("attempt %d: got %q", i+1, got)
