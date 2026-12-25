@@ -170,6 +170,7 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
     case 'rows':
       return <RowsInput form={form} field={field} values={values} error={error} onChange={onChange} />;
     case 'hidden':
+    case 'shown': // Only the page of a record has them: InlineFields.
       return null;
     default:
       return <TextField {...shared} autoComplete="off" maxLength={field.max || undefined} />;

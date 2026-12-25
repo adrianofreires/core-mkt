@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, IconMore, Menu, Tag, moduleText, t } from '../../../../web/ui-kit';
 import { useHold } from '../fresh';
 import { CARD, MUTED } from '../look';
+import { PartOf, Share } from '../PartOf';
 import { MarkText, People, StatusIcon } from '../RecordCell';
 import { optionText, type Card } from '../types';
 import { useCarry } from './carry';
@@ -151,6 +152,11 @@ export function Kanban({ cards, statuses, texts, today, counts, shows, onShow, c
                           >
                             <bdi>{card.title}</bdi>
                           </button>
+                          {card.part_of && (
+                            <p className="mt-0.5 flex">
+                              <PartOf whole={card.part_of} texts={texts} />
+                            </p>
+                          )}
                           {card.within && (
                             <p className={`mt-0.5 truncate ${MUTED}`}>
                               <bdi>{card.within}</bdi>
@@ -186,6 +192,7 @@ export function Kanban({ cards, statuses, texts, today, counts, shows, onShow, c
                         <span className="flex min-w-0 flex-1 flex-wrap gap-x-2.5">
                           <DueText card={card} statuses={statuses} today={today} />
                           {card.mark && <MarkText mark={card.mark} />}
+                          <Share record={card} statuses={statuses} texts={texts} short />
                         </span>
                         {!!card.people?.length && <People names={card.people} compact />}
                       </div>

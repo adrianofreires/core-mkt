@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { Link, usePage } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import {
   Button,
   IconCopy,
   IconDownload,
   IconListChecks,
+  IconListTree,
+  IconOut,
   IconPencil,
   IconTrash,
   Menu,
@@ -14,18 +16,22 @@ import {
   moduleText,
   t,
 } from '../../../web/ui-kit';
-import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
+import { AgencyLayout } from '../layouts/AgencyLayout';
 import { ExportDrawer } from '../records/ExportDrawer';
 import { Conflict } from '../records/Conflict';
 import { split } from '../records/fields';
 import { useFresh } from '../records/fresh';
 import { Fact, InlineFields, InlineText, RenameDialog, useInline } from '../records/InlineFields';
 import { CARD, H2, LINK, MUTED } from '../records/look';
+import { IntoDialog } from '../records/IntoDialog';
+import { useSaid } from '../records/Offered';
+import { PartOf } from '../records/PartOf';
 import { RecordPanel } from '../records/panels';
 import { RecordCell } from '../records/RecordCell';
 import { RecordListing } from '../records/RecordListing';
 import {
   optionText,
+  type Card,
   type Cell,
   type Field,
   type Kind,
@@ -33,6 +39,7 @@ import {
   type Option,
   type Panel,
   type Tab,
+  type Whole,
 } from '../records/types';
 import { useCreate } from '../records/useCreate';
 import { useRecordActions } from '../records/useRecordActions';
@@ -50,7 +57,12 @@ interface RecordProps extends Kind {
     own?: boolean;
     pending?: number;
     hint?: string;
+    note?: string;
     parent?: { title: string; href: string };
+    part_of?: Whole;
+    parts?: Card[];
+    /** Where the person may take it: part_out or part_into. */
+    goes?: 'part_out' | 'part_into';
   };
   exports: Option[] | null;
   /** The record can become a PDF. */
@@ -64,7 +76,8 @@ interface RecordProps extends Kind {
 /** One record of a module. The module chooses the tabs, the facts, the panels, and the fields. */
 export default function RecordPage({ id, record, exports, paper, fields = [], children, ...kind }: RecordProps) {
   const { path, texts, statuses, canWrite, inline, deletion } = kind;
-  const { status: notice } = usePage<SharedProps>().props;
+  const { notice, bar } = useSaid();
+  const [moving, setMoving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const actions = useRecordActions(kind);
@@ -112,6 +125,16 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
             label: moduleText(`${texts}copy`),
             icon: <IconCopy />,
             onSelect: () => actions.copy(subject),
+          },
+        ]
+      : []),
+    ...(record.goes
+      ? [
+          {
+            id: 'goes',
+            label: moduleText(`${texts}${record.goes}`),
+            icon: record.goes === 'part_out' ? <IconOut /> : <IconListTree />,
+            onSelect: () => (record.goes === 'part_out' ? editor.run('part_out') : setMoving(true)),
           },
         ]
       : []),
@@ -169,6 +192,7 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
       ))}
     </dl>
   );
+  const note = record.note && <p className={`text-xs ${MUTED}`}>{moduleText(record.note)}</p>;
   const main = (
     <>
       {fields
@@ -181,7 +205,8 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
           key={`${record.tab}-${panel.label}`}
           panel={panel}
           actions={`${address}/actions`}
-          statuses={statuses ?? []}
+          kind={kind}
+          own={actions}
           titled={panels.length > 1}
         />
       ))}
@@ -208,7 +233,12 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
           {unknown && <Notice tone="danger">{unknown[1]}</Notice>}
           {statusField}
           <InlineFields inline={editor} fields={aside.find((part) => !part.name)?.fields ?? []} />
-          {facts.length > 0 && <div className="border-t border-[var(--border-subtle)] pt-4">{factList}</div>}
+          {facts.length > 0 && (
+            <div className="border-t border-[var(--border-subtle)] space-y-3 pt-4">
+              {factList}
+              {note}
+            </div>
+          )}
         </aside>
         <div className="space-y-4 max-lg:order-3 lg:col-start-2">
           {aside
@@ -229,6 +259,7 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
         <aside className={`${CARD} space-y-4 p-5 lg:order-2`}>
           {changes && statusField}
           {factList}
+          {note}
         </aside>
         <div className="min-w-0 space-y-4">{main}</div>
       </div>
@@ -257,9 +288,12 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
       }
     >
       <div className="space-y-4">
-        <Link href={record.parent?.href ?? path} className={`inline-block text-start text-sm underline ${MUTED}`}>
-          {record.parent ? t('core.records.back_to', { name: record.parent.title }) : moduleText(`${texts}back`)}
-        </Link>
+        <p className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-start text-sm ${MUTED}`}>
+          <Link href={record.parent?.href ?? path} className="underline">
+            {record.parent ? t('core.records.back_to', { name: record.parent.title }) : moduleText(`${texts}back`)}
+          </Link>
+          {record.part_of && <PartOf whole={record.part_of} texts={texts} path={path} />}
+        </p>
         {record.tabs.length > 0 && (
           <TabLinks
             label={t('core.records.parts')}
@@ -273,7 +307,7 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
             }))}
           />
         )}
-        {notice && <Notice tone="positive">{notice}</Notice>}
+        {notice}
         {record.hint && <p className={`text-start text-sm ${MUTED}`}>{moduleText(record.hint)}</p>}
         {content}
         {clash && !renaming && (
@@ -283,8 +317,10 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
             onDrop={() => editor.forget(clash.name)}
           />
         )}
+        {bar}
       </div>
       {actions.dialog}
+      {moving && <IntoDialog address={address} texts={texts} onClose={() => setMoving(false)} />}
       {create.drawer}
       {renaming && name && <RenameDialog inline={editor} field={name} onClose={() => setRenaming(false)} />}
       {exporting && (

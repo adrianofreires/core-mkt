@@ -341,6 +341,14 @@ export const IconQuote = lucide('M17 5H3', 'M21 12H8', 'M21 19H8', 'M3 12v7');
 export const IconClearFormat = lucide('M4 7V4h16v3', 'M5 20h6', 'M13 4 8 20', 'm15 15 5 5', 'm20 15-5 5');
 export const IconUndo = lucide('M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11');
 export const IconRedo = lucide('m15 14 5-5-5-5', 'M20 9H9.5a5.5 5.5 0 0 0 0 11H13');
+export const IconListTree = lucide(
+  'M21 12h-8',
+  'M21 6H8',
+  'M21 18h-8',
+  'M3 6v4c0 1.1.9 2 2 2h3',
+  'M3 10v6c0 1.1.9 2 2 2h3',
+);
+export const IconOut = lucide('M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6');
 export const IconLetter = lucide('m6 16 6-12 6 12', 'M8 12h8');
 
 /** The icons that a module may choose, by their names in the SDK (sdk.Icons). */
@@ -369,6 +377,7 @@ export const MODULE_ICONS = {
   'chevron-down': IconChevronDown,
   minus: IconMinus,
   download: IconDownload,
+  'list-tree': IconListTree,
 } satisfies Record<string, ComponentType<IconProps>>;
 
 export type ModuleIconName = keyof typeof MODULE_ICONS;

@@ -23,15 +23,19 @@ import { Checklists } from './Checklists';
 import { apply, type Change } from './checklists';
 import { FormDrawer } from './FormDrawer';
 import { CARD, H2, MUTED, WEB } from './look';
+import { PartsPanel } from './PartsPanel';
 import { inTurn } from './queue';
 import { RecordCell, TONES } from './RecordCell';
-import type { Entry, Panel, Status } from './types';
+import type { Entry, Kind, Panel } from './types';
+import type { RecordActions } from './useRecordActions';
 
 export interface PanelProps {
   panel: Panel;
   /** The address of the actions of the record. */
   actions: string;
-  statuses: Status[];
+  kind: Kind;
+  /** What a person does to any record of the kind. */
+  own: RecordActions;
   /** It shares the page with others, so it needs a title of its own. */
   titled: boolean;
 }
@@ -52,6 +56,8 @@ const PANELS = {
   numbers: NumbersPanel,
   checklists: ChecklistsPanel,
   links: LinksPanel,
+  parts: ({ panel, ...props }: PanelProps) =>
+    panel.parts ? <PartsPanel {...props} panel={{ ...panel, parts: panel.parts }} /> : null,
 };
 
 function TextPanel({ panel }: PanelProps) {
@@ -165,7 +171,7 @@ function PeoplePanel({ panel, actions }: PanelProps) {
 }
 
 /** Shows each change at once, and drops it when the answer of the server has it. */
-function ChecklistsPanel({ panel, actions }: PanelProps) {
+function ChecklistsPanel({ panel, actions, kind }: PanelProps) {
   const { user } = usePage<SharedProps>().props;
   const [ahead, setAhead] = useState<Change[]>([]);
   const [error, setError] = useState<string>();
@@ -175,6 +181,26 @@ function ChecklistsPanel({ panel, actions }: PanelProps) {
       lists={ahead.reduce((lists, change) => apply(lists, change, user.name), panel.checklists ?? [])}
       error={error}
       canEdit={!!panel.add}
+      split={
+        panel.splits
+          ? {
+              label: moduleText(`${kind.texts}part_from`),
+              run: (item) =>
+                inTurn((done) =>
+                  router.post(
+                    `${actions}/part_from`,
+                    { values: { item: [item] } },
+                    {
+                      preserveScroll: true,
+                      preserveState: true,
+                      onError: (errors) => setError(Object.values(errors)[0]),
+                      onFinish: done,
+                    },
+                  ),
+                ),
+            }
+          : undefined
+      }
       onChange={(change) => {
         setAhead((all) => [...all, change]);
         setError(undefined);
@@ -396,7 +422,8 @@ function NoteDrawer({ note, panel, actions, onClose }: NoteDrawerProps) {
   );
 }
 
-function EventsPanel({ panel, statuses, titled }: PanelProps) {
+function EventsPanel({ panel, kind, titled }: PanelProps) {
+  const statuses = kind.statuses ?? [];
   const { user } = usePage<SharedProps>().props;
   const [all, setAll] = useState(!titled);
   const entries = panel.entries ?? [];
@@ -412,6 +439,7 @@ function EventsPanel({ panel, statuses, titled }: PanelProps) {
               <span className="min-w-0 flex-1 space-y-1 pt-1 break-words">
                 <span className="block">
                   <bdi className="font-medium">{entry.person}</bdi> {moduleText(entry.label ?? '', entry.values)}
+                  {entry.title && <bdi className={`block text-xs ${MUTED}`}>{entry.title}</bdi>}
                 </span>
                 {entry.from && entry.to && (
                   <span className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] ${MUTED}`}>

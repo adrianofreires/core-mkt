@@ -1,10 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
-import { Button, Dialog, RichField, RichText, TextField, moduleText, t } from '../../../web/ui-kit';
+import {
+  Button,
+  Dialog,
+  RichField,
+  RichText,
+  TextField,
+  formatNumber,
+  moduleText,
+  t,
+  type MessageValues,
+} from '../../../web/ui-kit';
 import { FieldInput } from './FieldInput';
 import { settle, valuesOf, type Values } from './fields';
 import { CARD, H2, MUTED } from './look';
 import { inTurn } from './queue';
+import { RecordCell } from './RecordCell';
 import type { Field } from './types';
 
 interface Saving {
@@ -21,6 +32,8 @@ export interface Inline {
   change: (name: string, value: string[]) => void;
   /** Saves a field, with the value that change gave to it, or with another one. */
   save: (name: string, value?: string[], saving?: Saving) => void;
+  /** Runs an action of the record. */
+  run: (action: string) => void;
   /** Someone else changed this field while the person did. */
   conflict?: { name: string; text: string };
   /** Remembers what the field has now, for a change that starts outside of change. */
@@ -62,6 +75,14 @@ export function useInline(address: string, fields: Field[]): Inline {
     begin,
     forget,
     change,
+    run: (action) =>
+      inTurn((done) =>
+        router.post(
+          `${address}/actions/${action}`,
+          { values: {} },
+          { preserveScroll: true, preserveState: true, onFinish: done },
+        ),
+      ),
     save: (name, value = values[name], { insist = false, onSuccess } = {}) => {
       if (same(value, saved[name]) || (!insist && same(value, seen.current[name] ?? saved[name]))) {
         forget(name);
@@ -104,6 +125,12 @@ const same = (a: string[] = [], b: string[] = []) => {
   return left.length === right.length && left.every((value, at) => value === right[at]);
 };
 
+/** A catalog writes the number of a text as it comes. */
+const asText = (values: MessageValues = {}): MessageValues =>
+  Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [name, typeof value === 'number' ? formatNumber(value) : value]),
+  );
+
 /** Fields that save as soon as the person finishes with each one. */
 export function InlineFields({ inline, fields }: { inline: Inline; fields: Field[] }) {
   const isShort = (field?: Field) => !!field?.half && field.kind !== 'people';
@@ -118,26 +145,52 @@ export function InlineFields({ inline, fields }: { inline: Inline; fields: Field
 
         return (
           <div key={field.name} className={`min-w-0 ${short ? '' : 'col-span-2'}`}>
-            <FieldInput
-              form={inline.fields}
-              field={field}
-              values={inline.values}
-              error={inline.errors[field.name]}
-              onDone={() => inline.save(field.name)}
-              onChange={(value) => {
-                // Whoever picks a date on the calendar does not leave the field. A year that someone is
-                // still typing starts with zeros.
-                const picked = field.kind === 'date' && Number(value[0]?.slice(0, 4)) >= 1900;
-                if (written && !picked) inline.change(field.name, value);
-                else inline.save(field.name, value);
-              }}
-            />
+            {field.kind === 'shown' ? (
+              <ShownField field={field} />
+            ) : (
+              <FieldInput
+                form={inline.fields}
+                field={field}
+                values={inline.values}
+                error={inline.errors[field.name]}
+                onDone={() => inline.save(field.name)}
+                onChange={(value) => {
+                  // Whoever picks a date on the calendar does not leave the field. A year that someone is
+                  // still typing starts with zeros.
+                  const picked = field.kind === 'date' && Number(value[0]?.slice(0, 4)) >= 1900;
+                  if (written && !picked) inline.change(field.name, value);
+                  else inline.save(field.name, value);
+                }}
+              />
+            )}
+            {field.below && (
+              <p className={`mt-1.5 text-start text-xs ${MUTED}`}>
+                {moduleText(field.below.key, asText(field.below.values))}{' '}
+                {field.button && (
+                  <button
+                    type="button"
+                    className="min-h-6 rounded underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] max-md:min-h-10"
+                    onClick={() => inline.run(field.button!.action)}
+                  >
+                    {moduleText(field.button.label)}
+                  </button>
+                )}
+              </p>
+            )}
           </div>
         );
       })}
     </div>
   );
 }
+
+/** A value that nobody changes here. */
+const ShownField = ({ field }: { field: Field }) => (
+  <div className="space-y-1.5 text-start text-sm">
+    <p className="font-medium">{moduleText(field.label)}</p>
+    {field.shown && <RecordCell cell={field.shown} statuses={[]} />}
+  </div>
+);
 
 /** A rich text to read, which opens the editor only when someone asks. */
 export function InlineText({ inline, field }: { inline: Inline; field: Field }) {

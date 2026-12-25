@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
-import { Button, Dialog, TextField, moduleText, t } from '../../../web/ui-kit';
+import { Button, Dialog, TextField, formatList, moduleText, t } from '../../../web/ui-kit';
 import { Conflict } from './Conflict';
+import { FinishDialog } from './FinishDialog';
+import { openParts } from './parts';
 import { inTurn } from './queue';
 import type { Kind, Row, Status } from './types';
 
-type Subject = Pick<Row, 'id' | 'title' | 'code' | 'status' | 'pending'>;
+type Subject = Pick<Row, 'id' | 'title' | 'code' | 'status' | 'pending' | 'parts'>;
 
 export interface RecordActions {
   setStatus: (record: Subject, status: Status) => void;
@@ -17,9 +19,16 @@ export interface RecordActions {
 
 const STAY = { preserveScroll: true, preserveState: true };
 
+/** Puts a record and its open parts in the last status. */
+export const finishAll = (address: string) =>
+  inTurn((done) =>
+    router.post(`${address}/actions/finish_all`, { values: { parts: ['1'] } }, { ...STAY, onFinish: done }),
+  );
+
 /** What a person does to a record, in a list and on its own page. */
-export function useRecordActions({ path, texts, copiesAtOnce, deletion }: Kind): RecordActions {
+export function useRecordActions({ path, texts, statuses, copiesAtOnce, deletion }: Kind): RecordActions {
   const [finishing, setFinishing] = useState<{ record: Subject; status: Status }>();
+  const [closing, setClosing] = useState<{ record: Subject; status: Status }>();
   const [removing, setRemoving] = useState<Subject>();
 
   const [conflict, setConflict] = useState<{ record: Subject; status: Status; text: string }>();
@@ -42,7 +51,8 @@ export function useRecordActions({ path, texts, copiesAtOnce, deletion }: Kind):
   return {
     setStatus: (record, status) => {
       if (record.status === status.value) return;
-      if (status.final && record.pending) setFinishing({ record, status });
+      if (status.final && openParts(record, statuses ?? []).length > 0) setClosing({ record, status });
+      else if (status.final && record.pending) setFinishing({ record, status });
       else change(record, status);
     },
     copy: (record) =>
@@ -75,6 +85,22 @@ export function useRecordActions({ path, texts, copiesAtOnce, deletion }: Kind):
               </Button>
             </div>
           </Dialog>
+        )}
+        {closing && (
+          <FinishDialog
+            record={closing.record}
+            statuses={statuses ?? []}
+            texts={texts}
+            onClose={() => setClosing(undefined)}
+            onOnly={() => {
+              setClosing(undefined);
+              change(closing.record, closing.status);
+            }}
+            onAll={() => {
+              setClosing(undefined);
+              finishAll(`${path}/${closing.record.id}`);
+            }}
+          />
         )}
         {conflict && (
           <Conflict
@@ -109,6 +135,8 @@ function DeleteDialog({ record, address, texts, typed, onClose }: DeleteDialogPr
   const [code, setCode] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const parts = record.parts ?? [];
+  const others = [...new Set(parts.flatMap((part) => part.people ?? []))];
   const matches = !typed || code.trim().toLowerCase() === record.code?.toLowerCase();
 
   return (
@@ -134,7 +162,18 @@ function DeleteDialog({ record, address, texts, typed, onClose }: DeleteDialogPr
           );
         }}
       >
-        <p className="text-sm">{moduleText(`${texts}delete_help`)}</p>
+        <p className="text-sm">
+          {parts.length > 0 && (
+            <>
+              {moduleText(`${texts}delete_parts`, {
+                count: parts.length,
+                people: others.length,
+                names: formatList(others),
+              })}{' '}
+            </>
+          )}
+          {moduleText(`${texts}delete_help`)}
+        </p>
         {typed && (
           <TextField
             label={t('core.records.delete_type', { code: record.code ?? '' })}
@@ -153,7 +192,9 @@ function DeleteDialog({ record, address, texts, typed, onClose }: DeleteDialogPr
             {t('core.records.keep')}
           </Button>
           <Button type="submit" variant="danger" disabled={!matches || busy}>
-            {moduleText(`${texts}delete`)}
+            {parts.length > 0
+              ? moduleText(`${texts}delete_many`, { count: parts.length + 1 })
+              : moduleText(`${texts}delete`)}
           </Button>
         </div>
       </form>

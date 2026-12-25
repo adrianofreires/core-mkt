@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
 import { Button, Dialog, SelectField, TextField, formatDate, moduleText, t } from '../../../../web/ui-kit';
 import { MUTED } from '../look';
+import { PartOf } from '../PartOf';
+import { shareOf } from '../parts';
 import { People } from '../RecordCell';
 import { optionText, type Card, type Status } from '../types';
 import { Client, clientName, statusOf, type Change } from './card';
@@ -27,6 +29,7 @@ const Line = ({ name, children }: { name: string; children: ReactNode }) => (
 export function Peek({ card, statuses, texts, address, change, onClose }: PeekProps) {
   const before = { status: card.status ?? '', start: card.start ?? '', due: card.due ?? '' };
   const [now, setNow] = useState(before);
+  const share = shareOf(card, statuses);
   const wrong = !!now.start && !!now.due && now.due < now.start;
   // Only what the person changed, because someone else may be changing the rest.
   const next: Change = Object.fromEntries(
@@ -42,6 +45,11 @@ export function Peek({ card, statuses, texts, address, change, onClose }: PeekPr
           <Client cell={card.for} />
           <bdi>{clientName(card.for)}</bdi>
           {card.within && <bdi className="basis-full">{card.within}</bdi>}
+        </p>
+      )}
+      {card.part_of && (
+        <p className="-mt-2 flex text-sm">
+          <PartOf whole={card.part_of} texts={texts} path={address.slice(0, address.lastIndexOf('/'))} />
         </p>
       )}
       <form
@@ -96,6 +104,7 @@ export function Peek({ card, statuses, texts, address, change, onClose }: PeekPr
             <People names={card.people ?? []} compact />
           </Line>
           {card.priority && <Line name={t('core.board.priority')}>{moduleText(card.priority)}</Line>}
+          {share && <Line name={moduleText(`${texts}parts`)}>{t('core.records.progress', share)}</Line>}
           {!!card.items && (
             <Line name={t('core.board.checklist')}>
               {t('core.records.progress', { done: card.done ?? 0, total: card.items })}

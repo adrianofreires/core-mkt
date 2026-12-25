@@ -35,6 +35,11 @@ export function formatDate(date: string, locale = currentLocale()): string {
   );
 }
 
+/** Names in a sentence, such as "Ana, Bia, and Caio". */
+export function formatList(names: string[], locale = currentLocale()): string {
+  return new Intl.ListFormat(locale).format(names);
+}
+
 export function currencyName(currency: string, locale = currentLocale()): string {
   return new Intl.DisplayNames(locale, { type: 'currency' }).of(currency) ?? currency;
 }

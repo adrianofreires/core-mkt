@@ -7,6 +7,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   ModuleIcon,
+  moduleText,
   t,
 } from '../../../../web/ui-kit';
 import { CARD, MUTED } from '../look';
@@ -31,7 +32,18 @@ const weekday = (date: string) => dayAs(date, { weekday: 'short' });
 const dayOf = (date: string) => Number(date.slice(8));
 
 /** Each record on the day that it is due. On a phone it is a list of the days that have something. */
-export function Calendar({ cards, statuses, today, period, undated, more, onPeriod, change, open }: CalendarProps) {
+export function Calendar({
+  cards,
+  statuses,
+  texts,
+  today,
+  period,
+  undated,
+  more,
+  onPeriod,
+  change,
+  open,
+}: CalendarProps) {
   const [day, setDay] = useState<string>();
   const [tray, setTray] = useState(false);
   const { carried, grab } = useCarry((id, due) => {
@@ -51,6 +63,8 @@ export function Calendar({ cards, statuses, today, period, undated, more, onPeri
   const loose = cards.filter((card) => !card.due && !final(card));
   const step = (way: number) => onPeriod({ by, at: by === 'week' ? addDays(at, way * 7) : addMonths(at, way) });
 
+  const partOf = (card: Card) => card.part_of && moduleText(`${texts}part_of`, { name: card.part_of.title });
+
   const chip = (card: Card, wide = false) => {
     const status = statusOf(statuses, card);
 
@@ -60,7 +74,7 @@ export function Calendar({ cards, statuses, today, period, undated, more, onPeri
         type="button"
         onPointerDown={card.own ? grab(card.id) : undefined}
         onClick={() => open(card)}
-        title={[card.title, clientName(card.for), optionText(status)].filter(Boolean).join(' · ')}
+        title={[card.title, partOf(card), clientName(card.for), optionText(status)].filter(Boolean).join(' · ')}
         className={`flex w-full min-w-0 items-start gap-1.5 rounded border-s-[3px] bg-[var(--surface-subtle)] px-1.5 py-1 text-start text-xs select-none hover:bg-[var(--surface-canvas)] focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] ${
           isLate(card, statuses, today) ? 'border-[var(--status-danger)]' : 'border-[var(--border-strong)]'
         } ${card.own ? 'cursor-grab' : ''} ${status.final ? MUTED : ''} ${carried?.id === card.id ? 'opacity-50' : ''} ${
@@ -70,6 +84,8 @@ export function Calendar({ cards, statuses, today, period, undated, more, onPeri
         <span className="mt-px inline-flex shrink-0">
           {status.final ? (
             <IconCheck className={`size-3.5 ${TONES.positive}`} />
+          ) : card.part_of ? (
+            <ModuleIcon name="list-tree" className={`size-3.5 ${MUTED}`} />
           ) : (
             card.for && <Client cell={card.for} />
           )}
@@ -78,7 +94,7 @@ export function Calendar({ cards, statuses, today, period, undated, more, onPeri
           <bdi className={`block ${wide ? 'break-words' : 'truncate'}`}>{card.title}</bdi>
           {wide && (
             <span className={`block truncate text-[11px] ${MUTED}`}>
-              {[clientName(card.for), optionText(status)].filter(Boolean).join(' · ')}
+              {[partOf(card) ?? clientName(card.for), optionText(status)].filter(Boolean).join(' · ')}
             </span>
           )}
         </span>

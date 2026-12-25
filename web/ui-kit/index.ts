@@ -75,6 +75,7 @@ export {
   currencyName,
   formatDate,
   formatDateTime,
+  formatList,
   formatMoney,
   formatNumber,
   languageName,

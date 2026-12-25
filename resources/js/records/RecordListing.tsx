@@ -57,6 +57,8 @@ export function RecordListing(props: RecordListingProps) {
   const [choosing, setChoosing] = useState<Chosen>();
   const [panel, setPanel] = useState<string>();
   const [marked, setMarked] = useState(NOTHING);
+  // Those that show their parts.
+  const [open, setOpen] = useState(NOTHING);
   const [picking, setPicking] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [asking, setAsking] = useState<Bulk>();
@@ -74,6 +76,13 @@ export function RecordListing(props: RecordListingProps) {
   const chosen = choosing ?? chosenOf(filters);
   const used = usedOf(filters, chosen);
   const say = (name: string, count: number) => moduleText(`${kind.texts}${name}`, { count });
+  const parts = list.parts ?? 0;
+  const wholes = say('count', list.total - parts);
+  const counted = parts
+    ? list.total > parts
+      ? t('core.parts.both', { wholes, parts: say('count_parts', parts) })
+      : say('count_parts', parts)
+    : wholes;
   // The month and the day of the calendar stay while the person searches in it.
   const looking = { view, period: parameters.includes('at=') ? period : period && { ...period, at: '' } };
   const query = (now: Chosen, words: string, after?: string, place: { view?: View; period?: Period } = looking) =>
@@ -113,13 +122,16 @@ export function RecordListing(props: RecordListingProps) {
   const groups = (list.groups ?? [{ name: '', label: '', count: list.total }])
     .map((group) => ({ ...group, rows: list.rows.filter((row) => (row.group ?? '') === group.name) }))
     .filter((group) => group.rows.length > 0);
-  const order = groups.flatMap((group) => group.rows.map((row) => row.id));
+  const order = groups.flatMap((group) =>
+    group.rows.flatMap((row) => [row.id, ...(open.has(row.id) ? (row.parts ?? []).map((part) => part.id) : [])]),
+  );
   const selectable = kind.bulk.length > 0;
   const whole = marked.size > 0 && marked.size === order.length && order.every((id) => marked.has(id));
   // Nobody knows here the state of a record of another page.
   const elsewhere = [...marked].some((id) => !order.includes(id));
+  const shown = list.rows.flatMap((row) => [row, ...(row.parts ?? [])]);
   const offered = kind.bulk.filter(
-    ({ only }) => !only || elsewhere || list.rows.some((row) => marked.has(row.id) && row.state === only),
+    ({ only }) => !only || elsewhere || shown.some((row) => marked.has(row.id) && row.state === only),
   );
 
   const mark = (ids: string[], on: boolean) => {
@@ -237,7 +249,7 @@ export function RecordListing(props: RecordListingProps) {
                   onChange={choose}
                   saved={saved}
                   listKey={listKey}
-                  records={say('count', list.total)}
+                  records={counted}
                   at={panel}
                   onOpen={setPanel}
                   onClose={() => setPanel(undefined)}
@@ -287,7 +299,7 @@ export function RecordListing(props: RecordListingProps) {
               </Button>
             </li>
           )}
-          <li className={`ms-auto text-[13px] tabular-nums max-md:hidden ${MUTED}`}>{say('count', list.total)}</li>
+          <li className={`ms-auto text-[13px] tabular-nums max-md:hidden ${MUTED}`}>{counted}</li>
         </ul>
       )}
 
@@ -336,6 +348,21 @@ export function RecordListing(props: RecordListingProps) {
               columns={list.columns ?? []}
               rows={group.rows}
               actions={actions}
+              open={list.nested ? open : undefined}
+              onOpen={
+                list.nested
+                  ? (id) => {
+                      const next = new Set(open);
+                      if (!next.delete(id)) next.add(id);
+                      else
+                        mark(
+                          (list.rows.find((row) => row.id === id)?.parts ?? []).map((part) => part.id),
+                          false,
+                        );
+                      setOpen(next);
+                    }
+                  : undefined
+              }
               selection={
                 selectable ? { marked, picking, onToggle: toggle, onMark: (rows, on) => mark(rows, on) } : undefined
               }
@@ -359,7 +386,9 @@ export function RecordListing(props: RecordListingProps) {
         <div className="flex gap-2">
           {laterPage && <Button onClick={() => visit(chosen)}>{t('core.records.first_page')}</Button>}
           {list.more && (
-            <Button onClick={() => visit(chosen, search, order.at(-1))}>{t('core.records.next_page')}</Button>
+            <Button onClick={() => visit(chosen, search, groups.at(-1)?.rows.at(-1)?.id)}>
+              {t('core.records.next_page')}
+            </Button>
           )}
         </div>
       )}

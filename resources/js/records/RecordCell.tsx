@@ -138,6 +138,7 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
       return (
         <span className="tabular-nums">
           {t('core.records.hours', { hours: formatNumber((cell.number ?? 0) / 60) })}
+          {cell.mark && <CellMark mark={cell.mark} />}
         </span>
       );
     case 'tags':
