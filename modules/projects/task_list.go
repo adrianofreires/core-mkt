@@ -145,6 +145,11 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 	if err := tx.QueryRow(ctx, `SELECT count(*)`+fromTasks+where.String(), where.Args...).Scan(&page.Total); err != nil {
 		return nil, err
 	}
+	if q.View != "" { // The board has the tasks.
+		page.Filters, err = taskFilters(ctx, tx, q, scope)
+
+		return page, err
+	}
 	if scope == mine {
 		if page.Groups, err = taskGroups(ctx, tx, where); err != nil {
 			return nil, err
@@ -235,8 +240,12 @@ func taskFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, scope string) 
 	ids := func(column string) ([]string, error) {
 		return idsIn(ctx, tx, `SELECT id FROM (SELECT DISTINCT `+column+` AS id`+fromTasks+among.String()+`) i WHERE id IS NOT NULL`, among.Args...)
 	}
+	statuses, err := statusesOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	filters := []sdk.Filter{{
-		Name: "status", Label: "projects.task.status", Options: statusChoices(taskStatuses), Value: q.Chosen("status", open), Usual: []string{open},
+		Name: "status", Label: "projects.task.status", Options: statusChoices(statuses.now), Value: q.Chosen("status", open), Usual: []string{open},
 	}}
 
 	if len(q.With) == 0 {
@@ -315,6 +324,7 @@ type taskLookup struct {
 	lookup
 	projects map[string]project
 	items    map[string][2]int // How many items are done, of how many.
+	statuses statusSet
 }
 
 func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l taskLookup, err error) {
@@ -325,6 +335,9 @@ func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l
 		clients = append(clients, split(t.ClientID)...)
 	}
 	l.today = today
+	if l.statuses, err = statusesOf(ctx, tx); err != nil {
+		return l, err
+	}
 	if l.projects, err = projectsByID(ctx, tx, projects...); err != nil {
 		return l, err
 	}
@@ -399,13 +412,20 @@ func (l taskLookup) row(tx sdk.Tx, t task, alone bool) sdk.Row {
 		row.For, row.Within = &client, l.projects[t.ProjectID].Name
 	}
 	due := l.due(t)
-	switch t.Priority {
-	case "high":
-		due.Mark = &sdk.Mark{Icon: sdk.IconHigh, Label: "projects.priority.high"}
-	case "urgent":
-		due.Mark = &sdk.Mark{Icon: sdk.IconUrgent, Label: "projects.priority.urgent", Tone: sdk.ToneDanger}
-	}
+	due.Mark = markOf(t)
 	row.Cells = []sdk.Cell{sdk.StatusCell(t.Status), sdk.PeopleCell(namesOf(l.people, t.People)), due}
 
 	return row
+}
+
+// markOf calls attention to a high priority.
+func markOf(t task) *sdk.Mark {
+	switch t.Priority {
+	case "high":
+		return &sdk.Mark{Icon: sdk.IconHigh, Label: "projects.priority.high"}
+	case "urgent":
+		return &sdk.Mark{Icon: sdk.IconUrgent, Label: "projects.priority.urgent", Tone: sdk.ToneDanger}
+	}
+
+	return nil
 }

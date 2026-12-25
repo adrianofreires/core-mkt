@@ -27,12 +27,25 @@ func taskBulk() []sdk.Bulk {
 	return []sdk.Bulk{
 		{
 			Name: "status", Label: "projects.task.status", Title: "projects.bulk.status", Icon: sdk.IconDone,
-			Fields: choose("status", "projects.bulk.new_status", taskStatusOptions()), Each: onTask(func(_ context.Context, _ sdk.Tx, t *task, values sdk.Values) error {
+			Fields: func(ctx context.Context, tx sdk.Tx, _ []string) ([]sdk.Field, error) {
+				statuses, err := statusesOf(ctx, tx)
+
+				return []sdk.Field{choice("status", "projects.bulk.new_status", statuses.options())}, err
+			},
+			Each: onTask(func(_ context.Context, _ sdk.Tx, t *task, values sdk.Values) error {
 				t.Status = values.Get("status")
 
 				return nil
 			}),
-			Warn: warnOpenItems, Done: doneAs("projects.bulk.status_done", "status", "projects.task_status."),
+			Warn: warnOpenItems, Done: func(ctx context.Context, tx sdk.Tx, values sdk.Values) (sdk.Notice, error) {
+				statuses, err := statusesOf(ctx, tx)
+				if err != nil {
+					return sdk.Notice{}, err
+				}
+				name, err := statuses.name(tx, values.Get("status"))
+
+				return sdk.Notice{Key: "projects.bulk.status_done", Values: map[string]any{"name": name}}, err
+			},
 		},
 		{
 			Name: "assign", Label: "projects.bulk.assign", Title: "projects.bulk.assign", Icon: sdk.IconPeople, Permission: write,

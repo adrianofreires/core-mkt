@@ -10,7 +10,7 @@ import (
 
 func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error) {
 	editing := target.Operation == sdk.Edit
-	t := task{Status: "todo", Priority: "normal", People: []string{tx.Person().MembershipID}}
+	t := task{Status: todo, Priority: "normal", People: []string{tx.Person().MembershipID}}
 	var err error
 	if editing {
 		if t, err = findTask(ctx, tx, target.ID); err != nil {
@@ -43,6 +43,10 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 	if err != nil {
 		return nil, err
 	}
+	statuses, err := statusesOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	var ranks []sdk.Option
 	for _, priority := range priorities {
 		ranks = append(ranks, sdk.Option{Value: priority, Label: "projects.priority." + priority})
@@ -62,7 +66,7 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 		fields = append(fields, sdk.Field{Name: "relation", Kind: sdk.FieldSelect, Label: "projects.task.relation", Options: relations, Value: []string{t.relation()}})
 	}
 	fields = append(fields,
-		sdk.Field{Name: "status", Kind: sdk.FieldSelect, Label: "projects.task.status", Options: taskStatusOptions(), Value: []string{t.Status}, Half: true},
+		sdk.Field{Name: "status", Kind: sdk.FieldSelect, Label: "projects.task.status", Options: statuses.options(), Value: []string{t.Status}, Half: true},
 		sdk.Field{Name: "priority", Kind: sdk.FieldSelect, Label: "projects.task.priority", Options: ranks, Value: []string{t.Priority}, Half: true},
 		sdk.Field{Name: "people", Kind: sdk.FieldPeople, Label: "projects.task.people", Hint: "projects.task.people_help", Options: people, Value: list(t.People), Within: "relation", Half: true},
 		sdk.Field{Name: "followers", Kind: sdk.FieldPeople, Label: "projects.task.followers", Hint: "projects.task.followers_help", Options: people, Value: list(t.Followers), Within: "relation", Except: "people", Half: true},
@@ -179,6 +183,11 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 	if values.Has("everyone") {
 		t.Everyone = values.Get("everyone") != ""
 	}
+	if target.Operation == sdk.Edit {
+		if err := notSeen(ctx, tx, before, t, target.Seen); err != nil {
+			return "", err
+		}
+	}
 	if t.StartsOn != "" && t.DueOn != "" && t.DueOn < t.StartsOn {
 		field := "due"
 		if !values.Has("due") {
@@ -229,15 +238,6 @@ func addQuickly(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) er
 	_, err = saveTask(ctx, tx, sdk.Target{Operation: sdk.Create}, filled)
 
 	return err
-}
-
-func taskStatusOptions() []sdk.Option {
-	var options []sdk.Option
-	for _, status := range taskStatuses {
-		options = append(options, sdk.Option{Value: status.Value, Label: status.Label})
-	}
-
-	return options
 }
 
 func hours(minutes int64) string {

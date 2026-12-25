@@ -151,7 +151,7 @@ func createFirstTasks(ctx context.Context, tx sdk.Tx, p project, original string
 		if title == "" {
 			continue
 		}
-		t := task{Title: title, ProjectID: p.ID, Status: "todo", Priority: "normal", DueOn: due}
+		t := task{Title: title, ProjectID: p.ID, Status: todo, Priority: "normal", DueOn: due}
 		if person != "" {
 			t.People = []string{person}
 		}

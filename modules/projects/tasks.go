@@ -11,24 +11,12 @@ import (
 
 const taskKind = "task"
 
-// done is the last status: whoever finishes a task puts it there.
-const done = "done"
-
-var (
-	taskStatuses = []sdk.Status{
-		{Value: "todo", Label: "projects.task_status.todo", Icon: sdk.IconTodo},
-		{Value: "doing", Label: "projects.task_status.doing", Icon: sdk.IconActive},
-		{Value: "review", Label: "projects.task_status.review", Icon: sdk.IconReview},
-		{Value: "client", Label: "projects.task_status.client", Icon: sdk.IconWaiting, Tone: sdk.ToneWarning},
-		{Value: done, Label: "projects.task_status.done", Icon: sdk.IconDone, Tone: sdk.TonePositive, Final: true},
-	}
-	priorities = []string{"low", "normal", "high", "urgent"}
-)
+var priorities = []string{"low", "normal", "high", "urgent"}
 
 func tasks() sdk.Resource {
 	return sdk.Resource{
 		Kind: taskKind, Path: "projects-tasks", Icon: sdk.IconTasks, Read: read, Write: write, Inline: true, Own: true,
-		Statuses: taskStatuses,
+		Statuses: taskStatuses, StatusesOf: currentStatuses, StatusEditor: statusEditor(),
 		Actions: []sdk.Action{
 			// Each one checks that the person does the task, or may change any.
 			{Name: "checklist", Quiet: true, Run: taskChecklist},
@@ -46,7 +34,7 @@ func tasks() sdk.Resource {
 			}},
 		},
 		Delete: &sdk.Deletion{Permission: write, Run: deleteTask},
-		List:   listTasks, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
+		List:   listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
 		Matching: matchingTasks, Bulk: taskBulk(), ExportMany: exportTasks, ExportHelp: "projects.bulk.export_help",
 	}
 }
@@ -144,6 +132,9 @@ func insertTask(ctx context.Context, tx sdk.Tx, t *task, tags []string) error {
 	if err := t.keepTeam(ctx, tx); err != nil {
 		return err
 	}
+	if err := takeStatus(ctx, tx, t.Status); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO mod_projects.tasks (id, tenant_id, project_id, client_id, title, description, status, priority, starts_on, due_on,
 			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by)
@@ -192,6 +183,11 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 	}
 	if len(all) == 0 {
 		return nil
+	}
+	if t.Status != before.Status {
+		if err := takeStatus(ctx, tx, t.Status); err != nil {
+			return err
+		}
 	}
 
 	// The history goes first, because the person may leave the task with this change.
@@ -273,7 +269,7 @@ func again(ctx context.Context, tx sdk.Tx, original string, t task) error {
 	if err != nil {
 		return err
 	}
-	t.Status = "todo"
+	t.Status = todo
 	if t.People, err = active(ctx, tx, t.People); err != nil {
 		return err
 	}

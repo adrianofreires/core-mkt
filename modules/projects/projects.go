@@ -17,7 +17,9 @@ const (
 	read  = "projects.read"
 	write = "projects.write"
 	erase = "projects.delete"
-	kind  = "project"
+	// configure changes what the whole agency uses, such as the statuses of tasks.
+	configure = "projects.settings"
+	kind      = "project"
 )
 
 //go:embed module.json
@@ -31,6 +33,9 @@ var createProjects string
 
 //go:embed migrations/0002_tasks.sql
 var createTasks string
+
+//go:embed migrations/0003_statuses.sql
+var createStatuses string
 
 type module struct{ manifest sdk.Manifest }
 
@@ -50,6 +55,7 @@ func (module) Migrations() []sdk.Migration {
 	return []sdk.Migration{
 		{ModuleID: "projects", Version: "0001", Name: "projects", UpSQL: createProjects},
 		{ModuleID: "projects", Version: "0002", Name: "tasks", UpSQL: createTasks},
+		{ModuleID: "projects", Version: "0003", Name: "statuses", UpSQL: createStatuses},
 	}
 }
 

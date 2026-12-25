@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -136,7 +137,7 @@ func (l taskLookup) table(tx sdk.Tx, tasks []task, alone bool) (sdk.Table, error
 		table.Columns = append([]string{"client", "project"}, table.Columns...)
 	}
 	for _, t := range tasks {
-		status, err := tx.Text("projects.task_status."+t.Status, nil)
+		status, err := l.statuses.name(tx, t.Status)
 		if err != nil {
 			return table, err
 		}
@@ -287,8 +288,11 @@ func document(ctx context.Context, tx sdk.Tx, id string, parts []string) (string
 
 // onPaper is what a document says of a task: its status, who does it, and by when.
 func (l taskLookup) onPaper(write *writer, t task) string {
+	status, err := l.statuses.name(write.tx, t.Status)
+	write.err = cmp.Or(write.err, err)
+
 	return strings.Join([]string{
-		write.text("projects.task_status." + t.Status),
+		status,
 		write.or(strings.Join(namesOf(l.people, t.People), ", "), "projects.export.nobody"),
 		write.date(t.DueOn, "projects.project.no_due"),
 	}, " · ")
