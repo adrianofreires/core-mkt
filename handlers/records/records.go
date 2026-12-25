@@ -30,16 +30,31 @@ import (
 // maxQuery is the longest search or filter that a list accepts.
 const maxQuery = 100
 
+// maxChosen is how many values of one filter a list reads.
+const maxChosen = 100
+
 // pages answers for one kind of record.
 type pages struct{ *modules.Resource }
 
 // Routes adds the screens of every module, for whoever signed in. A person who may not read a kind of
 // record, or whose agency turned the module off, gets 404.
 func Routes(route *routing.Router, registry *modules.Registry) {
+	route.Post(FiltersPath, storeFilter(registry))
+	route.Delete(FiltersPath+"/{filter}", destroyFilter)
 	for _, resource := range registry.Resources() {
 		p := pages{resource}
-		route.Middleware(middleware.RequireModule{Permission: resource.Read}).Group(func(route *routing.Router) {
+		route.Middleware(allowed{resource}).Group(func(route *routing.Router) {
 			route.Get(p.path(), p.index)
+			if resource.Matching != nil {
+				route.Get(p.path()+"/ids", p.ids)
+				route.Post(p.path()+"/bulk", p.many) // Checks the permission of each change.
+			}
+			if resource.ExportMany != nil {
+				route.Post(p.path()+"/bulk-export", p.exportMany)
+			}
+			if resource.Module == modules.CoreID {
+				return
+			}
 			route.Get(p.path()+"/{record}", p.show)
 			// Each of these has its own permission, which change checks.
 			route.Post(p.path()+"/{record}/actions/{action}", p.run)
@@ -75,6 +90,17 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 	}
 }
 
+// allowed answers 404 to whoever does not read a kind of record, or whose agency turned its module off.
+type allowed struct{ resource *modules.Resource }
+
+func (a allowed) Handle(r *web.Request, next web.Next) *web.Response {
+	if p, ok := auth.PrincipalFromContext(r.Context()); !ok || !a.resource.Allows(p) {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	return next(r)
+}
+
 // MenuItem is a page of a module in the sidebar.
 type MenuItem struct {
 	ID   string `json:"id"`
@@ -88,12 +114,16 @@ type MenuItem struct {
 func Menu(registry *modules.Registry, principal *auth.Principal) []MenuItem {
 	items := []MenuItem{}
 	for _, resource := range registry.Resources() {
-		if principal.HasPermission(resource.Read) {
-			items = append(items, MenuItem{resource.Path, pages{resource}.path(), resource.Key(resource.Module, "title"), resource.Icon})
+		if resource.Module != modules.CoreID && resource.Allows(principal) {
+			items = append(items, item(resource))
 		}
 	}
 
 	return items
+}
+
+func item(resource *modules.Resource) MenuItem {
+	return MenuItem{resource.Path, pages{resource}.path(), resource.Key(resource.Module, "title"), resource.Icon}
 }
 
 func (p pages) path() string { return "/app/" + p.Path }
@@ -109,26 +139,34 @@ func (p pages) writes() string {
 	return p.Write
 }
 
-// queryOf reads the search and the filters of a list from the address.
+// queryOf reads the search and the filters of a list from the address. A filter may come more than once,
+// and one that comes empty has no values.
 func queryOf(r *web.Request) sdk.ListQuery {
-	query := sdk.ListQuery{Filters: map[string]string{}}
+	query := sdk.ListQuery{Filters: map[string][]string{}}
 	for name, values := range r.URL.Query() {
-		value := clean(values[0])
-		if len(value) > maxQuery*4 { // Bytes: enough for any search of maxQuery characters.
-			value = ""
+		chosen := []string{}
+		for _, value := range values {
+			// Bytes: enough for any search of maxQuery characters.
+			if value = clean(value); value != "" && len(value) <= maxQuery*4 && len(chosen) < maxChosen {
+				chosen = append(chosen, value)
+			}
+		}
+		first := ""
+		if len(chosen) > 0 {
+			first = chosen[0]
 		}
 		switch name {
 		case "tab":
-			query.Tab = value
+			query.Tab = first
 		case "new":
 		case "search":
-			query.Search = strings.TrimSpace(value)
+			query.Search = strings.TrimSpace(first)
 		case "after":
-			if sdk.IsID(value) {
-				query.After = value
+			if sdk.IsID(first) {
+				query.After = first
 			}
 		default:
-			query.Filters[name] = value
+			query.Filters[name] = chosen
 		}
 	}
 
@@ -145,7 +183,10 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 		if err != nil {
 			return nil, err
 		}
-		props["list"], props["search"], props["laterPage"] = page, query.Search, query.After != ""
+		props["list"], props["search"], props["laterPage"], props["with"] = page, query.Search, query.After != "", with
+		if err := p.saved(ctx, tx, props); err != nil {
+			return nil, err
+		}
 	}
 	if p.Inline && tx.Can(p.Write) && r.URL.Query().Get("new") == "1" {
 		fields, err := p.Form(ctx, tx, sdk.Target{Operation: sdk.Create, With: with})
@@ -164,7 +205,20 @@ func (p pages) index(r *web.Request) *web.Response {
 		props, err = p.listing(ctx, tx, r, nil, true)
 
 		return err
-	}, func(who modules.Who) *web.Response { return p.render(r, who, "RecordList", props) })
+	}, func(who modules.Who) *web.Response {
+		if p.Module == modules.CoreID {
+			// The lists of the Core share a page of the menu.
+			siblings := []MenuItem{}
+			for _, resource := range services.From(r.Context()).Modules.Resources() {
+				if resource.Module == p.Module {
+					siblings = append(siblings, item(resource))
+				}
+			}
+			props["pages"] = siblings
+		}
+
+		return p.render(r, who, "RecordList", props)
+	})
 }
 
 func (p pages) show(r *web.Request) *web.Response {
@@ -467,7 +521,8 @@ func (p pages) run(r *web.Request) *web.Response {
 func (p pages) about(who modules.Who) inertia.Props {
 	props := inertia.Props{
 		"path": p.path(), "texts": p.key(""), "statuses": p.Statuses, "canWrite": who.Principal.HasPermission(p.Write),
-		"inline": p.Inline, "copiesAtOnce": p.Copy != nil,
+		"inline": p.Inline, "copiesAtOnce": p.Copy != nil, "bulk": p.bulks(who), "module": p.Module,
+		"creates": !p.StartsElsewhere && who.Principal.HasPermission(p.Write),
 	}
 	if p.Delete != nil && who.Principal.HasPermission(p.Delete.Permission) {
 		props["deletion"] = map[string]bool{"typed": p.Delete.Typed}
@@ -525,8 +580,13 @@ func valuesOf(r *web.Request) (sdk.Values, error) {
 	if err := r.BindInto(&sent); err != nil {
 		return nil, err
 	}
+
+	return cleanValues(sent.Values), nil
+}
+
+func cleanValues(sent map[string][]*string) sdk.Values {
 	fields := sdk.Values{}
-	for name, values := range sent.Values {
+	for name, values := range sent {
 		fields[name] = []string{} // Sent, even if it is empty now.
 		for _, value := range values {
 			if value != nil {
@@ -535,7 +595,7 @@ func valuesOf(r *web.Request) (sdk.Values, error) {
 		}
 	}
 
-	return fields, nil
+	return fields
 }
 
 // clean drops what PostgreSQL does not store in a text.

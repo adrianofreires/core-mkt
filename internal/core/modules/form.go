@@ -12,10 +12,8 @@ import (
 )
 
 const (
-	maxText   = 20000 // Of a field whose module gives no limit.
-	maxHours  = 100000
-	maxTags   = 10
-	maxTagLen = 30
+	maxText  = 20000 // Of a field whose module gives no limit.
+	maxHours = 100000
 )
 
 // Invalid is a value that a form refuses, and the text that says why.
@@ -47,6 +45,9 @@ func CheckSome(fields []sdk.Field, sent map[string][]string) (sdk.Values, []Inva
 func check(all, some []sdk.Field, sent map[string][]string) (sdk.Values, []Invalid) {
 	values, invalid := sdk.Values{}, []Invalid{}
 	for _, field := range some {
+		if field.When != "" && !slices.Contains(field.Is, strings.TrimSpace(sdk.Values(sent).Get(field.When))) {
+			continue
+		}
 		field.Options = within(all, field, sent)
 		checked, key, details := checkField(field, sent)
 		if key != "" {
@@ -112,6 +113,13 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 		}
 
 		return people, "", nil
+	case sdk.FieldChoices:
+		values = slices.DeleteFunc(values, func(value string) bool { return !allowed(value) })
+		if len(values) == 0 && field.Required {
+			return nil, "core.form.choose", nil
+		}
+
+		return values, "", nil
 	case sdk.FieldRows:
 		return checkRows(field, values)
 	case sdk.FieldRich:
@@ -125,7 +133,7 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 	}
 
 	if len(values) == 0 {
-		if field.Kind == sdk.FieldSelect && !allowed("") {
+		if field.Kind == sdk.FieldSelect && (field.Required || !allowed("")) {
 			return nil, "core.form.choose", nil
 		}
 		if field.Required {
@@ -153,6 +161,10 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 			return nil, "core.form.hours", map[string]any{"max": maxHours}
 		}
 		values = []string{strconv.Itoa(int(math.Round(hours * 60)))}
+	case sdk.FieldNumber:
+		if number, err := strconv.Atoi(value); err != nil || number < field.Min || number > field.Max {
+			return nil, "core.form.number", map[string]any{"min": field.Min, "max": field.Max}
+		}
 	default:
 		longest := field.Max
 		if longest == 0 {
@@ -208,13 +220,13 @@ func checkTags(names []string) (tags []string, problem string, details map[strin
 		if slices.ContainsFunc(tags, func(other string) bool { return strings.EqualFold(other, name) }) {
 			continue
 		}
-		if utf8.RuneCountInString(name) > maxTagLen {
-			return nil, "core.form.tag_too_long", map[string]any{"max": maxTagLen}
+		if utf8.RuneCountInString(name) > sdk.MaxTagName {
+			return nil, "core.form.tag_too_long", map[string]any{"max": sdk.MaxTagName}
 		}
 		tags = append(tags, name)
 	}
-	if len(tags) > maxTags {
-		return nil, "core.form.too_many_tags", map[string]any{"max": maxTags}
+	if len(tags) > sdk.MaxTags {
+		return nil, "core.form.too_many_tags", map[string]any{"max": sdk.MaxTags}
 	}
 
 	return tags, "", nil
