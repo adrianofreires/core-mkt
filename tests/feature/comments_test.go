@@ -256,7 +256,7 @@ func TestTheNoticesOfComments(t *testing.T) {
 	}
 	fresh()
 	hasty := a.wrote(caio, ofTask, task, "", call(a.member("bia"))+" errei")
-	caio.From(a.url(task)).Delete(a.url(commentsPath+"/"+hasty.ID)).AssertValid()
+	caio.From(a.url(task)).Delete(a.url(commentsPath + "/" + hasty.ID)).AssertValid()
 	a.relay()
 	a.assertNotices(bia)
 	caio.From(a.url(task)).Post(a.url(commentsPath+"/"+hasty.ID+"/restore"), nil).AssertValid()
@@ -323,6 +323,16 @@ func TestManyConversations(t *testing.T) {
 		if got := a.talk(a.owner, address); len(got.Comments) != want[0] || got.Earlier != want[1] || got.Count != 42 {
 			t.Errorf("%s: got %d comments and %d before, want %v", address, len(got.Comments), got.Earlier, want)
 		}
+	}
+	// A link reaches its comment, however many conversations came after it.
+	if _, err := a.admin().Exec(`
+		INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, body)
+		SELECT OVERLAY(gen_random_uuid()::text PLACING 'f' FROM 1)::uuid, tenant_id, author_id, record_key, record_id, '<p>x</p>' FROM core.comments, generate_series(1, 1000) WHERE id = $1`, oldest.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := a.talk(a.owner, task+"?comment="+answer.ID)
+	if len(got.Comments) != 1002 || got.Comments[0].ID != oldest.ID || got.Comments[1].ID != answer.ID || got.Earlier != 40 {
+		t.Errorf("got %d comments, %d before, and %+v first", len(got.Comments), got.Earlier, got.Comments[0])
 	}
 }
 

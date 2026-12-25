@@ -136,13 +136,16 @@ func (s *Store) read(ctx context.Context, tx *sql.Tx, who modules.Who, talk *Tal
 			return err
 		}
 	}
-	// The latest conversations, and as many before as it takes to reach the comment.
+	// The latest conversations, and as many before as it takes to reach the comment. One that is too far back
+	// comes alone, before them.
 	rows, err := tx.QueryContext(ctx, `
 		WITH roots AS (
 			SELECT c.id, row_number() OVER (ORDER BY c.id DESC) AS place, count(*) OVER () AS total FROM core.comments c WHERE`+alive+` AND c.root_id IS NULL
+		), wanted AS (
+			SELECT r.id, r.place FROM roots r JOIN core.comments f ON r.id = COALESCE(f.root_id, f.id) WHERE f.tenant_id = $1 AND f.id = NULLIF($6, '')::uuid
 		), shown AS (
 			SELECT id, total, count(*) OVER () AS here FROM roots
-			WHERE place <= LEAST($5, GREATEST($4, (SELECT r.place FROM roots r JOIN core.comments f ON r.id = COALESCE(f.root_id, f.id) WHERE f.id = NULLIF($6, '')::uuid)))
+			WHERE place <= LEAST($5, GREATEST($4, (SELECT place FROM wanted))) OR id = (SELECT id FROM wanted)
 		)
 		SELECT c.id::text, COALESCE(c.root_id::text, ''), c.author_id::text, CASE WHEN c.deleted_at IS NULL THEN c.body ELSE '' END, c.created_at, c.edited_at,
 			c.deleted_at IS NOT NULL, ARRAY_TO_STRING(ARRAY(SELECT m.membership_id::text FROM core.comment_marks m WHERE m.tenant_id = c.tenant_id AND m.comment_id = c.id ORDER BY m.created_at), ' '),
