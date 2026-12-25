@@ -57,7 +57,7 @@ func taskBulk() []sdk.Bulk {
 		},
 		{
 			Name: "tags", Label: "projects.project.tags", Title: "projects.bulk.tags", Icon: sdk.IconTag,
-			Fields: tagFields(taskKind), Each: tagTask, Done: tagsDone,
+			Fields: tagFields(taskKind, "tasks"), Each: tagTask, Done: tagsDone,
 		},
 		{
 			Name: "delete", Label: "core.records.delete", Title: "projects.bulk.delete_tasks", Help: "projects.bulk.delete_tasks_help", Button: "core.bulk.delete",
@@ -124,7 +124,7 @@ func projectBulk() []sdk.Bulk {
 		},
 		{
 			Name: "tags", Label: "projects.project.tags", Title: "projects.bulk.tags", Icon: sdk.IconTag, Permission: write,
-			Fields: tagFields(kind), Each: tagProject, Done: tagsDone,
+			Fields: tagFields(kind, "projects"), Each: tagProject, Done: tagsDone,
 		},
 	}
 }
@@ -167,9 +167,15 @@ func peopleFields(ctx context.Context, tx sdk.Tx, _ []string) ([]sdk.Field, erro
 	}, err
 }
 
-func tagFields(kind string) func(context.Context, sdk.Tx, []string) ([]sdk.Field, error) {
+// tagFields offers nothing about a record that the policies of its table hide.
+func tagFields(kind, table string) func(context.Context, sdk.Tx, []string) ([]sdk.Field, error) {
 	return func(ctx context.Context, tx sdk.Tx, ids []string) ([]sdk.Field, error) {
-		return sdk.TagFields(ctx, tx, kind, ids)
+		seen, err := idsIn(ctx, tx, `SELECT id::text FROM mod_projects.`+table+` WHERE id = ANY($1::uuid[])`, ids)
+		if err != nil {
+			return nil, err
+		}
+
+		return sdk.TagFields(ctx, tx, kind, seen)
 	}
 }
 

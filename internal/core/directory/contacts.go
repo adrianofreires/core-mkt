@@ -188,7 +188,7 @@ func contactOf(ctx context.Context, tx sdk.Tx, id string) (c contact, err error)
 
 func contactBulk() []sdk.Bulk {
 	return []sdk.Bulk{
-		tagBulk(contactKind, func(ctx context.Context, tx sdk.Tx, id string, names []string) error {
+		tagBulk(contactKind, fromContacts, func(ctx context.Context, tx sdk.Tx, id string, names []string) error {
 			c, err := contactOf(ctx, tx, id)
 			if err != nil {
 				return err

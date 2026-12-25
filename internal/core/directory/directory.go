@@ -147,11 +147,17 @@ func emptyText(q sdk.ListQuery, none, noMatch string) string {
 	return none
 }
 
-func tagBulk(kind string, save func(ctx context.Context, tx sdk.Tx, id string, names []string) error, name func(ctx context.Context, tx sdk.Tx, id string) (string, error)) sdk.Bulk {
+// tagBulk changes the tags of the records that from has, which are those that the person sees.
+func tagBulk(kind, from string, save func(ctx context.Context, tx sdk.Tx, id string, names []string) error, name func(ctx context.Context, tx sdk.Tx, id string) (string, error)) sdk.Bulk {
 	return sdk.Bulk{
 		Name: "tags", Label: "core.bulk.tags", Title: "core.bulk.tags_title", Icon: sdk.IconTag,
 		Fields: func(ctx context.Context, tx sdk.Tx, ids []string) ([]sdk.Field, error) {
-			return sdk.TagFields(ctx, tx, kind, ids)
+			seen, err := collect(ctx, tx, `SELECT p.id::text`+from+` AND p.id = ANY($1::uuid[])`, ids)
+			if err != nil {
+				return nil, err
+			}
+
+			return sdk.TagFields(ctx, tx, kind, seen)
 		},
 		Each: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (string, error) {
 			title, err := name(ctx, tx, id)

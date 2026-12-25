@@ -383,3 +383,43 @@ func TestTheListsOfClientsAndContacts(t *testing.T) {
 	contacts(a.owner, "")
 	assertAudited(t, a.domain, "core.contacts.removed")
 }
+
+// The dialog that takes tags away offers those of the chosen records, but not of the ones that the
+// person does not see.
+func TestTheDialogOfTagsSaysNothingAboutHiddenRecords(t *testing.T) {
+	a := newProjectTeam(t)
+	browser := a.limited("bia", "assigned_accounts")
+	secret := url.Values{"tags": {"Segredo"}}
+	client := a.newClient(a.owner, "Oculto")
+	a.put(a.owner, client, url.Values{"kind": {"organization"}, "name": {"Oculto"}, "tags[]": {"Segredo"}})
+	contact := a.newContact(a.owner, client, "Oscar")
+	a.put(a.owner, contact, url.Values{"name": {"Oscar"}, "tags[]": {"Segredo"}})
+	project := a.newProject(a.owner, "Oculto", secret)
+	secret["people"], secret["relation"] = []string{a.member("owner")}, []string{"project:" + idIn(project)}
+	task := a.newTask(a.owner, "Oculta", secret)
+	a.allowMembers("core.parties.read", "core.parties.write", "projects.read", "projects.write")
+
+	offered := func(browser *laraveltest.Client, list, page string) int {
+		t.Helper()
+		var answer struct {
+			Fields []struct {
+				Name    string
+				Options []any
+			}
+		}
+		res := a.bulk(browser, list, "tags", []string{page}, nil, map[string]any{"check": true, "values": nil}).AssertOK()
+		if err := json.Unmarshal([]byte(res.Body), &answer); err != nil {
+			t.Fatal(err)
+		}
+
+		return len(answer.Fields[2].Options)
+	}
+	for list, page := range map[string]string{clientsPath: client, contactsPath: contact, projectsPath: project, tasksPath: task} {
+		if n := offered(a.owner, list, page); n != 1 {
+			t.Errorf("%s offers the owner %d tags to take away, want 1", list, n)
+		}
+		if n := offered(browser, list, page); n != 0 {
+			t.Errorf("%s offers %d tags of a record that the person does not see", list, n)
+		}
+	}
+}

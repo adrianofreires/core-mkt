@@ -76,7 +76,7 @@ type ClientWorker interface {
 }
 
 // TagFields are the fields of a [Bulk] that adds tags to records of a kind, or takes them away. It takes
-// away only those that some of the records have.
+// away only those that some of the records have, so ids may have only records that the person sees.
 func TagFields(ctx context.Context, tx Tx, kind string, ids []string) ([]Field, error) {
 	all, err := tx.Tags(ctx)
 	if err != nil {

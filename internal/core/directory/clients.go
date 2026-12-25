@@ -322,7 +322,7 @@ func clientBulk() []sdk.Bulk {
 				})
 			},
 		},
-		tagBulk(Client, func(ctx context.Context, tx sdk.Tx, id string, names []string) error {
+		tagBulk(Client, fromClients, func(ctx context.Context, tx sdk.Tx, id string, names []string) error {
 			return change(tx, func(raw *sql.Tx, who modules.Who) error {
 				return clients.SetTags(ctx, raw, who.Principal, id, names, who.IP)
 			})
