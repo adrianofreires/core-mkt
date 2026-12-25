@@ -128,6 +128,7 @@ type eventNames struct {
 	people   map[string]sdk.Person
 	clients  map[string]sdk.Client
 	projects map[string]project
+	statuses statusSet
 }
 
 func lookUpEvents(ctx context.Context, tx sdk.Tx, entries []sdk.Entry) (n eventNames, err error) {
@@ -160,6 +161,9 @@ func lookUpEvents(ctx context.Context, tx sdk.Tx, entries []sdk.Entry) (n eventN
 	if n.clients, err = tx.ClientsByID(ctx, clients...); err != nil {
 		return n, err
 	}
+	if n.statuses, err = statusesOf(ctx, tx); err != nil {
+		return n, err
+	}
 	n.projects, err = projectsByID(ctx, tx, projects...)
 
 	return n, err
@@ -174,8 +178,13 @@ func (n eventNames) cell(field, value string) *sdk.Cell {
 	switch field {
 	case "description", "settings", "everyone":
 		return nil
-	case "status", "task_status":
+	case "status":
 		cell = sdk.StatusCell(value)
+	case "task_status":
+		cell = sdk.StatusCell(value)
+		if status, inUse := n.statuses.find(value); !inUse {
+			cell = sdk.Cell{Kind: "text", Text: status.Text, Label: status.Label}
+		}
 	case "priority":
 		cell = sdk.LabelCell("projects.priority." + value)
 	case "start", "due":

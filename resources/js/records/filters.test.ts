@@ -28,3 +28,11 @@ test('only a range has two ends', () => {
 test('a search ignores accents', () => {
   expect(plain(' São João ')).toBe('sao joao');
 });
+
+test('the address keeps the view, and the days of the calendar', () => {
+  const at = (view: 'board' | 'calendar', by: 'month' | 'week') =>
+    queryOf(filters, { status: ['open'] }, { search: '', view, period: { by, at: '2026-12-25' } }).toString();
+  expect(at('board', 'week')).toBe('view=board');
+  expect(at('calendar', 'month')).toBe('view=calendar&at=2026-12-25');
+  expect(at('calendar', 'week')).toBe('view=calendar&by=week&at=2026-12-25');
+});

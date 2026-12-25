@@ -145,6 +145,8 @@ func TestCodesCannotBeGuessed(t *testing.T) {
 	password := tests.NewPassword(t, client, domain)
 	tests.SignIn(t, client, domain, password)
 
+	// The limit gives attempts back as time passes, and a slow machine takes that long.
+	client.Freeze()
 	for i := range 6 {
 		browser := client.NewBrowser().WithIP("198.51.100." + string(rune('1'+i)))
 		signIn(browser, domain, "owner@"+domain, password).AssertInertia("TwoFactorChallenge")

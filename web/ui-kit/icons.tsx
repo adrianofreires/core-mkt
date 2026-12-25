@@ -306,6 +306,15 @@ export const IconArchive = lucide(
   'M10 12h4',
 );
 export const IconChevronRight = lucide('m9 18 6-6-6-6');
+export const IconChevronLeft = lucide('m15 18-6-6 6-6');
+export const IconKanban = lucide('M5 3v14', 'M12 3v8', 'M19 3v18');
+export const IconGantt = lucide('M6 5h9', 'M10 12h10', 'M4 19h8');
+export const IconSettings = lucide(
+  'M20 7h-9',
+  'M14 17H5',
+  'M14 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
+  'M4 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
+);
 export const IconMinus = lucide('M5 12h14');
 export const IconStar = lucide(
   'M11.53 2.3a.53.53 0 0 1 .95 0l2.31 4.68a2.12 2.12 0 0 0 1.6 1.16l5.16.76a.53.53 0 0 1 .3.9l-3.74 3.64a2.12 2.12 0 0 0-.61 1.88l.88 5.14a.53.53 0 0 1-.77.56l-4.62-2.43a2.12 2.12 0 0 0-1.97 0L6.4 21.01a.53.53 0 0 1-.77-.56l.88-5.13a2.12 2.12 0 0 0-.61-1.88L2.16 9.8a.53.53 0 0 1 .3-.9l5.16-.76a2.12 2.12 0 0 0 1.6-1.16z',

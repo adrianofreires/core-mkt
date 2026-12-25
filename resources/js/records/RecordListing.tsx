@@ -5,6 +5,7 @@ import {
   Dialog,
   IconButton,
   IconFilter,
+  IconSettings,
   IconX,
   ModuleIcon,
   TabLinks,
@@ -17,11 +18,14 @@ import { BulkDialog, LeftOut, type BulkAnswer } from './BulkDialog';
 import { CHOICE } from './Choices';
 import { FilterPanel, SAVED } from './FilterPanel';
 import { chosenOf, chosenText, queryOf, usedOf, type Chosen } from './filters';
-import { CARD, H2, INPUT, MUTED } from './look';
+import { useHold } from './fresh';
+import { CARD, FLOATING, H2, INPUT, MUTED } from './look';
 import { inTurn } from './queue';
 import { RecordTable } from './RecordTable';
-import type { Bulk, List, Listing } from './types';
+import type { Bulk, List, Listing, Period, View } from './types';
 import { useRecordActions } from './useRecordActions';
+import { BoardView } from './boards/BoardView';
+import { ViewSwitch } from './boards/ViewSwitch';
 
 // The most records that one change takes: modules.MaxBulk.
 const MOST = 500;
@@ -40,7 +44,8 @@ interface RecordListingProps extends Listing {
  * module chooses the filters, the columns, and the changes.
  */
 export function RecordListing(props: RecordListingProps) {
-  const { list, search = '', laterPage, quickAdd, with: within, listKey = '', saved = [], ...kind } = props;
+  const { list, search = '', laterPage, quickAdd, with: within, listKey = '', saved = [], ...rest } = props;
+  const { view, board, period, ...kind } = rest;
   const { url } = usePage();
   const [here, parameters = ''] = url.split('?');
   const tab = new URLSearchParams(parameters).get('tab') ?? undefined;
@@ -63,26 +68,36 @@ export function RecordListing(props: RecordListingProps) {
   useEffect(() => () => clearTimeout(timer.current), []);
   useDismiss(box, panel !== undefined, () => setPanel(undefined));
 
+  // The rows that someone is choosing do not change under them.
+  useHold(marked.size > 0 || picking);
+
   const chosen = choosing ?? chosenOf(filters);
   const used = usedOf(filters, chosen);
   const say = (name: string, count: number) => moduleText(`${kind.texts}${name}`, { count });
-  const query = (now: Chosen, words: string, after?: string) =>
-    queryOf(filters, now, { tab, search: words, after }).toString();
+  // The month and the day of the calendar stay while the person searches in it.
+  const looking = { view, period: parameters.includes('at=') ? period : period && { ...period, at: '' } };
+  const query = (now: Chosen, words: string, after?: string, place: { view?: View; period?: Period } = looking) =>
+    queryOf(filters, now, { tab, search: words, after, ...place }).toString();
 
   const stop = () => {
     setMarked(NOTHING);
     setPicking(false);
   };
-  const visit = (now: Chosen, words = text.trim(), after?: string) => {
+  const visit = (now: Chosen, words = text.trim(), after?: string, place = looking) => {
     clearTimeout(timer.current);
     // What the person no longer sees is never changed.
     setMarked(NOTHING);
     setResult(undefined);
-    const address = query(now, words, after);
+    const address = query(now, words, after, place);
     router.get(
       address ? `${here}?${address}` : here,
       {},
-      { preserveState: true, preserveScroll: !after, replace: !after, onFinish: () => setChoosing(undefined) },
+      {
+        preserveState: true,
+        preserveScroll: !after,
+        replace: !after && place.view === view,
+        onFinish: () => setChoosing(undefined),
+      },
     );
   };
   const choose = (now: Chosen) => {
@@ -147,7 +162,7 @@ export function RecordListing(props: RecordListingProps) {
             id: one.name,
             label: moduleText(one.label),
             count: one.count,
-            href: index === 0 ? here : `${here}?tab=${one.name}`,
+            href: addressOf(here, { ...(index > 0 && { tab: one.name }), ...(view && { view }) }),
           }))}
         />
       )}
@@ -178,6 +193,16 @@ export function RecordListing(props: RecordListingProps) {
             className={`min-h-10 w-full placeholder:text-[var(--text-secondary)] max-md:min-h-11 ${INPUT}`}
           />
         </form>
+        {kind.views && (
+          <ViewSwitch
+            views={kind.views}
+            value={view}
+            onChange={(next) => {
+              stop();
+              visit(chosen, text.trim(), undefined, { view: next, period: undefined });
+            }}
+          />
+        )}
         {selectable && order.length > 0 && (
           <Button
             className="min-h-11 lg:hidden"
@@ -191,31 +216,41 @@ export function RecordListing(props: RecordListingProps) {
           </Button>
         )}
         {filters.length > 0 && (
-          <div ref={box} className="relative ms-auto">
-            <Button
-              className="min-h-10 max-md:min-h-11"
-              aria-expanded={panel !== undefined}
-              onClick={() => {
-                if (panel !== undefined) setPanel(undefined);
-                else setPanel(onPhone() ? '' : saved.length > 0 && used.length === 0 ? SAVED : filters[0].name);
-              }}
-            >
-              <IconFilter />
-              {t('core.records.filters')}
-              {used.length > 0 && <span className="tabular-nums">({formatNumber(used.length)})</span>}
-            </Button>
-            {panel !== undefined && (
-              <FilterPanel
-                filters={filters}
-                chosen={chosen}
-                onChange={choose}
-                saved={saved}
-                listKey={listKey}
-                records={say('count', list.total)}
-                at={panel}
-                onOpen={setPanel}
-                onClose={() => setPanel(undefined)}
-              />
+          <div className="ms-auto flex items-center gap-1">
+            <div ref={box} className="relative">
+              <Button
+                className="min-h-10 max-md:min-h-11"
+                aria-expanded={panel !== undefined}
+                onClick={() => {
+                  if (panel !== undefined) setPanel(undefined);
+                  else setPanel(onPhone() ? '' : saved.length > 0 && used.length === 0 ? SAVED : filters[0].name);
+                }}
+              >
+                <IconFilter />
+                {t('core.records.filters')}
+                {used.length > 0 && <span className="tabular-nums">({formatNumber(used.length)})</span>}
+              </Button>
+              {panel !== undefined && (
+                <FilterPanel
+                  filters={filters}
+                  chosen={chosen}
+                  onChange={choose}
+                  saved={saved}
+                  listKey={listKey}
+                  records={say('count', list.total)}
+                  at={panel}
+                  onOpen={setPanel}
+                  onClose={() => setPanel(undefined)}
+                />
+              )}
+            </div>
+            {kind.statusEditor && (
+              <IconButton
+                label={moduleText(`${kind.texts}statuses`)}
+                onClick={() => router.visit(kind.statusEditor ?? '')}
+              >
+                <IconSettings />
+              </IconButton>
             )}
           </div>
         )}
@@ -270,6 +305,23 @@ export function RecordListing(props: RecordListingProps) {
         </p>
       )}
 
+      {view && board && period && (
+        <BoardView
+          key={view}
+          kind={kind}
+          view={view}
+          board={board}
+          period={period}
+          shows={(status) => {
+            const values = chosen.status ?? [];
+            const final = kind.statuses?.find((one) => one.value === status)?.final;
+
+            return values.length === 0 || values.includes(status) || (!final && values.includes('open'));
+          }}
+          onShow={(status) => choose({ ...chosen, status: [...(chosen.status ?? []), status] })}
+          onPeriod={(next) => visit(chosen, search, undefined, { view, period: next })}
+        />
+      )}
       {groups.map((group) => (
         <section key={group.name} aria-label={group.label ? moduleText(group.label) : undefined} className="space-y-2">
           {group.label && (
@@ -292,7 +344,7 @@ export function RecordListing(props: RecordListingProps) {
           </div>
         </section>
       ))}
-      {groups.length === 0 && (
+      {!view && groups.length === 0 && (
         <div className={CARD}>
           <div className="space-y-3 px-5 py-12 text-center text-sm">
             <p className={MUTED}>{moduleText(list.empty)}</p>
@@ -397,8 +449,11 @@ export function RecordListing(props: RecordListingProps) {
   );
 }
 
-const FLOATING =
-  'sticky bottom-4 z-30 mx-auto w-fit rounded-lg border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-1.5 shadow-[var(--shadow-lg)]';
+function addressOf(path: string, parameters: Record<string, string>): string {
+  const query = new URLSearchParams(parameters).toString();
+
+  return query ? `${path}?${query}` : path;
+}
 
 interface OutcomeProps {
   result: BulkAnswer;

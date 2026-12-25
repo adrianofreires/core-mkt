@@ -10,7 +10,7 @@ import {
   moduleText,
   t,
 } from '../../../web/ui-kit';
-import type { Cell, Mark, Status } from './types';
+import { optionText, type Cell, type Mark, type Status } from './types';
 
 export const TONES = {
   '': 'text-[var(--text-secondary)]',
@@ -25,7 +25,7 @@ export function StatusIcon({ status }: { status: Status }) {
 
 /** The icon of a status. In a list its name shows on hover, and always on phones, which have no hover. */
 export function StatusName({ status, compact = false }: { status: Status; compact?: boolean }) {
-  const name = moduleText(status.label);
+  const name = optionText(status);
 
   return (
     <span className="group/tip relative inline-flex items-center gap-2 align-middle">
@@ -46,7 +46,7 @@ function due(days: number | undefined): string {
 const FACES = 3;
 
 /** In a list only the faces fit, and the names show on hover. */
-function People({ names, compact }: { names: string[]; compact: boolean }) {
+export function People({ names, compact }: { names: string[]; compact: boolean }) {
   if (!compact) {
     return (
       <span className="flex flex-col gap-1.5">

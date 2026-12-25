@@ -39,6 +39,7 @@ func TestTheApplicationDoesNotStartWithABrokenScreen(t *testing.T) {
 		"a permission of someone else": func(r *sdk.Resource) { r.Write = "core.roles.manage" },
 		"no list":                      func(r *sdk.Resource) { r.List = nil },
 		"statuses that nobody changes": func(r *sdk.Resource) { r.SetStatus = nil },
+		"statuses that nobody saves":   func(r *sdk.Resource) { r.StatusEditor = &sdk.StatusEditor{Permission: r.Write} },
 		"exports that never come":      func(r *sdk.Resource) { r.Export = nil },
 		"an action that does nothing":  func(r *sdk.Resource) { r.Actions = []sdk.Action{{Name: "archive"}} },
 	} {

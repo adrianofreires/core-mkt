@@ -131,6 +131,10 @@ func (r *request) Today(ctx context.Context) (day string, err error) {
 	return day, err
 }
 
+func (r *request) WholeAgency(ctx context.Context, fn func() error) error {
+	return rls.AsSystem(ctx, r.tx, fn)
+}
+
 func (r *request) NextCode(ctx context.Context, kind, prefix string) (string, error) {
 	today, err := r.Today(ctx)
 	if err != nil {

@@ -104,7 +104,7 @@ jobs:
           CI: "true"
           TEST_ADMIN_URL: "postgres://postgres:postgres_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable"
         run: |
-          go test -race -v -count=1 ./tests/feature/...
+          bash scripts/test-feature.sh
 
   docker-image:
     name: Docker Image (build, migrate, create an agency, serve)

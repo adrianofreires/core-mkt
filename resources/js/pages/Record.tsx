@@ -16,13 +16,24 @@ import {
 } from '../../../web/ui-kit';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 import { ExportDrawer } from '../records/ExportDrawer';
+import { Conflict } from '../records/Conflict';
 import { split } from '../records/fields';
+import { useFresh } from '../records/fresh';
 import { Fact, InlineFields, InlineText, RenameDialog, useInline } from '../records/InlineFields';
 import { CARD, H2, LINK, MUTED } from '../records/look';
 import { RecordPanel } from '../records/panels';
 import { RecordCell } from '../records/RecordCell';
 import { RecordListing } from '../records/RecordListing';
-import type { Cell, Field, Kind, Listing, Option, Panel, Tab } from '../records/types';
+import {
+  optionText,
+  type Cell,
+  type Field,
+  type Kind,
+  type Listing,
+  type Option,
+  type Panel,
+  type Tab,
+} from '../records/types';
 import { useCreate } from '../records/useCreate';
 import { useRecordActions } from '../records/useRecordActions';
 
@@ -59,11 +70,17 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
   const actions = useRecordActions(kind);
   const create = useCreate(children, 'children');
 
+  useFresh(['record', 'statuses', 'fields', 'children', 'exports']);
+
   const address = `${path}/${id}`;
   const subject = { ...record, id };
   const changes = canWrite || !!record.own;
   const editor = useInline(address, fields);
   const name = fields[0];
+  // The editor of a rich text shows its own.
+  const clash = fields.some((field) => field.name === editor.conflict?.name && field.kind !== 'rich')
+    ? editor.conflict
+    : undefined;
   const now = statuses?.find((one) => one.value === record.status);
   const next = now?.final ? statuses?.find((one) => !one.final) : statuses?.find((one) => one.final);
 
@@ -133,7 +150,7 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
     >
       {statuses.map((option) => (
         <option key={option.value} value={option.value}>
-          {moduleText(option.label)}
+          {optionText(option)}
         </option>
       ))}
     </SelectField>
@@ -259,6 +276,13 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
         {notice && <Notice tone="positive">{notice}</Notice>}
         {record.hint && <p className={`text-start text-sm ${MUTED}`}>{moduleText(record.hint)}</p>}
         {content}
+        {clash && !renaming && (
+          <Conflict
+            text={clash.text}
+            onInsist={() => editor.save(clash.name, undefined, { insist: true })}
+            onDrop={() => editor.forget(clash.name)}
+          />
+        )}
       </div>
       {actions.dialog}
       {create.drawer}

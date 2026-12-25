@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Frontend (`React`, `TypeScript`, `Inertia`, `Vite`), `@erp/ui-kit`, i18n/l10n, RTL
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`
 
 ## Context
 
@@ -24,8 +24,8 @@ Invariantes comuns: barra fixa inviolável de *Portal Preview* quando `is_previe
   1. `ResourceList` — com **paginação por cursor (*keyset*)**, contagem limitada (`99+`) e validação silenciosa de filtros salvos (`EM-16`).
   2. `ResourceDetail` — com **abas e seções extensíveis** genéricas (`EM-14`) alimentadas por `core.entity_links`.
   3. `ResourceForm` / `DrawerForm` — integrado à validação e *flash toasts* do Inertia.
-  4. `KanbanBoard` — com **contrato declarativo de mutação** (`allowed_transitions`, `can_reorder`, sem animação otimista enganosa no *Preview*), *optimistic locking* (`version`/`ETag`), ordenação fracionária (`EM-13`) e suporte a drag/teclado em RTL (`EM-18`).
-  5. `CalendarTimeline` — respeitando o primeiro dia da semana do `locale` via `Intl` (`EM-18`).
+  4. `KanbanBoard` — com **contrato declarativo de mutação** (`allowed_transitions`, `can_reorder`, sem animação otimista enganosa no *Preview*), conflito conferido por campo, com resposta `412`, sem ordenação manual (`EM-60`), e suporte a drag/teclado em RTL (`EM-18`). O módulo o descreve em `Resource.Board`.
+  5. `CalendarTimeline` — respeitando o primeiro dia da semana do `locale` via `Intl` (`EM-18`), com mês, semana, agenda no celular e Gantt (`EM-60`).
   6. `MetricsDashboard` — agrupando valores financeiros **sempre por moeda** por padrão (`EM-20`).
   7. `ApprovalWorkspace` — com **modo lote/coleção** (tira/grade para revisão de múltiplos itens com decisão individual e progresso do lote — `EM-08`).
 - **Nível 2A — Widgets Híbridos Nativos (`EM-36`):** módulos Go com interações ricas pré-compilam seus bundles ESM com Vite (modo biblioteca) e embutem `dist/` no pacote Go (`/vendor/<namespace>/`). Para preservar CSP estrito (`script-src 'self'`, sem `<script type="importmap">` inline), o compartilhamento de runtime segue o contrato:

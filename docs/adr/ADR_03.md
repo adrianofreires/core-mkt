@@ -4,7 +4,7 @@
 - **Date:** 2026-12-22
 - **Scope:** Extensibility, Go Package Architecture, `sdk/`, Docker Build
 - **Related ADRs:** ADR-01, ADR-02, ADR-04, ADR-05, ADR-06, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`
 
 ## Context
 
@@ -40,6 +40,7 @@ Apenas o `core/` conversa diretamente com o registrador irrestrito do Laravel Go
 - **`ResourceProvider` (`EM-57`):** o módulo descreve os seus registros em `sdk.Resource`, e o Core cria as rotas em `/app/<módulo>`, o item de menu, as telas, a conferência das permissões e a auditoria. O acesso ao banco vem só por `sdk.Tx`, uma transação já presa à agência, à pessoa e ao `Data Scope`.
 - **Textos, checklists e documentos (`EM-58`):** `sdk.Rich` define o HTML que um texto rico pode ter e limpa o resto; `sdk.ChecklistChange` é uma mudança pequena em um checklist; e `sdk.Document` descreve um registro que o Core desenha em PDF.
 - **Filtros e ações em massa (`EM-59`):** `sdk.Filter` descreve um filtro e `sdk.Bulk` uma mudança em muitos registros, feita um registro por vez, com as mesmas regras da mudança em um só. `sdk.ClientWorker` diz ao Core quanto trabalho aberto o módulo tem para cada cliente.
+- **Kanban, calendário, Gantt e status da agência (`EM-60`):** `Resource.Board` devolve os cartões de uma visão, e `StatusEditor` deixa a agência escolher os status. `Target.Seen` traz o que a pessoa via, e o módulo devolve `sdk.Changed` quando outra pessoa mudou o mesmo campo. `SetStatus` recebe o status que a pessoa via.
 - **`TenantDataExporter` (`EM-32`):** contrato opcional para o pipeline assíncrono de portabilidade de tenant, permitindo que o módulo exporte e importe seus dados de `mod_<slug>` em arquivos JSONL padronizados sem expor segredos cifrados.
 - **Dinheiro e Arredondamento (`EM-19`):** utilitário oficial de arredondamento determinístico e alocação de centavos residuais para *proration*, descontos e parcelas.
 - **Agendamento por Fuso do Tenant (`EM-22`):** helper que varre em UTC filtrando apenas tenants cuja data/hora local atingiu a janela alvo, garantindo execução idempotente.
@@ -80,4 +81,4 @@ Todo módulo embute um `module.json` validado contra JSON Schema no CI, no build
 ### 8. Boas Práticas Obrigatórias do Guia do SDK
 - **Provas formais imutáveis (`EM-09`):** decisões críticas (aprovações, aceites, aditivos) devem ser persistidas em tabela própria imutável com snapshot e hash SHA-256 — nunca depender apenas de `core.audit_logs`.
 - **Integridade financeira (`EM-23`):** competências e lançamentos faturados nunca são apagados ou sobrescritos (correções via estorno/crédito imutável) e eventos financeiros propagam `idempotency_key` obrigatória.
-- **Concorrência (`EM-13`):** movimentações sujeitas a edição simultânea (ex.: cards de Kanban) usam *optimistic locking* (`version`/`ETag`) e ordenação fracionária.
+- **Concorrência (`EM-13`):** movimentações sujeitas a edição simultânea (ex.: cards de Kanban) comparam, com o registro travado, o que a pessoa via com o que está gravado, campo por campo, e respondem `412` (`EM-60`). Não há ordenação manual.

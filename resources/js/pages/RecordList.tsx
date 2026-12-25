@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Notice, TabLinks, moduleText, t } from '../../../web/ui-kit';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
+import { useFresh } from '../records/fresh';
 import { PRIMARY_LINK } from '../records/look';
 import { RecordListing } from '../records/RecordListing';
 import type { List, Listing } from '../records/types';
@@ -16,6 +17,7 @@ interface Page {
 export default function RecordList({ pages, ...props }: Listing & { list: List; pages?: Page[] }) {
   const { path, texts, creates, inline, list } = props;
   const { status } = usePage<SharedProps>().props;
+  useFresh(['list', 'board', 'statuses']);
   const create = useCreate(props.creates ? props : null);
 
   return (

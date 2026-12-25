@@ -10,7 +10,7 @@
     "ui_mode": "declarative",
     "supports_guest_links": false,
     "permissions": {
-        "agency": ["projects.read", "projects.write", "projects.delete"],
+        "agency": ["projects.read", "projects.write", "projects.delete", "projects.settings"],
         "portal": []
     }
 }

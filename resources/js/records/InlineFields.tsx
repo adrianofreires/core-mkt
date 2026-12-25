@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
 import { Button, Dialog, RichField, RichText, TextField, moduleText, t } from '../../../web/ui-kit';
 import { FieldInput } from './FieldInput';
@@ -7,6 +7,12 @@ import { CARD, H2, MUTED } from './look';
 import { inTurn } from './queue';
 import type { Field } from './types';
 
+interface Saving {
+  /** The person knows of the change of someone else, and wants this one. */
+  insist?: boolean;
+  onSuccess?: () => void;
+}
+
 export interface Inline {
   fields: Field[];
   /** What the person sees now: what the server has, and what they are changing. */
@@ -14,30 +20,50 @@ export interface Inline {
   errors: Partial<Record<string, string>>;
   change: (name: string, value: string[]) => void;
   /** Saves a field, with the value that change gave to it, or with another one. */
-  save: (name: string, value?: string[], onSuccess?: () => void) => void;
+  save: (name: string, value?: string[], saving?: Saving) => void;
+  /** Someone else changed this field while the person did. */
+  conflict?: { name: string; text: string };
+  /** Remembers what the field has now, for a change that starts outside of change. */
+  begin: (name: string) => void;
+  /** Goes back to what the server has. */
+  forget: (name: string) => void;
 }
 
 /** The fields of a record that its page changes one at a time. */
 export function useInline(address: string, fields: Field[]): Inline {
   const [drafts, setDrafts] = useState<Values>({});
   const [errors, setErrors] = useState<Inline['errors']>({});
+  const [conflict, setConflict] = useState<Inline['conflict']>();
   const latest = useRef(drafts);
   latest.current = drafts;
+  // What the person saw when they started to change each field. The page may get newer values meanwhile.
+  const seen = useRef<Values>({});
   const saved = valuesOf(fields);
   const values = settle(fields, { ...saved, ...drafts });
+  const begin = (name: string) => {
+    seen.current[name] ??= saved[name];
+  };
   const forget = (name: string) => {
+    delete seen.current[name];
+    setConflict((now) => (now?.name === name ? undefined : now));
     setDrafts(({ [name]: _, ...rest }) => rest);
     setErrors(({ [name]: _, ...rest }) => rest);
   };
-  const change = (name: string, value: string[]) => setDrafts((all) => ({ ...all, [name]: value }));
+  const change = (name: string, value: string[]) => {
+    begin(name);
+    setDrafts((all) => ({ ...all, [name]: value }));
+  };
 
   return {
     fields,
     values,
     errors,
+    conflict,
+    begin,
+    forget,
     change,
-    save: (name, value = values[name], onSuccess) => {
-      if (same(value, saved[name])) {
+    save: (name, value = values[name], { insist = false, onSuccess } = {}) => {
+      if (same(value, saved[name]) || (!insist && same(value, seen.current[name] ?? saved[name]))) {
         forget(name);
         return onSuccess?.();
       }
@@ -45,16 +71,25 @@ export function useInline(address: string, fields: Field[]): Inline {
       inTurn((done) =>
         router.patch(
           address,
-          { values: { [name]: value } },
+          { values: { [name]: value }, ...(!insist && { seen: { [name]: seen.current[name] ?? [] } }) },
           {
             preserveScroll: true,
             preserveState: true,
-            onSuccess: () => {
-              // Unless the person went on changing it.
-              if (same(latest.current[name], value)) forget(name);
+            onSuccess: ({ props }) => {
+              if (same(latest.current[name], value)) {
+                forget(name);
+              } else {
+                // The person went on changing it, from what they have just saved.
+                const now = (props.fields as Field[] | undefined)?.find((field) => field.name === name);
+                seen.current[name] = now?.value ?? [];
+                setConflict(undefined);
+              }
               onSuccess?.();
             },
-            onError: (wrong) => setErrors((all) => ({ ...all, ...wrong })),
+            onError: ({ conflict: text, ...wrong }) => {
+              if (text) setConflict({ name, text });
+              setErrors((all) => ({ ...all, ...wrong }));
+            },
             onFinish: done,
           },
         ),
@@ -108,13 +143,25 @@ export function InlineFields({ inline, fields }: { inline: Inline; fields: Field
 export function InlineText({ inline, field }: { inline: Inline; field: Field }) {
   const [draft, setDraft] = useState<string>();
   const value = inline.values[field.name]?.[0] ?? '';
+  const conflict = inline.conflict?.name === field.name ? inline.conflict : undefined;
+  const now = field.value?.[0] ?? '';
+  const start = () => {
+    inline.begin(field.name);
+    setDraft(value);
+  };
+  const stop = () => {
+    inline.forget(field.name);
+    setDraft(undefined);
+  };
+  const save = (insist: boolean) =>
+    inline.save(field.name, draft ? [draft] : [], { insist, onSuccess: () => setDraft(undefined) });
 
   return (
     <section className={`${CARD} space-y-3 p-5`}>
       <div className="flex min-h-9 items-center justify-between gap-3">
         <h2 className={H2}>{moduleText(field.label)}</h2>
         {draft === undefined && value && (
-          <Button variant="ghost" onClick={() => setDraft(value)}>
+          <Button variant="ghost" onClick={start}>
             {t('core.records.edit')}
           </Button>
         )}
@@ -129,12 +176,21 @@ export function InlineText({ inline, field }: { inline: Inline; field: Field }) 
             error={inline.errors[field.name]}
             onChange={setDraft}
           />
-          <div className="flex gap-2">
-            <Button onClick={() => inline.save(field.name, draft ? [draft] : [], () => setDraft(undefined))}>
-              {t('core.records.save')}
+          {conflict && (
+            <div role="alert" className="space-y-2 rounded-md border border-[var(--border-strong)] p-3 text-sm">
+              <p>
+                {conflict.text} {t('core.board.not_done')}
+              </p>
+              <p className={`text-xs ${MUTED}`}>{t('core.records.as_now')}</p>
+              {now ? <RichText html={now} /> : <p className={MUTED}>{t('core.records.empty_text')}</p>}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => save(!!conflict)}>
+              {conflict ? t('core.board.insist') : t('core.records.save')}
             </Button>
-            <Button variant="ghost" onClick={() => setDraft(undefined)}>
-              {t('core.form.cancel')}
+            <Button variant="ghost" onClick={stop}>
+              {conflict ? t('core.records.drop_mine') : t('core.form.cancel')}
             </Button>
           </div>
         </>
@@ -143,7 +199,7 @@ export function InlineText({ inline, field }: { inline: Inline; field: Field }) 
       ) : (
         <button
           type="button"
-          onClick={() => setDraft('')}
+          onClick={start}
           className={`min-h-9 rounded text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] ${MUTED}`}
         >
           {t('core.records.write')}
@@ -156,15 +212,23 @@ export function InlineText({ inline, field }: { inline: Inline; field: Field }) 
 /** Changes the name of a record. */
 export function RenameDialog({ inline, field, onClose }: { inline: Inline; field: Field; onClose: () => void }) {
   const [text, setText] = useState(inline.values[field.name]?.[0] ?? '');
+  const conflict = inline.conflict?.name === field.name ? inline.conflict : undefined;
+  const { begin } = inline;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only what the person saw when it opened
+  useEffect(() => begin(field.name), []);
+  const close = () => {
+    inline.forget(field.name);
+    onClose();
+  };
 
   return (
-    <Dialog title={t('core.records.rename')} onClose={onClose}>
+    <Dialog title={t('core.records.rename')} onClose={close}>
       <form
         noValidate
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          inline.save(field.name, [text.trim()], onClose);
+          inline.save(field.name, [text.trim()], { insist: !!conflict, onSuccess: onClose });
         }}
       >
         <TextField
@@ -173,15 +237,15 @@ export function RenameDialog({ inline, field, onClose }: { inline: Inline; field
           autoComplete="off"
           maxLength={field.max || undefined}
           value={text}
-          error={inline.errors[field.name]}
+          error={conflict ? `${conflict.text} ${t('core.board.not_done')}` : inline.errors[field.name]}
           onChange={(event) => setText(event.target.value)}
         />
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            {t('core.form.cancel')}
+          <Button variant="ghost" onClick={close}>
+            {conflict ? t('core.records.drop_mine') : t('core.form.cancel')}
           </Button>
           <Button type="submit" variant="primary" disabled={!text.trim()}>
-            {t('core.records.save')}
+            {conflict ? t('core.board.insist') : t('core.records.save')}
           </Button>
         </div>
       </form>
