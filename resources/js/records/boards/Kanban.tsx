@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, IconMore, Menu, Tag, moduleText, t } from '../../../../web/ui-kit';
+import { useHold } from '../fresh';
 import { CARD, MUTED } from '../look';
 import { MarkText, People, StatusIcon } from '../RecordCell';
 import { optionText, type Card } from '../types';
@@ -22,6 +23,7 @@ const TAGS = 3;
 export function Kanban({ cards, statuses, texts, today, counts, shows, onShow, change, open }: KanbanProps) {
   const [shown, setShown] = useState<Record<string, number>>({});
   const [lifted, setLifted] = useState<{ id: string; to: string }>();
+  useHold(!!lifted);
   const [said, setSaid] = useState('');
   const { carried, grab } = useCarry((id, status) => {
     const card = cards.find((one) => one.id === id);

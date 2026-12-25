@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
 import { Button, Dialog, TextField, moduleText, t } from '../../../web/ui-kit';
+import { Conflict } from './Conflict';
 import { inTurn } from './queue';
 import type { Kind, Row, Status } from './types';
 
@@ -21,8 +22,22 @@ export function useRecordActions({ path, texts, copiesAtOnce, deletion }: Kind):
   const [finishing, setFinishing] = useState<{ record: Subject; status: Status }>();
   const [removing, setRemoving] = useState<Subject>();
 
-  const change = (record: Subject, status: Status) =>
-    inTurn((done) => router.put(`${path}/${record.id}/status`, { status: status.value }, { ...STAY, onFinish: done }));
+  const [conflict, setConflict] = useState<{ record: Subject; status: Status; text: string }>();
+
+  const change = (record: Subject, status: Status, insist = false) => {
+    setConflict(undefined);
+    inTurn((done) =>
+      router.put(
+        `${path}/${record.id}/status`,
+        { status: status.value, ...(!insist && { seen: record.status }) },
+        {
+          ...STAY,
+          onError: ({ conflict: text }) => text && setConflict({ record, status, text }),
+          onFinish: done,
+        },
+      ),
+    );
+  };
 
   return {
     setStatus: (record, status) => {
@@ -60,6 +75,13 @@ export function useRecordActions({ path, texts, copiesAtOnce, deletion }: Kind):
               </Button>
             </div>
           </Dialog>
+        )}
+        {conflict && (
+          <Conflict
+            text={conflict.text}
+            onInsist={() => change(conflict.record, conflict.status, true)}
+            onDrop={() => setConflict(undefined)}
+          />
         )}
         {removing && (
           <DeleteDialog

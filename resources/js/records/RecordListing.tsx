@@ -18,6 +18,7 @@ import { BulkDialog, LeftOut, type BulkAnswer } from './BulkDialog';
 import { CHOICE } from './Choices';
 import { FilterPanel, SAVED } from './FilterPanel';
 import { chosenOf, chosenText, queryOf, usedOf, type Chosen } from './filters';
+import { useHold } from './fresh';
 import { CARD, FLOATING, H2, INPUT, MUTED } from './look';
 import { inTurn } from './queue';
 import { RecordTable } from './RecordTable';
@@ -66,6 +67,9 @@ export function RecordListing(props: RecordListingProps) {
   const last = useRef('');
   useEffect(() => () => clearTimeout(timer.current), []);
   useDismiss(box, panel !== undefined, () => setPanel(undefined));
+
+  // The rows that someone is choosing do not change under them.
+  useHold(marked.size > 0 || picking);
 
   const chosen = choosing ?? chosenOf(filters);
   const used = usedOf(filters, chosen);

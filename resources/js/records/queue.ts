@@ -6,6 +6,9 @@ const waiting: Send[] = [];
 let busy = false;
 let leave: (() => void) | undefined;
 
+/** A change is on its way to the server. */
+export const isSending = () => busy;
+
 /**
  * Sends the changes of a page one after the other. Inertia cancels a visit when another one starts, and
  * the server drops what it had not finished, so someone who checks three boxes in a row would lose two.

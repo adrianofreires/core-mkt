@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { Button, IconButton, IconX, formatDate, t } from '../../../../web/ui-kit';
+import { useHold } from '../fresh';
 import { FLOATING } from '../look';
 import { optionText, type Board, type Card, type Kind, type Period, type View } from '../types';
 import { Calendar } from './Calendar';
@@ -21,7 +22,8 @@ interface BoardViewProps {
 
 interface Said {
   text: string;
-  undo?: { id: string; change: Change };
+  /** It goes back to what the card had, unless someone else changed what the person did. */
+  undo?: { id: string; change: Change; seen: Change };
   /** What the person wanted when someone else had changed the same thing. */
   insist?: { id: string; change: Change };
 }
@@ -58,6 +60,7 @@ export function BoardView({ kind, view, board, period, shows, onShow, onPeriod }
   const [peek, setPeek] = useState<string>();
   const queue = useRef(Promise.resolve());
   const waiting = useRef(0);
+  useHold(Object.keys(ahead).length > 0);
 
   const cards = board.cards.map((card) => (ahead[card.id] ? { ...card, ...ahead[card.id] } : card));
   const latest = useRef(cards);
@@ -94,16 +97,16 @@ export function BoardView({ kind, view, board, period, shows, onShow, onPeriod }
       : t('core.board.no_start_now', { name });
   };
 
-  const change = (card: Card, wanted: Change, { insist = false, undoing = false } = {}) => {
+  const change = (card: Card, wanted: Change, { insist = false, undo }: { insist?: boolean; undo?: Change } = {}) => {
     const seen: Change = {};
     for (const field of FIELDS) if (wanted[field] !== undefined) seen[field] = card[field] ?? '';
     setAhead((all) => ({ ...all, [card.id]: { ...all[card.id], ...wanted } }));
-    setSaid(undoing ? undefined : { text: describe(card, wanted), undo: { id: card.id, change: seen } });
+    setSaid(undo ? undefined : { text: describe(card, wanted), undo: { id: card.id, change: seen, seen: wanted } });
 
     // One after the other, so that a second change of the same card never arrives before the first.
     waiting.current++;
     queue.current = queue.current.then(async () => {
-      const answer = await send(`${path}/${card.id}`, wanted, insist ? undefined : seen);
+      const answer = await send(`${path}/${card.id}`, wanted, insist ? undefined : (undo ?? seen));
       waiting.current--;
       if ('message' in answer) {
         setSaid({ text: `${answer.message} ${t('core.board.not_done')}`, insist: { id: card.id, change: wanted } });
@@ -118,10 +121,7 @@ export function BoardView({ kind, view, board, period, shows, onShow, onPeriod }
       });
     });
   };
-  const again = (
-    { id, change: wanted }: { id: string; change: Change },
-    how: { insist?: boolean; undoing?: boolean },
-  ) => {
+  const again = ({ id, change: wanted }: { id: string; change: Change }, how: { insist?: boolean; undo?: Change }) => {
     const card = latest.current.find((one) => one.id === id) ?? gone.current[id];
     if (card) change(card, wanted, how);
   };
@@ -145,7 +145,7 @@ export function BoardView({ kind, view, board, period, shows, onShow, onPeriod }
         <div role="status" className={`mt-4 flex max-w-full flex-wrap items-center gap-2 ps-4 text-sm ${FLOATING}`}>
           <span className="min-w-0 flex-1 py-1 text-start max-md:basis-full">{said.text}</span>
           {said.undo && (
-            <Button variant="ghost" onClick={() => again(said.undo!, { undoing: true })}>
+            <Button variant="ghost" onClick={() => again(said.undo!, { undo: said.undo!.seen })}>
               {t('core.board.undo')}
             </Button>
           )}
