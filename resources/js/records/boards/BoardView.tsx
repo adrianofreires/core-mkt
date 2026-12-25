@@ -2,8 +2,13 @@ import { useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { Button, IconButton, IconX, formatDate, t } from '../../../../web/ui-kit';
 import { useHold } from '../fresh';
+import type { Offer } from '../../layouts/AgencyLayout';
+import { FinishDialog } from '../FinishDialog';
 import { FLOATING } from '../look';
+import { accept } from '../Offered';
+import { isOpen, openParts } from '../parts';
 import { optionText, type Board, type Card, type Kind, type Period, type View } from '../types';
+import { finishAll } from '../useRecordActions';
 import { Calendar } from './Calendar';
 import type { Change } from './card';
 import { Kanban } from './Kanban';
@@ -26,9 +31,10 @@ interface Said {
   undo?: { id: string; change: Change; seen: Change };
   /** What the person wanted when someone else had changed the same thing. */
   insist?: { id: string; change: Change };
+  offer?: Offer;
 }
 
-type Answer = { saved: true } | { message: string } | { failed: string };
+type Answer = { saved: true; message?: string; offer?: Offer } | { message: string } | { failed: string };
 
 const FIELDS = ['status', 'start', 'due'] as const;
 
@@ -40,7 +46,7 @@ async function send(address: string, change: Change, seen?: Change): Promise<Ans
       headers: { 'content-type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ values: values(change), ...(seen && { seen: values(seen) }) }),
     });
-    if (response.ok) return { saved: true };
+    if (response.ok) return (await response.json()) as { saved: true };
     const answer = (await response.json()) as { message?: string; errors?: Record<string, string | string[]> };
     if (response.status === 412 && answer.message) return { message: answer.message };
 
@@ -57,6 +63,7 @@ export function BoardView({ kind, view, board, period, shows, onShow, onPeriod }
   // What the person changed and the server has not shown yet.
   const [ahead, setAhead] = useState<Record<string, Change>>({});
   const [said, setSaid] = useState<Said>();
+  const [finishing, setFinishing] = useState<{ card: Card; change: Change }>();
   const [peek, setPeek] = useState<string>();
   const queue = useRef(Promise.resolve());
   const waiting = useRef(0);
@@ -97,7 +104,7 @@ export function BoardView({ kind, view, board, period, shows, onShow, onPeriod }
       : t('core.board.no_start_now', { name });
   };
 
-  const change = (card: Card, wanted: Change, { insist = false, undo }: { insist?: boolean; undo?: Change } = {}) => {
+  const apply = (card: Card, wanted: Change, { insist = false, undo }: { insist?: boolean; undo?: Change } = {}) => {
     const seen: Change = {};
     for (const field of FIELDS) if (wanted[field] !== undefined) seen[field] = card[field] ?? '';
     setAhead((all) => ({ ...all, [card.id]: { ...all[card.id], ...wanted } }));
@@ -108,7 +115,10 @@ export function BoardView({ kind, view, board, period, shows, onShow, onPeriod }
     queue.current = queue.current.then(async () => {
       const answer = await send(`${path}/${card.id}`, wanted, insist ? undefined : (undo ?? seen));
       waiting.current--;
-      if ('message' in answer) {
+      if ('saved' in answer) {
+        const { message, offer } = answer;
+        if (message && offer) setSaid((now) => now && { ...now, text: `${now.text} ${message}`, offer });
+      } else if ('message' in answer) {
         setSaid({ text: `${answer.message} ${t('core.board.not_done')}`, insist: { id: card.id, change: wanted } });
       } else if ('failed' in answer) {
         setSaid({ text: answer.failed || t('core.board.failed', { name: card.title }) });
@@ -121,9 +131,14 @@ export function BoardView({ kind, view, board, period, shows, onShow, onPeriod }
       });
     });
   };
+  const change = (card: Card, wanted: Change) => {
+    const final = statuses.find((one) => one.value === wanted.status)?.final;
+    if (final && isOpen(card, statuses) && openParts(card, statuses).length > 0) setFinishing({ card, change: wanted });
+    else apply(card, wanted);
+  };
   const again = ({ id, change: wanted }: { id: string; change: Change }, how: { insist?: boolean; undo?: Change }) => {
     const card = latest.current.find((one) => one.id === id) ?? gone.current[id];
-    if (card) change(card, wanted, how);
+    if (card) apply(card, wanted, how);
   };
   // A card that left the filter with a change may still come back.
   const gone = useRef<Record<string, Card>>({});
@@ -149,6 +164,16 @@ export function BoardView({ kind, view, board, period, shows, onShow, onPeriod }
               {t('core.board.undo')}
             </Button>
           )}
+          {said.offer && (
+            <Button
+              onClick={() => {
+                setSaid(undefined);
+                accept(said.offer!);
+              }}
+            >
+              {said.offer.label}
+            </Button>
+          )}
           {said.insist && (
             <Button onClick={() => again(said.insist!, { insist: true })}>{t('core.board.insist')}</Button>
           )}
@@ -156,6 +181,22 @@ export function BoardView({ kind, view, board, period, shows, onShow, onPeriod }
             <IconX />
           </IconButton>
         </div>
+      )}
+      {finishing && (
+        <FinishDialog
+          record={finishing.card}
+          statuses={statuses}
+          texts={texts}
+          onClose={() => setFinishing(undefined)}
+          onOnly={() => {
+            setFinishing(undefined);
+            apply(finishing.card, finishing.change);
+          }}
+          onAll={() => {
+            setFinishing(undefined);
+            finishAll(`${path}/${finishing.card.id}`);
+          }}
+        />
       )}
       {looked && (
         <Peek

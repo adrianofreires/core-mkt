@@ -108,7 +108,7 @@ func TestTwoPeopleMoveTheSameCard(t *testing.T) {
 
 	// Both saw it in the first column.
 	a.move(bia, task, one("status", "doing"), one("status", "todo")).AssertOK()
-	name := a.open(a.owner, task).Prop[string]("record.panels.3.entries.0.person")
+	name := a.open(a.owner, task).Prop[string]("record.panels.4.entries.0.person")
 	if got, want := conflict(t, a.move(a.owner, task, one("status", "review"), one("status", "todo"))), name+" has just changed “Banner” to “In progress”."; got != want {
 		t.Errorf("the second person reads %q, want %q", got, want)
 	}
@@ -121,7 +121,7 @@ func TestTwoPeopleMoveTheSameCard(t *testing.T) {
 	}
 	// Who insists knows of it.
 	a.move(a.owner, task, one("status", "review"), nil).AssertOK()
-	a.open(a.owner, task).AssertProp("record.status", "review").AssertPropCount("record.panels.3.entries", 4) // With who created it.
+	a.open(a.owner, task).AssertProp("record.status", "review").AssertPropCount("record.panels.4.entries", 4) // With who created it.
 
 	// At the same time, only one of them wins, and the others know it.
 	columns, results := []string{"todo", "doing", "client", "done"}, make([]int, 4)
@@ -138,7 +138,7 @@ func TestTwoPeopleMoveTheSameCard(t *testing.T) {
 	if !slices.Equal(results, []int{200, 412, 412, 412}) {
 		t.Errorf("four moves at once answered %v", results)
 	}
-	a.open(a.owner, task).AssertPropCount("record.panels.3.entries", 5)
+	a.open(a.owner, task).AssertPropCount("record.panels.4.entries", 5)
 }
 
 func TestMovingACardKeepsThePermissions(t *testing.T) {
@@ -246,7 +246,7 @@ func TestTheStatusesOfTasks(t *testing.T) {
 	approval := rows[1].Value
 	a.assertCards(caio, tasksPath+"?view=board", "Do Caio "+approval)
 	a.open(caio, hidden).AssertProp("record.status", approval).
-		AssertProp("record.panels.3.entries.0.from.label", "projects.task_status.review").AssertProp("record.panels.3.entries.0.to.text", approval)
+		AssertProp("record.panels.4.entries.0.from.label", "projects.task_status.review").AssertProp("record.panels.4.entries.0.to.text", approval)
 
 	// A person with an old screen changes nothing, and a deleted status takes no more tasks.
 	a.saveStatuses(a.owner, seen, nil, first, last).AssertProp("errors.statuses", "Someone changed the statuses meanwhile. Reload the page and try again.")
@@ -254,7 +254,7 @@ func TestTheStatusesOfTasks(t *testing.T) {
 	a.move(caio, hidden, url.Values{"status": {"done"}}, url.Values{"status": {approval}}).AssertOK()
 	a.saveStatuses(a.owner, now, map[string]string{approval: "done"}, first, last).AssertProp("status", "The statuses were saved.")
 	a.assertCards(a.owner, tasksPath+"?tab=all&view=board&status=done", "Da dona done")
-	a.open(caio, hidden).AssertProp("record.panels.3.entries.0.from.text", "Aprovação interna") // It still has its name there.
+	a.open(caio, hidden).AssertProp("record.panels.4.entries.0.from.text", "Aprovação interna") // It still has its name there.
 
 	// Another agency keeps its own.
 	b := newProjectTeam(t)
@@ -272,7 +272,7 @@ func TestThePageOfATaskKeepsTheChangesOfOthers(t *testing.T) {
 	first, caio, davi := a.member("bia"), a.member("caio"), a.member("davi")
 	client := idIn(a.newClient(a.owner, "Padaria"))
 	task := a.newTask(a.owner, "Banner", url.Values{"people": {first}, "description": {"<p>Um</p>"}, "tags": {"Web"}})
-	name := a.open(a.owner, task).Prop[string]("record.panels.3.entries.0.person")
+	name := a.open(a.owner, task).Prop[string]("record.panels.4.entries.0.person")
 	patch := func(browser *laraveltest.Client, field string, value, seen []string) *webtest.Response {
 		t.Helper()
 		body, err := json.Marshal(map[string]any{"values": map[string]any{field: value}, "seen": map[string]any{field: seen}})

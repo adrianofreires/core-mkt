@@ -60,24 +60,51 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 		everyoneHint = "projects.task.everyone_help_project"
 	}
 
+	var inside map[string][]task
+	if editing && t.ParentID == "" {
+		if inside, err = partsOf(ctx, tx, t.ID); err != nil {
+			return nil, err
+		}
+	}
+	after, err := ends(ctx, tx, t)
+	if err != nil {
+		return nil, err
+	}
+	doers := sdk.Field{Name: "people", Kind: sdk.FieldPeople, Label: "projects.task.people", Hint: "projects.task.people_help", Options: people, Value: list(t.People), Within: "relation", Half: true}
+	if t.ParentID != "" && !tx.Can(write) {
+		known, err := tx.People(ctx, t.People...)
+		if err != nil {
+			return nil, err
+		}
+		cell := sdk.PeopleCell(namesOf(known, t.People))
+		if len(t.People) == 0 {
+			cell = sdk.NoValue("projects.task.nobody")
+		}
+		doers = sdk.Field{Name: "people", Kind: sdk.FieldShown, Label: "projects.task.people", Shown: &cell}
+	}
+
 	fields := []sdk.Field{{Name: "title", Kind: sdk.FieldText, Label: "projects.task.name", Required: true, Max: maxName, Value: []string{t.Title}}}
-	// Whoever only does the task does not move it to another project.
-	if tx.Can(write) {
+	// Whoever only does the task does not move it to another project, and a subtask is where its task is.
+	if tx.Can(write) && t.ParentID == "" {
 		fields = append(fields, sdk.Field{Name: "relation", Kind: sdk.FieldSelect, Label: "projects.task.relation", Options: relations, Value: []string{t.relation()}})
 	}
 	fields = append(fields,
 		sdk.Field{Name: "status", Kind: sdk.FieldSelect, Label: "projects.task.status", Options: statuses.options(), Value: []string{t.Status}, Half: true},
 		sdk.Field{Name: "priority", Kind: sdk.FieldSelect, Label: "projects.task.priority", Options: ranks, Value: []string{t.Priority}, Half: true},
-		sdk.Field{Name: "people", Kind: sdk.FieldPeople, Label: "projects.task.people", Hint: "projects.task.people_help", Options: people, Value: list(t.People), Within: "relation", Half: true},
+		doers,
 		sdk.Field{Name: "followers", Kind: sdk.FieldPeople, Label: "projects.task.followers", Hint: "projects.task.followers_help", Options: people, Value: list(t.Followers), Within: "relation", Except: "people", Half: true},
 		sdk.Field{Name: "start", Kind: sdk.FieldDate, Label: "projects.project.start", Value: []string{t.StartsOn}, Half: true},
-		sdk.Field{Name: "due", Kind: sdk.FieldDate, Label: "projects.project.due", Value: []string{t.DueOn}, Half: true},
-		sdk.Field{Name: "hours", Kind: sdk.FieldHours, Label: "projects.project.hours", Value: []string{hours(t.Minutes)}, Half: true},
+		sdk.Field{Name: "due", Kind: sdk.FieldDate, Label: "projects.project.due", Value: []string{t.DueOn}, Below: after, Half: true},
+		hoursField(t, inside[t.ID]),
 		sdk.Field{Name: "tags", Kind: sdk.FieldTags, Label: "projects.project.tags", Options: tags, Value: named},
 		sdk.Field{Name: "description", Kind: sdk.FieldRich, Label: "projects.project.about", Value: []string{t.Description}},
 	)
 	if !editing {
 		fields = append(fields, sdk.Field{Name: "checklists", Kind: sdk.FieldChecklists, Label: "projects.tabs.checklist"})
+	}
+
+	if t.ParentID != "" { // Whoever sees its task sees it.
+		return fields, nil
 	}
 
 	return append(fields, sdk.Field{Name: "everyone", Kind: sdk.FieldCheck, Label: "projects.task.everyone", Hint: everyoneHint, Group: "projects.task.who_sees", Value: everyone}), nil
@@ -216,7 +243,14 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 			tags = &named
 		}
 
-		return t.ID, stayInTask(updateTask(ctx, tx, before, t, tags))
+		if err := updateTask(ctx, tx, before, t, tags); err != nil {
+			return "", stayInTask(err)
+		}
+		if err := offerWhole(ctx, tx, before, t); err != nil {
+			return "", err
+		}
+
+		return t.ID, offerShift(ctx, tx, before, t)
 	}
 	lists, err := values.Checklists("checklists")
 	if err != nil {

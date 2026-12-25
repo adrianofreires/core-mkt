@@ -22,6 +22,18 @@ func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error)
 	}
 	record := &sdk.Record{Title: t.Title, Status: t.Status, Own: t.isFor(tx), Tabs: []sdk.Tab{}}
 	record.Pending = known.items[id][1] - known.items[id][0]
+	record.PartOf, record.Parts = t.wholeOf(), known.partsIn(tx, t, nil)
+	if tx.Can(write) {
+		switch {
+		case t.ParentID != "":
+			record.Goes = sdk.PartOut
+		case len(record.Parts) == 0:
+			record.Goes = sdk.PartInto
+		}
+	}
+	if t.ParentID != "" {
+		record.Note = "projects.task.part_note"
+	}
 	if p, ok := known.projects[t.ProjectID]; ok {
 		record.Parent = &sdk.Parent{Kind: kind, ID: p.ID, Title: p.Name, Tab: "tasks"}
 	}
@@ -38,10 +50,18 @@ func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error)
 			Kind: sdk.PanelText, Label: "projects.project.about", Text: t.Description, Empty: "projects.project.no_description",
 		})
 	}
+	if t.ParentID == "" {
+		parts, err := partsPanel(ctx, tx, known, t)
+		if err != nil {
+			return nil, err
+		}
+		record.Panels = append(record.Panels, parts)
+	}
 	lists, err := checklistsPanel(ctx, tx, ofTask(id), record.Own)
 	if err != nil {
 		return nil, err
 	}
+	lists.Splits = record.Own && t.ParentID == "" && len(record.Parts) < maxParts
 	links := sdk.Panel{Kind: sdk.PanelLinks, Label: "projects.task.links"}
 	if record.Own {
 		links.Add, links.Remove = "link_add", "link_remove"
@@ -78,7 +98,10 @@ func (l taskLookup) facts(t task, canChange bool) []sdk.Fact {
 		if t.StartsOn != "" {
 			start = sdk.DateCell(t.StartsOn)
 		}
-		if t.Minutes > 0 {
+		if inside := l.inside[t.ID]; len(inside) > 0 {
+			spent = sdk.HoursCell(sumOf(inside))
+			spent.Mark = &sdk.Mark{Label: "projects.task.hours_sum"}
+		} else if t.Minutes > 0 {
 			spent = sdk.HoursCell(t.Minutes)
 		}
 		facts = append(facts,
@@ -99,6 +122,10 @@ func (l taskLookup) facts(t task, canChange bool) []sdk.Fact {
 	}
 	if client != "" {
 		facts = append(facts, sdk.Fact{Label: "projects.project.client", Cell: sdk.ClientCell(l.clients[client])})
+	}
+
+	if p, ok := l.projects[t.ProjectID]; ok && t.ParentID != "" {
+		facts = append(facts, sdk.Fact{Label: "projects.project.one", Cell: sdk.TextCell(p.Name)})
 	}
 
 	return append(facts, sdk.Fact{Label: "projects.task.author", Cell: sdk.PersonCell(l.people[t.AuthorID])})

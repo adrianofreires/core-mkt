@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, router } from '@inertiajs/react';
 import {
   Avatar,
   IconButton,
+  IconChevronDown,
+  IconChevronUp,
   IconCircle,
   IconCopy,
   IconEye,
@@ -10,12 +12,15 @@ import {
   IconMore,
   IconTrash,
   Menu,
+  ModuleIcon,
   Tag,
   moduleText,
   t,
 } from '../../../web/ui-kit';
+import { PartOf, Share } from './PartOf';
 import { MarkText, RecordCell, StatusIcon, StatusName } from './RecordCell';
 import { optionText, type Cell, type Kind, type List, type Row } from './types';
+import { listedParts } from './parts';
 import type { RecordActions } from './useRecordActions';
 
 interface RecordTableProps {
@@ -23,6 +28,9 @@ interface RecordTableProps {
   columns: NonNullable<List['columns']>;
   rows: Row[];
   actions: RecordActions;
+  /** The records that show their parts below them, for a list that keeps them inside. */
+  open?: ReadonlySet<string>;
+  onOpen?: (id: string) => void;
   /** Absent when there is nothing that the person may do to many records. */
   selection?: Selection;
 }
@@ -40,18 +48,22 @@ const WIDTHS: Partial<Record<Cell['kind'], string>> = { status: 'w-44', people: 
 const CELL = 'lg:px-3 lg:py-2.5';
 
 /** Records, one per line. On a phone each one becomes a block. */
-export function RecordTable({ kind, columns, rows, actions, selection }: RecordTableProps) {
+export function RecordTable({ kind, columns, rows, actions, open, onOpen, selection }: RecordTableProps) {
   const { path, texts, statuses, canWrite, inline, deletion } = kind;
   const own = kind.module !== 'core'; // The Core has no generic copies or deletions.
-  const ids = rows.map((row) => row.id);
-  const chosen = ids.filter((id) => selection?.marked.has(id)).length;
   const picking = !!selection?.picking;
+  const lines = rows.flatMap((row) => [
+    { row, inside: false },
+    ...(open?.has(row.id) ? listedParts(row).map((part) => ({ row: part as Row, inside: true })) : []),
+  ]);
+  const ids = lines.map(({ row }) => row.id);
+  const chosen = ids.filter((id) => selection?.marked.has(id)).length;
   const all = selection && (
     <Check
-      label={t('core.bulk.select_all', { count: rows.length })}
-      checked={chosen === rows.length}
+      label={t('core.bulk.select_all', { count: ids.length })}
+      checked={chosen === ids.length}
       some={chosen > 0}
-      onChange={() => selection.onMark(ids, chosen !== rows.length)}
+      onChange={() => selection.onMark(ids, chosen !== ids.length)}
     />
   );
 
@@ -91,10 +103,10 @@ export function RecordTable({ kind, columns, rows, actions, selection }: RecordT
         {picking && (
           <tr className="flex items-center text-xs text-[var(--text-secondary)] lg:hidden">
             <td>{all}</td>
-            <td>{t('core.bulk.select_all', { count: rows.length })}</td>
+            <td>{t('core.bulk.select_all', { count: ids.length })}</td>
           </tr>
         )}
-        {rows.map((row) => {
+        {lines.map(({ row, inside }) => {
           const address = row.href ?? `${path}/${row.id}`;
           const marked = !!selection?.marked.has(row.id);
           const view = () => router.visit(address);
@@ -143,9 +155,15 @@ export function RecordTable({ kind, columns, rows, actions, selection }: RecordT
                 className={`${CELL} ${selection ? 'lg:ps-1' : 'lg:ps-4'} ${picking ? 'max-lg:w-[calc(100%-6rem)]' : 'max-lg:w-[calc(100%-3.5rem)]'}`}
               >
                 <span className="flex min-w-0 items-center gap-3">
-                  <Picture row={row} />
+                  {inside ? (
+                    <span className="ms-3 inline-flex size-5 shrink-0 items-center justify-center self-start text-[var(--text-secondary)]">
+                      <ModuleIcon name="list-tree" className="size-3.5" />
+                    </span>
+                  ) : (
+                    <Picture row={row} />
+                  )}
                   <span className="min-w-0 flex-1">
-                    {row.for && (
+                    {row.for && !inside && (
                       <span className="block text-[11px] leading-4 break-words text-[var(--text-secondary)]">
                         <bdi>{row.for.text ?? moduleText(row.for.label ?? '')}</bdi>
                       </span>
@@ -166,7 +184,34 @@ export function RecordTable({ kind, columns, rows, actions, selection }: RecordT
                         <bdi>{row.within}</bdi>
                       </span>
                     )}
-                    <Details row={row} />
+                    {row.part_of && !inside && (
+                      <span className="mt-0.5 flex text-xs">
+                        <PartOf whole={row.part_of} texts={texts} />
+                      </span>
+                    )}
+                    <Details row={row}>
+                      {!(onOpen && listedParts(row).length) && (
+                        <Share record={row} statuses={statuses ?? []} texts={texts} />
+                      )}
+                      {onOpen && listedParts(row).length > 0 && (
+                        <button
+                          type="button"
+                          aria-expanded={!!open?.has(row.id)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpen(row.id);
+                          }}
+                          className="inline-flex min-h-6 items-center gap-1 rounded hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] max-lg:min-h-10"
+                        >
+                          <Share record={row} statuses={statuses ?? []} texts={texts} />
+                          {open?.has(row.id) ? (
+                            <IconChevronUp className="size-3.5" />
+                          ) : (
+                            <IconChevronDown className="size-3.5" />
+                          )}
+                        </button>
+                      )}
+                    </Details>
                   </span>
                 </span>
               </td>
@@ -282,8 +327,8 @@ function Check({ label, checked, some = false, onChange }: CheckProps) {
 }
 
 /** What comes below the name: the code, the marks, and the tags. */
-function Details({ row }: { row: Row }) {
-  if (!row.code && !row.marks?.length && !row.tags?.length) return null;
+function Details({ row, children }: { row: Row; children?: ReactNode }) {
+  if (!row.code && !row.marks?.length && !row.tags?.length && !row.parts?.length) return null;
 
   return (
     <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
@@ -295,6 +340,7 @@ function Details({ row }: { row: Row }) {
       {row.marks?.map((mark, index) => (
         <MarkText key={index} mark={mark} />
       ))}
+      {children}
       {!!row.tags?.length && (
         <span className="flex flex-wrap gap-1.5">
           {row.tags.map((tag) => (

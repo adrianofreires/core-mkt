@@ -63,6 +63,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 				route.Post(p.path()+"/{record}/move", p.move)
 			}
 			route.Get(p.path()+"/{record}", p.show)
+			if resource.Wholes != nil {
+				route.Get(p.path()+"/{record}/wholes", p.wholes)
+			}
 			// Each of these has its own permission, which change checks.
 			route.Post(p.path()+"/{record}/actions/{action}", p.run)
 			if resource.SetStatus != nil {
@@ -389,7 +392,7 @@ func (p pages) save(r *web.Request, operation sdk.Operation) *web.Response {
 		return id, err
 	}, func() *web.Response {
 		if p.Inline {
-			return back(r, outcome, p.key(done), nil)
+			return p.back(r, outcome, p.key(done), nil)
 		}
 		if outcome.Key != "" {
 			done = outcome.Key
@@ -416,7 +419,7 @@ func (p pages) patch(r *web.Request) *web.Response {
 	var outcome modules.Outcome
 	return p.change(r, p.writes(), "saved", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
 		return p.saveSome(ctx, tx, target, sent)
-	}, func() *web.Response { return back(r, outcome, "", nil) })
+	}, func() *web.Response { return p.back(r, outcome, "", nil) })
 }
 
 // saveSome checks and saves only the fields that someone sent.
@@ -444,7 +447,7 @@ func (p pages) copyNow(r *web.Request) *web.Response {
 		title, err = p.Copy(ctx, tx, id)
 
 		return id, err
-	}, func() *web.Response { return back(r, outcome, p.key("copied"), map[string]any{"name": title}) })
+	}, func() *web.Response { return p.back(r, outcome, p.key("copied"), map[string]any{"name": title}) })
 }
 
 // delete takes a record away for good. Its name stays in the audit trail.
@@ -469,6 +472,9 @@ func (p pages) delete(r *web.Request) *web.Response {
 		if record.Parent != nil {
 			next = p.parentPath(r, record.Parent)
 		}
+		if record.PartOf != nil && record.PartOf.ID != "" {
+			next = p.path() + "/" + record.PartOf.ID
+		}
 		var code string
 		if title, code, err = p.Delete.Run(ctx, tx, id); err != nil {
 			return "", err
@@ -482,10 +488,15 @@ func (p pages) delete(r *web.Request) *web.Response {
 	}, func() *web.Response {
 		values := map[string]any{"name": title}
 		if strings.Contains(r.Header.Get("Referer"), id) { // The page of the record is no more.
-			return form.Done(r, next, p.key("deleted"), values)
+			key := p.key("deleted")
+			if outcome.Key != "" {
+				key, values = outcome.Key, outcome.Values
+			}
+
+			return form.Done(r, next, key, values)
 		}
 
-		return back(r, outcome, p.key("deleted"), values)
+		return p.back(r, outcome, p.key("deleted"), values)
 	})
 }
 
@@ -522,7 +533,7 @@ func (p pages) setStatus(r *web.Request) *web.Response {
 
 		return id, err
 	}, func() *web.Response {
-		return back(r, outcome, "core.records.status_saved", map[string]any{"name": title, "status": name})
+		return p.back(r, outcome, "core.records.status_saved", map[string]any{"name": title, "status": name})
 	})
 }
 
@@ -543,10 +554,10 @@ func (p pages) run(r *web.Request) *web.Response {
 		return id, action.Run(ctx, tx, id, values)
 	}, func() *web.Response {
 		if action.Quiet {
-			return back(r, outcome, "", nil)
+			return p.back(r, outcome, "", nil)
 		}
 
-		return back(r, outcome, p.key(action.Name+"_done"), nil)
+		return p.back(r, outcome, p.key(action.Name+"_done"), nil)
 	})
 }
 
@@ -691,9 +702,18 @@ func failure(r *web.Request, err error) *web.Response {
 	return web.Fail(err)
 }
 
+// offer is the button of an sdk.Offer: its text, and the address and the values that it sends.
+func (p pages) offer(r *web.Request, offer *sdk.Offer) (map[string]any, error) {
+	label, err := form.Text(r, offer.Label, offer.LabelValues)
+
+	return map[string]any{
+		"label": label, "address": p.path() + "/" + offer.ID + "/actions/" + offer.Action, "values": offer.Values,
+	}, err
+}
+
 // back returns to the page where the person was and says what the module chose, or the usual text of
 // key. Without either, the page itself shows the change.
-func back(r *web.Request, outcome modules.Outcome, key string, values map[string]any) *web.Response {
+func (p pages) back(r *web.Request, outcome modules.Outcome, key string, values map[string]any) *web.Response {
 	if outcome.Key != "" {
 		key, values = outcome.Key, outcome.Values
 	}
@@ -705,5 +725,14 @@ func back(r *web.Request, outcome modules.Outcome, key string, values map[string
 		return web.Fail(err)
 	}
 
-	return web.Back().With("status", message)
+	response := web.Back().With("status", message)
+	if outcome.Offer == nil {
+		return response
+	}
+	offer, err := p.offer(r, outcome.Offer)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return response.With("offer", offer)
 }

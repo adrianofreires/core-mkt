@@ -92,6 +92,8 @@ func (r *request) Say(key string, values map[string]any) {
 	r.Outcome.Key, r.Outcome.Values = key, values
 }
 
+func (r *request) Offer(offer sdk.Offer) { r.Outcome.Offer = &offer }
+
 func (r *request) Date(day string) (string, error) {
 	date, err := time.Parse(time.DateOnly, day)
 	if err != nil {

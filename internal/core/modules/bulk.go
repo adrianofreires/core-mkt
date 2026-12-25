@@ -68,6 +68,14 @@ func (r *Registry) Bulk(ctx context.Context, db *sql.DB, who Who, res *Resource,
 
 			return errOnlyChecking
 		}
+		if action.First != nil {
+			first, err := action.First(ctx, run, ids)
+			if err != nil {
+				return err
+			}
+			last := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return slices.Contains(first, id) })
+			ids = append(intersection(ids, first), last...)
+		}
 		changed, left, err := run.each(ctx, res, action, ids, checked, check)
 		if err != nil {
 			return err
@@ -99,6 +107,10 @@ func (r *Registry) Bulk(ctx context.Context, db *sql.DB, who Who, res *Resource,
 	}
 
 	return result, err
+}
+
+func intersection(ids, chosen []string) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !slices.Contains(chosen, id) })
 }
 
 // each runs the change on one record after the other, and takes back what a record that refuses did.

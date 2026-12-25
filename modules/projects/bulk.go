@@ -80,6 +80,11 @@ func taskBulk() []sdk.Bulk {
 
 				return title, err
 			},
+			First: partsFirst,
+			Warn: func(ctx context.Context, tx sdk.Tx, ids []string, _ sdk.Values) (sdk.Notice, error) {
+				return warnCount(ctx, tx, "projects.bulk.parts_go", `
+					SELECT count(*) FROM mod_projects.tasks WHERE parent_id = ANY($1::uuid[]) AND NOT id = ANY($1::uuid[])`, ids)
+			},
 			Done: said("core.bulk.deleted"),
 		},
 	}
@@ -263,22 +268,10 @@ func taskToChange(ctx context.Context, tx sdk.Tx, id string) (task, error) {
 func assign(ctx context.Context, tx sdk.Tx, t *task, values sdk.Values) error {
 	chosen, mode := values["people"], values.Get("mode")
 	if mode != removing && t.ProjectID != "" {
-		known, err := projectsByID(ctx, tx, t.ProjectID)
-		if err != nil {
+		if out, err := outsiders(ctx, tx, t.ProjectID, chosen); err != nil {
 			return err
-		}
-		if p, ok := known[t.ProjectID]; ok {
-			strangers := slices.DeleteFunc(slices.Clone(chosen), func(id string) bool { return slices.Contains(p.Team, id) })
-			if len(strangers) > 0 {
-				people, err := tx.People(ctx, strangers...)
-				if err != nil {
-					return err
-				}
-
-				return &sdk.Refusal{Key: "projects.bulk.not_in_project", Values: map[string]any{
-					"count": len(strangers), "names": strings.Join(namesOf(people, strangers), ", "),
-				}}
-			}
+		} else if out != nil {
+			return out
 		}
 	}
 	switch mode {
@@ -347,10 +340,25 @@ func warnOpenItems(ctx context.Context, tx sdk.Tx, ids []string, values sdk.Valu
 		return sdk.Notice{}, nil
 	}
 
-	return warnCount(ctx, tx, "projects.bulk.open_items", `
-		SELECT count(DISTINCT c.task_id) FROM mod_projects.checklists c
-		JOIN mod_projects.checklist_items i ON i.checklist_id = c.id AND i.removed_at IS NULL AND i.done_at IS NULL
-		WHERE c.task_id = ANY($1::uuid[]) AND c.removed_at IS NULL`, ids)
+	var parts, items int
+	if err := tx.QueryRow(ctx, `
+		SELECT (SELECT count(DISTINCT p.parent_id) FROM mod_projects.tasks p
+			WHERE p.parent_id = ANY($1::uuid[]) AND p.done_at IS NULL AND NOT p.id = ANY($1::uuid[])),
+			(SELECT count(DISTINCT c.task_id) FROM mod_projects.checklists c
+			JOIN mod_projects.checklist_items i ON i.checklist_id = c.id AND i.removed_at IS NULL AND i.done_at IS NULL
+			WHERE c.task_id = ANY($1::uuid[]) AND c.removed_at IS NULL)`, ids).Scan(&parts, &items); err != nil {
+		return sdk.Notice{}, err
+	}
+	switch {
+	case parts > 0 && items > 0:
+		return sdk.Notice{Key: "projects.bulk.open_both", Values: map[string]any{"parts": parts, "items": items}}, nil
+	case parts > 0:
+		return sdk.Notice{Key: "projects.bulk.open_parts", Values: map[string]any{"count": parts}}, nil
+	case items > 0:
+		return sdk.Notice{Key: "projects.bulk.open_items", Values: map[string]any{"count": items}}, nil
+	}
+
+	return sdk.Notice{}, nil
 }
 
 func warnOpenTasks(ctx context.Context, tx sdk.Tx, ids []string, values sdk.Values) (sdk.Notice, error) {
@@ -359,7 +367,7 @@ func warnOpenTasks(ctx context.Context, tx sdk.Tx, ids []string, values sdk.Valu
 	}
 
 	return warnCount(ctx, tx, "projects.bulk.open_tasks", `
-		SELECT count(*) FROM mod_projects.tasks WHERE project_id = ANY($1::uuid[]) AND done_at IS NULL`, ids)
+		SELECT count(*) FROM mod_projects.tasks WHERE project_id = ANY($1::uuid[]) AND done_at IS NULL AND parent_id IS NULL`, ids)
 }
 
 func warnCount(ctx context.Context, tx sdk.Tx, key, query string, ids []string) (sdk.Notice, error) {
@@ -442,7 +450,7 @@ func exportTasks(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*sdk
 		return nil, err
 	}
 	out := &sdk.Exported{}
-	tasks := slices.DeleteFunc(found, func(t task) bool {
+	tasks := slices.DeleteFunc(arrange(found), func(t task) bool {
 		if t.ProjectID == "" {
 			return false
 		}

@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,10 +33,20 @@ func tasks() sdk.Resource {
 			{Name: "note_delete", Run: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
 				return deleteNote(ctx, tx, ofTask(id), values)
 			}},
+			{Name: sdk.PartAdd, Quiet: true, Run: addParts},
+			{Name: sdk.PartMove, Quiet: true, Run: movePart},
+			{Name: sdk.PartFrom, Quiet: true, Run: partFrom},
+			{Name: sdk.PartOut, Permission: write, Run: partOut, Quiet: true},
+			{Name: sdk.PartInto, Permission: write, Run: partInto, Quiet: true},
+			{Name: sdk.FinishAll, Quiet: true, Run: finish},
+			{Name: reopen, Quiet: true, Run: reopenTask},
+			{Name: shift, Quiet: true, Run: shiftParts},
+			{Name: keepSum, Quiet: true, Run: forgetOwnHours},
 		},
 		Delete: &sdk.Deletion{Permission: write, Run: deleteTask},
 		List:   listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
 		Matching: matchingTasks, Bulk: taskBulk(), ExportMany: exportTasks, ExportHelp: "projects.bulk.export_help",
+		Wholes: findWholes,
 	}
 }
 
@@ -49,18 +60,26 @@ type task struct {
 	People, Followers      []string
 	Everyone               bool
 	AuthorID               string // A membership.
+	// Of the main task, for a subtask. Whoever does not see it knows only its title.
+	ParentID, ParentTitle string
+	ParentPeople          []string
+	SeesParent            bool
 }
 
 const taskColumns = `t.id::text, t.title, t.description, COALESCE(t.project_id::text, ''), COALESCE(t.client_id::text, ''), t.status, t.priority,
 		COALESCE(t.starts_on::text, ''), COALESCE(t.due_on::text, ''), t.estimated_minutes,
-		ARRAY_TO_STRING(t.people, ','), ARRAY_TO_STRING(t.followers, ','), t.everyone, t.author_id::text`
+		ARRAY_TO_STRING(t.people, ','), ARRAY_TO_STRING(t.followers, ','), t.everyone, t.author_id::text,
+		COALESCE(t.parent_id::text, ''), COALESCE(t.parent_title, ''),
+		(SELECT ARRAY_TO_STRING(m.people, ',') FROM mod_projects.tasks m WHERE m.id = t.parent_id)`
 
 const selectTasks = `SELECT ` + taskColumns + ` FROM mod_projects.tasks t`
 
 func scanTask(row sdk.Scanner, t *task) error {
 	var people, followers string
+	var above sql.NullString // Without a main task that the person sees, it is NULL.
 	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.ProjectID, &t.ClientID, &t.Status, &t.Priority,
-		&t.StartsOn, &t.DueOn, &t.Minutes, &people, &followers, &t.Everyone, &t.AuthorID)
+		&t.StartsOn, &t.DueOn, &t.Minutes, &people, &followers, &t.Everyone, &t.AuthorID, &t.ParentID, &t.ParentTitle, &above)
+	t.ParentPeople, t.SeesParent = split(above.String), above.Valid
 	t.People, t.Followers = split(people), split(followers)
 
 	return err
@@ -82,10 +101,12 @@ func lockTask(ctx context.Context, tx sdk.Tx, id string) (t task, err error) {
 	return t, nil
 }
 
-// isFor reports whether the person may change the task: who does it may, and who changes any project.
-// Followers only read.
+// isFor reports whether the person may change the task: who does it, or its main task, may, and who changes
+// any project. Followers only read.
 func (t task) isFor(tx sdk.Tx) bool {
-	return tx.Can(write) || slices.Contains(t.People, tx.Person().MembershipID)
+	me := tx.Person().MembershipID
+
+	return tx.Can(write) || slices.Contains(t.People, me) || slices.Contains(t.ParentPeople, me)
 }
 
 // relation is what the task belongs to, as the form has it.
@@ -137,11 +158,13 @@ func insertTask(ctx context.Context, tx sdk.Tx, t *task, tags []string) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO mod_projects.tasks (id, tenant_id, project_id, client_id, title, description, status, priority, starts_on, due_on,
-			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by)
+			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, place)
 		VALUES ($1, $2, NULLIF($3, '')::uuid, NULLIF($4, '')::uuid, $5, $6, $7, $8, NULLIF($9, '')::date, NULLIF($10, '')::date,
-			$11, $12::uuid[], $13::uuid[], $14, CASE WHEN $7 = 'done' THEN NOW() END, $15, $16, $16)`,
+			$11, $12::uuid[], $13::uuid[], $14, CASE WHEN $7 = 'done' THEN NOW() END, $15, $16, $16,
+			NULLIF($17, '')::uuid, CASE WHEN $17 <> '' THEN $18 END,
+			CASE WHEN $17 = '' THEN 0 ELSE 1 + COALESCE((SELECT MAX(p.place) FROM mod_projects.tasks p WHERE p.parent_id = NULLIF($17, '')::uuid), 0) END)`,
 		t.ID, who.TenantID, t.ProjectID, t.ClientID, t.Title, t.Description, t.Status, t.Priority, t.StartsOn, t.DueOn,
-		t.Minutes, list(t.People), list(t.Followers), t.Everyone, who.MembershipID, who.UserID); err != nil {
+		t.Minutes, list(t.People), list(t.Followers), t.Everyone, who.MembershipID, who.UserID, t.ParentID, t.ParentTitle); err != nil {
 		return err
 	}
 	if err := tx.SetTags(ctx, taskKind, t.ID, tags); err != nil {
@@ -211,8 +234,11 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 		WHERE id = $1`,
 		t.ID, t.ProjectID, t.ClientID, t.Title, t.Description, t.Status, t.Priority, t.StartsOn, t.DueOn, t.Minutes,
 		list(t.People), list(t.Followers), t.Everyone, tx.Person().UserID)
+	if err != nil || t.ParentID != "" {
+		return err
+	}
 
-	return err
+	return followWhole(ctx, tx, before, t)
 }
 
 func setTaskStatus(ctx context.Context, tx sdk.Tx, id, status, seen string) (string, error) {
@@ -228,18 +254,38 @@ func setTaskStatus(ctx context.Context, tx sdk.Tx, id, status, seen string) (str
 		}
 	}
 
-	return t.Title, updateTask(ctx, tx, before, t, nil)
+	if err := updateTask(ctx, tx, before, t, nil); err != nil {
+		return "", err
+	}
+
+	return t.Title, offerWhole(ctx, tx, before, t)
 }
 
 func deleteTask(ctx context.Context, tx sdk.Tx, id string) (title, code string, err error) {
-	t, err := lockTask(ctx, tx, id)
+	t, err := lockPart(ctx, tx, id)
 	if err != nil {
 		return "", "", err
+	}
+	if t.SeesParent {
+		if err := log(ctx, tx, ofTask(t.ParentID), "part_deleted", map[string]string{"title": t.Title}); err != nil {
+			return "", "", err
+		}
+	}
+	parts, err := lockParts(ctx, tx, id)
+	if err != nil {
+		return "", "", err
+	}
+	ids := []string{id}
+	for _, part := range parts {
+		ids = append(ids, part.ID)
+	}
+	if len(parts) > 0 {
+		tx.Say("projects.task.parts_deleted", map[string]any{"name": t.Title, "count": len(parts)})
 	}
 	if err := logInProject(ctx, tx, t, "task_deleted"); err != nil {
 		return "", "", err
 	}
-	if err := tx.DropTags(ctx, taskKind, id); err != nil {
+	if err := tx.DropTags(ctx, taskKind, ids...); err != nil {
 		return "", "", err
 	}
 	_, err = tx.Exec(ctx, `DELETE FROM mod_projects.tasks WHERE id = $1`, id)
@@ -256,41 +302,57 @@ func copyTask(ctx context.Context, tx sdk.Tx, id string) (string, error) {
 		return "", err
 	}
 
-	return t.Title, again(ctx, tx, id, t)
+	if t.ParentID != "" {
+		if _, err := lockWhole(ctx, tx, t.ParentID); err != nil {
+			return "", err
+		}
+		if err := room(ctx, tx, t.ParentID, 1); err != nil {
+			return "", err
+		}
+	}
+	if t.ID, err = again(ctx, tx, id, t); err != nil {
+		return "", err
+	}
+	parts, err := copyParts(ctx, tx, id, t, 0)
+	if parts > 0 {
+		tx.Say("projects.task.copied_parts", map[string]any{"name": t.Title, "count": parts})
+	}
+
+	return t.Title, err
 }
 
 // again creates t as the same work of the task that has the ID, not started: with its tags, links, and
-// checklists, and without its notes and its history.
-func again(ctx context.Context, tx sdk.Tx, original string, t task) error {
+// checklists, and without its notes and its history. It returns the ID.
+func again(ctx context.Context, tx sdk.Tx, original string, t task) (string, error) {
 	tags, err := tx.TagsOf(ctx, taskKind, original)
 	if err != nil {
-		return err
+		return "", err
 	}
 	lists, err := checklistsOf(ctx, tx, "task_id", original)
 	if err != nil {
-		return err
+		return "", err
 	}
 	links, err := linksOf(ctx, tx, original)
 	if err != nil {
-		return err
+		return "", err
 	}
 	t.Status = todo
 	if t.People, err = active(ctx, tx, t.People); err != nil {
-		return err
+		return "", err
 	}
 	if t.Followers, err = active(ctx, tx, t.Followers); err != nil {
-		return err
+		return "", err
 	}
 	if err := insertTask(ctx, tx, &t, tagNames(tags[original])); err != nil {
-		return err
+		return "", err
 	}
 	for _, link := range links {
 		if err := insertLink(ctx, tx, t.ID, link.Title, link.Text); err != nil {
-			return err
+			return "", err
 		}
 	}
 
-	return addChecklists(ctx, tx, ofTask(t.ID), lists[original])
+	return t.ID, addChecklists(ctx, tx, ofTask(t.ID), lists[original])
 }
 
 // active leaves out who no longer works in the agency.
@@ -417,4 +479,13 @@ func number(text string) int64 {
 	n, _ := strconv.ParseInt(text, 10, 64)
 
 	return n
+}
+
+func idsOf(tasks []task) []string {
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
+
+	return ids
 }

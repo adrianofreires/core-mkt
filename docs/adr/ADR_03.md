@@ -4,7 +4,7 @@
 - **Date:** 2026-12-22
 - **Scope:** Extensibility, Go Package Architecture, `sdk/`, Docker Build
 - **Related ADRs:** ADR-01, ADR-02, ADR-04, ADR-05, ADR-06, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`, `EM-61`
 
 ## Context
 
@@ -41,6 +41,7 @@ Apenas o `core/` conversa diretamente com o registrador irrestrito do Laravel Go
 - **Textos, checklists e documentos (`EM-58`):** `sdk.Rich` define o HTML que um texto rico pode ter e limpa o resto; `sdk.ChecklistChange` é uma mudança pequena em um checklist; e `sdk.Document` descreve um registro que o Core desenha em PDF.
 - **Filtros e ações em massa (`EM-59`):** `sdk.Filter` descreve um filtro e `sdk.Bulk` uma mudança em muitos registros, feita um registro por vez, com as mesmas regras da mudança em um só. `sdk.ClientWorker` diz ao Core quanto trabalho aberto o módulo tem para cada cliente.
 - **Kanban, calendário, Gantt e status da agência (`EM-60`):** `Resource.Board` devolve os cartões de uma visão, e `StatusEditor` deixa a agência escolher os status. `Target.Seen` traz o que a pessoa via, e o módulo devolve `sdk.Changed` quando outra pessoa mudou o mesmo campo. `SetStatus` recebe o status que a pessoa via.
+- **Registros dentro de outros (`EM-61`):** um módulo pode ter registros divididos em partes do mesmo tipo, em um só nível, como as subtarefas. `PanelParts` as mostra na página, `Row.Parts` nas listas, e `Resource.Wholes` procura onde um registro pode entrar. `Tx.Offer` põe ao lado da mensagem um botão com a mudança que costuma vir depois, que nunca acontece sozinha.
 - **`TenantDataExporter` (`EM-32`):** contrato opcional para o pipeline assíncrono de portabilidade de tenant, permitindo que o módulo exporte e importe seus dados de `mod_<slug>` em arquivos JSONL padronizados sem expor segredos cifrados.
 - **Dinheiro e Arredondamento (`EM-19`):** utilitário oficial de arredondamento determinístico e alocação de centavos residuais para *proration*, descontos e parcelas.
 - **Agendamento por Fuso do Tenant (`EM-22`):** helper que varre em UTC filtrando apenas tenants cuja data/hora local atingiu a janela alvo, garantindo execução idempotente.

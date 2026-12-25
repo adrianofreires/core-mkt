@@ -12,6 +12,13 @@ import {
   type SourceLinkProps,
 } from '../../../web/ui-kit';
 
+/** A button beside the message: sdk.Offer. */
+export interface Offer {
+  label: string;
+  address: string;
+  values: Record<string, string[]> | null;
+}
+
 export interface SharedProps {
   agency: { name: string; domain: string; currency: string; timeZone: string };
   user: {
@@ -31,6 +38,8 @@ export interface SharedProps {
   source: SourceLinkProps;
   /** A message from the page before, shown once. */
   status?: string | null;
+  /** What often comes after the change that the message is about. */
+  offer?: Offer | null;
   [key: string]: unknown;
 }
 

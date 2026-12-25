@@ -45,6 +45,9 @@ func CheckSome(fields []sdk.Field, sent map[string][]string) (sdk.Values, []Inva
 func check(all, some []sdk.Field, sent map[string][]string) (sdk.Values, []Invalid) {
 	values, invalid := sdk.Values{}, []Invalid{}
 	for _, field := range some {
+		if field.Kind == sdk.FieldShown {
+			continue
+		}
 		if field.When != "" && !slices.Contains(field.Is, strings.TrimSpace(sdk.Values(sent).Get(field.When))) {
 			continue
 		}

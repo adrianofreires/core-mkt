@@ -221,9 +221,9 @@ func TestChangingATask(t *testing.T) {
 	}
 	link("javascript:alert(1)").AssertProp("errors.url", "Check the address. It starts with https://.")
 	link("exemplo.com/briefing").AssertPropMissing("errors.url")
-	links := a.open(a.owner, task).AssertProp("record.panels.1.kind", "links").AssertProp("record.panels.1.entries.0.text", "https://exemplo.com/briefing").
-		AssertProp("record.panels.1.entries.0.title", "exemplo.com")
-	a.form(a.owner, http.MethodPost, task+"/actions/link_remove", url.Values{"id": {links.Prop[string]("record.panels.1.entries.0.id")}})
+	links := a.open(a.owner, task).AssertProp("record.panels.2.kind", "links").AssertProp("record.panels.2.entries.0.text", "https://exemplo.com/briefing").
+		AssertProp("record.panels.2.entries.0.title", "exemplo.com")
+	a.form(a.owner, http.MethodPost, task+"/actions/link_remove", url.Values{"id": {links.Prop[string]("record.panels.2.entries.0.id")}})
 
 	labels := []string{}
 	type end struct {
@@ -235,7 +235,7 @@ func TestChangingATask(t *testing.T) {
 		From  end    `json:"from"`
 		To    end    `json:"to"`
 	}
-	events := a.open(a.owner, task).AssertProp("record.panels.3.kind", "events").Prop[[]change]("record.panels.3.entries")
+	events := a.open(a.owner, task).AssertProp("record.panels.4.kind", "events").Prop[[]change]("record.panels.4.entries")
 	for _, event := range events {
 		labels = append(labels, strings.TrimPrefix(event.Label, "projects.activity."))
 	}
@@ -298,12 +298,12 @@ func TestWhoSeesAndChangesATask(t *testing.T) {
 		a.form(browser, http.MethodDelete, task, nil).AssertNotFound()
 	}
 	a.open(follower, task).AssertPropMissing("record.own").AssertPropMissing("fields").AssertProp("record.hint", "projects.task.you_follow").
-		AssertPropMissing("record.panels.1.add")
+		AssertPropMissing("record.panels.2.add")
 	refused(follower)
 	// Notes are of who writes them.
 	a.form(follower, http.MethodPost, task+"/actions/note_save", url.Values{"title": {"Minha"}, "text": {"<p>oi</p>"}}).AssertProp("status", "The note was saved.")
-	a.open(follower, task).AssertProp("record.panels.2.entries.0.title", "Minha")
-	a.open(a.owner, task).AssertProp("record.panels.2.kind", "notes").AssertPropMissing("record.panels.2.entries")
+	a.open(follower, task).AssertProp("record.panels.3.entries.0.title", "Minha")
+	a.open(a.owner, task).AssertProp("record.panels.3.kind", "notes").AssertPropMissing("record.panels.3.entries")
 
 	a.open(other, task).AssertNotFound()
 	refused(other)

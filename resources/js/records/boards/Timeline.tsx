@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as Press } from 'react';
 import { Button, IconChevronDown, IconChevronRight, formatDate, moduleText, t } from '../../../../web/ui-kit';
 import { CARD, MUTED } from '../look';
+import { nest, shareOf } from '../parts';
 import { People, StatusIcon } from '../RecordCell';
 import { optionText, type BoardGroup, type Card } from '../types';
 import { follow, ignoreClick } from './carry';
@@ -64,6 +65,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-vis
 export function Timeline({ cards, statuses, texts, today, groups, undated, more, change, open }: TimelineProps) {
   const [scale, setScale] = useState<'week' | 'month'>('week');
   const [closed, setClosed] = useState<string[]>([]);
+  const [folded, setFolded] = useState<string[]>([]);
   const [pull, setPull] = useState<Pull>();
   const box = useRef<HTMLDivElement>(null);
   const stop = useRef<() => void>(undefined);
@@ -152,29 +154,49 @@ export function Timeline({ cards, statuses, texts, today, groups, undated, more,
     </>
   );
 
-  const row = (real: Card) => {
+  const row = (real: Card, folds: boolean, inside: boolean) => {
     const pulling = pull?.id === real.id ? pull : undefined;
     const card = pulling ? { ...real, ...pulled(real, pulling.edge, pulling.by) } : real;
     const status = statusOf(statuses, card);
     const look = status.final ? LOOKS.final : isLate(card, statuses, today) ? LOOKS.late : LOOKS.open;
-    const ready = status.final ? 1 : card.items ? (card.done ?? 0) / card.items : 0;
+    const share = shareOf(card, statuses);
+    const ready = status.final ? 1 : share ? share.done / share.total : card.items ? (card.done ?? 0) / card.items : 0;
     const x = Math.max(0, at(from(card)));
     const size = Math.max(1, at(to(card)) + 1 - x);
     const days = t('core.filters.range', { from: shortDay(from(card)), to: shortDay(to(card)) });
 
     return (
       <div key={card.id} className="flex border-b border-[var(--border-subtle)] last:border-0">
-        <button
-          type="button"
-          title={card.title}
-          onClick={() => open(real)}
-          className={`${ASIDE} ${FOCUS} min-h-10 bg-[var(--surface-base)] text-start hover:bg-[var(--surface-subtle)]`}
-        >
-          <span className="inline-flex max-md:hidden">
-            <StatusIcon status={status} />
-          </span>
-          <bdi className={`min-w-0 flex-1 truncate ${status.final ? MUTED : ''}`}>{card.title}</bdi>
-        </button>
+        <span className={`${ASIDE} bg-[var(--surface-base)] ${inside ? 'ps-14 max-md:ps-5' : ''}`}>
+          {folds && (
+            <button
+              type="button"
+              aria-expanded={!folded.includes(card.id)}
+              aria-label={moduleText(`${texts}parts_of`, { name: card.title })}
+              onClick={() =>
+                setFolded(folded.includes(card.id) ? folded.filter((id) => id !== card.id) : [...folded, card.id])
+              }
+              className={`-ms-1.5 inline-flex h-10 w-6 shrink-0 items-center justify-center rounded ${FOCUS} ${MUTED}`}
+            >
+              {folded.includes(card.id) ? (
+                <IconChevronRight className="size-3.5" />
+              ) : (
+                <IconChevronDown className="size-3.5" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            title={card.title}
+            onClick={() => open(real)}
+            className={`${FOCUS} flex min-h-10 min-w-0 flex-1 items-center gap-2 text-start hover:underline`}
+          >
+            <span className="inline-flex max-md:hidden">
+              <StatusIcon status={status} />
+            </span>
+            <bdi className={`min-w-0 flex-1 truncate ${status.final ? MUTED : ''}`}>{card.title}</bdi>
+          </button>
+        </span>
         <div className="relative" style={{ width: total * width }}>
           {grid}
           <span
@@ -327,7 +349,14 @@ export function Timeline({ cards, statuses, texts, today, groups, undated, more,
                     )}
                   </div>
                 </div>
-                {!shut && list.map(row)}
+                {!shut &&
+                  nest(list, folded).map((card) =>
+                    row(
+                      card,
+                      !!card.parts?.some((part) => list.some((one) => one.id === part.id)),
+                      !!card.part_of?.id && list.some((one) => one.id === card.part_of?.id),
+                    ),
+                  )}
               </div>
             );
           })}

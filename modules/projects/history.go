@@ -64,7 +64,7 @@ func log(ctx context.Context, tx sdk.Tx, of owner, action string, details map[st
 // logInProject tells the team of the project what happened to one of its tasks. Whoever does the task
 // without seeing the project changes nothing there.
 func logInProject(ctx context.Context, tx sdk.Tx, t task, action string) error {
-	if t.ProjectID == "" {
+	if t.ProjectID == "" || t.ParentID != "" { // A subtask is in the history of its task.
 		return nil
 	}
 	var seen bool
@@ -85,15 +85,22 @@ func activityPanel(ctx context.Context, tx sdk.Tx, of owner) (sdk.Panel, error) 
 	return panel, err
 }
 
+// ofParts are the events of a subtask that the history of its main task shows too.
+var ofParts = []string{
+	"changed_title", "changed_task_status", "changed_priority", "changed_start", "changed_due", "changed_hours", "changed_people",
+}
+
 // activity returns the latest events, the newest first. Each name is the current one.
 func activity(ctx context.Context, tx sdk.Tx, of owner, limit int) ([]sdk.Entry, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT id::text, actor_id::text, 'projects.activity.' || action, details::text,
-			to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-		FROM mod_projects.activity WHERE `+of.column+` = $1 ORDER BY id DESC LIMIT NULLIF($2::int, 0)`, of.id, limit)
+		SELECT a.id::text, a.actor_id::text, 'projects.activity.' || a.action, a.details::text,
+			to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), COALESCE(p.title, '')
+		FROM mod_projects.activity a LEFT JOIN mod_projects.tasks p ON p.id = a.task_id AND p.parent_id = $1
+		WHERE a.`+of.column+` = $1 OR p.id IS NOT NULL AND a.action = ANY($3::text[])
+		ORDER BY a.id DESC LIMIT NULLIF($2::int, 0)`, of.id, limit, ofParts)
 	entries, err := sdk.Collect(rows, err, func(row sdk.Scanner, e *sdk.Entry) error {
 		var details string
-		if err := row.Scan(&e.ID, &e.Person, &e.Label, &details, &e.At); err != nil {
+		if err := row.Scan(&e.ID, &e.Person, &e.Label, &details, &e.At, &e.Title); err != nil {
 			return err
 		}
 

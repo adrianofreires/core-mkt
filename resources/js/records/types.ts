@@ -1,4 +1,4 @@
-import { moduleText, type ModuleIconName, type TagColor } from '../../../web/ui-kit';
+import { moduleText, type ModuleIconName, type MessageValues, type TagColor } from '../../../web/ui-kit';
 import type { Checklist } from './checklists';
 
 // The types of sdk/resource.go, as the server sends them. A Label or a Hint is the key of a text.
@@ -98,12 +98,21 @@ export interface Mark {
   tone?: Tone;
 }
 
+/** The record that a part belongs to, without an ID for whoever does not see it. */
+export interface Whole {
+  id?: string;
+  title: string;
+}
+
 export interface Row {
   id: string;
   title: string;
   /** The client of the record, or why it has none, and what the record belongs to. */
   for?: Cell;
   within?: string;
+  /** In place of within, for a part of another record of the same kind. */
+  part_of?: Whole;
+  parts?: Card[];
   /** The client that the record itself is. */
   picture?: Cell;
   code?: string;
@@ -195,6 +204,10 @@ export interface List {
   groups?: { name: string; label: string; count: number }[];
   more: boolean;
   total: number;
+  /** How many of them are parts of another record. */
+  parts?: number;
+  /** A part is inside its whole, when both pass the filters. */
+  nested?: boolean;
   empty: string;
   hint?: string;
   hint_values?: Record<string, number>;
@@ -234,7 +247,8 @@ export interface Field {
     | 'rows'
     | 'choices'
     | 'number'
-    | 'hidden';
+    | 'hidden'
+    | 'shown';
   label: string;
   hint?: string;
   required?: boolean;
@@ -252,6 +266,10 @@ export interface Field {
   when?: string;
   is?: string[];
   columns?: Field[];
+  /** What a field without an input shows, and an action of the record that it offers. */
+  shown?: Cell;
+  below?: { key: string; values?: MessageValues };
+  button?: { label: string; action: string };
 }
 
 export interface Person {
@@ -273,8 +291,26 @@ export interface Entry {
   at: string;
 }
 
+/** A record on the page of the one that it belongs to: sdk.Part. */
+export interface Part extends Card {
+  members: string[];
+  minutes: number;
+}
+
+export interface Parts {
+  list: Part[];
+  minutes: number;
+  /** Those that end after the whole. */
+  late: number;
+  due?: string;
+  max: number;
+  /** Absent for whoever does not choose who does a part. */
+  people?: Option[];
+  people_hint?: string;
+}
+
 export interface Panel {
-  kind: 'text' | 'people' | 'notes' | 'events' | 'numbers' | 'checklists' | 'links';
+  kind: 'text' | 'people' | 'notes' | 'events' | 'numbers' | 'checklists' | 'links' | 'parts';
   label: string;
   hint?: string;
   empty?: string;
@@ -286,6 +322,9 @@ export interface Panel {
   done?: number;
   total?: number;
   checklists?: Checklist[];
+  parts?: Parts;
+  /** An item of a checklist may become a part. */
+  splits?: boolean;
   /** Actions of the record, absent for whoever may not run them. */
   add?: string;
   remove?: string;

@@ -1,8 +1,9 @@
-import { Link, usePage } from '@inertiajs/react';
-import { Notice, TabLinks, moduleText, t } from '../../../web/ui-kit';
-import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
+import { Link } from '@inertiajs/react';
+import { TabLinks, moduleText, t } from '../../../web/ui-kit';
+import { AgencyLayout } from '../layouts/AgencyLayout';
 import { useFresh } from '../records/fresh';
 import { PRIMARY_LINK } from '../records/look';
+import { useSaid } from '../records/Offered';
 import { RecordListing } from '../records/RecordListing';
 import type { List, Listing } from '../records/types';
 import { useCreate } from '../records/useCreate';
@@ -16,7 +17,7 @@ interface Page {
 /** The records of a module, one per line. */
 export default function RecordList({ pages, ...props }: Listing & { list: List; pages?: Page[] }) {
   const { path, texts, creates, inline, list } = props;
-  const { status } = usePage<SharedProps>().props;
+  const { notice, bar } = useSaid();
   useFresh(['list', 'board', 'statuses']);
   const create = useCreate(props.creates ? props : null);
 
@@ -36,7 +37,7 @@ export default function RecordList({ pages, ...props }: Listing & { list: List; 
       }
     >
       <div className="space-y-4">
-        {status && <Notice tone="positive">{status}</Notice>}
+        {notice}
         {pages && (
           <TabLinks
             label={t('core.records.lists')}
@@ -47,6 +48,7 @@ export default function RecordList({ pages, ...props }: Listing & { list: List; 
         )}
         {/* Each list keeps its own search. */}
         <RecordListing key={list.tab} {...props} />
+        {bar}
       </div>
       {create.drawer}
     </AgencyLayout>

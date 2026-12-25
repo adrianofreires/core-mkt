@@ -1,10 +1,11 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   Button,
   IconButton,
   IconChevronDown,
   IconChevronUp,
   IconGrip,
+  IconListTree,
   IconMore,
   IconPencil,
   IconText,
@@ -16,6 +17,7 @@ import {
 } from '../../../web/ui-kit';
 import { linesOf, newId, type Change, type Checklist, type Item } from './checklists';
 import { CARD, H2, INPUT, MUTED } from './look';
+import { useSorting } from './sorting';
 
 const MAX_ITEMS = 200;
 const MAX_TEXT = 200;
@@ -31,10 +33,17 @@ interface ChecklistsProps {
   /** Off while the record does not exist yet: there is nothing done. */
   canCheck?: boolean;
   onChange: (change: Change) => void;
+  /** Makes something else of an item, which leaves the checklist. */
+  split?: Split;
+}
+
+interface Split {
+  label: string;
+  run: (item: string) => void;
 }
 
 /** The checklists of a record. */
-export function Checklists({ lists, error, canEdit, canCheck = canEdit, onChange }: ChecklistsProps) {
+export function Checklists({ lists, error, canEdit, canCheck = canEdit, onChange, split }: ChecklistsProps) {
   const [naming, setNaming] = useState<string>();
   const [undo, setUndo] = useState<{ text: string; change: Change }>();
   const run = (change: Change, back?: { text: string; change: Change }) => {
@@ -61,6 +70,7 @@ export function Checklists({ lists, error, canEdit, canCheck = canEdit, onChange
           list={list}
           canEdit={canEdit}
           canCheck={canCheck}
+          split={split}
           run={run}
           remove={() =>
             run(
@@ -128,11 +138,12 @@ interface OneChecklistProps {
   list: Checklist;
   canEdit: boolean;
   canCheck: boolean;
+  split?: Split;
   run: (change: Change, undo?: { text: string; change: Change }) => void;
   remove: () => void;
 }
 
-function OneChecklist({ list, canEdit, canCheck, run, remove }: OneChecklistProps) {
+function OneChecklist({ list, canEdit, canCheck, split, run, remove }: OneChecklistProps) {
   const [open, setOpen] = useState<string[]>([]);
   const [hidesDone, setHidesDone] = useState(false);
   const [editing, setEditing] = useState<{ id: string; what: 'text' | 'about' }>();
@@ -140,68 +151,24 @@ function OneChecklist({ list, canEdit, canCheck, run, remove }: OneChecklistProp
   const [text, setText] = useState('');
   const [tooLong, setTooLong] = useState(false);
   const [said, setSaid] = useState('');
-  // While someone drags, the order is only here. The change leaves when they let go.
-  const [dragged, setDragged] = useState<{ id: string; order: string[] }>();
   const rows = useRef<HTMLUListElement>(null);
 
   const saved = list.items ?? [];
-  const items = dragged ? [...saved].sort((a, b) => dragged.order.indexOf(a.id) - dragged.order.indexOf(b.id)) : saved;
+
+  const sorting = useSorting(
+    saved.map(({ id }) => id),
+    rows,
+    ({ id, before, at }) => {
+      run({ op: 'item_move', item: id, before });
+      const text = saved.find((item) => item.id === id)?.text ?? '';
+      setSaid(t('core.checklist.moved', { text, position: at + 1, count: saved.length }));
+    },
+  );
+  const items = sorting.sort(saved);
   const done = items.filter((item) => item.by).length;
   const described = items.filter((item) => item.about).map((item) => item.id);
   const allOpen = described.length > 0 && described.every((id) => open.includes(id));
   const visible = hidesDone ? items.filter((item) => !item.by) : items;
-
-  const place = (order: string[], id: string, to: number) => {
-    const rest = order.filter((one) => one !== id);
-
-    return [...rest.slice(0, to), id, ...rest.slice(to)];
-  };
-  const move = (item: Item, order: string[]) => {
-    const at = order.indexOf(item.id);
-    if (saved[at]?.id === item.id) return;
-    run({ op: 'item_move', item: item.id, before: order[at + 1] ?? '' });
-    setSaid(t('core.checklist.moved', { text: item.text, position: at + 1, count: items.length }));
-  };
-  const step = (item: Item, by: number) => {
-    const at = items.indexOf(item) + by;
-    const order = items.map(({ id }) => id);
-    if (at >= 0 && at < items.length) move(item, place(order, item.id, at));
-  };
-
-  // The row moves in the page while it is dragged, so the window follows the pointer, not the handle.
-  const grab = (event: PointerEvent<HTMLElement>, item: Item) => {
-    if (event.button) return;
-    event.preventDefault();
-    event.currentTarget.focus();
-    let order = items.map(({ id }) => id);
-    setDragged({ id: item.id, order });
-
-    const follow = ({ clientY }: globalThis.PointerEvent) => {
-      const boxes = [...(rows.current?.children ?? [])].map((row) => {
-        const { top, height } = row.getBoundingClientRect();
-
-        return { id: (row as HTMLElement).dataset.id!, middle: top + height / 2 };
-      });
-      const from = boxes.findIndex(({ id }) => id === item.id);
-      const target =
-        boxes.slice(0, from).find(({ middle }) => clientY < middle) ??
-        boxes.slice(from + 1).findLast(({ middle }) => clientY > middle);
-      if (!target) return;
-      order = place(order, item.id, order.indexOf(target.id));
-      setDragged({ id: item.id, order });
-    };
-    const drop = ({ type }: Event) => {
-      window.removeEventListener('pointermove', follow);
-      window.removeEventListener('pointerup', drop);
-      window.removeEventListener('pointercancel', drop);
-      if (type === 'pointerup') move(item, order);
-      setDragged(undefined);
-    };
-    window.addEventListener('pointermove', follow);
-    window.addEventListener('pointerup', drop);
-    window.addEventListener('pointercancel', drop);
-  };
-
   const add = (lines: string[]) => {
     const long = lines.some((line) => line.length > MAX_TEXT) || lines.length + items.length > MAX_ITEMS;
     setTooLong(long);
@@ -283,7 +250,7 @@ function OneChecklist({ list, canEdit, canCheck, run, remove }: OneChecklistProp
             <li
               key={item.id}
               data-id={item.id}
-              className={`border-t border-[var(--border-subtle)] ps-2 pe-3 ${dragged?.id === item.id ? 'bg-[var(--surface-subtle)]' : ''}`}
+              className={`border-t border-[var(--border-subtle)] ps-2 pe-3 ${sorting.dragged === item.id ? 'bg-[var(--surface-subtle)]' : ''}`}
             >
               <div className="flex items-start gap-1.5 py-1.5 text-sm">
                 {canEdit ? (
@@ -291,12 +258,7 @@ function OneChecklist({ list, canEdit, canCheck, run, remove }: OneChecklistProp
                     type="button"
                     aria-label={t('core.checklist.move', { text: item.text })}
                     title={t('core.checklist.drag')}
-                    onPointerDown={(event) => grab(event, item)}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-                      event.preventDefault();
-                      step(item, event.key === 'ArrowUp' ? -1 : 1);
-                    }}
+                    {...sorting.handle(item.id)}
                     className={`inline-flex h-9 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] active:cursor-grabbing max-md:h-10 max-md:w-8 ${MUTED}`}
                   >
                     <IconGrip />
@@ -364,14 +326,24 @@ function OneChecklist({ list, canEdit, canCheck, run, remove }: OneChecklistProp
                         id: 'up',
                         label: t('core.checklist.move_up'),
                         icon: <IconChevronUp />,
-                        onSelect: () => step(item, -1),
+                        onSelect: () => sorting.step(item.id, -1),
                       },
                       {
                         id: 'down',
                         label: t('core.checklist.move_down'),
                         icon: <IconChevronDown />,
-                        onSelect: () => step(item, 1),
+                        onSelect: () => sorting.step(item.id, 1),
                       },
+                      ...(split
+                        ? [
+                            {
+                              id: 'split',
+                              label: split.label,
+                              icon: <IconListTree />,
+                              onSelect: () => split.run(item.id),
+                            },
+                          ]
+                        : []),
                       {
                         id: 'remove',
                         label: t('core.records.delete'),

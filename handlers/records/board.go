@@ -90,7 +90,17 @@ func (p pages) move(r *web.Request) *web.Response {
 		return failure(r, err)
 	}
 
-	return web.JSON(map[string]bool{"saved": true})
+	answer := map[string]any{"saved": true}
+	if outcome.Offer != nil {
+		if answer["message"], err = form.Text(r, outcome.Key, outcome.Values); err != nil {
+			return web.Fail(err)
+		}
+		if answer["offer"], err = p.offer(r, outcome.Offer); err != nil {
+			return web.Fail(err)
+		}
+	}
+
+	return web.JSON(answer)
 }
 
 func (p pages) statusesPath() string { return p.path() + "/statuses" }
