@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Infrastructure, Docker, GitHub Actions, Licensing (`AGPL-3.0`), Governance (`CLA`)
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-07
-- **Incorporated Amendments:** `EM-02`, `EM-05`, `EM-06`, `EM-10`, `EM-11`, `EM-22`, `EM-35`, `EM-37`, `EM-53`, `EM-54`, `EM-55`
+- **Incorporated Amendments:** `EM-02`, `EM-05`, `EM-06`, `EM-10`, `EM-11`, `EM-22`, `EM-35`, `EM-37`, `EM-53`, `EM-54`, `EM-55`, `EM-63`
 
 ## Context
 
@@ -16,7 +16,7 @@ O ERP será distribuído como projeto open source no GitHub com deploy em Docker
 O mesmo binário Go (Core + módulos selecionados + assets embutidos) executa papéis distintos conforme o comando de subida:
 - **`proxy`:** Caddy/Traefik terminando TLS com emissão sob demanda validada pelo endpoint interno do Core (`core.tenant_domains`).
 - **`app`:** servidor HTTP/Inertia/API *stateless* operando com role de banco restrito **`erp_app`** (`search_path=framework`, `EM-35`).
-- **`worker`:** processa fila nativa (`jobs`), relay do `core.outbox_events` (`SKIP LOCKED`) e webhooks (também com **`erp_app`** e `search_path=framework`).
+- **`worker`:** processa fila nativa (`jobs`), relay do `core.outbox_events` (`SKIP LOCKED`), lembretes, resumos e repetições (`EM-63`) e webhooks (também com **`erp_app`** e `search_path=framework`).
 - **`scheduler`:** tarefas periódicas (réplica única ou lock distribuído), operando varreduras em UTC com filtro pelo fuso horário local de cada tenant (`EM-22`).
 - **`migrate`:** job efêmero pré-deploy executando migrations (em ordem topológica com `pg_advisory_lock` em sessão dedicada `db.Conn(ctx)`, `EM-35`) e sincronização de catálogos exclusivamente com **`erp_migrator`** (`search_path=framework`), em conexão direta ao PostgreSQL.
 - **Serviços de apoio:** `postgres` (PostgreSQL 16+), `redis` (cache/rate-limit/pub-sub), `storage` (MinIO no dev; S3/R2 em prod, com upload direto multipart pré-assinado), `mailpit` (somente dev) e `ssr` (opcional).
