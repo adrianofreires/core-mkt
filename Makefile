@@ -30,7 +30,7 @@ test-arch:
 
 # Runs the application against throwaway databases, logged in as erp_app.
 test-feature:
-	TEST_ADMIN_URL="$(TEST_ADMIN_URL)" go test -race -v -count=1 ./tests/feature/...
+	TEST_ADMIN_URL="$(TEST_ADMIN_URL)" bash scripts/test-feature.sh
 
 # Applies every pending migration (framework, Core, then modules) with DATABASE_MIGRATION_URL from .env.
 migrate:

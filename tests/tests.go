@@ -151,6 +151,8 @@ func createDatabase(t testing.TB) (Database, func()) {
 		t.Skip("set TEST_ADMIN_URL (or run `make test-feature`) to execute the feature tests")
 	}
 
+	defer lockServer(t, adminURL)()
+
 	name := "core_mkt_test_" + strings.ToLower(rand.Text()[:12])
 	exec(t, adminURL, "CREATE DATABASE "+name)
 	drop := func() {
@@ -174,6 +176,26 @@ func createDatabase(t testing.TB) (Database, func()) {
 		MigratorURL: onDatabase(t, adminURL, name, url.UserPassword("erp_migrator", "erp_migrator_dev_only")),
 		ControlURL:  onDatabase(t, adminURL, name, url.UserPassword("erp_control", "erp_control_dev_only")),
 	}, drop
+}
+
+// lockServer waits for its turn to prepare a database, and returns the function
+// that ends it. Roles belong to the whole server, so parts of the suite that run
+// at the same time can't create them together.
+func lockServer(t testing.TB, adminURL string) func() {
+	t.Helper()
+
+	admin, err := sql.Open("pgx", adminURL)
+	if err != nil {
+		t.Fatalf("preparing the test database: %v", err)
+	}
+	// The lock belongs to one connection, and closing it releases the lock.
+	admin.SetMaxOpenConns(1)
+	if _, err := admin.Exec("SELECT pg_advisory_lock(hashtext('core_mkt_tests'))"); err != nil {
+		_ = admin.Close()
+		t.Fatalf("preparing the test database: %v", err)
+	}
+
+	return func() { _ = admin.Close() }
 }
 
 // onDatabase returns the admin's URL pointed at another database, as another
