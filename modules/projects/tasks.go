@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,7 +47,7 @@ func tasks() sdk.Resource {
 		Delete: &sdk.Deletion{Permission: write, Run: deleteTask},
 		List:   listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
 		Matching: matchingTasks, Bulk: taskBulk(), ExportMany: exportTasks, ExportHelp: "projects.bulk.export_help",
-		Wholes: findWholes,
+		Wholes: findWholes, Import: importTasks(),
 	}
 }
 
@@ -64,6 +65,8 @@ type task struct {
 	ParentID, ParentTitle string
 	ParentPeople          []string
 	SeesParent            bool
+	// DoneOn is only for a new task that comes from another tool: the civil date when it was done.
+	DoneOn string
 }
 
 const taskColumns = `t.id::text, t.title, t.description, COALESCE(t.project_id::text, ''), COALESCE(t.client_id::text, ''), t.status, t.priority,
@@ -148,33 +151,64 @@ func (t *task) keepTeam(ctx context.Context, tx sdk.Tx) error {
 
 // insertTask creates a task and the first line of its history.
 func insertTask(ctx context.Context, tx sdk.Tx, t *task, tags []string) error {
-	who := tx.Person()
-	t.ID, t.AuthorID = sdk.NewID(), who.MembershipID
 	if err := t.keepTeam(ctx, tx); err != nil {
 		return err
 	}
 	if err := takeStatus(ctx, tx, t.Status); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_projects.tasks (id, tenant_id, project_id, client_id, title, description, status, priority, starts_on, due_on,
-			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, place)
-		VALUES ($1, $2, NULLIF($3, '')::uuid, NULLIF($4, '')::uuid, $5, $6, $7, $8, NULLIF($9, '')::date, NULLIF($10, '')::date,
-			$11, $12::uuid[], $13::uuid[], $14, CASE WHEN $7 = 'done' THEN NOW() END, $15, $16, $16,
-			NULLIF($17, '')::uuid, CASE WHEN $17 <> '' THEN $18 END,
-			CASE WHEN $17 = '' THEN 0 ELSE 1 + COALESCE((SELECT MAX(p.place) FROM mod_projects.tasks p WHERE p.parent_id = NULLIF($17, '')::uuid), 0) END)`,
-		t.ID, who.TenantID, t.ProjectID, t.ClientID, t.Title, t.Description, t.Status, t.Priority, t.StartsOn, t.DueOn,
-		t.Minutes, list(t.People), list(t.Followers), t.Everyone, who.MembershipID, who.UserID, t.ParentID, t.ParentTitle); err != nil {
-		return err
-	}
-	if err := tx.SetTags(ctx, taskKind, t.ID, tags); err != nil {
-		return err
-	}
-	if err := log(ctx, tx, ofTask(t.ID), "task_created", nil); err != nil {
+	if err := putTask(ctx, tx, t, tags); err != nil {
 		return err
 	}
 
 	return logInProject(ctx, tx, *t, "task_added")
+}
+
+// putTask is insertTask for a task whose people and status the caller has checked, and without telling its
+// project.
+func putTask(ctx context.Context, tx sdk.Tx, t *task, tags []string) error {
+	if err := putTasks(ctx, tx, []*task{t}); err != nil {
+		return err
+	}
+	if len(tags) == 0 {
+		return nil
+	}
+
+	return tx.AddTags(ctx, taskKind, map[string][]string{t.ID: tags})
+}
+
+// putTasks creates many tasks in one statement, each with its history. The main task of a part exists.
+func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
+	who := tx.Person()
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		t.ID, t.AuthorID = sdk.NewID(), who.MembershipID
+		t.People, t.Followers = list(t.People), list(t.Followers)
+		ids[i] = t.ID
+	}
+	rows, err := json.Marshal(tasks)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO mod_projects.tasks (id, tenant_id, project_id, client_id, title, description, status, priority, starts_on, due_on,
+			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, place)
+		SELECT n."ID", $1, NULLIF(n."ProjectID", '')::uuid, NULLIF(n."ClientID", '')::uuid, n."Title", n."Description", n."Status", n."Priority",
+			NULLIF(n."StartsOn", '')::date, NULLIF(n."DueOn", '')::date, n."Minutes", n."People", n."Followers", n."Everyone",
+			CASE WHEN n."Status" = 'done' THEN LEAST(NOW(), (NULLIF(n."DoneOn", '')::date + TIME '12:00') AT TIME ZONE 'UTC') END, $2, $3, $3,
+			NULLIF(n."ParentID", '')::uuid, CASE WHEN n."ParentID" <> '' THEN n."ParentTitle" END,
+			CASE WHEN n."ParentID" = '' THEN 0 ELSE ROW_NUMBER() OVER (PARTITION BY n."ParentID" ORDER BY n.at)
+				+ COALESCE((SELECT MAX(p.place) FROM mod_projects.tasks p WHERE p.parent_id = NULLIF(n."ParentID", '')::uuid), 0) END
+		FROM ROWS FROM (jsonb_to_recordset($4::jsonb) AS ("ID" uuid, "ProjectID" text, "ClientID" text, "Title" text, "Description" text,
+			"Status" text, "Priority" text, "StartsOn" text, "DueOn" text, "Minutes" bigint, "People" uuid[], "Followers" uuid[],
+			"Everyone" boolean, "ParentID" text, "ParentTitle" text, "DoneOn" text)) WITH ORDINALITY
+			n ("ID", "ProjectID", "ClientID", "Title", "Description", "Status", "Priority", "StartsOn", "DueOn", "Minutes", "People", "Followers",
+			"Everyone", "ParentID", "ParentTitle", "DoneOn", at)`,
+		who.TenantID, who.MembershipID, who.UserID, string(rows)); err != nil {
+		return err
+	}
+
+	return logTasks(ctx, tx, ids, "task_created")
 }
 
 // updateTask saves what the caller changed in a task that it has locked. tags is nil when they stay.
