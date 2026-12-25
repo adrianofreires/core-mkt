@@ -7,7 +7,9 @@ export type Tone = '' | 'positive' | 'warning' | 'danger';
 
 export interface Status {
   value: string;
-  label: string;
+  label?: string;
+  /** The name that the agency gave it, in place of the label. */
+  text?: string;
   icon: ModuleIconName;
   tone: Tone;
   final?: boolean;
@@ -68,6 +70,10 @@ export interface Kind {
   module: string;
   /** The changes to many records that the person may choose. */
   bulk: Bulk[];
+  /** The other ways to look at the list. */
+  views?: View[];
+  /** The page that changes the statuses, for whoever may. */
+  statusEditor?: string;
   /** Absent for whoever may not delete. Typed asks for the code of the record first. */
   deletion?: { typed: boolean };
 }
@@ -115,6 +121,44 @@ export interface Row {
   muted?: boolean;
   /** Another page in place of that of the record. */
   href?: string;
+}
+
+export type View = 'board' | 'calendar' | 'timeline';
+
+/** A record in a view: sdk.Card. */
+export interface Card extends Row {
+  start?: string;
+  due?: string;
+  people?: string[];
+  priority?: string;
+  mark?: Mark;
+  done?: number;
+  items?: number;
+}
+
+export interface BoardGroup {
+  name: string;
+  title?: string;
+  label?: string;
+  for?: Cell;
+  start?: string;
+  due?: string;
+}
+
+/** What a view shows: sdk.Board. */
+export interface Board {
+  today: string;
+  cards: Card[];
+  counts?: Record<string, number>;
+  undated: number;
+  more: number;
+  groups?: BoardGroup[];
+}
+
+/** The month or the week of the calendar that has a day. */
+export interface Period {
+  at: string;
+  by: 'month' | 'week';
 }
 
 export interface Filter {
@@ -166,6 +210,10 @@ export interface Listing extends Kind {
   /** The name of the list, for the filters that the person saves. */
   listKey?: string;
   saved?: SavedFilter[];
+  /** The open view, or none for the list. */
+  view?: View;
+  board?: Board;
+  period?: Period;
   /** The fields of the drawer that creates a record, when the address asks for them. */
   form?: Field[];
 }
@@ -243,4 +291,5 @@ export interface Panel {
   remove?: string;
 }
 
-export const optionText = (option: Option) => option.text ?? moduleText(option.label ?? '');
+/** The name of a choice or of a status. */
+export const optionText = (option: Pick<Option, 'text' | 'label'>) => option.text ?? moduleText(option.label ?? '');

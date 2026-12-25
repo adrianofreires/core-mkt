@@ -1,5 +1,5 @@
 import { formatDate, moduleText, t } from '../../../web/ui-kit';
-import { optionText, type Filter } from './types';
+import { optionText, type Filter, type Period, type View } from './types';
 
 /** The values of each filter, by its name. */
 export type Chosen = Record<string, string[]>;
@@ -16,19 +16,30 @@ const sameValues = (a: string[] = [], b: string[] = []) =>
 export const sameChosen = (filters: Filter[], a: Chosen, b: Chosen): boolean =>
   filters.every(({ name }) => sameValues(a[name], b[name]));
 
-interface View {
+interface Place {
   tab?: string;
   search: string;
   after?: string;
+  view?: View;
+  period?: Period;
 }
 
 /**
  * The address of a list. A filter with its usual value stays out of it, and one that has a usual value but
  * was cleared comes empty.
  */
-export function queryOf(filters: Filter[], chosen: Chosen, { tab, search, after }: View): URLSearchParams {
+export function queryOf(
+  filters: Filter[],
+  chosen: Chosen,
+  { tab, search, after, view, period }: Place,
+): URLSearchParams {
   const query = new URLSearchParams();
   if (tab) query.set('tab', tab);
+  if (view) query.set('view', view);
+  if (view === 'calendar' && period) {
+    if (period.by !== 'month') query.set('by', period.by);
+    if (period.at) query.set('at', period.at);
+  }
   if (search) query.set('search', search);
   for (const { name, usual } of filters) {
     const values = chosen[name] ?? [];

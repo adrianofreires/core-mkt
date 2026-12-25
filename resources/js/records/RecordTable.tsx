@@ -15,7 +15,7 @@ import {
   t,
 } from '../../../web/ui-kit';
 import { MarkText, RecordCell, StatusIcon, StatusName } from './RecordCell';
-import type { Cell, Kind, List, Row } from './types';
+import { optionText, type Cell, type Kind, type List, type Row } from './types';
 import type { RecordActions } from './useRecordActions';
 
 interface RecordTableProps {
@@ -102,7 +102,7 @@ export function RecordTable({ kind, columns, rows, actions, selection }: RecordT
           const choices = (mark: boolean) =>
             (statuses ?? []).map((status) => ({
               id: status.value,
-              label: mark ? t('core.records.mark_as', { status: moduleText(status.label) }) : moduleText(status.label),
+              label: mark ? t('core.records.mark_as', { status: optionText(status) }) : optionText(status),
               icon: <StatusIcon status={status} />,
               checked: status.value === row.status,
               onSelect: () => actions.setStatus(row, status),
@@ -185,7 +185,7 @@ export function RecordTable({ kind, columns, rows, actions, selection }: RecordT
                       <RecordCell cell={cell} statuses={statuses ?? []} compact />
                     ) : changes ? (
                       <Menu
-                        label={t('core.records.status_of', { name: row.title, status: moduleText(status.label) })}
+                        label={t('core.records.status_of', { name: row.title, status: optionText(status) })}
                         text={<StatusName status={status} />}
                         choices={choices(false)}
                       />

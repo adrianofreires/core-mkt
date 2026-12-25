@@ -22,7 +22,16 @@ import { CARD, H2, LINK, MUTED } from '../records/look';
 import { RecordPanel } from '../records/panels';
 import { RecordCell } from '../records/RecordCell';
 import { RecordListing } from '../records/RecordListing';
-import type { Cell, Field, Kind, Listing, Option, Panel, Tab } from '../records/types';
+import {
+  optionText,
+  type Cell,
+  type Field,
+  type Kind,
+  type Listing,
+  type Option,
+  type Panel,
+  type Tab,
+} from '../records/types';
 import { useCreate } from '../records/useCreate';
 import { useRecordActions } from '../records/useRecordActions';
 
@@ -133,7 +142,7 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
     >
       {statuses.map((option) => (
         <option key={option.value} value={option.value}>
-          {moduleText(option.label)}
+          {optionText(option)}
         </option>
       ))}
     </SelectField>
