@@ -23,6 +23,10 @@ type Resource struct {
 	Read, Write string
 	// Statuses are the situations of a record, or none. SetStatus changes it.
 	Statuses []Status
+	// StatusesOf returns those of the agency in place of Statuses, or is nil. StatusEditor lets people
+	// change them.
+	StatusesOf   func(ctx context.Context, tx Tx) ([]Status, error)
+	StatusEditor *StatusEditor
 	// Exports are the parts that a person may choose to export, or none. The value of each one is the
 	// name of its [Table].
 	Exports []Option
@@ -41,6 +45,10 @@ type Resource struct {
 
 	// List returns a page of records.
 	List func(ctx context.Context, tx Tx, q ListQuery) (*List, error)
+	// Board returns the same records for the view that q names, or is nil. List then needs no rows. The
+	// filter of the statuses has the name "status", and its value "open" lets those through that are not
+	// Final.
+	Board func(ctx context.Context, tx Tx, q ListQuery) (*Board, error)
 	// Matching returns the IDs of every record that List finds for q, on any page, up to limit. It goes with
 	// Bulk and with ExportMany, for "select all".
 	Matching func(ctx context.Context, tx Tx, q ListQuery, limit int) (ids []string, err error)
@@ -132,14 +140,18 @@ const (
 	ToneDanger   Tone = "danger"
 )
 
-// Status is a situation of a record. Label is the key of its name.
+// Status is a situation of a record. Label is the key of its name, and Text a name that the agency gave
+// it.
 type Status struct {
 	Value string `json:"value"`
-	Label string `json:"label"`
+	Label string `json:"label,omitempty"`
+	Text  string `json:"text,omitempty"`
 	Icon  Icon   `json:"icon"`
 	Tone  Tone   `json:"tone"`
 	// Final ends the work. The Core asks first when the checklists of the record have open items.
 	Final bool `json:"final,omitzero"`
+	// Kind is what the status means: see [StatusEditor].
+	Kind string `json:"kind,omitempty"`
 }
 
 // Option is a choice of a field or a filter: Label is the key of a text, and Text is data, such as the
@@ -174,7 +186,7 @@ func ClientOption(c Client) Option {
 }
 func TagOption(t Tag) Option { return Option{Value: t.ID, Text: t.Name, As: "tag", Color: t.Color} }
 func StatusOption(s Status) Option {
-	return Option{Value: s.Value, Label: s.Label, Icon: s.Icon, Tone: s.Tone}
+	return Option{Value: s.Value, Label: s.Label, Text: s.Text, Icon: s.Icon, Tone: s.Tone}
 }
 
 // Tag is a label that the whole agency shares. Color is a token of the design system.
@@ -278,6 +290,10 @@ type ListQuery struct {
 	After string
 	// With narrows the list to the records of another one: see [Children].
 	With map[string]string
+	// View is the one that the person opened, or empty for the list. From and To are the civil dates that a
+	// calendar shows.
+	View     View
+	From, To string
 }
 
 // Chosen returns the values of a filter. While the address says nothing of the filter, they are the usual
@@ -523,6 +539,9 @@ type Target struct {
 	ID        string
 	// With is that of the [Children] where the person creates the record.
 	With map[string]string
+	// Seen has what the person saw in the fields that they change, or is nil. Save locks the record,
+	// compares it with them, and returns [Changed] instead of undoing the change of someone else.
+	Seen Values
 }
 
 // FieldKind says how the Core draws a [Field] and which values it accepts.
@@ -689,6 +708,11 @@ type Tx interface {
 	// Say replaces the text that tells the person that a change worked.
 	Say(key string, values map[string]any)
 
+	// WholeAgency runs fn with every record of the agency, also those that the person does not see, for a
+	// change that is not about one record, such as taking a status away. The policies of the module decide
+	// what it reaches: core.rls_actor() is then 'system'. Never show what fn reads.
+	WholeAgency(ctx context.Context, fn func() error) error
+
 	// NextCode takes the next readable code of a kind of record, such as PRJ-2026-0042. Others wait for
 	// this transaction to end, so call it late.
 	NextCode(ctx context.Context, kind, prefix string) (string, error)
@@ -751,6 +775,12 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	if len(r.Statuses) > 0 {
 		names = append(names, "status")
 	}
+	if r.StatusEditor != nil {
+		names = append(names, "statuses", "statuses_help", "statuses_used")
+	}
+	if r.Board != nil {
+		names = append(names, "one", "none", "open_one", "read_only", "undated")
+	}
 	if r.Copy != nil {
 		names = append(names, "copied")
 	}
@@ -783,6 +813,11 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	for _, status := range r.Statuses {
 		keys = append(keys, status.Label)
+	}
+	if r.StatusEditor != nil {
+		for _, kind := range r.StatusEditor.Kinds {
+			keys = append(keys, kind.Label)
+		}
 	}
 	for _, part := range r.Exports {
 		keys = append(keys, part.Label)

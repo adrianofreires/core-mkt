@@ -39,6 +39,15 @@ func (r *Resource) Allows(p *auth.Principal) bool {
 	return p.HasPermission(r.Read) && (r.Allow == nil || r.Allow(p))
 }
 
+// StatusesIn returns the statuses that the agency uses.
+func (r *Resource) StatusesIn(ctx context.Context, tx sdk.Tx) ([]sdk.Status, error) {
+	if r.StatusesOf == nil {
+		return r.Statuses, nil
+	}
+
+	return r.StatusesOf(ctx, tx)
+}
+
 // Offers reports whether a person may run a change to many of these records.
 func (r *Resource) Offers(p *auth.Principal, action sdk.Bulk) bool {
 	return (action.Permission == "" || p.HasPermission(action.Permission)) && (r.May == nil || r.May(p, action.Name))
@@ -133,6 +142,8 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		return errors.New("SetStatus goes with Statuses, and Export and Document with Exports")
 	case r.Delete != nil && r.Delete.Run == nil:
 		return errors.New("Delete needs Run")
+	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
+		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
 	if err := r.checkBulk(); err != nil {
 		return err
@@ -149,6 +160,9 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	permissions := []string{r.Read, r.Write}
 	if r.Delete != nil {
 		permissions = append(permissions, r.Delete.Permission)
+	}
+	if r.StatusEditor != nil {
+		permissions = append(permissions, r.StatusEditor.Permission)
 	}
 	for _, action := range r.Actions {
 		if action.Run == nil || !kindRe.MatchString(action.Name) {
