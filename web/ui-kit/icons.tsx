@@ -221,6 +221,16 @@ export function IconCopy(props: IconProps) {
   );
 }
 
+export function IconUpload(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 3v12" />
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m17 8-5-5-5 5" />
+    </BaseIcon>
+  );
+}
+
 export function IconDownload(props: IconProps) {
   return (
     <BaseIcon {...props}>

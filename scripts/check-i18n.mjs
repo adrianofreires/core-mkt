@@ -10,7 +10,9 @@ const FILES = '{web,resources/js,modules}/**/*.{ts,tsx,js,jsx}';
 const IGNORED = /node_modules|\.test\.|\.d\.ts$/;
 
 // Names that stay the same in every language.
-const PRODUCT_NAMES = new Set(['Core MKT']);
+const PRODUCT_NAMES = new Set([
+  'Core MKT', 'Trello', 'Asana', 'ClickUp', 'monday.com', 'Microsoft Planner', 'Notion', 'Jira', 'Perfex CRM', 'PEMD', 'Excel',
+]);
 
 // Attributes and properties that people read or hear.
 const VISIBLE_NAME = /^(aria-(label|description|placeholder|roledescription|valuetext)|alt|.*(label|title|subtitle|text|message|description|placeholder|heading|caption|tooltip|hint))$/i;

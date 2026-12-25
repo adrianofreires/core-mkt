@@ -61,6 +61,20 @@ func log(ctx context.Context, tx sdk.Tx, of owner, action string, details map[st
 	return err
 }
 
+// logTasks is log for the same thing in many tasks.
+func logTasks(ctx context.Context, tx sdk.Tx, tasks []string, action string) error {
+	ids := make([]string, len(tasks))
+	for i := range ids {
+		ids[i] = sdk.NewID()
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO mod_projects.activity (id, tenant_id, task_id, actor_id, action, details)
+		SELECT n.id, $1, n.task, $2, $3, '{}' FROM UNNEST($4::uuid[], $5::uuid[]) n (id, task)`,
+		tx.Person().TenantID, tx.Person().MembershipID, action, ids, tasks)
+
+	return err
+}
+
 // logInProject tells the team of the project what happened to one of its tasks. Whoever does the task
 // without seeing the project changes nothing there.
 func logInProject(ctx context.Context, tx sdk.Tx, t task, action string) error {

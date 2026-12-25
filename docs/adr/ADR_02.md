@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
 - **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`
 
 ## Context
 

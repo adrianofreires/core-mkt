@@ -7,6 +7,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -51,18 +53,8 @@ func (of Of) Find(ctx context.Context, tx *sql.Tx, ids ...string) (map[string][]
 
 // Set gives a record exactly these tags, and creates those that do not exist.
 func (of Of) Set(ctx context.Context, tx *sql.Tx, userID, id string, names []string) error {
-	ids := make([]string, len(names))
-	for i := range names {
-		ids[i] = sdk.NewID()
-	}
 	if names == nil {
 		names = []string{} // Nil would be NULL, and NOT IN would then remove nothing.
-	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO core.tags (id, tenant_id, name, created_by, updated_by)
-		SELECT n.id, $1, n.name, $4, $4 FROM UNNEST($2::uuid[], $3::text[]) n (id, name)
-		ON CONFLICT (tenant_id, LOWER(name)) DO NOTHING`, of.Tenant, ids, names, userID); err != nil {
-		return fmt.Errorf("tags: create: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM core.tag_links l WHERE l.tenant_id = $1 AND l.entity_type = $2 AND l.entity_id = $3 AND l.tag_id NOT IN (
@@ -70,10 +62,33 @@ func (of Of) Set(ctx context.Context, tx *sql.Tx, userID, id string, names []str
 		of.Tenant, of.Entity, id, names); err != nil {
 		return fmt.Errorf("tags: remove: %w", err)
 	}
+
+	return of.Add(ctx, tx, userID, map[string][]string{id: names})
+}
+
+// Add gives tags to records, by the ID of each one, beside those that they have. It creates those that do
+// not exist.
+func (of Of) Add(ctx context.Context, tx *sql.Tx, userID string, tags map[string][]string) error {
+	ids, records, names := []string{}, []string{}, []string{}
+	// In one order, so that a new tag takes the same writing every time.
+	for _, record := range slices.Sorted(maps.Keys(tags)) {
+		for _, name := range tags[record] {
+			ids, records, names = append(ids, sdk.NewID()), append(records, record), append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO core.tags (id, tenant_id, name, created_by, updated_by)
+		SELECT DISTINCT ON (LOWER(n.name)) n.id, $1, n.name, $4, $4 FROM UNNEST($2::uuid[], $3::text[]) n (id, name) ORDER BY LOWER(n.name), n.id
+		ON CONFLICT (tenant_id, LOWER(name)) DO NOTHING`, of.Tenant, ids, names, userID); err != nil {
+		return fmt.Errorf("tags: create: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO core.tag_links (tenant_id, tag_id, entity_type, entity_id, created_by)
-		SELECT $1, t.id, $2, $3, $5 FROM core.tags t JOIN UNNEST($4::text[]) n (name) ON LOWER(n.name) = LOWER(t.name) WHERE t.tenant_id = $1
-		ON CONFLICT DO NOTHING`, of.Tenant, of.Entity, id, names, userID); err != nil {
+		SELECT $1, t.id, $2, n.record, $5 FROM core.tags t JOIN UNNEST($3::uuid[], $4::text[]) n (record, name) ON LOWER(n.name) = LOWER(t.name)
+		WHERE t.tenant_id = $1 ON CONFLICT DO NOTHING`, of.Tenant, of.Entity, records, names, userID); err != nil {
 		return fmt.Errorf("tags: add: %w", err)
 	}
 

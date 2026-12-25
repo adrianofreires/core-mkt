@@ -198,14 +198,23 @@ export function BulkDialog({ path, texts, action, ids, onClose, onDone }: BulkDi
   );
 }
 
+interface LeftOutProps {
+  left: Left[];
+  open?: boolean;
+  /** The change already happened. */
+  past?: boolean;
+  /** Says how many there are, in place of the usual text. */
+  title?: string;
+}
+
 /** The records that stay as they are, by reason. */
-export function LeftOut({ left, open, past = false }: { left: Left[]; open?: boolean; past?: boolean }) {
+export function LeftOut({ left, open, past = false, title }: LeftOutProps) {
   const count = left.reduce((sum, reason) => sum + reason.count, 0);
 
   return (
     <details open={open} className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-sm">
       <summary className="cursor-pointer font-medium">
-        {past ? t('core.bulk.left_past', { count }) : t('core.bulk.left', { count })}
+        {title ?? (past ? t('core.bulk.left_past', { count }) : t('core.bulk.left', { count }))}
       </summary>
       <div className="mt-2 max-h-48 space-y-3 overflow-y-auto">
         {left.map((reason) => (

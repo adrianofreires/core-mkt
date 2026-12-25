@@ -21,9 +21,13 @@ type client struct {
 	ID, Name, Kind, LegalName, Country, Document, Email, Phone, Status, Since string
 }
 
+// Right after a large import, PostgreSQL does not know yet how many clients there are, and would compare each
+// one with every other. LATERAL makes it look for one role at a time.
 const fromClients = `
 	FROM core.parties p
-	JOIN core.party_roles pr ON pr.tenant_id = p.tenant_id AND pr.party_id = p.id AND pr.role_type = 'client'
+	JOIN LATERAL (
+		SELECT r.created_at FROM core.party_roles r
+		WHERE r.tenant_id = p.tenant_id AND r.party_id = p.id AND r.role_type = 'client' LIMIT 1) pr ON true
 	WHERE p.tenant_id = core.rls_tenant_id() AND p.deleted_at IS NULL`
 
 // since is the civil date, for the agency, on which it added the client.

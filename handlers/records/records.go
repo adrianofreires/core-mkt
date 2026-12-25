@@ -52,6 +52,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.ExportMany != nil {
 				route.Post(p.path()+"/bulk-export", p.exportMany)
 			}
+			if resource.Import != nil {
+				p.importRoutes(route)
+			}
 			if resource.Module == modules.CoreID {
 				return
 			}
@@ -571,6 +574,9 @@ func (p pages) about(who modules.Who) inertia.Props {
 	}
 	if p.Board != nil {
 		props["views"] = sdk.Views
+	}
+	if p.Imports(who.Principal) {
+		props["imports"] = p.importPath()
 	}
 	if p.StatusEditor != nil && who.Principal.HasPermission(p.StatusEditor.Permission) {
 		props["statusEditor"] = p.statusesPath()

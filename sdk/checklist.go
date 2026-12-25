@@ -81,6 +81,7 @@ func ReadChecklistChange(values Values) (c ChecklistChange, err error) {
 			return c, ErrChecklist
 		}
 		for i := range c.Items {
+			c.Items[i].By = "" // A new item is not done.
 			if !IsID(c.Items[i].ID) || !short(&c.Items[i].Text, maxChecklistText) {
 				return c, ErrChecklist
 			}
@@ -104,7 +105,8 @@ func ReadChecklistChange(values Values) (c ChecklistChange, err error) {
 	return c, nil
 }
 
-// Checklists returns the value of a FieldChecklists. The IDs in it mean nothing.
+// Checklists returns the value of a FieldChecklists. The IDs in it mean nothing, and By only says that an
+// item is done, in an [Import].
 func (v Values) Checklists(name string) (lists []Checklist, err error) {
 	value := v.Get(name)
 	if value == "" {

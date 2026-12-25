@@ -148,45 +148,49 @@ func tagsOf(ctx context.Context, tx *sql.Tx, p *auth.Principal, entity, id strin
 	return names, err
 }
 
-// Create adds a client and returns its ID. Someone who does not see every client starts to work with
-// the one that they create, or they could not open it.
-func (s *Store) Create(ctx context.Context, p *auth.Principal, params Params, ip string) (string, error) {
+// Create adds a client and returns its ID.
+func (s *Store) Create(ctx context.Context, p *auth.Principal, params Params, ip string) (id string, err error) {
+	err = s.write(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
+		id, err = Create(ctx, tx, p, params, ip)
+
+		return err
+	})
+
+	return id, err
+}
+
+// Create is [Store.Create] in a transaction of the person. Someone who does not see every client starts
+// to work with the one that they create, or they could not open it. The caller checks CanEditClients.
+func Create(ctx context.Context, tx *sql.Tx, p *auth.Principal, params Params, ip string) (string, error) {
 	params = params.clean()
 	id := sdk.NewID()
-	err := s.write(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
-		// The client is out of their scope until it is assigned, so the system creates it.
-		if err := rls.AsSystem(ctx, tx, func() error {
-			if err := insertParty(ctx, tx, p, id, params); err != nil {
-				return err
-			}
+	// The client is out of their scope until it is assigned, so the system creates it.
+	if err := rls.AsSystem(ctx, tx, func() error {
+		if err := insertParty(ctx, tx, p, id, params); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO core.party_roles (tenant_id, party_id, role_type, created_by) VALUES ($1, $2, 'client', $3)`,
+			p.TenantID, id, p.UserID); err != nil {
+			return err
+		}
+		if p.DataScope != auth.DataScopeAll {
 			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO core.party_roles (tenant_id, party_id, role_type, created_by) VALUES ($1, $2, 'client', $3)`,
-				p.TenantID, id, p.UserID); err != nil {
+				INSERT INTO core.party_assignments (tenant_id, party_id, membership_id, created_by) VALUES ($1, $2, $3, $4)`,
+				p.TenantID, id, p.MembershipID, p.UserID); err != nil {
 				return err
 			}
-			if p.DataScope != auth.DataScopeAll {
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO core.party_assignments (tenant_id, party_id, membership_id, created_by) VALUES ($1, $2, $3, $4)`,
-					p.TenantID, id, p.MembershipID, p.UserID); err != nil {
-					return err
-				}
-			}
-
-			return saveDocument(ctx, tx, p, id, "", params)
-		}); err != nil {
-			return err
-		}
-		if err := tagged(p, ClientTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
-			return err
 		}
 
-		return auth.Audit(ctx, tx, p.TenantID, p.UserID, "core.clients.created", "party", id, ip)
-	})
-	if err != nil {
+		return saveDocument(ctx, tx, p, id, "", params)
+	}); err != nil {
 		return "", fmt.Errorf("clients: create: %w", err)
 	}
+	if err := tagged(p, ClientTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
+		return "", err
+	}
 
-	return id, nil
+	return id, auth.Audit(ctx, tx, p.TenantID, p.UserID, "core.clients.created", "party", id, ip)
 }
 
 // Update changes a client.

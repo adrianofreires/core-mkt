@@ -72,6 +72,8 @@ export interface Kind {
   bulk: Bulk[];
   /** The other ways to look at the list. */
   views?: View[];
+  /** The page that brings records from a file, for whoever may. */
+  imports?: string;
   /** The page that changes the statuses, for whoever may. */
   statusEditor?: string;
   /** Absent for whoever may not delete. Typed asks for the code of the record first. */

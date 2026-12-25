@@ -40,6 +40,9 @@ var createStatuses string
 //go:embed migrations/0004_subtasks.sql
 var createSubtasks string
 
+//go:embed migrations/0005_imports.sql
+var allowImports string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -60,6 +63,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "projects", Version: "0002", Name: "tasks", UpSQL: createTasks},
 		{ModuleID: "projects", Version: "0003", Name: "statuses", UpSQL: createStatuses},
 		{ModuleID: "projects", Version: "0004", Name: "subtasks", UpSQL: createSubtasks},
+		{ModuleID: "projects", Version: "0005", Name: "imports", UpSQL: allowImports},
 	}
 }
 
@@ -108,6 +112,7 @@ func (module) Resources() []sdk.Resource {
 		Delete: &sdk.Deletion{Permission: erase, Typed: true, Run: deleteProject},
 		List:   listProjects, Show: show, Form: form, Save: save, SetStatus: setStatus, Export: export, Document: document,
 		Matching: matchingProjects, Bulk: projectBulk(), ExportMany: exportProjects,
+		Import: importProjects(),
 	}, tasks()}
 }
 
