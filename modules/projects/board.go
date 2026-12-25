@@ -176,51 +176,95 @@ func (l taskLookup) groups(tasks []task) []sdk.BoardGroup {
 }
 
 // notSeen returns [sdk.Changed] when someone else changed, after the person saw them, the fields that the
-// person is changing too. A task that already has what the person wants is no conflict.
+// person is changing too. A task that already has what the person wants is no conflict. People and tags are
+// not here, because merge keeps the changes of both.
 func notSeen(ctx context.Context, tx sdk.Tx, now, next task, seen sdk.Values) error {
 	for _, field := range []struct {
-		name, history, now, next string
+		name, history, label string
+		now, next            string
 	}{
-		{"status", "task_status", now.Status, next.Status},
-		{"start", "start", now.StartsOn, next.StartsOn},
-		{"due", "due", now.DueOn, next.DueOn},
+		{"title", "title", "", now.Title, next.Title},
+		{"status", "task_status", "", now.Status, next.Status},
+		{"start", "start", "", now.StartsOn, next.StartsOn},
+		{"due", "due", "", now.DueOn, next.DueOn},
+		{"description", "description", "projects.project.about", now.Description, next.Description},
+		{"relation", "relation", "projects.task.relation", now.relation(), next.relation()},
+		{"priority", "priority", "projects.task.priority", now.Priority, next.Priority},
+		{"hours", "hours", "projects.project.hours", hours(now.Minutes), hours(next.Minutes)},
+		{"everyone", "everyone", "projects.task.everyone", oneIf(now.Everyone), oneIf(next.Everyone)},
 	} {
 		if !seen.Has(field.name) || seen.Get(field.name) == field.now || field.now == field.next {
 			continue
 		}
+		who, err := lastToChange(ctx, tx, ofTask(now.ID), field.history)
+		if err != nil {
+			return err
+		}
+		values := map[string]any{"person": who, "task": now.Title}
+		if field.label != "" {
+			values["field"], err = tx.Text(field.label, nil)
 
-		return changedBy(ctx, tx, now, field.name, field.history)
+			return cmp.Or[error](err, &sdk.Changed{Key: "projects.task.changed_field", Values: values})
+		}
+
+		return changedTo(ctx, tx, field.name, field.now, values)
 	}
 
 	return nil
 }
 
-func changedBy(ctx context.Context, tx sdk.Tx, now task, field, history string) error {
+// changedTo also says what the field has now.
+func changedTo(ctx context.Context, tx sdk.Tx, field, now string, values map[string]any) error {
+	changed := &sdk.Changed{Key: "projects.task.changed_" + field, Values: values}
+	var err error
+	switch {
+	case field == "status":
+		var statuses statusSet
+		if statuses, err = statusesOf(ctx, tx); err == nil {
+			values["status"], err = statuses.name(tx, now)
+		}
+	case now == "":
+		changed.Key = "projects.task.changed_no_" + field
+	case field != "title": // The start and the due date.
+		values["date"], err = tx.Date(now)
+	}
+
+	return cmp.Or[error](err, changed)
+}
+
+func oneIf(yes bool) string {
+	if yes {
+		return "1"
+	}
+
+	return ""
+}
+
+// lastToChange returns the name of the last person who changed a field.
+func lastToChange(ctx context.Context, tx sdk.Tx, of owner, field string) (string, error) {
 	var who string
 	if err := tx.QueryRow(ctx, `
-		SELECT COALESCE((SELECT actor_id::text FROM mod_projects.activity WHERE task_id = $1 AND action = $2 ORDER BY id DESC LIMIT 1), '')`,
-		now.ID, "changed_"+history).Scan(&who); err != nil {
-		return err
+		SELECT COALESCE((SELECT actor_id::text FROM mod_projects.activity WHERE `+of.column+` = $1 AND action = $2 ORDER BY id DESC LIMIT 1), '')`,
+		of.id, "changed_"+field).Scan(&who); err != nil {
+		return "", err
 	}
 	people, err := tx.People(ctx, split(who)...)
-	if err != nil {
-		return err
+
+	return people[who].Name, err
+}
+
+// merge does to the list that a task has now what the person did to the one that they saw, so that two
+// people who add someone at the same time both succeed. The case of a tag does not matter.
+func merge(now, sent, seen []string) []string {
+	has := func(list []string, one string) bool {
+		return slices.ContainsFunc(list, func(other string) bool { return strings.EqualFold(one, other) })
 	}
-	values := map[string]any{"person": people[who].Name, "task": now.Title}
-	if field == "status" {
-		statuses, err := statusesOf(ctx, tx)
-		if err != nil {
-			return err
+	merged := slices.DeleteFunc(slices.Clone(now), func(one string) bool { return has(seen, one) && !has(sent, one) })
+	for _, one := range sent {
+		if !has(seen, one) && !has(merged, one) {
+			merged = append(merged, one)
 		}
-		values["status"], err = statuses.name(tx, now.Status)
-
-		return cmp.Or[error](err, &sdk.Changed{Key: "projects.task.changed_status", Values: values})
 	}
-	day := map[string]string{"start": now.StartsOn, "due": now.DueOn}[field]
-	if day == "" {
-		return &sdk.Changed{Key: "projects.task.changed_no_" + field, Values: values}
-	}
-	values["date"], err = tx.Date(day)
 
-	return cmp.Or[error](err, &sdk.Changed{Key: "projects.task.changed_" + field, Values: values})
+	return merged
 }

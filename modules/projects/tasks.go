@@ -215,13 +215,18 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 	return err
 }
 
-func setTaskStatus(ctx context.Context, tx sdk.Tx, id, status string) (string, error) {
+func setTaskStatus(ctx context.Context, tx sdk.Tx, id, status, seen string) (string, error) {
 	before, err := lockTask(ctx, tx, id)
 	if err != nil {
 		return "", err
 	}
 	t := before
 	t.Status = status
+	if seen != "" {
+		if err := notSeen(ctx, tx, before, t, sdk.Values{"status": {seen}}); err != nil {
+			return "", err
+		}
+	}
 
 	return t.Title, updateTask(ctx, tx, before, t, nil)
 }

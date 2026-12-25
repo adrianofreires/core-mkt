@@ -407,10 +407,11 @@ func (p pages) patch(r *web.Request) *web.Response {
 	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
-	sent, err := valuesOf(r)
+	sent, seen, err := changeOf(r)
 	if err != nil {
 		return web.Fail(err)
 	}
+	target.Seen = seen
 
 	var outcome modules.Outcome
 	return p.change(r, p.writes(), "saved", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
@@ -491,6 +492,7 @@ func (p pages) delete(r *web.Request) *web.Response {
 func (p pages) setStatus(r *web.Request) *web.Response {
 	var fields struct {
 		Status string `json:"status"`
+		Seen   string `json:"seen"`
 	}
 	if err := r.ValidateInto(&fields, rule.Field(&fields.Status, rule.Required)); err != nil {
 		return web.Fail(err)
@@ -516,7 +518,7 @@ func (p pages) setStatus(r *web.Request) *web.Response {
 				return "", err
 			}
 		}
-		title, err = p.SetStatus(ctx, tx, id, fields.Status)
+		title, err = p.SetStatus(ctx, tx, id, fields.Status, clean(fields.Seen))
 
 		return id, err
 	}, func() *web.Response {
@@ -615,18 +617,30 @@ func targetOf(r *web.Request, operation sdk.Operation) (sdk.Target, bool) {
 
 // valuesOf reads the fields of a form, each one as a list.
 func valuesOf(r *web.Request) (sdk.Values, error) {
+	sent, _, err := changeOf(r)
+
+	return sent, err
+}
+
+// changeOf also reads what the person saw in the fields that they change. It is nil when they already know
+// of the change of someone else, and insist.
+func changeOf(r *web.Request) (values, seen sdk.Values, err error) {
 	var sent struct {
 		// The framework turns an empty text into null.
 		Values map[string][]*string `json:"values"`
+		Seen   map[string][]*string `json:"seen"`
 	}
 	if err := r.BindInto(&sent); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return cleanValues(sent.Values), nil
+	return cleanValues(sent.Values), cleanValues(sent.Seen), nil
 }
 
 func cleanValues(sent map[string][]*string) sdk.Values {
+	if sent == nil {
+		return nil
+	}
 	fields := sdk.Values{}
 	for name, values := range sent {
 		fields[name] = []string{} // Sent, even if it is empty now.
@@ -666,6 +680,9 @@ func failure(r *web.Request, err error) *web.Response {
 	}
 	if refused, ok := errors.AsType[*sdk.FieldError](err); ok {
 		return form.RefuseField(r, refused.Field, refused.Key, nil)
+	}
+	if changed, ok := errors.AsType[*sdk.Changed](err); ok {
+		return form.RefuseField(r, "conflict", changed.Key, changed.Values)
 	}
 	if errors.Is(err, sdk.ErrNotFound) || errors.Is(err, sdk.ErrOutOfScope) {
 		return web.Abort(http.StatusNotFound)

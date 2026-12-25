@@ -99,7 +99,7 @@ func projectBulk() []sdk.Bulk {
 					return p.Name, sdk.ErrUnchanged
 				}
 
-				return setStatus(ctx, tx, id, values.Get("status"))
+				return setStatus(ctx, tx, id, values.Get("status"), "")
 			},
 			Warn: warnOpenTasks, Done: doneAs("projects.bulk.status_done", "status", "projects.status."),
 		},

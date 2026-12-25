@@ -60,19 +60,15 @@ func (p pages) boardOf(ctx context.Context, tx sdk.Tx, r *web.Request, query *sd
 // move changes a few fields of a record from a board, whose cards may be out of date. It answers 412 with a
 // text, and changes nothing, when someone else changed the same fields after the person saw them.
 func (p pages) move(r *web.Request) *web.Response {
-	var sent struct {
-		Values map[string][]*string `json:"values"`
-		// Seen is absent when the person already knows of the other change, and insists.
-		Seen map[string][]*string `json:"seen"`
-	}
-	if err := r.BindInto(&sent); err != nil {
-		return web.Fail(err)
-	}
 	target, ok := targetOf(r, sdk.Edit)
 	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
-	target.Seen = cleanValues(sent.Seen)
+	sent, seen, err := changeOf(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	target.Seen = seen
 
 	who, err := whoOf(r)
 	if err != nil {
@@ -80,7 +76,7 @@ func (p pages) move(r *web.Request) *web.Response {
 	}
 	var outcome modules.Outcome
 	err = p.write(r, who, p.writes(), "saved", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
-		return p.saveSome(ctx, tx, target, cleanValues(sent.Values))
+		return p.saveSome(ctx, tx, target, sent)
 	})
 	if changed, ok := errors.AsType[*sdk.Changed](err); ok {
 		text, err := form.Text(r, changed.Key, changed.Values)

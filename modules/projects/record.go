@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -169,10 +170,20 @@ func notesPanel(ctx context.Context, tx sdk.Tx, of owner) (sdk.Panel, error) {
 	return panel, err
 }
 
-func setStatus(ctx context.Context, tx sdk.Tx, id, status string) (string, error) {
+func setStatus(ctx context.Context, tx sdk.Tx, id, status, seen string) (string, error) {
 	p, err := lock(ctx, tx, id)
 	if err != nil || p.Status == status {
 		return p.Name, err
+	}
+	if seen != "" && seen != p.Status {
+		who, err := lastToChange(ctx, tx, ofProject(id), "status")
+		if err != nil {
+			return "", err
+		}
+		at := slices.IndexFunc(statuses, func(one sdk.Status) bool { return one.Value == p.Status })
+		name, err := tx.Text(statuses[at].Label, nil)
+
+		return "", cmp.Or[error](err, &sdk.Changed{Key: "projects.project.changed_status", Values: map[string]any{"person": who, "project": p.Name, "status": name}})
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE mod_projects.projects SET status = $2, updated_at = NOW(), updated_by = $3 WHERE id = $1`, id, status, tx.Person().UserID); err != nil {

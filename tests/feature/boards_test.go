@@ -262,3 +262,82 @@ func TestTheStatusesOfTasks(t *testing.T) {
 		t.Errorf("another agency has %v", rows)
 	}
 }
+
+// The page of a task changes one field at a time, and says what the person saw in it.
+func TestThePageOfATaskKeepsTheChangesOfOthers(t *testing.T) {
+	a := newProjectTeam(t)
+	bia := a.limited("bia", "assigned_records")
+	a.join("caio", "Team member")
+	a.join("davi", "Team member")
+	first, caio, davi := a.member("bia"), a.member("caio"), a.member("davi")
+	client := idIn(a.newClient(a.owner, "Padaria"))
+	task := a.newTask(a.owner, "Banner", url.Values{"people": {first}, "description": {"<p>Um</p>"}, "tags": {"Web"}})
+	name := a.open(a.owner, task).Prop[string]("record.panels.3.entries.0.person")
+	patch := func(browser *laraveltest.Client, field string, value, seen []string) *webtest.Response {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"values": map[string]any{field: value}, "seen": map[string]any{field: seen}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPatch, a.url(task), bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+
+		return browser.From(a.url(task)).Do(request)
+	}
+
+	for _, one := range []struct {
+		field, before, first, second, says string
+	}{
+		{"title", "Banner", "Faixa", "Cartaz", name + " has just renamed this task to “Faixa”."},
+		{"description", "<p>Um</p>", "<p>Dois</p>", "<p>Três</p>", name + " has just changed “Description” in “Faixa”."},
+		{"priority", "normal", "high", "low", name + " has just changed “Priority” in “Faixa”."},
+		{"hours", "", "2.5", "4", name + " has just changed “Estimated hours” in “Faixa”."},
+		{"everyone", "", "1", "", ""}, // What the person wants is what they saw, so nothing changes.
+	} {
+		list := func(value string) []string {
+			if value == "" {
+				return []string{}
+			}
+
+			return []string{value}
+		}
+		patch(a.owner, one.field, list(one.first), list(one.before)).AssertPropMissing("errors.conflict")
+		if one.says == "" {
+			continue
+		}
+		patch(bia, one.field, list(one.second), list(one.before)).AssertProp("errors.conflict", one.says)
+		patch(bia, one.field, list(one.first), list(one.before)).AssertPropMissing("errors.conflict")
+	}
+	a.open(a.owner, task).AssertProp("record.title", "Faixa")
+	patch(a.owner, "relation", []string{"client:" + client}, []string{""}).AssertPropMissing("errors.conflict")
+
+	// Two people who add someone, or a tag, both succeed.
+	patch(a.owner, "people", []string{first, caio}, []string{first}).AssertPropMissing("errors.conflict")
+	patch(bia, "people", []string{first, davi}, []string{first}).AssertPropMissing("errors.conflict")
+	patch(a.owner, "tags", []string{"Web", "SEO"}, []string{"Web"}).AssertPropMissing("errors.conflict")
+	patch(bia, "tags", []string{"Mensal"}, []string{"web"}).AssertPropMissing("errors.conflict")
+	got := map[string][]string{}
+	for _, field := range a.open(a.owner, task).Prop[[]named]("fields") {
+		got[field.Name] = field.Value
+	}
+	slices.Sort(got["tags"])
+	if fmt.Sprint(got["people"], got["tags"]) != fmt.Sprint([]string{first, caio, davi}, []string{"Mensal", "SEO"}) {
+		t.Errorf("the task has %v and %v", got["people"], got["tags"])
+	}
+
+	// The status of a task and of a project, from their pages and lists.
+	site := a.newProject(a.owner, "Site", nil)
+	for _, one := range []struct{ page, before, first, second, says string }{
+		{task, "todo", "doing", "review", name + " has just changed “Faixa” to “In progress”."},
+		{site, "active", "paused", "done", name + " has just changed “Site” to “Paused”."},
+	} {
+		status := func(value, seen string) *webtest.Response {
+			return a.owner.From(a.url(one.page)).Put(a.url(one.page+"/status"), url.Values{"status": {value}, "seen": {seen}})
+		}
+		status(one.first, one.before).AssertPropMissing("errors.conflict")
+		status(one.second, one.before).AssertProp("errors.conflict", one.says)
+		a.open(a.owner, one.page).AssertProp("record.status", one.first)
+		status(one.second, "").AssertPropMissing("errors.conflict")
+		a.open(a.owner, one.page).AssertProp("record.status", one.second)
+	}
+}

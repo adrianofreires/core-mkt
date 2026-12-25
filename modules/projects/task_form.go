@@ -160,7 +160,7 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 			return "", err
 		}
 	}
-	before := t
+	before, seen := t, target.Seen
 	for name, value := range map[string]*string{
 		"title": &t.Title, "description": &t.Description, "status": &t.Status, "priority": &t.Priority, "start": &t.StartsOn, "due": &t.DueOn,
 	} {
@@ -176,15 +176,21 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 	}
 	if values.Has("people") {
 		t.People = values["people"]
+		if seen.Has("people") {
+			t.People = merge(before.People, t.People, seen["people"])
+		}
 	}
 	if values.Has("followers") {
 		t.Followers = values["followers"]
+		if seen.Has("followers") {
+			t.Followers = merge(before.Followers, t.Followers, seen["followers"])
+		}
 	}
 	if values.Has("everyone") {
 		t.Everyone = values.Get("everyone") != ""
 	}
 	if target.Operation == sdk.Edit {
-		if err := notSeen(ctx, tx, before, t, target.Seen); err != nil {
+		if err := notSeen(ctx, tx, before, t, seen); err != nil {
 			return "", err
 		}
 	}
@@ -200,6 +206,13 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 	if target.Operation == sdk.Edit {
 		var tags *[]string
 		if named, ok := values["tags"]; ok {
+			if seen.Has("tags") {
+				had, err := tx.TagsOf(ctx, taskKind, t.ID)
+				if err != nil {
+					return "", err
+				}
+				named = merge(tagNames(had[t.ID]), named, seen["tags"])
+			}
 			tags = &named
 		}
 

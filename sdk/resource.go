@@ -66,8 +66,9 @@ type Resource struct {
 	Save func(ctx context.Context, tx Tx, target Target, values Values) (id string, err error)
 	// Copy copies a record at once and returns the name of the copy. Without it, a copy starts in the form.
 	Copy func(ctx context.Context, tx Tx, id string) (title string, err error)
-	// SetStatus changes only the situation, to one of Statuses, and returns the name of the record.
-	SetStatus func(ctx context.Context, tx Tx, id, status string) (title string, err error)
+	// SetStatus changes only the situation, to one of Statuses, and returns the name of the record. The
+	// person saw it in the status seen, or insists when that is empty: see [Changed].
+	SetStatus func(ctx context.Context, tx Tx, id, status, seen string) (title string, err error)
 	// Export returns the chosen parts of a record, and a name for the file.
 	Export func(ctx context.Context, tx Tx, id string, parts []string) (name string, tables []Table, err error)
 	// Document returns the same parts to read on paper, or is nil. The Core makes the PDF.
