@@ -213,8 +213,14 @@ func morning(ctx context.Context, tx *sql.Tx, reg *modules.Registry, a agency, m
 		}
 	}
 	// The summary of yesterday is not true any more.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM core.notifications WHERE tenant_id = $1 AND membership_id = $2 AND kind = $3`, a.ID, member, Morning); err != nil {
+	old, err := tx.ExecContext(ctx, `DELETE FROM core.notifications WHERE tenant_id = $1 AND membership_id = $2 AND kind = $3`, a.ID, member, Morning)
+	if err != nil {
 		return err
+	}
+	if gone, err := old.RowsAffected(); err != nil {
+		return err
+	} else if gone > 0 {
+		told = true
 	}
 	if len(summary.Details.Work) > 0 {
 		if err := write(ctx, tx, p, summary, now); err != nil {

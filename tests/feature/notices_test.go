@@ -489,6 +489,51 @@ func TestTheSummaryOfTheMorning(t *testing.T) {
 	}
 }
 
+// hears waits until an open page is told of something.
+func hears(t *testing.T, l *live.Listener, want string) {
+	t.Helper()
+	select {
+	case <-l.Wake():
+		if got := l.Fresh(); !slices.Contains(got, want) {
+			t.Errorf("heard %q, want %q", got, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Errorf("did not hear of %s", want)
+	}
+}
+
+// listening waits for the connection of the hub, which opens on its own time.
+func (a *agencyTeam) listening() {
+	a.t.Helper()
+	for ready := false; !ready; {
+		var n int
+		if err := a.admin().QueryRow(`SELECT count(*) FROM pg_stat_activity WHERE query = 'LISTEN core_live' AND datname = current_database()`).Scan(&n); err != nil {
+			a.t.Fatal(err)
+		}
+		ready = n > 0
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestAnEmptyMorningTellsTheBell(t *testing.T) {
+	a := newProjectTeam(t)
+	bia := a.limited("bia", "assigned_accounts")
+	task := a.newTask(a.owner, "Texto", url.Values{"people": {a.member("bia")}, "due": {"2030-02-11"}})
+	a.agenda(moment("2030-02-11", "08:01"))
+	a.setStatus(a.owner, task, "done")
+	a.relay()
+	hub := &live.Hub{}
+	person := hub.Listen(db.From(a.client.Context()).Pool(), tenantIn(t, tests.Shared(t), a.domain), live.ToMember(a.member("bia")))
+	defer person.Close()
+	a.listening()
+	person.Fresh()
+	a.agenda(moment("2030-02-12", "08:01"))
+	hears(t, person, live.ToMember(a.member("bia")))
+	if slices.ContainsFunc(a.received(bia), func(one notices.Notice) bool { return one.Kind == "morning" }) {
+		t.Error("the summary of yesterday is still there")
+	}
+}
+
 func TestTheOpenPagesHearOfAChange(t *testing.T) {
 	a := newProjectTeam(t)
 	bia := a.limited("bia", "assigned_accounts")
@@ -500,29 +545,11 @@ func TestTheOpenPagesHearOfAChange(t *testing.T) {
 	defer person.Close()
 	stranger := hub.Listen(app, "00000000-0000-7000-8000-000000000000", "projects")
 	defer stranger.Close()
-	hears := func(l *live.Listener, want string) {
-		t.Helper()
-		select {
-		case <-l.Wake():
-			if got := l.Fresh(); !slices.Contains(got, want) {
-				t.Errorf("heard %q, want %q", got, want)
-			}
-		case <-time.After(5 * time.Second):
-			t.Errorf("did not hear of %s", want)
-		}
-	}
-	for ready := false; !ready; { // The connection opens on its own time.
-		var n int
-		if err := a.admin().QueryRow(`SELECT count(*) FROM pg_stat_activity WHERE query = 'LISTEN core_live' AND datname = current_database()`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		ready = n > 0
-		time.Sleep(20 * time.Millisecond)
-	}
+	a.listening()
 	a.newTask(a.owner, "Texto", url.Values{"people": {member}})
-	hears(team, "projects")
+	hears(t, team, "projects")
 	a.relay()
-	hears(person, live.ToMember(member))
+	hears(t, person, live.ToMember(member))
 	select {
 	case <-stranger.Wake():
 		t.Error("another agency heard of it")

@@ -9,7 +9,6 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
-	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/services"
 )
 
@@ -33,7 +32,7 @@ func Show(r *web.Request) *web.Response {
 	}
 	mine := live.ToMember(p.MembershipID)
 	topics := []string{mine}
-	seen := map[string]bool{modules.CoreID: true}
+	seen := map[string]bool{}
 	for _, resource := range services.From(r.Context()).Modules.Resources() {
 		if !seen[resource.Module] && resource.Allows(p) {
 			seen[resource.Module], topics = true, append(topics, resource.Module)

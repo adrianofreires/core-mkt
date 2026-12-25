@@ -85,3 +85,20 @@ func TestParseRepeat(t *testing.T) {
 		}
 	}
 }
+
+func TestTheNextOnesFollowANewDate(t *testing.T) {
+	for _, c := range []struct {
+		why, to, next string
+		nth, weekday  int
+	}{
+		{"from the second Tuesday to the second Thursday", "2030-01-10", "2030-02-14", 2, 1},
+		{"to another week", "2030-01-15", "2030-02-19", 2, 1},
+		{"from the last Friday to the last Thursday", "2030-01-31", "2030-02-28", 5, 4},
+		{"from the last Friday to the second one", "2030-01-11", "2030-02-08", 5, 4},
+	} {
+		rule := RepeatRule{Every: 1, Unit: RepeatMonth, By: "weekday", Nth: c.nth, Weekday: c.weekday, End: "never"}
+		if got := rule.From(c.to).Next(c.to, 1); got[0] != c.next {
+			t.Errorf("%s: got %s, want %s", c.why, got[0], c.next)
+		}
+	}
+}

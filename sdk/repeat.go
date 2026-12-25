@@ -108,6 +108,12 @@ func (r RepeatRule) From(base string) RepeatRule {
 	if r.Unit == RepeatWeek && len(r.Weekdays) == 1 {
 		r.Weekdays = []int{weekdayOf(day)}
 	}
+	if r.By == "weekday" {
+		r.Weekday = weekdayOf(day)
+		if last := day.AddDate(0, 0, 7).Month() != day.Month(); r.Nth != 5 || !last {
+			r.Nth = (day.Day()-1)/7 + 1
+		}
+	}
 
 	return r
 }
