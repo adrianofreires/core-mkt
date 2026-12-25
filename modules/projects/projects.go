@@ -55,18 +55,22 @@ func (module) Migrations() []sdk.Migration {
 
 func (module) Translations() fs.FS { return texts }
 
+func (module) ClientWork() sdk.ClientWork { return clientWork() }
+
 func (module) OnTenantEnable(context.Context, string) error { return nil }
+
+var statuses = []sdk.Status{
+	{Value: "planned", Label: "projects.status.planned", Icon: sdk.IconPlanned},
+	{Value: "active", Label: "projects.status.active", Icon: sdk.IconActive},
+	{Value: "paused", Label: "projects.status.paused", Icon: sdk.IconPaused, Tone: sdk.ToneWarning},
+	{Value: "done", Label: "projects.status.done", Icon: sdk.IconDone, Tone: sdk.TonePositive},
+	{Value: "cancelled", Label: "projects.status.cancelled", Icon: sdk.IconCancelled},
+}
 
 func (module) Resources() []sdk.Resource {
 	return []sdk.Resource{{
 		Kind: kind, Path: "projects", Icon: sdk.IconFolder, Read: read, Write: write,
-		Statuses: []sdk.Status{
-			{Value: "planned", Label: "projects.status.planned", Icon: sdk.IconPlanned},
-			{Value: "active", Label: "projects.status.active", Icon: sdk.IconActive},
-			{Value: "paused", Label: "projects.status.paused", Icon: sdk.IconPaused, Tone: sdk.ToneWarning},
-			{Value: "done", Label: "projects.status.done", Icon: sdk.IconDone, Tone: sdk.TonePositive},
-			{Value: "cancelled", Label: "projects.status.cancelled", Icon: sdk.IconCancelled},
-		},
+		Statuses: statuses,
 		Exports: []sdk.Option{
 			{Value: "project", Label: "projects.export.project"},
 			{Value: "description", Label: "projects.project.about"},
@@ -93,6 +97,7 @@ func (module) Resources() []sdk.Resource {
 		},
 		Delete: &sdk.Deletion{Permission: erase, Typed: true, Run: deleteProject},
 		List:   listProjects, Show: show, Form: form, Save: save, SetStatus: setStatus, Export: export, Document: document,
+		Matching: matchingProjects, Bulk: projectBulk(), ExportMany: exportProjects,
 	}, tasks()}
 }
 

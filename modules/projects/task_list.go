@@ -1,9 +1,7 @@
 package projects
 
 import (
-	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -14,7 +12,7 @@ import (
 const (
 	mine      = "mine"
 	following = "following"
-	nobody    = "none"
+	everyone  = "all"
 )
 
 // taskTime puts a task in a group of the list of who does it. $1 is the civil date of today.
@@ -26,87 +24,142 @@ const taskTime = `CASE
 		WHEN t.due_on <= $1::date + 7 THEN 'week'
 		ELSE 'later' END`
 
-// inScope returns the tasks of a list, or of a project. parameter has the ID of the project.
-func inScope(scope, parameter string) string {
-	from := ` FROM mod_projects.tasks t WHERE t.tenant_id = core.rls_tenant_id() AND `
-	switch scope {
-	case mine:
-		return from + `core.rls_membership_id() = ANY(t.people) AND ` + parameter + `::text <> ''`
-	case following:
-		return from + `core.rls_membership_id() = ANY(t.followers) AND ` + parameter + `::text <> ''`
-	case everyone:
-		return from + `NOT EXISTS (SELECT 1 FROM mod_projects.projects p WHERE p.id = t.project_id AND p.hides_tasks) AND ` + parameter + `::text <> ''`
+const orderOfTasks = ` ORDER BY t.done_at IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id`
+
+// clientOfTask is the client of a task, or that of its project as far as the person sees the project.
+const clientOfTask = `COALESCE(t.client_id, (SELECT p.client_id FROM mod_projects.projects p WHERE p.id = t.project_id))`
+
+// scopeOf says which list of tasks the person opened: mine, following, or everyone, or else the ID of a
+// project.
+func scopeOf(q sdk.ListQuery) string {
+	if project := q.With["project"]; project != "" {
+		return project
+	}
+	if q.Tab == following || q.Tab == everyone {
+		return q.Tab
 	}
 
-	return from + `t.project_id = ` + parameter + `::uuid`
+	return mine
 }
 
-// matchTasks has the filters of a list of tasks. $1 is taken by taskTime, and $3 by inScope.
-const matchTasks = `
-	  AND ($2::text = '` + everyone + `' OR CASE WHEN $2 = '` + open + `' THEN t.done_at IS NULL ELSE t.status = $2 END)
-	  AND ($4::text = '' OR CASE WHEN $4 = '` + nobody + `' THEN t.people = '{}' ELSE $4 = ANY(t.people::text[]) END)
-	  AND ($5::text = '' OR t.priority = $5)
-	  AND ($6::text = '' OR t.id = ANY($7::uuid[]))
-	  AND ($8::text = '' OR CASE WHEN $8 = '` + nobody + `' THEN t.project_id IS NULL AND t.client_id IS NULL
-		ELSE $8 IN ('project:' || t.project_id, 'client:' || t.client_id) END)
-	  AND ($9::text = '' OR STRPOS(core.search_text(t.title || ' ' || REGEXP_REPLACE(t.description, '<[^>]*>', ' ', 'g')), core.search_text($9)) > 0
-		OR t.id = ANY($10::uuid[]) OR t.client_id = ANY($11::uuid[]) OR t.project_id IN (
-			SELECT p.id FROM mod_projects.projects p
-			WHERE p.client_id = ANY($11::uuid[]) OR STRPOS(core.search_text(p.name), core.search_text($9)) > 0))`
+// inScope keeps the tasks of a list.
+func inScope(where *sdk.Where, scope string) {
+	where.And(`t.tenant_id = core.rls_tenant_id()`)
+	switch scope {
+	case mine:
+		where.And(`core.rls_membership_id() = ANY(t.people)`)
+	case following:
+		where.And(`core.rls_membership_id() = ANY(t.followers)`)
+	case everyone:
+		where.And(`NOT EXISTS (SELECT 1 FROM mod_projects.projects p WHERE p.id = t.project_id AND p.hides_tasks)`)
+	default:
+		where.And(`t.project_id = ?::uuid`, scope)
+	}
+}
+
+// whichTasks has the conditions of a list of tasks. $1 is today, for taskTime.
+func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (*sdk.Where, error) {
+	where := sdk.NewWhere(today)
+	where.And(`$1::date IS NOT NULL`) // PostgreSQL refuses a value that nothing uses.
+	inScope(where, scopeOf(q))
+	if chosen := q.Chosen("status", open); len(chosen) > 0 {
+		where.And(`t.status = ANY(?::text[]) OR '`+open+`' = ANY(?::text[]) AND t.done_at IS NULL`, chosen, chosen)
+	}
+	if chosen := q.Chosen("client"); len(chosen) > 0 {
+		// Whoever does not see the project of a task does not learn whether it has a client.
+		where.And(clientOfTask+`::text = ANY(?::text[]) OR '`+nobody+`' = ANY(?::text[]) AND `+clientOfTask+` IS NULL
+			AND (t.project_id IS NULL OR EXISTS (SELECT 1 FROM mod_projects.projects p WHERE p.id = t.project_id))`, chosen, chosen)
+	}
+	if chosen := q.Chosen("project"); len(chosen) > 0 {
+		where.And(`t.project_id::text = ANY(?::text[])`, chosen)
+	}
+	if chosen := q.Chosen("people"); len(chosen) > 0 && scopeOf(q) != mine {
+		where.And(`t.people::text[] && ?::text[] OR '`+nobody+`' = ANY(?::text[]) AND t.people = '{}'`, chosen, chosen)
+	}
+	where.Day("t.due_on", sdk.DayChoice(q.Filters["due"]), today, "t.done_at IS NULL")
+	where.Day("t.starts_on", sdk.DayChoice(q.Filters["start"]), today, "false")
+	if chosen := q.Chosen("priority"); len(chosen) > 0 {
+		where.And(`t.priority = ANY(?::text[])`, chosen)
+	}
+	if chosen := q.Chosen("author"); len(chosen) > 0 {
+		where.And(`t.author_id::text = ANY(?::text[])`, chosen)
+	}
+	if err := withTags(ctx, tx, where, taskKind, "t.id", q.Filters["tag"]); err != nil {
+		return nil, err
+	}
+	if search := strings.TrimSpace(q.Search); search != "" {
+		byTag, err := tx.FindByTag(ctx, taskKind, search)
+		if err != nil {
+			return nil, err
+		}
+		byClient, err := tx.FindClients(ctx, search)
+		if err != nil {
+			return nil, err
+		}
+		where.And(`STRPOS(core.search_text(t.title || ' ' || REGEXP_REPLACE(t.description, '<[^>]*>', ' ', 'g')), core.search_text(?)) > 0
+			OR t.id = ANY(?::uuid[]) OR t.client_id = ANY(?::uuid[]) OR t.project_id IN (
+				SELECT p.id FROM mod_projects.projects p
+				WHERE p.client_id = ANY(?::uuid[]) OR STRPOS(core.search_text(p.name), core.search_text(?)) > 0)`,
+			search, byTag, byClient, byClient, search)
+	}
+
+	return where, nil
+}
+
+const fromTasks = ` FROM mod_projects.tasks t WHERE true`
+
+func matchingTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, limit int) ([]string, error) {
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return nil, err
+	}
+	where, err := whichTasks(ctx, tx, q, today)
+	if err != nil {
+		return nil, err
+	}
+
+	return idsIn(ctx, tx, `SELECT t.id::text`+fromTasks+where.String()+orderOfTasks+` LIMIT `+where.Arg(limit), where.Args...)
+}
 
 func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 	page := &sdk.List{Rows: []sdk.Row{}, Columns: []sdk.Column{
 		{Label: "projects.task.status"}, {Label: "projects.task.people"}, {Label: "projects.project.due"},
 	}}
-	scope := q.With["project"]
-	if scope == "" {
+	scope, alone := scopeOf(q), len(q.With) == 0
+	if alone {
 		page.Tabs = []sdk.Tab{
 			{Name: mine, Label: "projects.task.tab_mine"},
 			{Name: following, Label: "projects.task.tab_following"},
 			{Name: everyone, Label: "projects.task.tab_all"},
 		}
-		page.Tab = mine
-		if q.Tab == following || q.Tab == everyone {
-			page.Tab = q.Tab
-		}
-		scope, page.Description = page.Tab, "projects.task.about_"+page.Tab
+		page.Tab, page.Description = scope, "projects.task.about_"+scope
 	}
-	filters := map[string]string{}
-	for _, name := range []string{"place", "who", "tag", "priority"} {
-		filters[name] = q.Filters[name]
-	}
-	filters["status"] = cmp.Or(q.Filters["status"], open)
-
 	today, err := tx.Today(ctx)
 	if err != nil {
 		return nil, err
 	}
-	search := strings.TrimSpace(q.Search)
-	var tagged, byTag, byClient []string
-	if filters["tag"] != "" {
-		if tagged, err = tx.WithTag(ctx, taskKind, filters["tag"]); err != nil {
+	where, err := whichTasks(ctx, tx, q, today)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*)`+fromTasks+where.String(), where.Args...).Scan(&page.Total); err != nil {
+		return nil, err
+	}
+	if scope == mine {
+		if page.Groups, err = taskGroups(ctx, tx, where); err != nil {
 			return nil, err
 		}
 	}
-	if search != "" {
-		if byTag, err = tx.FindByTag(ctx, taskKind, search); err != nil {
-			return nil, err
-		}
-		if byClient, err = tx.FindClients(ctx, search); err != nil {
-			return nil, err
-		}
-	}
-	args := []any{today, filters["status"], scope, filters["who"], filters["priority"], filters["tag"], tagged, filters["place"], search, byTag, byClient}
 
 	type row struct {
 		task
 		group string
 	}
-	rows, err := tx.Query(ctx, `SELECT `+taskColumns+`, `+taskTime+inScope(scope, "$3")+matchTasks+`
-		  AND ($12::text = '' OR (t.done_at IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id) > (
-			SELECT l.done_at IS NOT NULL, COALESCE(l.due_on, DATE 'infinity'), l.id FROM mod_projects.tasks l WHERE l.id = NULLIF($12, '')::uuid))
-		ORDER BY t.done_at IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id LIMIT $13`,
-		append(slices.Clone(args), q.After, sdk.PageSize+1)...)
+	if q.After != "" {
+		where.And(`(t.done_at IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id) > (
+			SELECT l.done_at IS NOT NULL, COALESCE(l.due_on, DATE 'infinity'), l.id FROM mod_projects.tasks l WHERE l.id = ?::uuid)`, q.After)
+	}
+	rows, err := tx.Query(ctx, `SELECT `+taskColumns+`, `+taskTime+fromTasks+where.String()+orderOfTasks+` LIMIT `+where.Arg(sdk.PageSize+1), where.Args...)
 	found, err := sdk.Collect(rows, err, func(s sdk.Scanner, r *row) error { return scanTask(withGroup{s, &r.group}, &r.task) })
 	if err != nil {
 		return nil, err
@@ -124,16 +177,11 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 		return nil, err
 	}
 	for _, one := range found {
-		line := show.row(tx, one.task, len(q.With) == 0)
+		line := show.row(tx, one.task, alone)
 		if scope == mine {
 			line.Group = one.group
 		}
 		page.Rows = append(page.Rows, line)
-	}
-	if scope == mine {
-		if page.Groups, err = taskGroups(ctx, tx, scope, args); err != nil {
-			return nil, err
-		}
 	}
 	if scope == everyone {
 		var hiding int
@@ -146,10 +194,10 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 			page.Hint, page.HintValues = "projects.task.hidden", map[string]any{"count": hiding}
 		}
 	}
-	page.Filters, err = taskFilters(ctx, tx, scope, filters)
+	page.Filters, err = taskFilters(ctx, tx, q, scope)
 	page.Empty = "projects.task.empty"
 	switch {
-	case search != "" || filters["status"] != open || filters["place"]+filters["who"]+filters["tag"]+filters["priority"] != "":
+	case narrowed(q):
 		page.Empty = "projects.task.no_match"
 	case scope == following:
 		page.Empty = "projects.task.empty_following"
@@ -166,8 +214,8 @@ type withGroup struct {
 
 func (w withGroup) Scan(dest ...any) error { return w.Scanner.Scan(append(dest, w.group)...) }
 
-func taskGroups(ctx context.Context, tx sdk.Tx, scope string, args []any) ([]sdk.Group, error) {
-	rows, err := tx.Query(ctx, `SELECT `+taskTime+`, count(*)`+inScope(scope, "$3")+matchTasks+` GROUP BY 1`, args...)
+func taskGroups(ctx context.Context, tx sdk.Tx, where *sdk.Where) ([]sdk.Group, error) {
+	rows, err := tx.Query(ctx, `SELECT `+taskTime+`, count(*)`+fromTasks+where.String()+` GROUP BY 1`, where.Args...)
 	groups, err := sdk.Collect(rows, err, func(row sdk.Scanner, g *sdk.Group) error {
 		err := row.Scan(&g.Name, &g.Count)
 		g.Label = "projects.task_time." + g.Name
@@ -181,91 +229,85 @@ func taskGroups(ctx context.Context, tx sdk.Tx, scope string, args []any) ([]sdk
 }
 
 // taskFilters offers only what the tasks of this list have.
-func taskFilters(ctx context.Context, tx sdk.Tx, scope string, chosen map[string]string) ([]sdk.Filter, error) {
-	statuses := append(append([]sdk.Option{{Value: open, Label: "projects.task.open"}}, taskStatusOptions()...),
-		sdk.Option{Value: everyone, Label: "projects.task.any_status"})
-	filters := []sdk.Filter{{Name: "status", Label: "projects.task.status", Value: chosen["status"], Options: statuses}}
-
+func taskFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, scope string) ([]sdk.Filter, error) {
+	among := sdk.NewWhere()
+	inScope(among, scope)
 	ids := func(column string) ([]string, error) {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT `+column+inScope(scope, "$1"), scope)
-
-		return sdk.Collect(rows, err, func(row sdk.Scanner, id *string) error { return row.Scan(id) })
+		return idsIn(ctx, tx, `SELECT id FROM (SELECT DISTINCT `+column+` AS id`+fromTasks+among.String()+`) i WHERE id IS NOT NULL`, among.Args...)
 	}
-	inProject := sdk.IsID(scope)
-	if !inProject {
-		places, err := placeOptions(ctx, tx, ids)
+	filters := []sdk.Filter{{
+		Name: "status", Label: "projects.task.status", Options: statusChoices(taskStatuses), Value: q.Chosen("status", open), Usual: []string{open},
+	}}
+
+	if len(q.With) == 0 {
+		clientIDs, err := ids(clientOfTask + `::text`)
 		if err != nil {
 			return nil, err
 		}
-		filters = append(filters, sdk.Filter{Name: "place", Label: "projects.task.relation", Value: chosen["place"], Options: places})
+		clients, err := clientChoices(ctx, tx, clientIDs)
+		if err != nil {
+			return nil, err
+		}
+		projectIDs, err := ids(`t.project_id::text`)
+		if err != nil {
+			return nil, err
+		}
+		known, err := projectsByID(ctx, tx, projectIDs...)
+		if err != nil {
+			return nil, err
+		}
+		projects := []sdk.Option{}
+		for id, p := range known {
+			projects = append(projects, sdk.Option{Value: id, Text: p.Name})
+		}
+		slices.SortFunc(projects, byText)
+		filters = append(filters,
+			sdk.Filter{Name: "client", Label: "projects.project.client", Options: append(clients, sdk.Option{Value: nobody, Label: "projects.filters.no_client"}), Value: q.Chosen("client")},
+			sdk.Filter{Name: "project", Label: "projects.project.one", Options: projects, Value: q.Chosen("project")})
 	}
 	if scope != mine {
 		workers, err := ids(`UNNEST(t.people)::text`)
 		if err != nil {
 			return nil, err
 		}
-		known, err := tx.People(ctx, workers...)
+		people, err := peopleChoices(ctx, tx, workers)
 		if err != nil {
 			return nil, err
 		}
-		people := []sdk.Option{}
-		for id, person := range known {
-			people = append(people, sdk.Option{Value: id, Text: person.Name})
-		}
-		slices.SortFunc(people, byText)
-		filters = append(filters, sdk.Filter{Name: "who", Label: "projects.task.person", Value: chosen["who"],
-			Options: append([]sdk.Option{{Label: "projects.task.anyone"}, {Value: nobody, Label: "projects.task.nobody"}}, people...)})
+		filters = append(filters, sdk.Filter{
+			Name: "people", Label: "projects.task.person", Options: append(people, sdk.Option{Value: nobody, Label: "projects.task.nobody"}), Value: q.Chosen("people"),
+		})
 	}
-	all, err := tx.Tags(ctx)
+	tags, err := tagChoices(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	tags := []sdk.Option{{Label: "projects.filters.any_tag"}}
-	for _, tag := range all {
-		tags = append(tags, sdk.Option{Value: tag.ID, Text: tag.Name})
+	writers, err := ids(`t.author_id::text`)
+	if err != nil {
+		return nil, err
 	}
-	ranks := []sdk.Option{{Label: "projects.filters.any_tag"}}
-	for _, priority := range slices.Backward(priorities) {
-		ranks = append(ranks, sdk.Option{Value: priority, Label: "projects.priority." + priority})
-	}
+	authors, err := peopleChoices(ctx, tx, writers)
 
 	return append(filters,
-		sdk.Filter{Name: "tag", Label: "projects.filters.tag", Value: chosen["tag"], Options: tags},
-		sdk.Filter{Name: "priority", Label: "projects.task.priority", Value: chosen["priority"], Options: ranks}), nil
+		dayFilter(q, "due", "projects.project.due", "projects.project.no_due", true),
+		dayFilter(q, "start", "projects.project.start", "projects.project.no_start", false),
+		sdk.Filter{Name: "priority", Label: "projects.task.priority", Options: priorityChoices(), Value: q.Chosen("priority")},
+		sdk.Filter{Name: "tag", Label: "projects.filters.tag", Options: tags, Value: q.Chosen("tag")},
+		sdk.Filter{Name: "author", Label: "projects.task.author", Options: authors, Value: q.Chosen("author")}), err
 }
 
-func placeOptions(ctx context.Context, tx sdk.Tx, ids func(column string) ([]string, error)) ([]sdk.Option, error) {
-	projectIDs, err := ids(`COALESCE(t.project_id::text, '')`)
-	if err != nil {
-		return nil, err
+// priorityChoices starts with the highest.
+func priorityChoices() []sdk.Option {
+	options := []sdk.Option{}
+	for _, priority := range slices.Backward(priorities) {
+		look := map[string]sdk.Option{
+			"low": {Icon: sdk.IconLow}, "normal": {Icon: sdk.IconNormal}, "high": {Icon: sdk.IconHigh}, "urgent": {Icon: sdk.IconUrgent, Tone: sdk.ToneDanger},
+		}[priority]
+		look.Value, look.Label = priority, "projects.priority."+priority
+		options = append(options, look)
 	}
-	clientIDs, err := ids(`COALESCE(t.client_id::text, '')`)
-	if err != nil {
-		return nil, err
-	}
-	known, err := projectsByID(ctx, tx, projectIDs...)
-	if err != nil {
-		return nil, err
-	}
-	names, err := tx.ClientsByID(ctx, slices.DeleteFunc(clientIDs, func(id string) bool { return id == "" })...)
-	if err != nil {
-		return nil, err
-	}
-	options, clients := []sdk.Option{}, []sdk.Option{}
-	for id, p := range known {
-		options = append(options, sdk.Option{Value: "project:" + id, Text: p.Name, Group: "projects.project.title"})
-	}
-	for id, client := range names {
-		clients = append(clients, sdk.Option{Value: "client:" + id, Text: client.Name, Group: "projects.task.clients"})
-	}
-	slices.SortFunc(options, byText)
-	slices.SortFunc(clients, byText)
 
-	return slices.Concat([]sdk.Option{{Label: "projects.task.anything"}, {Value: nobody, Label: "projects.task.internal_many"}}, options, clients), nil
-}
-
-func byText(a, b sdk.Option) int {
-	return cmp.Or(strings.Compare(strings.ToLower(a.Text), strings.ToLower(b.Text)), strings.Compare(a.Value, b.Value))
+	return options
 }
 
 // taskLookup holds what is around some tasks.
@@ -273,7 +315,6 @@ type taskLookup struct {
 	lookup
 	projects map[string]project
 	items    map[string][2]int // How many items are done, of how many.
-	links    map[string]int
 }
 
 func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l taskLookup, err error) {
@@ -300,42 +341,22 @@ func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l
 		return l, err
 	}
 	type count struct {
-		id                 string
-		done, items, links int
+		id          string
+		done, items int
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT t.id::text, COALESCE(i.done, 0), COALESCE(i.items, 0), (SELECT count(*) FROM mod_projects.links l WHERE l.task_id = t.id)
+		SELECT t.id::text, COALESCE(i.done, 0), COALESCE(i.items, 0)
 		FROM UNNEST($1::uuid[]) t (id) LEFT JOIN LATERAL (
 			SELECT count(i.done_at) AS done, count(*) AS items FROM mod_projects.checklists c
 			JOIN mod_projects.checklist_items i ON i.checklist_id = c.id AND i.removed_at IS NULL
 			WHERE c.task_id = t.id AND c.removed_at IS NULL) i ON true`, ids)
-	counts, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *count) error { return row.Scan(&c.id, &c.done, &c.items, &c.links) })
-	l.items, l.links = map[string][2]int{}, map[string]int{}
+	counts, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *count) error { return row.Scan(&c.id, &c.done, &c.items) })
+	l.items = map[string][2]int{}
 	for _, c := range counts {
-		l.items[c.id], l.links[c.id] = [2]int{c.done, c.items}, c.links
+		l.items[c.id] = [2]int{c.done, c.items}
 	}
 
 	return l, err
-}
-
-// place says what a task belongs to, or the key of a text that does.
-func (l taskLookup) place(t task) (text, label string) {
-	if t.ProjectID != "" {
-		p, ok := l.projects[t.ProjectID]
-		if !ok {
-			return "", "projects.task.other_project"
-		}
-		if client := l.clients[p.ClientID].Name; client != "" {
-			return p.Name + ", " + client, ""
-		}
-
-		return p.Name, ""
-	}
-	if t.ClientID != "" {
-		return l.clients[t.ClientID].Name, ""
-	}
-
-	return "", "projects.task.internal_one"
 }
 
 func (l taskLookup) due(t task) sdk.Cell {
@@ -350,26 +371,41 @@ func (l taskLookup) due(t task) sdk.Cell {
 	return sdk.DueCell(t.DueOn, &left)
 }
 
-func (l taskLookup) row(tx sdk.Tx, t task, withPlace bool) sdk.Row {
-	row := sdk.Row{ID: t.ID, Title: t.Title, Status: t.Status, Tags: l.tags[t.ID], Own: t.isFor(tx)}
+// forWhom is the client of a task, or why it has none.
+func (l taskLookup) forWhom(t task) sdk.Cell {
+	client := t.ClientID
+	if t.ProjectID != "" {
+		p, seen := l.projects[t.ProjectID]
+		if !seen {
+			return sdk.NoValue("projects.task.other_project")
+		}
+		client = p.ClientID
+	}
+	if client == "" {
+		return sdk.NoValue("projects.task.internal_short")
+	}
+
+	return sdk.ClientCell(l.clients[client])
+}
+
+// row is a line of a list. A list of the tasks of one project does not repeat it in each line.
+func (l taskLookup) row(tx sdk.Tx, t task, alone bool) sdk.Row {
+	row := sdk.Row{
+		ID: t.ID, Title: t.Title, Status: t.Status, Tags: l.tags[t.ID], Own: t.isFor(tx),
+		Pending: l.items[t.ID][1] - l.items[t.ID][0], Muted: t.Status == done,
+	}
+	if alone {
+		client := l.forWhom(t)
+		row.For, row.Within = &client, l.projects[t.ProjectID].Name
+	}
+	due := l.due(t)
 	switch t.Priority {
 	case "high":
-		row.Marks = append(row.Marks, sdk.Mark{Icon: sdk.IconHigh, Label: "projects.priority.high"})
+		due.Mark = &sdk.Mark{Icon: sdk.IconHigh, Label: "projects.priority.high"}
 	case "urgent":
-		row.Marks = append(row.Marks, sdk.Mark{Icon: sdk.IconUrgent, Label: "projects.priority.urgent", Tone: sdk.ToneDanger})
+		due.Mark = &sdk.Mark{Icon: sdk.IconUrgent, Label: "projects.priority.urgent", Tone: sdk.ToneDanger}
 	}
-	if withPlace {
-		text, label := l.place(t)
-		row.Marks = append(row.Marks, sdk.Mark{Text: text, Label: label})
-	}
-	if items := l.items[t.ID]; items[1] > 0 {
-		row.Pending = items[1] - items[0]
-		row.Marks = append(row.Marks, sdk.Mark{Icon: sdk.IconChecklist, Label: "projects.tabs.checklist", Text: fmt.Sprintf("%d/%d", items[0], items[1])})
-	}
-	if links := l.links[t.ID]; links > 0 {
-		row.Marks = append(row.Marks, sdk.Mark{Icon: sdk.IconLink, Label: "projects.task.links", Text: fmt.Sprint(links)})
-	}
-	row.Cells = []sdk.Cell{sdk.StatusCell(t.Status), sdk.PeopleCell(namesOf(l.people, t.People)), l.due(t)}
+	row.Cells = []sdk.Cell{sdk.StatusCell(t.Status), sdk.PeopleCell(namesOf(l.people, t.People)), due}
 
 	return row
 }

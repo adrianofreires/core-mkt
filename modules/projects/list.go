@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -9,56 +8,61 @@ import (
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-// Values of the filters that are not a status or an ID.
-const (
-	open     = "open" // Not finished and not cancelled.
-	everyone = "all"
-	internal = "internal" // Without a client.
-)
+const isOpenProject = `p.status IN ('planned', 'active', 'paused')`
 
-func listProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
-	status := cmp.Or(q.Filters["status"], open)
-	statuses := []string{status}
-	switch status {
-	case everyone:
-		statuses = []string{"planned", "active", "paused", "done", "cancelled"}
-	case open:
-		statuses = []string{"planned", "active", "paused"}
-	}
-	client, tag, mine := q.Filters["client"], q.Filters["tag"], q.Filters["mine"] == "1"
-	search := strings.TrimSpace(q.Search)
+const orderOfProjects = ` ORDER BY COALESCE(p.due_on, DATE 'infinity'), p.id`
 
-	var tagged, byClient, byTag []string
-	var err error
-	if tag != "" {
-		if tagged, err = tx.WithTag(ctx, kind, tag); err != nil {
-			return nil, err
-		}
+// whichProjects has the conditions of a list of projects.
+func whichProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where, error) {
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if search != "" {
-		if byClient, err = tx.FindClients(ctx, search); err != nil {
-			return nil, err
-		}
-		if byTag, err = tx.FindByTag(ctx, kind, search); err != nil {
-			return nil, err
-		}
+	where := sdk.NewWhere()
+	if chosen := q.Chosen("status", open); len(chosen) > 0 {
+		where.And(`p.status = ANY(?::text[]) OR '`+open+`' = ANY(?::text[]) AND `+isOpenProject, chosen, chosen)
 	}
-	rows, err := tx.Query(ctx, selectProjects+`
-		WHERE p.tenant_id = core.rls_tenant_id() AND p.status = ANY($1)
-		  AND ($2::text = '' OR COALESCE(p.client_id::text, '`+internal+`') = $2)
-		  AND ($3::text = '' OR p.id = ANY($4::uuid[]))
-		  AND (NOT $5::boolean OR core.rls_membership_id() = ANY(p.team))
-		  AND ($6::text = '' OR STRPOS(core.search_text(CONCAT_WS(E'\n', p.name, p.code)), core.search_text($6)) > 0
-			OR p.client_id = ANY($7::uuid[]) OR p.id = ANY($8::uuid[]))
-		  AND ($9::text = '' OR (COALESCE(p.due_on, DATE 'infinity'), p.id) > (
-			SELECT COALESCE(l.due_on, DATE 'infinity'), l.id FROM mod_projects.projects l WHERE l.id = NULLIF($9, '')::uuid))
-		ORDER BY COALESCE(p.due_on, DATE 'infinity'), p.id LIMIT $10`,
-		statuses, client, tag, tagged, mine, search, byClient, byTag, q.After, sdk.PageSize+1)
-	found, err := sdk.Collect(rows, err, scan)
+	if chosen := q.Chosen("client"); len(chosen) > 0 {
+		where.And(`COALESCE(p.client_id::text, '`+nobody+`') = ANY(?::text[])`, chosen)
+	}
+	if chosen := q.Chosen("lead"); len(chosen) > 0 {
+		where.And(`p.lead_id::text = ANY(?::text[])`, chosen)
+	}
+	if chosen := q.Chosen("team"); len(chosen) > 0 {
+		where.And(`p.team::text[] && ?::text[]`, chosen)
+	}
+	where.Day("p.due_on", sdk.DayChoice(q.Filters["due"]), today, isOpenProject)
+	where.Day("p.starts_on", sdk.DayChoice(q.Filters["start"]), today, "false")
+	if err := withTags(ctx, tx, where, kind, "p.id", q.Filters["tag"]); err != nil {
+		return nil, err
+	}
+	if search := strings.TrimSpace(q.Search); search != "" {
+		byClient, err := tx.FindClients(ctx, search)
+		if err != nil {
+			return nil, err
+		}
+		byTag, err := tx.FindByTag(ctx, kind, search)
+		if err != nil {
+			return nil, err
+		}
+		where.And(`STRPOS(core.search_text(CONCAT_WS(E'\n', p.name, p.code)), core.search_text(?)) > 0
+			OR p.client_id = ANY(?::uuid[]) OR p.id = ANY(?::uuid[])`, search, byClient, byTag)
+	}
+
+	return where, nil
+}
+
+func matchingProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, limit int) ([]string, error) {
+	where, err := whichProjects(ctx, tx, q)
 	if err != nil {
 		return nil, err
 	}
 
+	return idsIn(ctx, tx, `SELECT p.id::text FROM mod_projects.projects p WHERE p.tenant_id = core.rls_tenant_id()`+where.String()+
+		orderOfProjects+` LIMIT `+where.Arg(limit), where.Args...)
+}
+
+func listProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 	page := &sdk.List{
 		Columns: []sdk.Column{
 			{Label: "projects.project.client"}, {Label: "projects.project.lead", Wide: true},
@@ -66,7 +70,25 @@ func listProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, e
 		},
 		Rows: []sdk.Row{},
 	}
-	if page.Filters, err = filters(ctx, tx, status, client, tag, mine); err != nil {
+	where, err := whichProjects(ctx, tx, q)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*) FROM mod_projects.projects p WHERE p.tenant_id = core.rls_tenant_id()`+where.String(), where.Args...).Scan(&page.Total); err != nil {
+		return nil, err
+	}
+	if q.After != "" {
+		where.And(`(COALESCE(p.due_on, DATE 'infinity'), p.id) > (
+			SELECT COALESCE(l.due_on, DATE 'infinity'), l.id FROM mod_projects.projects l WHERE l.id = ?::uuid)`, q.After)
+	}
+	rows, err := tx.Query(ctx, selectProjects+` WHERE p.tenant_id = core.rls_tenant_id()`+where.String()+orderOfProjects+
+		` LIMIT `+where.Arg(sdk.PageSize+1), where.Args...)
+	found, err := sdk.Collect(rows, err, scan)
+	if err != nil {
+		return nil, err
+	}
+	if page.Filters, err = projectFilters(ctx, tx, q); err != nil {
 		return nil, err
 	}
 	if page.Empty, err = empty(ctx, tx); err != nil {
@@ -117,43 +139,42 @@ func progressOf(ctx context.Context, tx sdk.Tx, projects []project) (map[string]
 	return cells, err
 }
 
-func filters(ctx context.Context, tx sdk.Tx, status, client, tag string, mine bool) ([]sdk.Filter, error) {
-	rows, err := tx.Query(ctx, `
-		SELECT DISTINCT client_id::text FROM mod_projects.projects WHERE tenant_id = core.rls_tenant_id() AND client_id IS NOT NULL`)
-	ids, err := sdk.Collect(rows, err, func(row sdk.Scanner, id *string) error { return row.Scan(id) })
+// projectFilters offers only what the projects of the person have.
+func projectFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) ([]sdk.Filter, error) {
+	const from = ` FROM mod_projects.projects WHERE tenant_id = core.rls_tenant_id()`
+	ids, err := idsIn(ctx, tx, `SELECT DISTINCT client_id::text`+from+` AND client_id IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
-	names, err := tx.ClientsByID(ctx, ids...)
+	clients, err := clientChoices(ctx, tx, ids)
 	if err != nil {
 		return nil, err
 	}
-	clients := []sdk.Option{{Label: "projects.filters.any_client"}, {Value: internal, Label: "projects.project.internal"}}
-	for _, c := range byName(names) {
-		clients = append(clients, sdk.Option{Value: c.ID, Text: c.Name})
+	if ids, err = idsIn(ctx, tx, `SELECT DISTINCT lead_id::text`+from); err != nil {
+		return nil, err
 	}
-
-	all, err := tx.Tags(ctx)
+	leads, err := peopleChoices(ctx, tx, ids)
 	if err != nil {
 		return nil, err
 	}
-	tags := []sdk.Option{{Label: "projects.filters.any_tag"}}
-	for _, t := range all {
-		tags = append(tags, sdk.Option{Value: t.ID, Text: t.Name})
+	if ids, err = idsIn(ctx, tx, `SELECT DISTINCT UNNEST(team)::text`+from); err != nil {
+		return nil, err
 	}
-	checked := ""
-	if mine {
-		checked = "1"
+	team, err := peopleChoices(ctx, tx, ids)
+	if err != nil {
+		return nil, err
 	}
+	tags, err := tagChoices(ctx, tx)
 
 	return []sdk.Filter{
-		{Name: "status", Label: "projects.project.status", Value: status, Options: append(
-			append([]sdk.Option{{Value: open, Label: "projects.filters.open"}}, statusOptions()...),
-			sdk.Option{Value: everyone, Label: "projects.filters.any_status"})},
-		{Name: "client", Label: "projects.project.client", Value: client, Options: clients},
-		{Name: "tag", Label: "projects.filters.tag", Value: tag, Options: tags},
-		{Name: "mine", Label: "projects.filters.mine", Value: checked},
-	}, nil
+		{Name: "status", Label: "projects.project.status", Options: statusChoices(statuses), Value: q.Chosen("status", open), Usual: []string{open}},
+		{Name: "client", Label: "projects.project.client", Options: append(clients, sdk.Option{Value: nobody, Label: "projects.filters.internal_many"}), Value: q.Chosen("client")},
+		{Name: "lead", Label: "projects.project.lead", Options: leads, Value: q.Chosen("lead")},
+		{Name: "team", Label: "projects.filters.team", Options: team, Value: q.Chosen("team")},
+		dayFilter(q, "due", "projects.project.due", "projects.project.no_due", true),
+		dayFilter(q, "start", "projects.project.start", "projects.project.no_start", false),
+		{Name: "tag", Label: "projects.filters.tag", Options: tags, Value: q.Chosen("tag")},
+	}, err
 }
 
 // empty explains why the person sees no project, as far as they may know.
@@ -174,8 +195,8 @@ func empty(ctx context.Context, tx sdk.Tx) (string, error) {
 
 func statusOptions() []sdk.Option {
 	var options []sdk.Option
-	for _, status := range []string{"planned", "active", "paused", "done", "cancelled"} {
-		options = append(options, sdk.Option{Value: status, Label: "projects.status." + status})
+	for _, status := range statuses {
+		options = append(options, sdk.Option{Value: status.Value, Label: status.Label})
 	}
 
 	return options

@@ -47,6 +47,7 @@ func tasks() sdk.Resource {
 		},
 		Delete: &sdk.Deletion{Permission: write, Run: deleteTask},
 		List:   listTasks, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
+		Matching: matchingTasks, Bulk: taskBulk(), ExportMany: exportTasks, ExportHelp: "projects.bulk.export_help",
 	}
 }
 
