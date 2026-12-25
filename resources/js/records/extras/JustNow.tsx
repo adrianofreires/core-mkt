@@ -23,7 +23,7 @@ export function JustNow({ entries }: { entries?: Entry[] }) {
   }, [shown]);
 
   return (
-    <div role="status">
+    <div role="status" className={shown ? '' : 'mb-0'}>
       {shown && (
         <p className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-start text-xs">
           {t('core.notices.just_now', {

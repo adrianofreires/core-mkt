@@ -58,7 +58,7 @@ CREATE TABLE core.reminders (
     -- The clock of the agency, and not an instant, so that 9 AM is still 9 AM after a change of the clocks.
     day DATE NOT NULL,
     clock TIME NOT NULL,
-    before_days SMALLINT NULL CHECK (before_days BETWEEN 0 AND 365 AND record_id IS NOT NULL), -- follows the date of the record
+    before_days SMALLINT NULL CHECK (before_days IS NULL OR before_days BETWEEN 0 AND 365 AND record_id IS NOT NULL), -- follows the date of the record
     by_email BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     sent_at TIMESTAMPTZ NULL,

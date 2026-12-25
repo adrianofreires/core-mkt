@@ -39,6 +39,12 @@ export function moment(day: string, clock: string): string {
   return format.format(new Date(`${day}T${clock}:00Z`));
 }
 
+/** A day of the next weeks, without its year, such as 03/12. */
+export const shortDate = (date: string) =>
+  new Intl.DateTimeFormat(currentLocale(), { day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(
+    new Date(`${date}T00:00:00Z`),
+  );
+
 export const beforeText = (texts: string, count: number) => moduleText(`${texts}before`, { count });
 
 /** When it comes, for whom, and how, on one line. */

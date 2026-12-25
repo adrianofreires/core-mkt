@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5"
 )
 
 const channel = "core_live"
@@ -149,7 +149,7 @@ func (h *Hub) connect(ctx context.Context, db *sql.DB, again bool) error {
 	defer conn.Close()
 
 	return conn.Raw(func(driver any) error {
-		listening, ok := driver.(*stdlib.Conn)
+		listening, ok := driver.(interface{ Conn() *pgx.Conn }) // The framework wraps the connection of pgx.
 		if !ok {
 			return fmt.Errorf("live: %T does not listen", driver)
 		}

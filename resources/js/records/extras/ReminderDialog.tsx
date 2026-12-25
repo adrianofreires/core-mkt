@@ -4,7 +4,7 @@ import { Button, CheckboxField, Dialog, SelectField, TextField, formatDate, t } 
 import type { SharedProps } from '../../layouts/AgencyLayout';
 import { MUTED } from '../look';
 import { addDays, todayIn, weekdayOf } from '../repeat';
-import { beforeText } from './reminders';
+import { beforeText, shortDate } from './reminders';
 
 export interface Subject {
   /** The kind of the record, as the server knows it, and its ID. */
@@ -52,8 +52,8 @@ export function ReminderDialog({ about, onClose }: { about?: Subject; onClose: (
   const tomorrow = addDays(today, 1);
   const monday = addDays(today, 7 - weekdayOf(today));
   const choices: { id: string; label: string; day: string; before?: number }[] = [
-    { id: 'tomorrow', label: t('core.reminders.tomorrow', { date: formatDate(tomorrow) }), day: tomorrow },
-    { id: 'monday', label: t('core.reminders.monday', { date: formatDate(monday) }), day: monday },
+    { id: 'tomorrow', label: t('core.reminders.tomorrow', { date: shortDate(tomorrow) }), day: tomorrow },
+    { id: 'monday', label: t('core.reminders.monday', { date: shortDate(monday) }), day: monday },
     ...(about?.due
       ? BEFORE.map((before) => ({ before, day: addDays(about.due, -before) }))
           .filter(({ day }) => day > today)

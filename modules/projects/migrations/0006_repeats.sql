@@ -36,6 +36,9 @@ CREATE POLICY repeats_all ON repeats FOR ALL TO erp_app
 -- The system creates the next one, for the same author, and the people who do it may not see each other's.
 ALTER POLICY projects_select ON projects
     USING (core.rls_actor() = 'system' OR core.rls_in_scope(client_id, created_by, team));
+-- Locking a row needs the policy of a change.
+ALTER POLICY projects_update ON projects
+    USING (core.rls_actor() = 'system' OR core.rls_in_scope(client_id, created_by, team));
 ALTER POLICY projects_insert ON projects
     WITH CHECK (core.rls_actor() = 'system' OR created_by = core.rls_user_id() AND core.rls_in_scope(client_id, created_by, team));
 ALTER POLICY tasks_insert ON tasks
