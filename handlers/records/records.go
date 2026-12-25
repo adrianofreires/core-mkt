@@ -55,6 +55,13 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.Module == modules.CoreID {
 				return
 			}
+			if resource.StatusEditor != nil {
+				route.Get(p.statusesPath(), p.statuses) // Checks its own permission.
+				route.Put(p.statusesPath(), p.saveStatuses)
+			}
+			if resource.Board != nil {
+				route.Post(p.path()+"/{record}/move", p.move)
+			}
 			route.Get(p.path()+"/{record}", p.show)
 			// Each of these has its own permission, which change checks.
 			route.Post(p.path()+"/{record}/actions/{action}", p.run)
@@ -158,7 +165,7 @@ func queryOf(r *web.Request) sdk.ListQuery {
 		switch name {
 		case "tab":
 			query.Tab = first
-		case "new":
+		case "new", "view", "at", "by": // Of the page, and not filters.
 		case "search":
 			query.Search = strings.TrimSpace(first)
 		case "after":
@@ -175,16 +182,23 @@ func queryOf(r *web.Request) sdk.ListQuery {
 
 // listing reads a page of the list and, when the person opened it, the drawer that creates a record.
 func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[string]string, list bool) (inertia.Props, error) {
-	props := inertia.Props{}
+	statuses, err := p.StatusesIn(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	props := inertia.Props{"statuses": statuses}
 	if list {
 		query := queryOf(r)
-		query.With = with
+		query.With, query.View = with, p.viewOf(r.URL.Query().Get("view"))
 		page, err := p.List(ctx, tx, query)
 		if err != nil {
 			return nil, err
 		}
 		props["list"], props["search"], props["laterPage"], props["with"] = page, query.Search, query.After != "", with
 		if err := p.saved(ctx, tx, props); err != nil {
+			return nil, err
+		}
+		if err := p.boardOf(ctx, tx, r, &query, props); err != nil {
 			return nil, err
 		}
 	}
@@ -233,6 +247,11 @@ func (p pages) show(r *web.Request) *web.Response {
 
 	props := inertia.Props{"id": id, "paper": p.Document != nil}
 	return p.read(r, func(ctx context.Context, tx sdk.Tx) error {
+		statuses, err := p.StatusesIn(ctx, tx)
+		if err != nil {
+			return err
+		}
+		props["statuses"] = statuses
 		record, err := p.Show(ctx, tx, id, r.URL.Query().Get("tab"))
 		if err != nil {
 			return err
@@ -270,10 +289,11 @@ func (p pages) children(ctx context.Context, tx sdk.Tx, r *web.Request, who modu
 	if err != nil {
 		return nil, err
 	}
-	maps.Copy(props, child.about(who))
-	props["quick"] = record.Children.Quick
+	all := child.about(who)
+	maps.Copy(all, props) // Its statuses are those of the agency.
+	all["quick"] = record.Children.Quick
 
-	return props, nil
+	return all, nil
 }
 
 func (p pages) parentPath(r *web.Request, parent *sdk.Parent) string {
@@ -394,17 +414,22 @@ func (p pages) patch(r *web.Request) *web.Response {
 
 	var outcome modules.Outcome
 	return p.change(r, p.writes(), "saved", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
-		fields, err := p.Form(ctx, tx, target)
-		if err != nil {
-			return "", err
-		}
-		values, invalid := modules.CheckSome(fields, sent)
-		if len(invalid) > 0 {
-			return "", refusal(invalid)
-		}
-
-		return p.Save(ctx, tx, target, values)
+		return p.saveSome(ctx, tx, target, sent)
 	}, func() *web.Response { return back(r, outcome, "", nil) })
+}
+
+// saveSome checks and saves only the fields that someone sent.
+func (p pages) saveSome(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Values) (string, error) {
+	fields, err := p.Form(ctx, tx, target)
+	if err != nil {
+		return "", err
+	}
+	values, invalid := modules.CheckSome(fields, sent)
+	if len(invalid) > 0 {
+		return "", refusal(invalid)
+	}
+
+	return p.Save(ctx, tx, target, values)
 }
 
 func (p pages) copyNow(r *web.Request) *web.Response {
@@ -471,24 +496,31 @@ func (p pages) setStatus(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	id := r.PathValue("record")
-	at := slices.IndexFunc(p.Statuses, func(status sdk.Status) bool { return status.Value == fields.Status })
-	if !sdk.IsID(id) || at < 0 {
+	if !sdk.IsID(id) {
 		return web.Abort(http.StatusNotFound)
 	}
 
-	var title string
+	var title, name string
 	var outcome modules.Outcome
-	return p.change(r, p.writes(), "status_changed", &outcome, func(ctx context.Context, tx sdk.Tx) (_ string, err error) {
+	return p.change(r, p.writes(), "status_changed", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
+		statuses, err := p.StatusesIn(ctx, tx)
+		if err != nil {
+			return "", err
+		}
+		at := slices.IndexFunc(statuses, func(status sdk.Status) bool { return status.Value == fields.Status })
+		if at < 0 {
+			return "", sdk.ErrNotFound
+		}
+		if name = statuses[at].Text; name == "" {
+			if name, err = tx.Text(statuses[at].Label, nil); err != nil {
+				return "", err
+			}
+		}
 		title, err = p.SetStatus(ctx, tx, id, fields.Status)
 
 		return id, err
 	}, func() *web.Response {
-		label, err := form.Text(r, p.Statuses[at].Label, nil)
-		if err != nil {
-			return web.Fail(err)
-		}
-
-		return back(r, outcome, "core.records.status_saved", map[string]any{"name": title, "status": label})
+		return back(r, outcome, "core.records.status_saved", map[string]any{"name": title, "status": name})
 	})
 }
 
@@ -524,6 +556,12 @@ func (p pages) about(who modules.Who) inertia.Props {
 		"inline": p.Inline, "copiesAtOnce": p.Copy != nil, "bulk": p.bulks(who), "module": p.Module,
 		"creates": !p.StartsElsewhere && who.Principal.HasPermission(p.Write),
 	}
+	if p.Board != nil {
+		props["views"] = sdk.Views
+	}
+	if p.StatusEditor != nil && who.Principal.HasPermission(p.StatusEditor.Permission) {
+		props["statusEditor"] = p.statusesPath()
+	}
 	if p.Delete != nil && who.Principal.HasPermission(p.Delete.Permission) {
 		props["deletion"] = map[string]bool{"typed": p.Delete.Typed}
 	}
@@ -552,11 +590,15 @@ func (p pages) change(r *web.Request, permission, action string, outcome *module
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := services.From(r.Context()).Modules.Change(r.Context(), db.From(r).Pool(), who, p.Resource, permission, action, outcome, fn); err != nil {
+	if err := p.write(r, who, permission, action, outcome, fn); err != nil {
 		return failure(r, err)
 	}
 
 	return done()
+}
+
+func (p pages) write(r *web.Request, who modules.Who, permission, action string, outcome *modules.Outcome, fn func(context.Context, sdk.Tx) (string, error)) error {
+	return services.From(r.Context()).Modules.Change(r.Context(), db.From(r).Pool(), who, p.Resource, permission, action, outcome, fn)
 }
 
 func whoOf(r *web.Request) (modules.Who, error) {
