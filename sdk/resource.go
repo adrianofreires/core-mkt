@@ -71,6 +71,8 @@ type Resource struct {
 	SetStatus func(ctx context.Context, tx Tx, id, status, seen string) (title string, err error)
 	// Wholes finds the records that may take one inside them, for the action [PartInto], or is nil.
 	Wholes Wholes
+	// Import brings records of this kind from a file, or is nil. It needs the permission Write.
+	Import *Import
 	// Export returns the chosen parts of a record, and a name for the file.
 	Export func(ctx context.Context, tx Tx, id string, parts []string) (name string, tables []Table, err error)
 	// Document returns the same parts to read on paper, or is nil. The Core makes the PDF.
@@ -770,6 +772,8 @@ type Tx interface {
 	TagsOf(ctx context.Context, kind string, ids ...string) (map[string][]Tag, error)
 	// SetTags gives a record exactly these tags, and creates those that do not exist.
 	SetTags(ctx context.Context, kind, id string, names []string) error
+	// AddTags gives new records their tags, by the ID of each record, and creates those that do not exist.
+	AddTags(ctx context.Context, kind string, tags map[string][]string) error
 	// DropTags forgets the tags of records that no longer exist.
 	DropTags(ctx context.Context, kind string, ids ...string) error
 	// WithTag returns the IDs of the records that have any of these tags, and FindByTag of those with a tag
@@ -827,6 +831,12 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Wholes != nil {
 		names = append(names, partTexts...)
+	}
+	if r.Import != nil && r.Save != nil {
+		names = append(names, "import_people")
+	}
+	if r.Import != nil && r.Import.Into != "" {
+		names = append(names, "import_into_client", "import_into_existing", "import_into_file", "import_into_help", "import_into_name", "import_into_new", "import_into_none")
 	}
 	if r.Copy != nil {
 		names = append(names, "copied")
