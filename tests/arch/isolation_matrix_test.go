@@ -308,6 +308,40 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.tag_links (tenant_id, tag_id, entity_type, entity_id) VALUES ($1, $2, 'projects.project', $3)`, []any{f.tenant(), f.id(71), f.fresh()}
 		},
 	},
+	// Each person sees only what they brought.
+	"imports": {
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "preview_agency": 1,
+		},
+		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "staff_own": "IUD", "staff_no_scope": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			member := tc.MembershipID
+			if member == "" {
+				member = f.memberAdmin()
+			}
+			return `INSERT INTO core.imports (id, tenant_id, membership_id, list_key, file_name) VALUES ($1, $2, $3, 'projects.task', 'new.csv')`,
+				[]any{f.fresh(), f.tenant(), member}
+		},
+	},
+	"import_records": {
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "preview_agency": 1,
+		},
+		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "staff_own": "IUD", "staff_no_scope": "IUD"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			member, of := tc.MembershipID, f.id(78)
+			if member == "" {
+				member = f.memberAdmin()
+			}
+			if member != f.memberAdmin() {
+				of = f.id(79)
+			}
+			return `INSERT INTO core.import_records (tenant_id, import_id, membership_id, list_key, record_id) VALUES ($1, $2, $3, 'projects.task', $4)`,
+				[]any{f.tenant(), of, member, f.fresh()}
+		},
+	},
 	// One of the admin and one of the staff member: each person reads only their own.
 	"saved_filters": {
 		rows: map[string]int{
@@ -665,9 +699,11 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			tc := person.context(f)
 			if err := rls.WithTenantTx(sdk.WithTenantContext(ctx, tc), appDB, nil, func(_ context.Context, tx *sql.Tx) error {
 				exec(tx, `INSERT INTO core.saved_filters (id, tenant_id, membership_id, list_key, name, filters) VALUES ($1, $2, $3, 'projects.task', 'Mine', '{}')`, f.id(76+i), f.tenant(), tc.MembershipID)
+				exec(tx, `INSERT INTO core.imports (id, tenant_id, membership_id, list_key, file_name) VALUES ($1, $2, $3, 'projects.task', 'mine.csv')`, f.id(78+i), f.tenant(), tc.MembershipID)
+				exec(tx, `INSERT INTO core.import_records (tenant_id, import_id, membership_id, list_key, record_id) VALUES ($1, $2, $3, 'projects.task', $4)`, f.tenant(), f.id(78+i), tc.MembershipID, f.resource())
 				return nil
 			}); err != nil {
-				t.Fatalf("seed the filters of a person: %v", err)
+				t.Fatalf("seed what belongs to a person: %v", err)
 			}
 		}
 	}
