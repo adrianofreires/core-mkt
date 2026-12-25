@@ -4,7 +4,7 @@ import { People, StatusIcon } from './RecordCell';
 import type { Row, Status } from './types';
 
 interface FinishDialogProps {
-  record: Pick<Row, 'title' | 'parts'>;
+  record: Pick<Row, 'title' | 'parts' | 'pending'>;
   statuses: Status[];
   texts: string;
   onAll: () => void;
@@ -32,6 +32,9 @@ export function FinishDialog({ record, statuses, texts, onAll, onOnly, onClose }
           );
         })}
       </ul>
+      {!!record.pending && (
+        <p className="text-sm">{t('core.records.finish_pending', { count: record.pending, name: record.title })}</p>
+      )}
       <div className="flex flex-col gap-2">
         <Button variant="primary" onClick={onAll}>
           {t('core.records.finish_all')}
