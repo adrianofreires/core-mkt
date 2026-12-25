@@ -3,9 +3,11 @@ package clients
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/sdk"
 )
 
 // Colleague is someone of the team who may work with a client.
@@ -34,38 +36,52 @@ func (s *Store) Colleagues(ctx context.Context, p *auth.Principal, clientID stri
 // Assign makes exactly these people of the active team work with a client. Whoever is suspended keeps
 // their clients. It ignores IDs that are not of the active team. The caller checks CanAssignClients.
 func (s *Store) Assign(ctx context.Context, p *auth.Principal, clientID string, membershipIDs []string, ip string) error {
-	return s.change(ctx, p, clientID, func(ctx context.Context, tx *sql.Tx, _ *Client) error {
-		// Whoever is being removed from the team at this moment must not get the client back.
-		team, err := colleagues(ctx, tx, p, clientID, " FOR SHARE OF m")
-		if err != nil {
-			return err
-		}
-		added, removed := []string{}, []string{}
-		for _, colleague := range team {
-			switch wanted := slices.Contains(membershipIDs, colleague.MembershipID); {
-			case wanted && !colleague.Assigned:
-				added = append(added, colleague.MembershipID)
-			case !wanted && colleague.Assigned:
-				removed = append(removed, colleague.MembershipID)
-			}
-		}
-		if len(added)+len(removed) == 0 {
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO core.party_assignments (tenant_id, party_id, membership_id, created_by)
-			SELECT $1, $2, UNNEST($3::uuid[]), $4`, p.TenantID, clientID, added, p.UserID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `
-			DELETE FROM core.party_assignments WHERE tenant_id = $1 AND party_id = $2 AND membership_id = ANY($3::uuid[])`,
-			p.TenantID, clientID, removed); err != nil {
-			return err
-		}
+	err := s.write(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
+		return Assign(ctx, tx, p, clientID, func(id string, _ bool) bool { return slices.Contains(membershipIDs, id) }, ip)
+	})
+	if errors.Is(err, sdk.ErrUnchanged) {
+		return nil
+	}
 
-		return auth.AuditChange(ctx, tx, p, "core.clients.assigned", "party", clientID, ip, map[string]any{
-			"added_membership_ids": added, "removed_membership_ids": removed,
-		})
+	return err
+}
+
+// Assign asks wanted, for each person of the active team, whether they work with a client from now on,
+// given whether they do now. It answers sdk.ErrUnchanged when nobody changes.
+func Assign(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientID string, wanted func(membershipID string, assigned bool) bool, ip string) error {
+	if _, err := lock(ctx, tx, p, clientID); err != nil {
+		return err
+	}
+	// Whoever is being removed from the team at this moment must not get the client back.
+	team, err := colleagues(ctx, tx, p, clientID, " FOR SHARE OF m")
+	if err != nil {
+		return err
+	}
+	added, removed := []string{}, []string{}
+	for _, colleague := range team {
+		switch wants := wanted(colleague.MembershipID, colleague.Assigned); {
+		case wants && !colleague.Assigned:
+			added = append(added, colleague.MembershipID)
+		case !wants && colleague.Assigned:
+			removed = append(removed, colleague.MembershipID)
+		}
+	}
+	if len(added)+len(removed) == 0 {
+		return sdk.ErrUnchanged
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO core.party_assignments (tenant_id, party_id, membership_id, created_by)
+		SELECT $1, $2, UNNEST($3::uuid[]), $4`, p.TenantID, clientID, added, p.UserID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM core.party_assignments WHERE tenant_id = $1 AND party_id = $2 AND membership_id = ANY($3::uuid[])`,
+		p.TenantID, clientID, removed); err != nil {
+		return err
+	}
+
+	return auth.AuditChange(ctx, tx, p, "core.clients.assigned", "party", clientID, ip, map[string]any{
+		"added_membership_ids": added, "removed_membership_ids": removed,
 	})
 }
 
