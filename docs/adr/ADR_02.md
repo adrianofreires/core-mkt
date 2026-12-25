@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
 - **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`
 
 ## Context
 
@@ -69,6 +69,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - `core.attachments` (`EM-01`, `EM-06`): `disk`, `object_key`, `original_name`, `mime_type`, `size_bytes`, `checksum_sha256`, **`party_id`** (opcional/nulo para arquivos internos sem cliente), `visibility`, `owner_module`, `owner_entity_type`, `owner_entity_id`, `scan_status` (`pending` | `clean` | `quarantined` — apenas `clean` é servível ao portal), **`parent_attachment_id`** e **`variant_kind`** (`original` | `thumbnail` | `poster` | `web_preview` — variantes herdam `visibility` do pai). Upload de arquivos grandes usa **upload direto multipart pré-assinado** para S3/MinIO.
 - `core.sequences` (`EM-18`): `scope_key` (suporta escopo composto, ex.: `projects.task:<project_id>`), `period_key`, `prefix_template`, `next_value`, `padding`. Códigos emitidos são **imutáveis**; atualizar ao final da transação reduz *lock contention*.
 - `core.notifications` (`EM-17`, `EM-63`): avisos de cada pessoa (`membership_id`, `kind`, `record_key`, `record_id`, `details`, `read_at`), sem o nome do registro, + `core.notification_preferences`, `core.notification_mutes` e `core.reminders`. Só a própria pessoa lê o que é dela; um lembrete, quem o escreveu e quem o recebe.
+- `core.comments` (`EM-64`): comentários da equipe em qualquer registro (`record_key`, `record_id`, `root_id`, `author_id`, `body`, `edited_at`, `deleted_at`), + `core.comment_marks`, com quem marcou "Ciente". Só o ator `system` os lê, depois que o módulo confirma que a pessoa vê o registro.
 - `core.user_preferences`: preferências de UI por usuário/tenant (JSONB).
 
 #### Bloco F — Auditoria e Eventos Confiáveis

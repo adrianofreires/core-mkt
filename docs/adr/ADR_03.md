@@ -4,7 +4,7 @@
 - **Date:** 2026-12-22
 - **Scope:** Extensibility, Go Package Architecture, `sdk/`, Docker Build
 - **Related ADRs:** ADR-01, ADR-02, ADR-04, ADR-05, ADR-06, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`
 
 ## Context
 
@@ -44,6 +44,7 @@ Apenas o `core/` conversa diretamente com o registrador irrestrito do Laravel Go
 - **Registros dentro de outros (`EM-61`):** um módulo pode ter registros divididos em partes do mesmo tipo, em um só nível, como as subtarefas. `PanelParts` as mostra na página, `Row.Parts` nas listas, e `Resource.Wholes` procura onde um registro pode entrar. `Tx.Offer` põe ao lado da mensagem um botão com a mudança que costuma vir depois, que nunca acontece sozinha.
 - **Importação (`EM-62`):** um tipo de registro aceita arquivos quando declara `sdk.Import`: os campos que uma coluna pode ser, com os nomes que outras ferramentas dão a eles, e três funções, `Known` (o que já existe), `Save` (criar tudo de uma vez) e `Undo` (desfazer, menos o que alguém mudou). O Core lê o arquivo no navegador, liga as colunas, confere cada valor como o formulário faria, cria os clientes e os registros que recebem as linhas, e guarda o que veio para desfazer. O módulo nunca vê o arquivo.
 - **Avisos, lembretes e repetição (`EM-63`):** o módulo diz o que aconteceu e a quem interessa com `Tx.Tell`, e o Core decide quem recebe, conforme as escolhas e as permissões de cada um. Um tipo de registro ganha avisos e lembretes com `Briefs`, que devolve o nome, o lugar e a data dos registros que a pessoa vê. O que acontece sozinho em um dia, como a próxima tarefa de uma repetição, o módulo declara como `sdk.Chore`, e o Core o executa uma vez só, em nome de quem o configurou.
+- **Comentários (`EM-64`):** um tipo de registro ganha comentários com `sdk.Talk`, que diz em que aba eles ficam e quem participa: `All` é quem "Todos" chama, e `Near`, quem sabe de cada comentário. O Core guarda, mostra, conta e avisa. O tipo de registro precisa também de `Briefs`.
 - **`TenantDataExporter` (`EM-32`):** contrato opcional para o pipeline assíncrono de portabilidade de tenant, permitindo que o módulo exporte e importe seus dados de `mod_<slug>` em arquivos JSONL padronizados sem expor segredos cifrados.
 - **Dinheiro e Arredondamento (`EM-19`):** utilitário oficial de arredondamento determinístico e alocação de centavos residuais para *proration*, descontos e parcelas.
 - **Agendamento por Fuso do Tenant (`EM-22`):** helper que varre em UTC filtrando apenas tenants cuja data/hora local atingiu a janela alvo, garantindo execução idempotente.
