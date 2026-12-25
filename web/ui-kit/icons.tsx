@@ -289,6 +289,31 @@ export const IconPencil = lucide(
 export const IconGrip = lucide('M9 5h.01', 'M9 12h.01', 'M9 19h.01', 'M15 5h.01', 'M15 12h.01', 'M15 19h.01');
 export const IconArrow = lucide('M5 12h14', 'm12 5 7 7-7 7');
 export const IconText = lucide('M15 12H3', 'M17 18H3', 'M21 6H3');
+export const IconUser = lucide('M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2', 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z');
+export const IconCalendar = lucide(
+  'M8 2v4',
+  'M16 2v4',
+  'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
+  'M3 10h18',
+);
+export const IconTag = lucide(
+  'M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42z',
+  'M7.5 7.5h.01',
+);
+export const IconArchive = lucide(
+  'M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z',
+  'M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8',
+  'M10 12h4',
+);
+export const IconChevronRight = lucide('m9 18 6-6-6-6');
+export const IconMinus = lucide('M5 12h14');
+export const IconStar = lucide(
+  'M11.53 2.3a.53.53 0 0 1 .95 0l2.31 4.68a2.12 2.12 0 0 0 1.6 1.16l5.16.76a.53.53 0 0 1 .3.9l-3.74 3.64a2.12 2.12 0 0 0-.61 1.88l.88 5.14a.53.53 0 0 1-.77.56l-4.62-2.43a2.12 2.12 0 0 0-1.97 0L6.4 21.01a.53.53 0 0 1-.77-.56l.88-5.13a2.12 2.12 0 0 0-.61-1.88L2.16 9.8a.53.53 0 0 1 .3-.9l5.16-.76a2.12 2.12 0 0 0 1.6-1.16z',
+);
+export const IconHome = lucide(
+  'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8',
+  'M3 10a2 2 0 0 1 .71-1.53l7-6a2 2 0 0 1 2.58 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+);
 export const IconFilter = lucide('M3 6h18', 'M7 12h10', 'M10 18h4');
 export const IconBold = lucide('M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8');
 export const IconItalic = lucide('M19 4h-9', 'M14 20H5', 'M15 4 9 20');
@@ -325,6 +350,16 @@ export const MODULE_ICONS = {
   'chevrons-up': IconChevronsUp,
   'square-check': IconSquareCheck,
   link: IconLink,
+  users: IconUsers,
+  user: IconUser,
+  calendar: IconCalendar,
+  tag: IconTag,
+  trash: IconTrash,
+  archive: IconArchive,
+  undo: IconUndo,
+  'chevron-down': IconChevronDown,
+  minus: IconMinus,
+  download: IconDownload,
 } satisfies Record<string, ComponentType<IconProps>>;
 
 export type ModuleIconName = keyof typeof MODULE_ICONS;

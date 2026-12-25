@@ -3,15 +3,18 @@ import { Link, router, useForm } from '@inertiajs/react';
 import { Button, TextField, t } from '../../../web/ui-kit';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { AgencyLayout } from '../layouts/AgencyLayout';
+import { TagsInput } from '../records/FieldInput';
+import type { Option } from '../records/types';
 import type { Contact } from './Client';
 
 interface ContactFormProps {
   client: { id: string; name: string };
   /** Null while creating one. */
   contact: Contact | null;
+  tags: Option[];
 }
 
-export default function ContactForm({ client, contact }: ContactFormProps) {
+export default function ContactForm({ client, contact, tags }: ContactFormProps) {
   const clientPath = `/app/clients/${client.id}`;
   const path = `${clientPath}/contacts`;
   const form = useForm({
@@ -19,9 +22,10 @@ export default function ContactForm({ client, contact }: ContactFormProps) {
     jobTitle: contact?.jobTitle ?? '',
     email: contact?.email ?? '',
     phone: contact?.phone ?? '',
+    tags: contact?.tags ?? [],
   });
   const [deleting, setDeleting] = useState(false);
-  const field = (name: keyof typeof form.data) => ({
+  const field = (name: Exclude<keyof typeof form.data, 'tags'>) => ({
     name,
     value: form.data[name],
     error: form.errors[name],
@@ -72,6 +76,13 @@ export default function ContactForm({ client, contact }: ContactFormProps) {
             autoComplete="off"
             maxLength={40}
             {...field('phone')}
+          />
+          <TagsInput
+            label={t('core.bulk.tags')}
+            options={tags}
+            value={form.data.tags}
+            error={form.errors.tags}
+            onChange={(value) => form.setData('tags', value)}
           />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="primary" disabled={form.processing}>

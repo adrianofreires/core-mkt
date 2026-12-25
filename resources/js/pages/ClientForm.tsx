@@ -2,7 +2,9 @@ import { useMemo, type FormEvent } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import { Button, SelectField, TextField, countryName, currentLocale, t } from '../../../web/ui-kit';
 import { AgencyLayout } from '../layouts/AgencyLayout';
-import type { Client } from './Clients';
+import type { Client } from './Client';
+import { TagsInput } from '../records/FieldInput';
+import type { Option } from '../records/types';
 
 const PATH = '/app/clients';
 
@@ -11,9 +13,10 @@ interface ClientFormProps {
   client: Client | null;
   country: string;
   countries: string[];
+  tags: Option[];
 }
 
-export default function ClientForm({ client, country, countries }: ClientFormProps) {
+export default function ClientForm({ client, country, countries, tags }: ClientFormProps) {
   const form = useForm({
     kind: client?.kind ?? 'organization',
     name: client?.name ?? '',
@@ -22,8 +25,9 @@ export default function ClientForm({ client, country, countries }: ClientFormPro
     document: client?.document ?? '',
     email: client?.email ?? '',
     phone: client?.phone ?? '',
+    tags: client?.tags ?? [],
   });
-  const field = (name: keyof typeof form.data) => ({
+  const field = (name: Exclude<keyof typeof form.data, 'tags'>) => ({
     name,
     value: form.data[name],
     error: form.errors[name],
@@ -69,7 +73,12 @@ export default function ClientForm({ client, country, countries }: ClientFormPro
             {...field('name')}
           />
           {form.data.kind === 'organization' && (
-            <TextField label={t('core.clients.legal_name')} autoComplete="off" maxLength={160} {...field('legalName')} />
+            <TextField
+              label={t('core.clients.legal_name')}
+              autoComplete="off"
+              maxLength={160}
+              {...field('legalName')}
+            />
           )}
           <SelectField label={t('core.clients.country')} {...field('country')}>
             <option value="">{t('core.clients.no_country')}</option>
@@ -102,6 +111,13 @@ export default function ClientForm({ client, country, countries }: ClientFormPro
             autoComplete="off"
             maxLength={40}
             {...field('phone')}
+          />
+          <TagsInput
+            label={t('core.bulk.tags')}
+            options={tags}
+            value={form.data.tags}
+            error={form.errors.tags}
+            onChange={(value) => form.setData('tags', value)}
           />
           <Button type="submit" variant="primary" disabled={form.processing}>
             {t('core.clients.save')}

@@ -20,7 +20,7 @@ export interface RecordTag {
 }
 
 export interface Cell {
-  kind: 'none' | 'text' | 'person' | 'people' | 'client' | 'status' | 'date' | 'hours' | 'tags' | 'progress';
+  kind: 'none' | 'text' | 'number' | 'person' | 'people' | 'client' | 'status' | 'date' | 'hours' | 'tags' | 'progress';
   text?: string;
   label?: string;
   values?: Record<string, string>;
@@ -31,6 +31,8 @@ export interface Cell {
   total?: number;
   tags?: RecordTag[];
   people?: string[];
+  /** Below the value. */
+  mark?: Mark;
 }
 
 export interface Option {
@@ -41,6 +43,12 @@ export interface Option {
   hint?: string;
   group?: string;
   members?: string[];
+  /** How the choice looks in a filter and in a list of choices. */
+  icon?: ModuleIconName;
+  tone?: Tone;
+  as?: 'person' | 'client' | 'tag';
+  image?: string;
+  color?: TagColor;
 }
 
 /** What the server says about a kind of record. */
@@ -51,11 +59,30 @@ export interface Kind {
   texts: string;
   statuses: Status[] | null;
   canWrite: boolean;
+  /** The list has a button for a new record. */
+  creates: boolean;
   /** A drawer creates it, and its page changes one field at a time. */
   inline: boolean;
   copiesAtOnce: boolean;
+  /** "core" for the records whose other pages are not generic. */
+  module: string;
+  /** The changes to many records that the person may choose. */
+  bulk: Bulk[];
   /** Absent for whoever may not delete. Typed asks for the code of the record first. */
   deletion?: { typed: boolean };
+}
+
+/** A change to many records at once: sdk.Bulk. */
+export interface Bulk {
+  name: string;
+  label: string;
+  title: string;
+  help?: string;
+  button: string;
+  icon: ModuleIconName;
+  danger?: boolean;
+  /** Offered only while a chosen record is in this state. */
+  only?: string;
 }
 
 export interface Mark {
@@ -68,6 +95,11 @@ export interface Mark {
 export interface Row {
   id: string;
   title: string;
+  /** The client of the record, or why it has none, and what the record belongs to. */
+  for?: Cell;
+  within?: string;
+  /** The client that the record itself is. */
+  picture?: Cell;
   code?: string;
   status?: string;
   tags?: RecordTag[];
@@ -78,6 +110,29 @@ export interface Row {
   own?: boolean;
   /** The open items of its checklists. */
   pending?: number;
+  state?: string;
+  /** Out of use, or finished. */
+  muted?: boolean;
+  /** Another page in place of that of the record. */
+  href?: string;
+}
+
+export interface Filter {
+  name: string;
+  label: string;
+  options: Option[] | null;
+  /** A filter of dates, without options. */
+  dates?: boolean;
+  late?: boolean;
+  none?: string;
+  value: string[] | null;
+  usual?: string[];
+}
+
+export interface SavedFilter {
+  id: string;
+  name: string;
+  values: Record<string, string[]>;
 }
 
 export interface Tab {
@@ -90,11 +145,12 @@ export interface List {
   tabs?: Tab[];
   tab?: string;
   description?: string;
-  filters: { name: string; label: string; options?: Option[]; value: string }[] | null;
+  filters: Filter[] | null;
   columns: { label: string; wide?: boolean; extra?: boolean }[] | null;
   rows: Row[];
   groups?: { name: string; label: string; count: number }[];
   more: boolean;
+  total: number;
   empty: string;
   hint?: string;
   hint_values?: Record<string, number>;
@@ -105,6 +161,11 @@ export interface Listing extends Kind {
   list?: List;
   search?: string;
   laterPage?: boolean;
+  /** The record that the list belongs to. */
+  with?: Record<string, string> | null;
+  /** The name of the list, for the filters that the person saves. */
+  listKey?: string;
+  saved?: SavedFilter[];
   /** The fields of the drawer that creates a record, when the address asks for them. */
   form?: Field[];
 }
@@ -123,11 +184,14 @@ export interface Field {
     | 'rich'
     | 'checklists'
     | 'rows'
+    | 'choices'
+    | 'number'
     | 'hidden';
   label: string;
   hint?: string;
   required?: boolean;
   max?: number;
+  min?: number;
   options?: Option[];
   value: string[] | null;
   leader?: string;
@@ -136,6 +200,9 @@ export interface Field {
   section?: string;
   group?: string;
   half?: boolean;
+  /** The field exists only with one of these values of another one. */
+  when?: string;
+  is?: string[];
   columns?: Field[];
 }
 

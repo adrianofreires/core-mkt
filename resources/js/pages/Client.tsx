@@ -1,10 +1,25 @@
 import type { FormEvent } from 'react';
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { Avatar, Button, CheckboxField, Notice, countryName, t } from '../../../web/ui-kit';
+import { Avatar, Button, CheckboxField, Notice, Tag, countryName, t } from '../../../web/ui-kit';
 import type { DataScope } from '../components/DataScopeField';
 import { LogoField } from '../components/LogoField';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
-import type { Client as ClientData } from './Clients';
+
+export interface Client {
+  id: string;
+  kind: 'organization' | 'person';
+  name: string;
+  legalName: string;
+  /** ISO 3166-1, or empty. */
+  country: string;
+  document: string;
+  email: string;
+  phone: string;
+  archived: boolean;
+  /** The address of the image, or empty. */
+  logo: string;
+  tags: string[];
+}
 
 export interface Contact {
   id: string;
@@ -12,6 +27,7 @@ export interface Contact {
   jobTitle: string;
   email: string;
   phone: string;
+  tags: string[];
 }
 
 interface Colleague {
@@ -23,7 +39,7 @@ interface Colleague {
 }
 
 interface ClientProps {
-  client: ClientData;
+  client: Client;
   contacts: Contact[];
   canEdit: boolean;
   /** Only for whoever may choose who works with the client. */
@@ -34,8 +50,8 @@ const SECTION = 'space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[v
 const ACTION =
   'rounded-md border border-[var(--border-strong)] px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)]';
 
-export default function Client({ client, contacts, canEdit, team }: ClientProps) {
-  const { status } = usePage<SharedProps>().props;
+export default function ClientPage({ client, contacts, canEdit, team }: ClientProps) {
+  const { status, errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
   const path = `/app/clients/${client.id}`;
   const details = [
     [t('core.clients.kind'), t(`core.clients.kind_${client.kind}`)],
@@ -60,6 +76,7 @@ export default function Client({ client, contacts, canEdit, team }: ClientProps)
           {t('core.clients.back')}
         </Link>
         {status && <Notice tone="positive">{status}</Notice>}
+        {errors.form && <Notice tone="danger">{errors.form}</Notice>}
         {client.archived && <Notice tone="warning">{t('core.clients.archived')}</Notice>}
 
         <section className={SECTION}>
@@ -80,6 +97,7 @@ export default function Client({ client, contacts, canEdit, team }: ClientProps)
             ))}
           </dl>
           <Reach email={client.email} phone={client.phone} />
+          <Tags names={client.tags} />
         </section>
 
         <section className={SECTION}>
@@ -107,6 +125,7 @@ export default function Client({ client, contacts, canEdit, team }: ClientProps)
                       </p>
                     )}
                     <Reach email={contact.email} phone={contact.phone} />
+                    <Tags names={contact.tags} />
                   </div>
                   {canEdit && (
                     <Link
@@ -139,6 +158,18 @@ export default function Client({ client, contacts, canEdit, team }: ClientProps)
         )}
       </div>
     </AgencyLayout>
+  );
+}
+
+function Tags({ names }: { names: string[] }) {
+  if (names.length === 0) return null;
+
+  return (
+    <p className="flex flex-wrap gap-1.5">
+      {names.map((name) => (
+        <Tag key={name} name={name} />
+      ))}
+    </p>
   );
 }
 

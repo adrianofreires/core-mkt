@@ -16,6 +16,10 @@ export function choicesOf(fields: Field[], values: Values, field: Field): Option
   );
 }
 
+/** Those that exist with the other values: see When in sdk.Field. */
+export const shown = (fields: Field[], values: Values): Field[] =>
+  fields.filter((field) => !field.when || !!field.is?.includes(values[field.when]?.[0] ?? ''));
+
 function membersOf(fields: Field[], values: Values, name?: string): string[] | undefined {
   const other = fields.find((field) => field.name === name);
   if (!other) return undefined;
