@@ -96,33 +96,40 @@ func (c *Contact) find(ctx context.Context, tx *sql.Tx, p *auth.Principal, clien
 
 // AddContact adds a person to a client.
 func (s *Store) AddContact(ctx context.Context, p *auth.Principal, clientID string, params ContactParams, ip string) error {
+	return s.write(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := AddContact(ctx, tx, p, clientID, params, ip)
+
+		return err
+	})
+}
+
+// AddContact is [Store.AddContact] in a transaction of the person, and returns the ID of the contact. The
+// caller checks CanEditClients.
+func AddContact(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientID string, params ContactParams, ip string) (string, error) {
 	params = params.clean()
 	id := sdk.NewID()
-
-	return s.write(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
-		if err := new(Client).find(ctx, tx, p, clientID); err != nil {
+	if err := new(Client).find(ctx, tx, p, clientID); err != nil {
+		return "", err
+	}
+	// The person sees the client, but not yet a contact without one, so the system creates it.
+	if err := rls.AsSystem(ctx, tx, func() error {
+		if err := insertParty(ctx, tx, p, id, params.party()); err != nil {
 			return err
 		}
-		// The person sees the client, but not yet a contact without one, so the system creates it.
-		if err := rls.AsSystem(ctx, tx, func() error {
-			if err := insertParty(ctx, tx, p, id, params.party()); err != nil {
-				return err
-			}
-			_, err := tx.ExecContext(ctx, `
-				INSERT INTO core.party_relationships (tenant_id, source_party_id, target_party_id, relation_type, job_title, created_by, updated_by)
-				VALUES ($1, $2, $3, 'contact_of', NULLIF($4, ''), $5, $5)`,
-				p.TenantID, id, clientID, params.JobTitle, p.UserID)
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO core.party_relationships (tenant_id, source_party_id, target_party_id, relation_type, job_title, created_by, updated_by)
+			VALUES ($1, $2, $3, 'contact_of', NULLIF($4, ''), $5, $5)`,
+			p.TenantID, id, clientID, params.JobTitle, p.UserID)
 
-			return err
-		}); err != nil {
-			return fmt.Errorf("clients: add a contact: %w", err)
-		}
-		if err := tagged(p, ContactTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
-			return err
-		}
+		return err
+	}); err != nil {
+		return "", fmt.Errorf("clients: add a contact: %w", err)
+	}
+	if err := tagged(p, ContactTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
+		return "", err
+	}
 
-		return auth.AuditChange(ctx, tx, p, "core.contacts.created", "party", id, ip, map[string]any{"client_id": clientID})
-	})
+	return id, auth.AuditChange(ctx, tx, p, "core.contacts.created", "party", id, ip, map[string]any{"client_id": clientID})
 }
 
 // UpdateContact changes a contact.

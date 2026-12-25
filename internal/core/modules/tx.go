@@ -200,10 +200,16 @@ func (r *request) People(ctx context.Context, ids ...string) (map[string]sdk.Per
 	return found, err
 }
 
+// isClient is LATERAL because, right after a large import, PostgreSQL does not know yet how many clients there
+// are, and would compare each one with every other.
+const isClient = `
+	JOIN LATERAL (
+		SELECT 1 FROM core.party_roles r
+		WHERE r.tenant_id = p.tenant_id AND r.party_id = p.id AND r.role_type = 'client' LIMIT 1) pr ON true`
+
 const selectClients = `
 	SELECT p.id::text, p.display_name, COALESCE(l.checksum, '')
-	FROM core.parties p
-	JOIN core.party_roles pr ON pr.tenant_id = p.tenant_id AND pr.party_id = p.id AND pr.role_type = 'client'
+	FROM core.parties p` + isClient + `
 	LEFT JOIN core.party_logos l ON l.tenant_id = p.tenant_id AND l.party_id = p.id
 	WHERE p.tenant_id = $1 AND p.deleted_at IS NULL`
 
@@ -257,8 +263,7 @@ func (r *request) ClientsByID(ctx context.Context, ids ...string) (map[string]sd
 func (r *request) FindClients(ctx context.Context, text string) (ids []string, err error) {
 	err = rls.AsSystem(ctx, r.tx, func() error {
 		rows, err := r.tx.QueryContext(ctx, `
-			SELECT p.id::text FROM core.parties p
-			JOIN core.party_roles pr ON pr.tenant_id = p.tenant_id AND pr.party_id = p.id AND pr.role_type = 'client'
+			SELECT p.id::text FROM core.parties p`+isClient+`
 			WHERE p.tenant_id = $1 AND STRPOS(core.search_text(p.display_name), core.search_text($2)) > 0`, r.tenant(), text)
 		ids, err = sdk.Collect(rows, err, scanID)
 
@@ -278,6 +283,10 @@ func (r *request) TagsOf(ctx context.Context, kind string, ids ...string) (map[s
 
 func (r *request) SetTags(ctx context.Context, kind, id string, names []string) error {
 	return explain(r.tagged(kind).Set(ctx, r.tx, r.who.Principal.UserID, id, names))
+}
+
+func (r *request) AddTags(ctx context.Context, kind string, names map[string][]string) error {
+	return explain(r.tagged(kind).Add(ctx, r.tx, r.who.Principal.UserID, names))
 }
 
 func (r *request) DropTags(ctx context.Context, kind string, ids ...string) error {

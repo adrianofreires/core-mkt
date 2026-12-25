@@ -47,10 +47,12 @@ func Resources() []*modules.Resource {
 		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Resource: sdk.Resource{
 			Kind: Client, Path: "clients", Icon: sdk.IconPeople, Read: read, Write: write,
 			List: listClients, Matching: matchingClients, Bulk: clientBulk(), ExportMany: exportClients, ExportHelp: "core.client.export_help",
+			Import: importClients(),
 		}},
 		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, StartsElsewhere: true, Resource: sdk.Resource{
 			Kind: contactKind, Path: "contacts", Icon: sdk.IconPerson, Read: read, Write: write,
 			List: listContacts, Matching: matchingContacts, Bulk: contactBulk(), ExportMany: exportContacts, ExportHelp: "core.contact.export_help",
+			Import: importContacts(),
 		}},
 	}
 }

@@ -114,6 +114,14 @@ func (r *Registry) addResources(m module) error {
 		}
 		r.resources = append(r.resources, resource)
 	}
+	for _, resource := range r.resources {
+		if resource.Import == nil || resource.Import.Into == "" {
+			continue
+		}
+		if taker := r.Sibling(resource, resource.Import.Into); taker == nil || taker.Import == nil || taker.Import.Takers == nil {
+			return fmt.Errorf("modules: %s: the Into of %s needs an Import with Takers", resource.Module, resource.Kind)
+		}
+	}
 
 	return nil
 }
@@ -142,6 +150,8 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		return errors.New("SetStatus goes with Statuses, and Export and Document with Exports")
 	case (r.Wholes != nil) != slices.ContainsFunc(r.Actions, func(action sdk.Action) bool { return action.Name == sdk.PartInto }):
 		return errors.New("Wholes goes with the action " + sdk.PartInto)
+	case r.Import != nil && (r.Import.Fields == nil || r.Import.Known == nil || r.Import.Save == nil || r.Import.Undo == nil):
+		return errors.New("Import needs Fields, Known, Save, and Undo")
 	case r.Delete != nil && r.Delete.Run == nil:
 		return errors.New("Delete needs Run")
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):

@@ -42,6 +42,8 @@ func WithTenantTx(ctx context.Context, db *sql.DB, opts *sql.TxOptions, fn TxFun
 	}
 
 	return runTx(ctx, db, opts, [][2]string{
+		// The policies make every plan look expensive, and compiling one takes seconds more than running it.
+		{"jit", "off"},
 		{"app.current_tenant_id", tc.TenantID},
 		{"app.actor_type", string(tc.ActorType)},
 		{"app.data_scope", string(tc.DataScope)},
