@@ -1,19 +1,21 @@
+import { useEffect, useRef } from 'react';
 import { Link, router } from '@inertiajs/react';
 import {
+  Avatar,
   IconButton,
   IconCircle,
   IconCopy,
   IconEye,
+  IconHome,
   IconMore,
   IconTrash,
   Menu,
-  ModuleIcon,
   Tag,
   moduleText,
   t,
 } from '../../../web/ui-kit';
-import { RecordCell, StatusIcon, StatusName, TONES } from './RecordCell';
-import type { Cell, Kind, List, Mark, Row } from './types';
+import { MarkText, RecordCell, StatusIcon, StatusName } from './RecordCell';
+import type { Cell, Kind, List, Row } from './types';
 import type { RecordActions } from './useRecordActions';
 
 interface RecordTableProps {
@@ -21,30 +23,54 @@ interface RecordTableProps {
   columns: NonNullable<List['columns']>;
   rows: Row[];
   actions: RecordActions;
+  /** Absent when there is nothing that the person may do to many records. */
+  selection?: Selection;
+}
+
+interface Selection {
+  marked: ReadonlySet<string>;
+  /** On a phone the boxes show only while the person selects. */
+  picking: boolean;
+  onToggle: (id: string, range: boolean) => void;
+  onMark: (ids: string[], on: boolean) => void;
 }
 
 // The same in every group of the list, so that the columns stay in line.
-const WIDTHS: Partial<Record<Cell['kind'], string>> = { status: 'w-52', people: 'w-28', date: 'w-40', none: 'w-40' };
-const CELL = 'lg:px-3 lg:py-3 lg:first:ps-4';
+const WIDTHS: Partial<Record<Cell['kind'], string>> = { status: 'w-44', people: 'w-28', date: 'w-32', none: 'w-32' };
+const CELL = 'lg:px-3 lg:py-2.5';
 
 /** Records, one per line. On a phone each one becomes a block. */
-export function RecordTable({ kind, columns, rows, actions }: RecordTableProps) {
+export function RecordTable({ kind, columns, rows, actions, selection }: RecordTableProps) {
   const { path, texts, statuses, canWrite, inline, deletion } = kind;
+  const own = kind.module !== 'core'; // The Core has no generic copies or deletions.
+  const ids = rows.map((row) => row.id);
+  const chosen = ids.filter((id) => selection?.marked.has(id)).length;
+  const picking = !!selection?.picking;
+  const all = selection && (
+    <Check
+      label={t('core.bulk.select_all', { count: rows.length })}
+      checked={chosen === rows.length}
+      some={chosen > 0}
+      onChange={() => selection.onMark(ids, chosen !== rows.length)}
+    />
+  );
 
   return (
     <table className={`w-full text-start text-[13px] max-lg:block ${inline ? 'lg:table-fixed' : ''}`}>
       {inline && (
         <colgroup className="max-lg:hidden">
+          {selection && <col className="w-11" />}
           <col />
           {rows[0]?.cells.map((cell, index) => (
             <col key={index} className={WIDTHS[cell.kind]} />
           ))}
-          <col className="w-28" />
+          <col className="w-24" />
         </colgroup>
       )}
-      <thead className={inline ? 'sr-only' : 'max-lg:hidden'}>
+      <thead className="max-lg:hidden">
         <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
-          <th scope="col" className="px-3 py-2.5 text-start font-medium first:ps-4">
+          {selection && <td className="w-11">{all}</td>}
+          <th scope="col" className={`px-3 py-2.5 text-start font-medium ${selection ? 'lg:ps-1' : 'ps-4'}`}>
             {t('core.records.name')}
           </th>
           {columns.map((column) => (
@@ -56,17 +82,23 @@ export function RecordTable({ kind, columns, rows, actions }: RecordTableProps) 
               {moduleText(column.label)}
             </th>
           ))}
-          <th scope="col" className="w-40">
+          <th scope="col" className={own ? 'w-40' : 'w-4'}>
             <span className="sr-only">{t('core.records.actions')}</span>
           </th>
         </tr>
       </thead>
       <tbody className="divide-y divide-[var(--border-subtle)] max-lg:block">
+        {picking && (
+          <tr className="flex items-center text-xs text-[var(--text-secondary)] lg:hidden">
+            <td>{all}</td>
+            <td>{t('core.bulk.select_all', { count: rows.length })}</td>
+          </tr>
+        )}
         {rows.map((row) => {
-          const address = `${path}/${row.id}`;
+          const address = row.href ?? `${path}/${row.id}`;
+          const marked = !!selection?.marked.has(row.id);
           const view = () => router.visit(address);
           const changes = !!statuses && (canWrite || !!row.own);
-          const finished = statuses?.find((status) => status.value === row.status)?.final;
           const choices = (mark: boolean) =>
             (statuses ?? []).map((status) => ({
               id: status.value,
@@ -77,33 +109,66 @@ export function RecordTable({ kind, columns, rows, actions }: RecordTableProps) 
             }));
           const copy = {
             id: 'copy',
-            label: moduleText(`${texts}copy`),
+            label: own ? moduleText(`${texts}copy`) : '',
             icon: <IconCopy />,
             onSelect: () => actions.copy(row),
           };
           const remove = {
             id: 'delete',
-            label: moduleText(`${texts}delete`),
+            label: deletion ? moduleText(`${texts}delete`) : '',
             icon: <IconTrash />,
             onSelect: () => actions.remove(row),
           };
-          const shortcuts = [...(canWrite ? [copy] : []), ...(deletion ? [remove] : [])];
+          const shortcuts = [...(own && canWrite ? [copy] : []), ...(deletion ? [remove] : [])];
 
           return (
             <tr
               key={row.id}
-              onClick={view}
-              className="group/row cursor-pointer hover:bg-[var(--surface-subtle)] max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-4 max-lg:gap-y-2 max-lg:px-4 max-lg:py-3"
+              onClick={picking ? (event) => selection?.onToggle(row.id, event.shiftKey) : view}
+              className={`group/row cursor-pointer max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-4 max-lg:gap-y-2 max-lg:px-4 max-lg:py-3 ${marked ? 'bg-[var(--surface-subtle)]' : 'hover:bg-[var(--surface-subtle)]'}`}
             >
-              <td className={`${CELL} max-lg:w-[calc(100%-3.5rem)]`}>
-                <Link
-                  href={address}
+              {selection && (
+                <td
                   onClick={(event) => event.stopPropagation()}
-                  className={`text-sm font-medium break-words ${inline && finished ? 'text-[var(--text-secondary)]' : ''}`}
+                  className={`cursor-default ${picking ? 'max-lg:-ms-4 max-lg:-me-4 max-lg:self-start' : 'max-lg:hidden'}`}
                 >
-                  <bdi>{row.title}</bdi>
-                </Link>
-                <Details row={row} />
+                  <Check
+                    label={t('core.bulk.select_one', { name: row.title })}
+                    checked={marked}
+                    onChange={(range) => selection.onToggle(row.id, range)}
+                  />
+                </td>
+              )}
+              <td
+                className={`${CELL} ${selection ? 'lg:ps-1' : 'lg:ps-4'} ${picking ? 'max-lg:w-[calc(100%-6rem)]' : 'max-lg:w-[calc(100%-3.5rem)]'}`}
+              >
+                <span className="flex min-w-0 items-center gap-3">
+                  <Picture row={row} />
+                  <span className="min-w-0 flex-1">
+                    {row.for && (
+                      <span className="block text-[11px] leading-4 break-words text-[var(--text-secondary)]">
+                        <bdi>{row.for.text ?? moduleText(row.for.label ?? '')}</bdi>
+                      </span>
+                    )}
+                    <Link
+                      href={address}
+                      onClick={(event) => {
+                        if (picking)
+                          event.preventDefault(); // The line itself takes it.
+                        else event.stopPropagation();
+                      }}
+                      className={`text-sm font-medium break-words ${row.muted ? 'text-[var(--text-secondary)]' : ''}`}
+                    >
+                      <bdi>{row.title}</bdi>
+                    </Link>
+                    {row.within && (
+                      <span className="mt-0.5 block text-xs break-words text-[var(--text-secondary)]">
+                        <bdi>{row.within}</bdi>
+                      </span>
+                    )}
+                    <Details row={row} />
+                  </span>
+                </span>
               </td>
               {row.cells.map((cell, index) => {
                 const status = inline && cell.kind === 'status' && statuses?.find(({ value }) => value === cell.text);
@@ -132,10 +197,10 @@ export function RecordTable({ kind, columns, rows, actions }: RecordTableProps) 
               })}
               <td
                 onClick={(event) => event.stopPropagation()}
-                className="cursor-default max-lg:order-1 max-lg:ms-auto max-lg:self-start lg:pe-3"
+                className={`cursor-default max-lg:order-1 max-lg:ms-auto max-lg:self-start lg:pe-3 ${picking ? 'max-lg:hidden' : ''}`}
               >
                 <span className="flex justify-end gap-0.5 transition-opacity max-lg:hidden lg:opacity-0 lg:group-focus-within/row:opacity-100 lg:group-hover/row:opacity-100 [@media(hover:none)]:opacity-100">
-                  {!inline && (
+                  {!inline && own && (
                     <IconButton label={t('core.records.view')} onClick={view}>
                       <IconEye />
                     </IconButton>
@@ -149,7 +214,7 @@ export function RecordTable({ kind, columns, rows, actions }: RecordTableProps) 
                     </IconButton>
                   ))}
                 </span>
-                {(changes || shortcuts.length > 0) && (
+                {(changes || shortcuts.length > 0) && own && (
                   <Menu
                     className="lg:hidden"
                     label={t('core.records.actions')}
@@ -167,6 +232,52 @@ export function RecordTable({ kind, columns, rows, actions }: RecordTableProps) 
         })}
       </tbody>
     </table>
+  );
+}
+
+/** The client of a record, before its name. A record without one has an empty place, so that names align. */
+function Picture({ row }: { row: Row }) {
+  const cell = row.for ?? row.picture;
+  if (!cell) return null;
+  if (cell.kind === 'client') return <Avatar name={cell.text ?? ''} image={cell.image} square large />;
+
+  return (
+    <span
+      aria-hidden="true"
+      title={moduleText(cell.label ?? '')}
+      className="inline-flex size-8 shrink-0 items-center justify-center rounded-[6px] border border-dashed border-[var(--border-strong)] text-[var(--text-tertiary)]"
+    >
+      <IconHome />
+    </span>
+  );
+}
+
+interface CheckProps {
+  label: string;
+  checked: boolean;
+  some?: boolean;
+  onChange: (range: boolean) => void;
+}
+
+/** A box with room for a finger around it. With Shift it takes everything since the last one. */
+function Check({ label, checked, some = false, onChange }: CheckProps) {
+  const element = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (element.current) element.current.indeterminate = some && !checked;
+  });
+
+  return (
+    <label className="inline-flex h-11 w-11 cursor-pointer items-center justify-center align-middle">
+      <input
+        ref={element}
+        type="checkbox"
+        aria-label={label}
+        checked={checked}
+        onChange={() => {}}
+        onClick={(event) => onChange(event.shiftKey)}
+        className="size-4 accent-[var(--accent-solid)]"
+      />
+    </label>
   );
 }
 
@@ -191,21 +302,6 @@ function Details({ row }: { row: Row }) {
           ))}
         </span>
       )}
-    </span>
-  );
-}
-
-function MarkText({ mark }: { mark: Mark }) {
-  const label = mark.label ? moduleText(mark.label) : '';
-  // An icon with only a label is a warning, such as a high priority.
-  const look =
-    !mark.icon || mark.text ? '' : `font-medium ${mark.tone ? TONES[mark.tone] : 'text-[var(--text-primary)]'}`;
-
-  return (
-    <span title={mark.text && label} className={`inline-flex min-w-0 items-center gap-1 tabular-nums ${look}`}>
-      {mark.icon && <ModuleIcon name={mark.icon} className="size-3.5 shrink-0" />}
-      {mark.text && label && <span className="sr-only">{label}</span>}
-      <bdi className="min-w-0 break-words">{mark.text || label}</bdi>
     </span>
   );
 }

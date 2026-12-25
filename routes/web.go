@@ -74,7 +74,6 @@ func pages(route *routing.Router, registry *modules.Registry) {
 
 		// Which clients each person sees is up to the database (EM-41). The others answer 404.
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanSeeClients}).Group(func(route *routing.Router) {
-			route.Get(clients.Path, clients.Index)
 			route.Get(clients.Path+"/{client}", clients.Show)
 			route.Middleware(middleware.Allow{If: (*auth.Principal).CanEditClients}).Group(func(route *routing.Router) {
 				route.Get(clients.Path+"/new", clients.Create)

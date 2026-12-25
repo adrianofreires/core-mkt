@@ -18,7 +18,34 @@ import (
 type Resource struct {
 	sdk.Resource
 	Module string
+	// Allow also decides who reads a kind of record of the Core, or is nil. Permission is never enough for
+	// it alone.
+	Allow func(*auth.Principal) bool
+	// StartsElsewhere hides the button that creates a record from its list: a contact begins on the page of
+	// its client.
+	StartsElsewhere bool
+	// May also decides who runs each of Bulk, by its name, or is nil.
+	May func(p *auth.Principal, action string) bool
+	// Audits reports that Bulk records its own changes in the audit trail.
+	Audits bool
 }
+
+// CoreID takes the place of the module for the records of the Core. Their other pages, besides the list,
+// have handlers of their own.
+const CoreID = "core"
+
+// Allows reports whether a person reads this kind of record.
+func (r *Resource) Allows(p *auth.Principal) bool {
+	return p.HasPermission(r.Read) && (r.Allow == nil || r.Allow(p))
+}
+
+// Offers reports whether a person may run a change to many of these records.
+func (r *Resource) Offers(p *auth.Principal, action sdk.Bulk) bool {
+	return (action.Permission == "" || p.HasPermission(action.Permission)) && (r.May == nil || r.May(p, action.Name))
+}
+
+// ListKey names the list of these records, for the filters that people save.
+func (r *Resource) ListKey() string { return r.Module + "." + r.Kind }
 
 // Who is the person of a request.
 type Who struct {
@@ -28,7 +55,7 @@ type Who struct {
 }
 
 // corePaths are the pages of the Core below /app, which no module may take.
-var corePaths = []string{"clients", "invitations", "logos", "modules", "roles", "sessions", "team", "two-factor"}
+var corePaths = []string{"clients", "contacts", "filters", "invitations", "logos", "modules", "roles", "sessions", "team", "two-factor"}
 
 var (
 	kindRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -43,6 +70,9 @@ func (r *Registry) Resources() []*Resource {
 
 	return r.resources
 }
+
+// Core returns a kind of record of the Core, or nil.
+func (r *Registry) Core(kind string) *Resource { return r.Sibling(&Resource{Module: CoreID}, kind) }
 
 // Sibling returns another kind of record of the same module, or nil.
 func (r *Registry) Sibling(res *Resource, kind string) *Resource {
@@ -61,7 +91,7 @@ func (r *Registry) addResources(m module) error {
 	}
 	id := m.manifest.ID
 	for _, declared := range provider.Resources() {
-		resource := &Resource{declared, id}
+		resource := &Resource{Resource: declared, Module: id}
 		if err := resource.check(m.manifest); err != nil {
 			return fmt.Errorf("modules: %s: %s: %w", id, declared.Kind, err)
 		}
@@ -70,12 +100,20 @@ func (r *Registry) addResources(m module) error {
 		}) {
 			return fmt.Errorf("modules: %s: another resource has the path or the kind of %s", id, declared.Kind)
 		}
-		for _, key := range resource.TextKeys(id) {
-			if !r.texts.Has(key) {
-				return fmt.Errorf("modules: %s: the text %s is missing", id, key)
-			}
+		if err := r.checkKeys(resource); err != nil {
+			return err
 		}
 		r.resources = append(r.resources, resource)
+	}
+
+	return nil
+}
+
+func (r *Registry) checkKeys(resource *Resource) error {
+	for _, key := range resource.TextKeys(resource.Module) {
+		if !r.texts.Has(key) {
+			return fmt.Errorf("modules: %s: the text %s is missing", resource.Module, key)
+		}
 	}
 
 	return nil
@@ -95,6 +133,9 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		return errors.New("SetStatus goes with Statuses, and Export and Document with Exports")
 	case r.Delete != nil && r.Delete.Run == nil:
 		return errors.New("Delete needs Run")
+	}
+	if err := r.checkBulk(); err != nil {
+		return err
 	}
 	icons := []sdk.Icon{r.Icon}
 	for _, status := range r.Statuses {
@@ -117,9 +158,30 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 			permissions = append(permissions, action.Permission)
 		}
 	}
+	for _, action := range r.Bulk {
+		if action.Permission != "" {
+			permissions = append(permissions, action.Permission)
+		}
+	}
 	for _, permission := range permissions {
 		if !slices.Contains(manifest.Permissions.Agency, permission) {
 			return fmt.Errorf("the manifest does not declare the permission %q", permission)
+		}
+	}
+
+	return nil
+}
+
+func (r *Resource) checkBulk() error {
+	if (len(r.Bulk) > 0 || r.ExportMany != nil) && r.Matching == nil {
+		return errors.New("Bulk and ExportMany need Matching")
+	}
+	for _, action := range r.Bulk {
+		if action.Each == nil || !kindRe.MatchString(action.Name) || action.Name == ExportMany {
+			return fmt.Errorf("the change %q needs a lowercase name of its own and Each", action.Name)
+		}
+		if !slices.Contains(sdk.Icons, action.Icon) {
+			return fmt.Errorf("the Core has no icon %q", action.Icon)
 		}
 	}
 
@@ -152,12 +214,12 @@ func (r *Registry) Change(ctx context.Context, db *sql.DB, who Who, res *Resourc
 
 func (r *Registry) run(ctx context.Context, db *sql.DB, who Who, res *Resource, readOnly bool, action string, outcome *Outcome, fn func(context.Context, sdk.Tx) (string, error)) error {
 	p := who.Principal
-	if !p.HasPermission(res.Read) {
+	if !res.Allows(p) {
 		return sdk.ErrNotFound
 	}
 
 	return rls.WithTenantTx(sdk.WithTenantContext(ctx, p.ToTenantContext()), db, &sql.TxOptions{ReadOnly: readOnly}, func(ctx context.Context, tx *sql.Tx) error {
-		id, err := fn(ctx, &request{tx, r, res.Module, who, outcome})
+		id, err := fn(ctx, &request{tx: tx, reg: r, module: res.Module, who: who, Outcome: outcome})
 		if err != nil || action == "" {
 			return err
 		}

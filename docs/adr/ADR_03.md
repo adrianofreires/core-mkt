@@ -4,7 +4,7 @@
 - **Date:** 2026-12-22
 - **Scope:** Extensibility, Go Package Architecture, `sdk/`, Docker Build
 - **Related ADRs:** ADR-01, ADR-02, ADR-04, ADR-05, ADR-06, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`
 
 ## Context
 
@@ -39,6 +39,7 @@ Apenas o `core/` conversa diretamente com o registrador irrestrito do Laravel Go
 - **`TaxCalculator` (`EM-21`):** interface plugável para que módulos neutros consultem *Country Packs* (valor líquido, moeda, `country_code` origem/destino) degradando graciosamente quando nenhum *pack* está ativo.
 - **`ResourceProvider` (`EM-57`):** o módulo descreve os seus registros em `sdk.Resource`, e o Core cria as rotas em `/app/<módulo>`, o item de menu, as telas, a conferência das permissões e a auditoria. O acesso ao banco vem só por `sdk.Tx`, uma transação já presa à agência, à pessoa e ao `Data Scope`.
 - **Textos, checklists e documentos (`EM-58`):** `sdk.Rich` define o HTML que um texto rico pode ter e limpa o resto; `sdk.ChecklistChange` é uma mudança pequena em um checklist; e `sdk.Document` descreve um registro que o Core desenha em PDF.
+- **Filtros e ações em massa (`EM-59`):** `sdk.Filter` descreve um filtro e `sdk.Bulk` uma mudança em muitos registros, feita um registro por vez, com as mesmas regras da mudança em um só. `sdk.ClientWorker` diz ao Core quanto trabalho aberto o módulo tem para cada cliente.
 - **`TenantDataExporter` (`EM-32`):** contrato opcional para o pipeline assíncrono de portabilidade de tenant, permitindo que o módulo exporte e importe seus dados de `mod_<slug>` em arquivos JSONL padronizados sem expor segredos cifrados.
 - **Dinheiro e Arredondamento (`EM-19`):** utilitário oficial de arredondamento determinístico e alocação de centavos residuais para *proration*, descontos e parcelas.
 - **Agendamento por Fuso do Tenant (`EM-22`):** helper que varre em UTC filtrando apenas tenants cuja data/hora local atingiu a janela alvo, garantindo execução idempotente.

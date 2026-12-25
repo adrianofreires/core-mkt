@@ -35,8 +35,9 @@ type module struct {
 	manifest sdk.Manifest
 }
 
-// New checks the modules. An error means that the application must not start.
-func New(entries []Entry) (*Registry, error) {
+// New checks the modules. An error means that the application must not start. own are the records of the
+// Core, which show in the same kind of list.
+func New(entries []Entry, own ...*Resource) (*Registry, error) {
 	r := &Registry{texts: i18n.Core()}
 	byID := make(map[string]module, len(entries))
 	for _, entry := range entries {
@@ -65,6 +66,12 @@ func New(entries []Entry) (*Registry, error) {
 		if err := r.addResources(byID[id]); err != nil {
 			return nil, err
 		}
+	}
+	for _, resource := range own {
+		if err := errors.Join(resource.checkBulk(), r.checkKeys(resource)); err != nil {
+			return nil, err
+		}
+		r.resources = append(r.resources, resource)
 	}
 
 	return r, nil

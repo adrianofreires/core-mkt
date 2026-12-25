@@ -1,23 +1,29 @@
 import { Link, usePage } from '@inertiajs/react';
-import { Notice, moduleText } from '../../../web/ui-kit';
+import { Notice, TabLinks, moduleText, t } from '../../../web/ui-kit';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 import { PRIMARY_LINK } from '../records/look';
 import { RecordListing } from '../records/RecordListing';
 import type { List, Listing } from '../records/types';
 import { useCreate } from '../records/useCreate';
 
+/** Another list that shares the page of the menu. */
+interface Page {
+  path: string;
+  label: string;
+}
+
 /** The records of a module, one per line. */
-export default function RecordList(props: Listing & { list: List }) {
-  const { path, texts, canWrite, inline, list } = props;
+export default function RecordList({ pages, ...props }: Listing & { list: List; pages?: Page[] }) {
+  const { path, texts, creates, inline, list } = props;
   const { status } = usePage<SharedProps>().props;
-  const create = useCreate(props);
+  const create = useCreate(props.creates ? props : null);
 
   return (
     <AgencyLayout
-      title={moduleText(`${texts}title`)}
+      title={moduleText(pages?.[0].label ?? `${texts}title`)}
       subtitle={moduleText(list.description ?? `${texts}description`)}
       actions={
-        canWrite &&
+        creates &&
         (inline ? (
           create.button
         ) : (
@@ -29,6 +35,14 @@ export default function RecordList(props: Listing & { list: List }) {
     >
       <div className="space-y-4">
         {status && <Notice tone="positive">{status}</Notice>}
+        {pages && (
+          <TabLinks
+            label={t('core.records.lists')}
+            linkComponent={Link}
+            current={path}
+            tabs={pages.map((page) => ({ id: page.path, label: moduleText(page.label), href: page.path }))}
+          />
+        )}
         {/* Each list keeps its own search. */}
         <RecordListing key={list.tab} {...props} />
       </div>

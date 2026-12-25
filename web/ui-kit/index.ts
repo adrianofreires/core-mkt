@@ -65,6 +65,8 @@ export type { TextAreaFieldProps } from './TextAreaField';
 export { TextField } from './TextField';
 export type { TextFieldProps } from './TextField';
 
+export { useDismiss } from './useDismiss';
+
 export { currentLocale, loadCatalog, moduleText, t } from './i18n';
 export type { MessageKey, MessageValues } from './i18n';
 

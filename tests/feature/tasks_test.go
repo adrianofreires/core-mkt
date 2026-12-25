@@ -39,7 +39,7 @@ func (a *agencyTeam) newTask(browser *laraveltest.Client, title string, more url
 	}
 	a.form(browser, http.MethodPost, tasksPath, fields).AssertProp("status", "The task was created.")
 	for _, scope := range []string{"all", "mine", "following"} {
-		for _, row := range a.open(browser, tasksPath+"?status=all&tab="+scope+"&search="+url.QueryEscape(title)).Prop[[]taskRow]("list.rows") {
+		for _, row := range a.open(browser, tasksPath+"?status=&tab="+scope+"&search="+url.QueryEscape(title)).Prop[[]taskRow]("list.rows") {
 			if row.Title == title {
 				return tasksPath + "/" + row.ID
 			}
@@ -99,24 +99,24 @@ func TestTheListsOfTasks(t *testing.T) {
 		t.Errorf("got the groups %v, want %v", groups, want)
 	}
 	page.AssertProp("list.rows.0.cells.2.days", -3).AssertPropMissing("list.rows.0.own.x").
-		AssertProp("list.rows.2.marks.0.label", "projects.priority.urgent").AssertProp("list.rows.2.marks.1.text", "Site novo, Padaria São João").
-		AssertProp("list.rows.4.marks.0.label", "projects.task.internal_one")
-	a.assertTasks(a.owner, "?status=all", "Atrasada", "Hoje", "Semana", "Depois", "Sem prazo", "Pronta")
+		AssertProp("list.rows.2.cells.2.mark.label", "projects.priority.urgent").AssertProp("list.rows.2.for.text", "Padaria São João").
+		AssertProp("list.rows.2.within", "Site novo").AssertProp("list.rows.4.for.label", "projects.task.internal_short").AssertPropMissing("list.rows.4.within")
+	a.assertTasks(a.owner, "?status=", "Atrasada", "Hoje", "Semana", "Depois", "Sem prazo", "Pronta")
 	a.assertTasks(a.owner, "?tab=following", "Da Bia")
 
 	// A project may leave its tasks out of the list of all.
 	a.assertTasks(a.owner, "?tab=all", "Atrasada", "Semana", "Depois", "Sem prazo", "Da Bia")
 	a.open(a.owner, tasksPath+"?tab=all").AssertProp("list.hint", "projects.task.hidden").AssertProp("list.hint_values.count", 1)
-	a.assertTasks(a.owner, "?tab=all&who="+bia, "Da Bia")
-	a.assertTasks(a.owner, "?tab=all&place=project:"+project, "Semana", "Da Bia")
-	a.assertTasks(a.owner, "?tab=all&place=client:"+client, "Depois")
-	a.assertTasks(a.owner, "?tab=all&place=none", "Atrasada", "Sem prazo")
+	a.assertTasks(a.owner, "?tab=all&people="+bia, "Da Bia")
+	a.assertTasks(a.owner, "?tab=all&project="+project, "Semana", "Da Bia")
+	a.assertTasks(a.owner, "?tab=all&client="+client, "Semana", "Depois", "Da Bia")
+	a.assertTasks(a.owner, "?tab=all&client=none", "Atrasada", "Sem prazo")
 	a.assertTasks(a.owner, "?priority=high", "Atrasada")
 	a.assertTasks(a.owner, "?status=done", "Pronta")
 	a.assertTasks(a.owner, "?tab=all&search=sao+joao", "Semana", "Depois", "Da Bia")
 	a.assertTasks(a.owner, "?tab=all&search=BANNER", "Da Bia")
 	a.assertTasks(a.owner, "?tab=all&search=loja", "Semana")
-	a.assertTasks(a.owner, "?tab=wrong&status=wrong&who=x&tag=y&place=z&priority=%27")
+	a.assertTasks(a.owner, "?tab=wrong&status=wrong&people=x&tag=y&project=z&priority=%27")
 
 	// In the project, with its tab open.
 	a.open(a.owner, projectsPath+"/"+project+"?tab=tasks").AssertInertia("Record").
@@ -402,7 +402,7 @@ func TestAProjectWithItsFirstTasks(t *testing.T) {
 		t.Fatalf("got the tasks %q", fields["tasks"])
 	}
 	copied := a.form(a.owner, http.MethodPost, project+"/copy", fields).AssertInertia("Record").Prop[string]("id")
-	page := a.open(a.owner, projectsPath+"/"+copied+"?tab=tasks&status=all").AssertPropCount("children.list.rows", 3).
+	page := a.open(a.owner, projectsPath+"/"+copied+"?tab=tasks&status=").AssertPropCount("children.list.rows", 3).
 		AssertProp("children.list.rows.0.title", "Briefing").AssertProp("children.list.rows.0.cells.2.days", 2)
 	for _, row := range page.Prop[[]taskRow]("children.list.rows") {
 		if row.Status != "todo" || row.Title == "Com checklist" && row.Pending != 2 {

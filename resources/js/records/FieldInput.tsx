@@ -14,6 +14,7 @@ import {
   t,
 } from '../../../web/ui-kit';
 import { Checklists } from './Checklists';
+import { Choices } from './Choices';
 import { apply, type Checklist } from './checklists';
 import { choicesOf, encodeRow, rowOf, split, type Values } from './fields';
 import { H2, INPUT, MUTED } from './look';
@@ -97,6 +98,18 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
       return <TextField {...shared} type="date" />;
     case 'hours':
       return <TextField {...shared} type="number" min={0} step="any" inputMode="decimal" />;
+    case 'number':
+      return <TextField {...shared} type="number" min={field.min} max={field.max} step={1} inputMode="numeric" />;
+    case 'choices':
+      return (
+        <fieldset className="space-y-1.5">
+          <legend className="text-sm font-medium">{label}</legend>
+          <div className="max-h-56 overflow-y-auto rounded-md border border-[var(--border-strong)] p-1">
+            <Choices label={label} options={field.options ?? []} value={value} onChange={onChange} />
+          </div>
+          {error && <p className="text-xs text-[var(--status-danger)]">{error}</p>}
+        </fieldset>
+      );
     case 'check':
       return (
         <CheckboxField
@@ -247,7 +260,7 @@ interface TagsInputProps {
   onChange: (value: string[]) => void;
 }
 
-function TagsInput({ label, options, value, error, onChange }: TagsInputProps) {
+export function TagsInput({ label, options, value, error, onChange }: TagsInputProps) {
   const [text, setText] = useState('');
   const list = useId();
   const has = (name: string) => value.some((tag) => tag.toLowerCase() === name.toLowerCase());

@@ -10,7 +10,7 @@ import {
   moduleText,
   t,
 } from '../../../web/ui-kit';
-import type { Cell, Status } from './types';
+import type { Cell, Mark, Status } from './types';
 
 export const TONES = {
   '': 'text-[var(--text-secondary)]',
@@ -117,6 +117,7 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
               {hint}
             </span>
           )}
+          {cell.mark && <CellMark mark={cell.mark} />}
         </span>
       );
     }
@@ -131,6 +132,8 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
       ) : null;
     case 'text':
       return <bdi className="break-words">{cell.text || (cell.label ? moduleText(cell.label, cell.values) : '')}</bdi>;
+    case 'number':
+      return <span className="tabular-nums">{formatNumber(cell.number ?? 0)}</span>;
     case 'hours':
       return (
         <span className="tabular-nums">
@@ -146,6 +149,32 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
         </span>
       );
     default:
-      return <span className="text-[var(--text-secondary)]">{moduleText(cell.label ?? '')}</span>;
+      return (
+        <span className="text-[var(--text-secondary)]">
+          {moduleText(cell.label ?? '')}
+          {cell.mark && <CellMark mark={cell.mark} />}
+        </span>
+      );
   }
+}
+
+const CellMark = ({ mark }: { mark: Mark }) => (
+  <span className="mt-0.5 block text-xs">
+    <MarkText mark={mark} />
+  </span>
+);
+
+export function MarkText({ mark }: { mark: Mark }) {
+  const label = mark.label ? moduleText(mark.label) : '';
+  // An icon with only a label is a warning, such as a high priority.
+  const look =
+    !mark.icon || mark.text ? '' : `font-medium ${mark.tone ? TONES[mark.tone] : 'text-[var(--text-primary)]'}`;
+
+  return (
+    <span title={mark.text && label} className={`inline-flex min-w-0 items-center gap-1 tabular-nums ${look}`}>
+      {mark.icon && <ModuleIcon name={mark.icon} className="size-3.5 shrink-0" />}
+      {mark.text && label && <span className="sr-only">{label}</span>}
+      <bdi className="min-w-0 break-words">{mark.text || label}</bdi>
+    </span>
+  );
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
@@ -41,7 +42,7 @@ func Options() laravel.Options { return OptionsWith(declared) }
 // OptionsWith describes the application with other modules, for tests.
 func OptionsWith(entries []modules.Entry) laravel.Options {
 	var proxies []string
-	registry, registryErr := modules.New(entries)
+	registry, registryErr := modules.New(entries, directory.Resources()...)
 
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {

@@ -8,6 +8,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/sdk"
 )
 
 // CreateContact has the form for a new contact of a client.
@@ -34,8 +35,13 @@ func editContact(r *web.Request, p *auth.Principal, c *contact) *web.Response {
 		return failure(err)
 	}
 
+	tags, err := tagChoices(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return page.Render(r, "ContactForm", "core.clients.contacts", inertia.Props{
-		"client": map[string]string{"id": owner.ID, "name": owner.Name}, "contact": c,
+		"client": map[string]string{"id": owner.ID, "name": owner.Name}, "contact": c, "tags": tags,
 	})
 }
 
@@ -72,17 +78,19 @@ func DestroyContact(r *web.Request) *web.Response {
 
 func contactInput(r *web.Request) (clients.ContactParams, error) {
 	var fields struct {
-		Name     string `json:"name"`
-		JobTitle string `json:"jobTitle"`
-		Email    string `json:"email"`
-		Phone    string `json:"phone"`
+		Name     string   `json:"name"`
+		JobTitle string   `json:"jobTitle"`
+		Email    string   `json:"email"`
+		Phone    string   `json:"phone"`
+		Tags     []string `json:"tags"`
 	}
 	err := r.ValidateInto(&fields,
 		rule.Field(&fields.Name, rule.Required, rule.Max(maxName)),
 		rule.Field(&fields.JobTitle, rule.Max(maxName)),
 		rule.Field(&fields.Email, rule.Email, rule.Max(maxEmail)),
 		rule.Field(&fields.Phone, rule.Max(maxPhone)),
+		rule.Field(&fields.Tags, rule.Max(sdk.MaxTags), rule.Each(rule.Required, rule.Max(sdk.MaxTagName))),
 	)
 
-	return clients.ContactParams{Name: fields.Name, JobTitle: fields.JobTitle, Email: fields.Email, Phone: fields.Phone}, err
+	return clients.ContactParams{Name: fields.Name, JobTitle: fields.JobTitle, Email: fields.Email, Phone: fields.Phone, Tags: fields.Tags}, err
 }

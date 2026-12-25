@@ -2,21 +2,32 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
   Button,
-  CheckboxField,
+  Dialog,
+  IconButton,
   IconFilter,
-  SelectField,
+  IconX,
+  ModuleIcon,
   TabLinks,
-  TextField,
   formatNumber,
   moduleText,
   t,
+  useDismiss,
 } from '../../../web/ui-kit';
+import { BulkDialog, LeftOut, type BulkAnswer } from './BulkDialog';
+import { CHOICE } from './Choices';
+import { FilterPanel, SAVED } from './FilterPanel';
+import { chosenOf, chosenText, queryOf, usedOf, type Chosen } from './filters';
 import { CARD, H2, INPUT, MUTED } from './look';
-import { Options } from './Options';
 import { inTurn } from './queue';
 import { RecordTable } from './RecordTable';
-import type { List, Listing } from './types';
+import type { Bulk, List, Listing } from './types';
 import { useRecordActions } from './useRecordActions';
+
+// The most records that one change takes: modules.MaxBulk.
+const MOST = 500;
+const NOTHING: ReadonlySet<string> = new Set();
+
+const onPhone = () => window.matchMedia('(width < 48rem)').matches;
 
 interface RecordListingProps extends Listing {
   list: List;
@@ -24,42 +35,106 @@ interface RecordListingProps extends Listing {
   quickAdd?: string;
 }
 
-/** The records of a module, with their search and their filters. The module chooses the filters and the columns. */
-export function RecordListing({ list, search = '', laterPage, quickAdd, ...kind }: RecordListingProps) {
+/**
+ * The records of a module, with their search, their filters, and what a person does to many of them. The
+ * module chooses the filters, the columns, and the changes.
+ */
+export function RecordListing(props: RecordListingProps) {
+  const { list, search = '', laterPage, quickAdd, with: within, listKey = '', saved = [], ...kind } = props;
   const { url } = usePage();
   const [here, parameters = ''] = url.split('?');
-  const [text, setText] = useState(search);
-  const [showsFilters, setShowsFilters] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const actions = useRecordActions(kind);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const query = Object.fromEntries(new URLSearchParams(parameters));
-  delete query.after;
-  delete query.new;
-  const { tab, ...narrowing } = query;
-  const filtered = Object.keys(narrowing).length > 0;
+  const tab = new URLSearchParams(parameters).get('tab') ?? undefined;
   const filters = list.filters ?? [];
-  const used = filters.filter((filter) => narrowing[filter.name]).length;
+  const actions = useRecordActions(kind);
 
-  const visit = (changes: Record<string, string>) => {
+  const [text, setText] = useState(search);
+  // What the person chose shows at once, and then the server says the same.
+  const [choosing, setChoosing] = useState<Chosen>();
+  const [panel, setPanel] = useState<string>();
+  const [marked, setMarked] = useState(NOTHING);
+  const [picking, setPicking] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [asking, setAsking] = useState<Bulk>();
+  const [result, setResult] = useState<BulkAnswer>();
+  const [failed, setFailed] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const box = useRef<HTMLDivElement>(null);
+  const last = useRef('');
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useDismiss(box, panel !== undefined, () => setPanel(undefined));
+
+  const chosen = choosing ?? chosenOf(filters);
+  const used = usedOf(filters, chosen);
+  const say = (name: string, count: number) => moduleText(`${kind.texts}${name}`, { count });
+  const query = (now: Chosen, words: string, after?: string) =>
+    queryOf(filters, now, { tab, search: words, after }).toString();
+
+  const stop = () => {
+    setMarked(NOTHING);
+    setPicking(false);
+  };
+  const visit = (now: Chosen, words = text.trim(), after?: string) => {
     clearTimeout(timer.current);
-    const next = { ...query, search: text.trim(), ...changes };
-    router.get(here, Object.fromEntries(Object.entries(next).filter(([, value]) => value !== '')), {
-      preserveState: true,
-      preserveScroll: true,
-      replace: true,
-    });
+    // What the person no longer sees is never changed.
+    setMarked(NOTHING);
+    setResult(undefined);
+    const address = query(now, words, after);
+    router.get(
+      address ? `${here}?${address}` : here,
+      {},
+      { preserveState: true, preserveScroll: !after, replace: !after, onFinish: () => setChoosing(undefined) },
+    );
+  };
+  const choose = (now: Chosen) => {
+    setChoosing(now);
+    visit(now);
   };
   const clear = () => {
     setText('');
-    clearTimeout(timer.current);
-    router.get(here, tab ? { tab } : {}, { preserveState: true, preserveScroll: true, replace: true });
+    setChoosing({});
+    visit({}, '');
   };
 
-  const groups = (list.groups ?? [{ name: '', label: '', count: 0 }])
+  const groups = (list.groups ?? [{ name: '', label: '', count: list.total }])
     .map((group) => ({ ...group, rows: list.rows.filter((row) => (row.group ?? '') === group.name) }))
     .filter((group) => group.rows.length > 0);
+  const order = groups.flatMap((group) => group.rows.map((row) => row.id));
+  const selectable = kind.bulk.length > 0;
+  const whole = marked.size > 0 && marked.size === order.length && order.every((id) => marked.has(id));
+  // Nobody knows here the state of a record of another page.
+  const elsewhere = [...marked].some((id) => !order.includes(id));
+  const offered = kind.bulk.filter(
+    ({ only }) => !only || elsewhere || list.rows.some((row) => marked.has(row.id) && row.state === only),
+  );
+
+  const mark = (ids: string[], on: boolean) => {
+    const next = new Set(marked);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
+    setMarked(next);
+    setResult(undefined);
+  };
+  const toggle = (id: string, range: boolean) => {
+    const from = order.indexOf(last.current);
+    const to = order.indexOf(id);
+    mark(range && from >= 0 ? order.slice(Math.min(from, to), Math.max(from, to) + 1) : [id], !marked.has(id));
+    last.current = id;
+  };
+  const markEverything = async () => {
+    const all = new URLSearchParams(query(chosen, search));
+    for (const [name, value] of Object.entries(within ?? {})) all.set(`with.${name}`, value);
+    setFailed(false);
+    try {
+      const response = await fetch(`${kind.path}/ids?${all}`, { headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error(`The list answered ${response.status}`);
+      const { ids } = (await response.json()) as { ids: string[] };
+      setMarked(new Set(ids));
+    } catch {
+      setFailed(true);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -77,64 +152,123 @@ export function RecordListing({ list, search = '', laterPage, quickAdd, ...kind 
         />
       )}
 
-      <form
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          visit({});
-        }}
-        className="grid grid-cols-2 gap-3 lg:flex lg:items-end"
-      >
-        <div className="flex items-end gap-2 max-lg:col-span-2 lg:min-w-0 lg:flex-[1.6]">
-          <div className="min-w-0 flex-1">
-            <TextField
-              label={t('core.records.search')}
-              type="search"
-              name="search"
-              autoComplete="off"
-              maxLength={100}
-              placeholder={moduleText(`${kind.texts}search_help`)}
-              value={text}
-              onChange={(event) => {
-                const { value } = event.target;
-                setText(value);
-                clearTimeout(timer.current);
-                timer.current = setTimeout(() => visit({ search: value.trim() }), 400);
-              }}
-            />
-          </div>
-          {filters.length > 0 && (
-            <Button className="lg:hidden" aria-expanded={showsFilters} onClick={() => setShowsFilters(!showsFilters)}>
-              <IconFilter />
-              {used > 0 ? t('core.records.filters_used', { count: used }) : t('core.records.filters')}
-            </Button>
-          )}
-        </div>
-        {filters.map((filter) => (
-          <div
-            key={filter.name}
-            className={`min-w-0 ${showsFilters ? '' : 'max-lg:hidden'} ${filter.options ? 'lg:flex-1' : 'flex min-h-10 items-center self-end'}`}
+      <div className="flex flex-wrap items-center gap-2">
+        <form
+          role="search"
+          className="min-w-0 max-w-md flex-1 max-md:basis-full"
+          onSubmit={(event) => {
+            event.preventDefault();
+            visit(chosen);
+          }}
+        >
+          <input
+            type="search"
+            name="search"
+            aria-label={t('core.records.search')}
+            placeholder={moduleText(`${kind.texts}search_help`)}
+            autoComplete="off"
+            maxLength={100}
+            value={text}
+            onChange={(event) => {
+              const { value } = event.target;
+              setText(value);
+              clearTimeout(timer.current);
+              timer.current = setTimeout(() => visit(chosen, value.trim()), 400);
+            }}
+            className={`min-h-10 w-full placeholder:text-[var(--text-secondary)] max-md:min-h-11 ${INPUT}`}
+          />
+        </form>
+        {selectable && order.length > 0 && (
+          <Button
+            className="min-h-11 lg:hidden"
+            onClick={() => {
+              setResult(undefined);
+              if (picking) stop();
+              else setPicking(true);
+            }}
           >
-            {filter.options ? (
-              <SelectField
-                label={moduleText(filter.label)}
-                name={filter.name}
-                value={filter.value}
-                onChange={(event) => visit({ [filter.name]: event.target.value })}
-              >
-                <Options options={filter.options} />
-              </SelectField>
-            ) : (
-              <CheckboxField
-                label={moduleText(filter.label)}
-                name={filter.name}
-                checked={filter.value === '1'}
-                onChange={(event) => visit({ [filter.name]: event.target.checked ? '1' : '' })}
+            {picking ? t('core.bulk.select_cancel') : t('core.bulk.select')}
+          </Button>
+        )}
+        {filters.length > 0 && (
+          <div ref={box} className="relative ms-auto">
+            <Button
+              className="min-h-10 max-md:min-h-11"
+              aria-expanded={panel !== undefined}
+              onClick={() => {
+                if (panel !== undefined) setPanel(undefined);
+                else setPanel(onPhone() ? '' : saved.length > 0 && used.length === 0 ? SAVED : filters[0].name);
+              }}
+            >
+              <IconFilter />
+              {t('core.records.filters')}
+              {used.length > 0 && <span className="tabular-nums">({formatNumber(used.length)})</span>}
+            </Button>
+            {panel !== undefined && (
+              <FilterPanel
+                filters={filters}
+                chosen={chosen}
+                onChange={choose}
+                saved={saved}
+                listKey={listKey}
+                records={say('count', list.total)}
+                at={panel}
+                onOpen={setPanel}
+                onClose={() => setPanel(undefined)}
               />
             )}
           </div>
-        ))}
-      </form>
+        )}
+      </div>
+
+      {used.length > 0 && (
+        <ul aria-label={t('core.filters.active')} className="flex flex-wrap items-center gap-2">
+          {used.map((filter) => (
+            <li
+              key={filter.name}
+              className="inline-flex max-w-full items-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-base)] text-[13px]"
+            >
+              <button
+                type="button"
+                onClick={() => setPanel(filter.name)}
+                className="min-h-8 min-w-0 truncate rounded-s-md ps-2.5 pe-1 hover:bg-[var(--surface-subtle)] max-md:min-h-10"
+              >
+                <span className={MUTED}>{moduleText(filter.label)}:</span> {chosenText(filter, chosen[filter.name])}
+              </button>
+              <button
+                type="button"
+                aria-label={t('core.filters.remove', { filter: moduleText(filter.label) })}
+                onClick={() => choose({ ...chosen, [filter.name]: [] })}
+                className={`inline-flex size-8 shrink-0 items-center justify-center rounded-e-md hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] max-md:size-10 ${MUTED}`}
+              >
+                <IconX className="size-3.5" />
+              </button>
+            </li>
+          ))}
+          {used.length > 1 && (
+            <li>
+              <Button variant="ghost" className="min-h-8 text-[13px]" onClick={() => choose({})}>
+                {t('core.filters.clear')}
+              </Button>
+            </li>
+          )}
+          <li className={`ms-auto text-[13px] tabular-nums max-md:hidden ${MUTED}`}>{say('count', list.total)}</li>
+        </ul>
+      )}
+
+      {whole && list.total > order.length && (
+        <p className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-center text-sm">
+          {say('page_selected', order.length)}{' '}
+          <button type="button" className="font-medium underline underline-offset-4" onClick={markEverything}>
+            {list.total > MOST ? t('core.bulk.select_first', { count: MOST }) : say('select_all', list.total)}
+          </button>
+        </p>
+      )}
+      {failed && (
+        <p role="alert" className="text-sm text-[var(--status-danger)]">
+          {t('core.bulk.failed')}
+        </p>
+      )}
 
       {groups.map((group) => (
         <section key={group.name} aria-label={group.label ? moduleText(group.label) : undefined} className="space-y-2">
@@ -145,7 +279,15 @@ export function RecordListing({ list, search = '', laterPage, quickAdd, ...kind 
             </h2>
           )}
           <div className={CARD}>
-            <RecordTable kind={kind} columns={list.columns ?? []} rows={group.rows} actions={actions} />
+            <RecordTable
+              kind={kind}
+              columns={list.columns ?? []}
+              rows={group.rows}
+              actions={actions}
+              selection={
+                selectable ? { marked, picking, onToggle: toggle, onMark: (rows, on) => mark(rows, on) } : undefined
+              }
+            />
             {quickAdd && <QuickAdd address={quickAdd} label={moduleText(`${kind.texts}create`)} />}
           </div>
         </section>
@@ -154,7 +296,7 @@ export function RecordListing({ list, search = '', laterPage, quickAdd, ...kind 
         <div className={CARD}>
           <div className="space-y-3 px-5 py-12 text-center text-sm">
             <p className={MUTED}>{moduleText(list.empty)}</p>
-            {filtered && <Button onClick={clear}>{t('core.records.clear_filters')}</Button>}
+            {(used.length > 0 || search) && <Button onClick={clear}>{t('core.records.clear_filters')}</Button>}
           </div>
           {quickAdd && <QuickAdd address={quickAdd} label={moduleText(`${kind.texts}create`)} />}
         </div>
@@ -163,17 +305,126 @@ export function RecordListing({ list, search = '', laterPage, quickAdd, ...kind 
       {list.hint && <p className={`text-start text-xs ${MUTED}`}>{moduleText(list.hint, list.hint_values)}</p>}
       {(laterPage || list.more) && (
         <div className="flex gap-2">
-          {laterPage && <Button onClick={() => visit({})}>{t('core.records.first_page')}</Button>}
+          {laterPage && <Button onClick={() => visit(chosen)}>{t('core.records.first_page')}</Button>}
           {list.more && (
-            <Button
-              onClick={() => router.get(here, { ...query, after: list.rows.at(-1)?.id ?? '' }, { preserveState: true })}
-            >
-              {t('core.records.next_page')}
-            </Button>
+            <Button onClick={() => visit(chosen, search, order.at(-1))}>{t('core.records.next_page')}</Button>
           )}
         </div>
       )}
+
+      {result && marked.size === 0 && !picking && (
+        <Outcome
+          result={result}
+          selectLeft={(count) => say('select_left', count)}
+          onSelect={(ids) => {
+            setResult(undefined);
+            setMarked(new Set(ids));
+          }}
+          onClose={() => setResult(undefined)}
+        />
+      )}
+      {(marked.size > 0 || picking) && (
+        <div
+          role="toolbar"
+          aria-label={t('core.bulk.toolbar')}
+          className={`flex max-w-full flex-wrap items-center gap-1 text-sm max-md:w-full ${FLOATING}`}
+        >
+          <span aria-live="polite" className="px-2.5 font-medium whitespace-nowrap tabular-nums">
+            {say('selected', marked.size)}
+          </span>
+          <span className="flex flex-wrap items-center gap-0.5 border-s border-[var(--border-subtle)] ps-1 max-md:hidden">
+            {offered.map((action) => (
+              <button
+                key={action.name}
+                type="button"
+                disabled={marked.size === 0}
+                onClick={() => setAsking(action)}
+                className="inline-flex min-h-9 items-center gap-2 rounded-md px-2.5 font-medium whitespace-nowrap hover:bg-[var(--surface-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] disabled:opacity-50"
+              >
+                <ModuleIcon name={action.icon} className={`size-4 shrink-0 ${MUTED}`} />
+                {moduleText(action.label)}
+              </button>
+            ))}
+          </span>
+          <Button className="ms-auto min-h-11 md:hidden" disabled={marked.size === 0} onClick={() => setSheet(true)}>
+            {t('core.bulk.choose_action')}
+          </Button>
+          <IconButton label={t('core.bulk.clear')} onClick={stop}>
+            <IconX />
+          </IconButton>
+        </div>
+      )}
+      {sheet && (
+        <Dialog title={say('selected', marked.size)} onClose={() => setSheet(false)}>
+          <div className="-mx-2">
+            {offered.map((action) => (
+              <button
+                key={action.name}
+                type="button"
+                className={CHOICE}
+                onClick={() => {
+                  setSheet(false);
+                  setAsking(action);
+                }}
+              >
+                <ModuleIcon name={action.icon} className={`size-4 shrink-0 ${MUTED}`} />
+                {moduleText(action.label)}
+              </button>
+            ))}
+          </div>
+          <Button variant="ghost" onClick={() => setSheet(false)}>
+            {t('core.form.cancel')}
+          </Button>
+        </Dialog>
+      )}
+      {asking && (
+        <BulkDialog
+          path={kind.path}
+          texts={kind.texts}
+          action={asking}
+          ids={[...marked]}
+          onClose={() => setAsking(undefined)}
+          onDone={(answer) => {
+            setAsking(undefined);
+            stop();
+            setResult(answer);
+            router.reload();
+          }}
+        />
+      )}
       {actions.dialog}
+    </div>
+  );
+}
+
+const FLOATING =
+  'sticky bottom-4 z-30 mx-auto w-fit rounded-lg border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-1.5 shadow-[var(--shadow-lg)]';
+
+interface OutcomeProps {
+  result: BulkAnswer;
+  selectLeft: (count: number) => string;
+  onSelect: (ids: string[]) => void;
+  onClose: () => void;
+}
+
+/** What a change to many records did. It stays at the bottom, where the person asked for it. */
+function Outcome({ result, selectLeft, onSelect, onClose }: OutcomeProps) {
+  const left = result.left.flatMap((reason) => reason.ids);
+
+  return (
+    <div role="status" className={`max-w-full min-w-[min(100%,30rem)] space-y-2 text-start ${FLOATING}`}>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-[var(--status-positive-soft)] px-3 py-2 text-sm text-[var(--status-positive)]">
+        <span className="flex-1">{result.notice ?? t('core.bulk.left_past', { count: left.length })}</span>
+        {left.length > 0 && (
+          <button type="button" className="underline underline-offset-4" onClick={() => onSelect(left)}>
+            {selectLeft(left.length)}
+          </button>
+        )}
+        <button type="button" aria-label={t('core.bulk.dismiss')} onClick={onClose}>
+          <IconX />
+        </button>
+      </p>
+      {left.length > 0 && <LeftOut left={result.left} past />}
     </div>
   );
 }

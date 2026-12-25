@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
 - **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`
 
 ## Context
 
@@ -27,7 +27,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - **Regra Multi-moeda (`EM-20`):** dashboards e métricas agrupam valores **sempre por moeda** por padrão. Conversões gerenciais aproximadas usam opcionalmente `core.exchange_rates` com indicação explícita da data de referência.
 - **Datas e Fusos:** instantes exatos em **UTC** (`TIMESTAMPTZ`); datas civis sem hora em `DATE`.
 - **FKs Compostas Multi-Tenant:** tabelas-pai críticas expõem chave única `(tenant_id, id)` para impedir referências cruzadas entre agências no nível do banco.
-- **Paginação e Filtros (`EM-16`):** listagens e colunas sob RLS priorizam **paginação por cursor (*keyset*)** e contagens limitadas (ex.: `99+`). Filtros salvos em `core.user_preferences` são validados contra o schema atual, descartando chaves obsoletas silenciosamente.
+- **Paginação e Filtros (`EM-16`):** listagens e colunas sob RLS priorizam **paginação por cursor (*keyset*)** e contagens limitadas (ex.: `99+`). Filtros salvos ficam em `core.saved_filters` (`EM-59`, no lugar de `core.user_preferences`), e um filtro que a lista não tem mais é ignorado.
 - **Internacionalização:** códigos/chaves de sistema em inglês; documentos e endereços neutros (`country_code` ISO 3166-1 alpha-2; documentos em `core.legal_identifiers`, sem validação nacional no Core, `EM-43`).
 
 ### 3. Entidades Mínimas do Schema `core` (26 tabelas base)

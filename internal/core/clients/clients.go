@@ -11,11 +11,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/internal/core/tags"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -27,8 +29,11 @@ const (
 	Person       Kind = "person"
 )
 
-// PageSize is how many clients a page of the list has.
-const PageSize = 50
+// ClientTags and ContactTags name these records for the tags of the agency.
+const (
+	ClientTags  = "core.client"
+	ContactTags = "core.contact"
+)
 
 // unknownCountry marks a document whose country nobody informed (EM-43).
 const unknownCountry = "ZZ"
@@ -44,6 +49,7 @@ type Params struct {
 	Document string
 	Email    string
 	Phone    string
+	Tags     []string
 }
 
 // Client is a client account.
@@ -60,16 +66,6 @@ type Store struct{ db *sql.DB }
 
 // NewStore returns a store that uses the application's pool.
 func NewStore(db *sql.DB) *Store { return &Store{db} }
-
-// Query filters the list.
-type Query struct {
-	// Search is part of a name, an e-mail, or a document of the client, or of the name or the e-mail
-	// of one of its contacts.
-	Search   string
-	Archived bool
-	// After is the last client of the page before.
-	After string
-}
 
 const selectClients = `
 	SELECT p.id::text, p.kind, p.display_name, COALESCE(p.legal_name, ''), COALESCE(p.country_code, ''),
@@ -88,57 +84,6 @@ func (c *Client) scan(row interface{ Scan(...any) error }) error {
 	c.Logo = LogoPath(c.ID, checksum)
 
 	return err
-}
-
-// List returns a page of clients in the order of their names, and whether there are more.
-func (s *Store) List(ctx context.Context, p *auth.Principal, q Query) (page []Client, more bool, err error) {
-	var after *string
-	if q.After != "" {
-		if !isUUID(q.After) {
-			return nil, false, auth.ErrNotFound
-		}
-		after = &q.After
-	}
-	status := "active"
-	if q.Archived {
-		status = "inactive"
-	}
-	err = s.read(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, selectClients+` AND p.status = $2
-			AND ($3::uuid IS NULL OR (LOWER(p.display_name), p.id) > (SELECT LOWER(l.display_name), l.id FROM core.parties l WHERE l.tenant_id = $1 AND l.id = $3))
-			AND ($4::text = ''
-				OR STRPOS(core.search_text(CONCAT_WS(E'\n', p.display_name, p.legal_name, p.primary_email)), core.search_text($4)) > 0
-				OR ($5::text <> '' AND EXISTS (
-					SELECT 1 FROM core.legal_identifiers i
-					WHERE i.tenant_id = p.tenant_id AND i.party_id = p.id AND STARTS_WITH(i.value_normalized, $5)))
-				OR EXISTS (
-					SELECT 1 FROM core.party_relationships r JOIN core.parties c ON c.tenant_id = r.tenant_id AND c.id = r.source_party_id
-					WHERE r.tenant_id = p.tenant_id AND r.target_party_id = p.id AND r.relation_type = 'contact_of' AND c.deleted_at IS NULL
-					  AND STRPOS(core.search_text(CONCAT_WS(E'\n', c.display_name, c.primary_email)), core.search_text($4)) > 0))
-			ORDER BY LOWER(p.display_name), p.id LIMIT $6`,
-			p.TenantID, status, after, strings.TrimSpace(q.Search), documentKey(q.Search), PageSize+1)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var c Client
-			if err := c.scan(rows); err != nil {
-				return err
-			}
-			page = append(page, c)
-		}
-
-		return rows.Err()
-	})
-	if err != nil {
-		return nil, false, fmt.Errorf("clients: list: %w", err)
-	}
-	if len(page) > PageSize {
-		return page[:PageSize], true, nil
-	}
-
-	return page, false, nil
 }
 
 // Find returns a client, archived or not.
@@ -162,6 +107,17 @@ func (s *Store) AgencyCountry(ctx context.Context, p *auth.Principal) (country s
 	return country, err
 }
 
+// Tags lists the tags of the agency.
+func (s *Store) Tags(ctx context.Context, p *auth.Principal) (all []sdk.Tag, err error) {
+	err = s.read(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
+		all, err = tags.All(ctx, tx, p.TenantID)
+
+		return err
+	})
+
+	return all, err
+}
+
 func (c *Client) find(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string) error {
 	if !isUUID(id) {
 		return auth.ErrNotFound
@@ -170,37 +126,57 @@ func (c *Client) find(ctx context.Context, tx *sql.Tx, p *auth.Principal, id str
 	if errors.Is(err, sql.ErrNoRows) {
 		return auth.ErrNotFound
 	}
+	if err != nil {
+		return err
+	}
+	c.Tags, err = tagsOf(ctx, tx, p, ClientTags, id)
 
 	return err
+}
+
+func tagged(p *auth.Principal, entity string) tags.Of {
+	return tags.Of{Tenant: p.TenantID, Entity: entity}
+}
+
+func tagsOf(ctx context.Context, tx *sql.Tx, p *auth.Principal, entity, id string) ([]string, error) {
+	found, err := tagged(p, entity).Find(ctx, tx, id)
+	names := []string{}
+	for _, tag := range found[id] {
+		names = append(names, tag.Name)
+	}
+
+	return names, err
 }
 
 // Create adds a client and returns its ID. Someone who does not see every client starts to work with
 // the one that they create, or they could not open it.
 func (s *Store) Create(ctx context.Context, p *auth.Principal, params Params, ip string) (string, error) {
 	params = params.clean()
-	id, err := auth.NewUUIDv7()
-	if err != nil {
-		return "", err
-	}
-	// The client is out of their scope until it is assigned, so the system creates it.
-	err = rls.WithSystemTx(ctx, s.db, p.TenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
-		if err := insertParty(ctx, tx, p, id, params); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO core.party_roles (tenant_id, party_id, role_type, created_by) VALUES ($1, $2, 'client', $3)`,
-			p.TenantID, id, p.UserID); err != nil {
-			return err
-		}
-		if p.DataScope != auth.DataScopeAll {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO core.party_assignments (tenant_id, party_id, membership_id, created_by) VALUES ($1, $2, $3, $4)`,
-				p.TenantID, id, p.MembershipID, p.UserID); err != nil {
+	id := sdk.NewID()
+	err := s.write(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
+		// The client is out of their scope until it is assigned, so the system creates it.
+		if err := rls.AsSystem(ctx, tx, func() error {
+			if err := insertParty(ctx, tx, p, id, params); err != nil {
 				return err
 			}
-		}
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO core.party_roles (tenant_id, party_id, role_type, created_by) VALUES ($1, $2, 'client', $3)`,
+				p.TenantID, id, p.UserID); err != nil {
+				return err
+			}
+			if p.DataScope != auth.DataScopeAll {
+				if _, err := tx.ExecContext(ctx, `
+					INSERT INTO core.party_assignments (tenant_id, party_id, membership_id, created_by) VALUES ($1, $2, $3, $4)`,
+					p.TenantID, id, p.MembershipID, p.UserID); err != nil {
+					return err
+				}
+			}
 
-		if err := saveDocument(ctx, tx, p, id, "", params); err != nil {
+			return saveDocument(ctx, tx, p, id, "", params)
+		}); err != nil {
+			return err
+		}
+		if err := tagged(p, ClientTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
 			return err
 		}
 
@@ -228,45 +204,68 @@ func (s *Store) Update(ctx context.Context, p *auth.Principal, id string, params
 		if err := saveDocument(ctx, tx, p, id, before.Country, params); err != nil {
 			return err
 		}
+		if err := tagged(p, ClientTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
+			return err
+		}
 
 		return auth.AuditChange(ctx, tx, p, "core.clients.changed", "party", id, ip, map[string]any{"fields": changed})
 	})
 }
 
-// SetArchived takes a client out of the list of active ones, or brings it back.
-func (s *Store) SetArchived(ctx context.Context, p *auth.Principal, id string, archived bool, ip string) error {
+// SetArchived takes a client out of the list of active ones, or brings it back. It answers
+// sdk.ErrUnchanged for one that already is as it should be. The caller checks CanEditClients.
+func SetArchived(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, archived bool, ip string) error {
 	status, action := "active", "core.clients.restored"
 	if archived {
 		status, action = "inactive", "core.clients.archived"
 	}
+	before, err := lock(ctx, tx, p, id)
+	if err != nil {
+		return err
+	}
+	if before.Archived == archived {
+		return sdk.ErrUnchanged
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE core.parties SET status = $3, updated_at = NOW(), updated_by = $4 WHERE tenant_id = $1 AND id = $2`,
+		p.TenantID, id, status, p.UserID); err != nil {
+		return err
+	}
 
-	return s.change(ctx, p, id, func(ctx context.Context, tx *sql.Tx, before *Client) error {
-		if before.Archived == archived {
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE core.parties SET status = $3, updated_at = NOW(), updated_by = $4 WHERE tenant_id = $1 AND id = $2`,
-			p.TenantID, id, status, p.UserID); err != nil {
-			return err
-		}
+	return auth.Audit(ctx, tx, p.TenantID, p.UserID, action, "party", id, ip)
+}
 
-		return auth.Audit(ctx, tx, p.TenantID, p.UserID, action, "party", id, ip)
-	})
+// SetTags gives a client these tags. The caller checks CanEditClients.
+func SetTags(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, names []string, ip string) error {
+	if _, err := lock(ctx, tx, p, id); err != nil {
+		return err
+	}
+	if err := tagged(p, ClientTags).Set(ctx, tx, p.UserID, id, names); err != nil {
+		return err
+	}
+
+	return auth.AuditChange(ctx, tx, p, "core.clients.changed", "party", id, ip, map[string]any{"fields": []string{"tags"}})
 }
 
 // change runs fn on a client that nobody else changes meanwhile.
 func (s *Store) change(ctx context.Context, p *auth.Principal, id string, fn func(context.Context, *sql.Tx, *Client) error) error {
 	return s.write(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
-		if err := lockParty(ctx, tx, p, id); err != nil {
-			return err
-		}
-		var c Client
-		if err := c.find(ctx, tx, p, id); err != nil {
+		c, err := lock(ctx, tx, p, id)
+		if err != nil {
 			return err
 		}
 
-		return fn(ctx, tx, &c)
+		return fn(ctx, tx, c)
 	})
+}
+
+func lock(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string) (*Client, error) {
+	if err := lockParty(ctx, tx, p, id); err != nil {
+		return nil, err
+	}
+	var c Client
+
+	return &c, c.find(ctx, tx, p, id)
 }
 
 func (s *Store) read(ctx context.Context, p *auth.Principal, fn rls.TxFunc) error {
@@ -284,11 +283,31 @@ func (params Params) clean() Params {
 	if params.Kind == Person {
 		params.LegalName = ""
 	}
-	if documentKey(params.Document) == "" {
+	params.Tags = cleanTags(params.Tags)
+	if DocumentKey(params.Document) == "" {
 		params.Document = ""
 	}
 
 	return params
+}
+
+// cleanTags drops repeated names, whatever their case.
+func cleanTags(names []string) []string {
+	clean := []string{}
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name != "" && !slices.ContainsFunc(clean, func(other string) bool { return strings.EqualFold(other, name) }) {
+			clean = append(clean, name)
+		}
+	}
+
+	return clean
+}
+
+func sameTags(a, b []string) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(name string) bool {
+		return !slices.ContainsFunc(b, func(other string) bool { return strings.EqualFold(other, name) })
+	})
 }
 
 // changes names the fields that differ. The audit trail gets the names only: it keeps no personal data.
@@ -309,6 +328,9 @@ func (params Params) changes(to Params) []string {
 		if field.from != field.to {
 			changed = append(changed, field.name)
 		}
+	}
+	if !sameTags(params.Tags, to.Tags) {
+		changed = append(changed, "tags")
 	}
 
 	return changed
@@ -376,8 +398,8 @@ func saveDocument(ctx context.Context, tx *sql.Tx, p *auth.Principal, id, oldCou
 	return err
 }
 
-// documentKey is a document as the database compares it: without punctuation.
-func documentKey(text string) string {
+// DocumentKey is a document as the database compares it: without punctuation.
+func DocumentKey(text string) string {
 	return strings.Map(func(c rune) rune {
 		if unicode.IsLetter(c) || unicode.IsDigit(c) {
 			return unicode.ToUpper(c)

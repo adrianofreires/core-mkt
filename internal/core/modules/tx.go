@@ -11,6 +11,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/internal/core/tags"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -20,6 +21,8 @@ type request struct {
 	reg    *Registry
 	module string
 	who    Who
+	// works are the answers of Works, which many records of one change ask for.
+	works map[bool][]Work
 	*Outcome
 }
 
@@ -259,91 +262,32 @@ func (r *request) FindClients(ctx context.Context, text string) (ids []string, e
 	return ids, err
 }
 
-func scanTag(row sdk.Scanner, t *sdk.Tag) error { return row.Scan(&t.ID, &t.Name, &t.Color) }
-
 func (r *request) Tags(ctx context.Context) ([]sdk.Tag, error) {
-	rows, err := r.tx.QueryContext(ctx, `
-		SELECT id::text, name, color_token FROM core.tags WHERE tenant_id = $1 ORDER BY LOWER(name)`, r.tenant())
-
-	return sdk.Collect(rows, err, scanTag)
+	return tags.All(ctx, r.tx, r.tenant())
 }
 
 func (r *request) TagsOf(ctx context.Context, kind string, ids ...string) (map[string][]sdk.Tag, error) {
-	type link struct {
-		record string
-		tag    sdk.Tag
-	}
-	rows, err := r.tx.QueryContext(ctx, `
-		SELECT l.entity_id::text, t.id::text, t.name, t.color_token
-		FROM core.tag_links l JOIN core.tags t ON t.tenant_id = l.tenant_id AND t.id = l.tag_id
-		WHERE l.tenant_id = $1 AND l.entity_type = $2 AND l.entity_id = ANY($3::uuid[])
-		ORDER BY LOWER(t.name)`, r.tenant(), r.entity(kind), ids)
-	links, err := sdk.Collect(rows, err, func(row sdk.Scanner, l *link) error {
-		return row.Scan(&l.record, &l.tag.ID, &l.tag.Name, &l.tag.Color)
-	})
-	found := map[string][]sdk.Tag{}
-	for _, l := range links {
-		found[l.record] = append(found[l.record], l.tag)
-	}
-
-	return found, err
+	return r.tagged(kind).Find(ctx, r.tx, ids...)
 }
 
 func (r *request) SetTags(ctx context.Context, kind, id string, names []string) error {
-	ids := make([]string, len(names))
-	for i := range names {
-		ids[i] = sdk.NewID()
-	}
-	if _, err := r.tx.ExecContext(ctx, `
-		INSERT INTO core.tags (id, tenant_id, name, created_by, updated_by)
-		SELECT n.id, $1, n.name, $4, $4 FROM UNNEST($2::uuid[], $3::text[]) n (id, name)
-		ON CONFLICT (tenant_id, LOWER(name)) DO NOTHING`, r.tenant(), ids, names, r.who.Principal.UserID); err != nil {
-		return fmt.Errorf("modules: create tags: %w", explain(err))
-	}
-	if _, err := r.tx.ExecContext(ctx, `
-		DELETE FROM core.tag_links l WHERE l.tenant_id = $1 AND l.entity_type = $2 AND l.entity_id = $3 AND l.tag_id NOT IN (
-			SELECT t.id FROM core.tags t JOIN UNNEST($4::text[]) n (name) ON LOWER(n.name) = LOWER(t.name) WHERE t.tenant_id = $1)`,
-		r.tenant(), r.entity(kind), id, names); err != nil {
-		return fmt.Errorf("modules: remove tags: %w", explain(err))
-	}
-	if _, err := r.tx.ExecContext(ctx, `
-		INSERT INTO core.tag_links (tenant_id, tag_id, entity_type, entity_id, created_by)
-		SELECT $1, t.id, $2, $3, $5 FROM core.tags t JOIN UNNEST($4::text[]) n (name) ON LOWER(n.name) = LOWER(t.name) WHERE t.tenant_id = $1
-		ON CONFLICT DO NOTHING`, r.tenant(), r.entity(kind), id, names, r.who.Principal.UserID); err != nil {
-		return fmt.Errorf("modules: add tags: %w", explain(err))
-	}
-
-	return nil
+	return explain(r.tagged(kind).Set(ctx, r.tx, r.who.Principal.UserID, id, names))
 }
 
 func (r *request) DropTags(ctx context.Context, kind string, ids ...string) error {
-	if _, err := r.tx.ExecContext(ctx, `
-		DELETE FROM core.tag_links WHERE tenant_id = $1 AND entity_type = $2 AND entity_id = ANY($3::uuid[])`,
-		r.tenant(), r.entity(kind), ids); err != nil {
-		return fmt.Errorf("modules: drop tags: %w", explain(err))
-	}
-
-	return nil
+	return explain(r.tagged(kind).Drop(ctx, r.tx, ids...))
 }
 
-func (r *request) WithTag(ctx context.Context, kind, tagID string) ([]string, error) {
-	if !sdk.IsID(tagID) {
-		return nil, nil
-	}
-	rows, err := r.tx.QueryContext(ctx, `
-		SELECT entity_id::text FROM core.tag_links WHERE tenant_id = $1 AND entity_type = $2 AND tag_id = $3`,
-		r.tenant(), r.entity(kind), tagID)
-
-	return sdk.Collect(rows, err, scanID)
+func (r *request) WithTag(ctx context.Context, kind string, tagIDs ...string) ([]string, error) {
+	return r.tagged(kind).With(ctx, r.tx, tagIDs...)
 }
 
 func (r *request) FindByTag(ctx context.Context, kind, text string) ([]string, error) {
-	rows, err := r.tx.QueryContext(ctx, `
-		SELECT DISTINCT l.entity_id::text FROM core.tag_links l JOIN core.tags t ON t.tenant_id = l.tenant_id AND t.id = l.tag_id
-		WHERE l.tenant_id = $1 AND l.entity_type = $2 AND STRPOS(core.search_text(t.name), core.search_text($3)) > 0`,
-		r.tenant(), r.entity(kind), text)
+	return r.tagged(kind).Named(ctx, r.tx, text)
+}
 
-	return sdk.Collect(rows, err, scanID)
+func (r *request) tagged(kind string) tags.Of {
+	return tags.Of{Tenant: r.tenant(), Entity: r.entity(kind)}
 }
 
 func scanID(row sdk.Scanner, id *string) error { return row.Scan(id) }

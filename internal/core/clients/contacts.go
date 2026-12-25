@@ -9,6 +9,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/sdk"
 )
 
 // ContactParams is what the agency writes about a contact. Only the name is required.
@@ -17,6 +18,7 @@ type ContactParams struct {
 	JobTitle string
 	Email    string
 	Phone    string
+	Tags     []string
 }
 
 // Contact is a person who speaks for a client. Being one gives no access to the Client Portal.
@@ -84,39 +86,43 @@ func (c *Contact) find(ctx context.Context, tx *sql.Tx, p *auth.Principal, clien
 	if errors.Is(err, sql.ErrNoRows) {
 		return auth.ErrNotFound
 	}
+	if err != nil {
+		return err
+	}
+	c.Tags, err = tagsOf(ctx, tx, p, ContactTags, id)
 
 	return err
 }
 
 // AddContact adds a person to a client.
 func (s *Store) AddContact(ctx context.Context, p *auth.Principal, clientID string, params ContactParams, ip string) error {
-	if _, err := s.Find(ctx, p, clientID); err != nil {
-		return err
-	}
 	params = params.clean()
-	id, err := auth.NewUUIDv7()
-	if err != nil {
-		return err
-	}
-	// The person now sees the client, but not yet a contact without one, so the system creates it.
-	err = rls.WithSystemTx(ctx, s.db, p.TenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
-		if err := insertParty(ctx, tx, p, id, params.party()); err != nil {
+	id := sdk.NewID()
+
+	return s.write(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
+		if err := new(Client).find(ctx, tx, p, clientID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO core.party_relationships (tenant_id, source_party_id, target_party_id, relation_type, job_title, created_by, updated_by)
-			VALUES ($1, $2, $3, 'contact_of', NULLIF($4, ''), $5, $5)`,
-			p.TenantID, id, clientID, params.JobTitle, p.UserID); err != nil {
+		// The person sees the client, but not yet a contact without one, so the system creates it.
+		if err := rls.AsSystem(ctx, tx, func() error {
+			if err := insertParty(ctx, tx, p, id, params.party()); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, `
+				INSERT INTO core.party_relationships (tenant_id, source_party_id, target_party_id, relation_type, job_title, created_by, updated_by)
+				VALUES ($1, $2, $3, 'contact_of', NULLIF($4, ''), $5, $5)`,
+				p.TenantID, id, clientID, params.JobTitle, p.UserID)
+
+			return err
+		}); err != nil {
+			return fmt.Errorf("clients: add a contact: %w", err)
+		}
+		if err := tagged(p, ContactTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
 			return err
 		}
 
 		return auth.AuditChange(ctx, tx, p, "core.contacts.created", "party", id, ip, map[string]any{"client_id": clientID})
 	})
-	if err != nil {
-		return fmt.Errorf("clients: add a contact: %w", err)
-	}
-
-	return nil
 }
 
 // UpdateContact changes a contact.
@@ -149,38 +155,75 @@ func (s *Store) UpdateContact(ctx context.Context, p *auth.Principal, clientID, 
 			p.TenantID, id, clientID, params.JobTitle, p.UserID); err != nil {
 			return err
 		}
+		if err := tagged(p, ContactTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
+			return err
+		}
 
 		return auth.AuditChange(ctx, tx, p, "core.contacts.changed", "party", id, ip, map[string]any{"client_id": clientID, "fields": changed})
 	})
 }
 
+// SetContactTags gives a contact these tags. The caller checks CanEditClients.
+func SetContactTags(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientID, id string, names []string, ip string) error {
+	if err := new(Contact).find(ctx, tx, p, clientID, id); err != nil {
+		return err
+	}
+	if err := tagged(p, ContactTags).Set(ctx, tx, p.UserID, id, names); err != nil {
+		return err
+	}
+
+	return auth.AuditChange(ctx, tx, p, "core.contacts.changed", "party", id, ip, map[string]any{"client_id": clientID, "fields": []string{"tags"}})
+}
+
 // RemoveContact deletes a contact for good. A person who is still something else to the agency, such
 // as a contact of another client, only leaves this one.
 func (s *Store) RemoveContact(ctx context.Context, p *auth.Principal, clientID, id, ip string) error {
-	if _, err := s.Contact(ctx, p, clientID, id); err != nil {
-		return err
-	}
-	// The rest of what the person is may be out of p's sight.
-	err := rls.WithSystemTx(ctx, s.db, p.TenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `
-			DELETE FROM core.party_relationships
-			WHERE tenant_id = $1 AND source_party_id = $2 AND target_party_id = $3 AND relation_type = 'contact_of'`,
-			p.TenantID, id, clientID); err != nil {
+	return s.write(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
+		return RemoveContact(ctx, tx, p, id, []string{clientID}, ip)
+	})
+}
+
+// RemoveContact is [Store.RemoveContact] for several clients of the same contact. The caller checks
+// CanEditClients.
+func RemoveContact(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, clientIDs []string, ip string) error {
+	for _, clientID := range clientIDs {
+		if err := new(Contact).find(ctx, tx, p, clientID, id); err != nil {
 			return err
 		}
+	}
+	var gone int64
+	// The rest of what the person is may be out of p's sight.
+	if err := rls.AsSystem(ctx, tx, func() error {
 		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM core.party_relationships
+			WHERE tenant_id = $1 AND source_party_id = $2 AND target_party_id = ANY($3::uuid[]) AND relation_type = 'contact_of'`,
+			p.TenantID, id, clientIDs); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `
 			DELETE FROM core.parties p
 			WHERE p.tenant_id = $1 AND p.id = $2
 			  AND NOT EXISTS (SELECT 1 FROM core.party_roles r WHERE r.tenant_id = p.tenant_id AND r.party_id = p.id)
 			  AND NOT EXISTS (SELECT 1 FROM core.party_relationships r WHERE r.tenant_id = p.tenant_id AND p.id IN (r.source_party_id, r.target_party_id))`,
-			p.TenantID, id); err != nil {
+			p.TenantID, id)
+		if err != nil {
 			return err
 		}
+		gone, err = res.RowsAffected()
 
-		return auth.AuditChange(ctx, tx, p, "core.contacts.removed", "party", id, ip, map[string]any{"client_id": clientID})
-	})
-	if err != nil {
+		return err
+	}); err != nil {
 		return fmt.Errorf("clients: remove a contact: %w", err)
+	}
+	if gone > 0 {
+		if err := tagged(p, ContactTags).Drop(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	for _, clientID := range clientIDs {
+		if err := auth.AuditChange(ctx, tx, p, "core.contacts.removed", "party", id, ip, map[string]any{"client_id": clientID}); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -190,10 +233,11 @@ func (params ContactParams) clean() ContactParams {
 	for _, field := range []*string{&params.Name, &params.JobTitle, &params.Email, &params.Phone} {
 		*field = strings.TrimSpace(*field)
 	}
+	params.Tags = cleanTags(params.Tags)
 
 	return params
 }
 
 func (params ContactParams) party() Params {
-	return Params{Kind: Person, Name: params.Name, Email: params.Email, Phone: params.Phone}
+	return Params{Kind: Person, Name: params.Name, Email: params.Email, Phone: params.Phone, Tags: params.Tags}
 }

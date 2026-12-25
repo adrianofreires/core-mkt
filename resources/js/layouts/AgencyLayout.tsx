@@ -62,7 +62,7 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
                 id: 'clients',
                 label: t('core.nav.clients'),
                 href: '/app/clients',
-                active: path.startsWith('/app/clients'),
+                active: path.startsWith('/app/clients') || path === '/app/contacts',
                 icon: 'clients' as const,
               },
             ]

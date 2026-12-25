@@ -308,6 +308,22 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.tag_links (tenant_id, tag_id, entity_type, entity_id) VALUES ($1, $2, 'projects.project', $3)`, []any{f.tenant(), f.id(71), f.fresh()}
 		},
 	},
+	// One of the admin and one of the staff member: each person reads only their own.
+	"saved_filters": {
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "preview_agency": 1,
+		},
+		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "staff_own": "IUD", "staff_no_scope": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			member := tc.MembershipID
+			if member == "" {
+				member = f.memberAdmin()
+			}
+			return `INSERT INTO core.saved_filters (id, tenant_id, membership_id, list_key, name, filters) VALUES ($1, $2, $3, 'projects.task', 'New', '{}')`,
+				[]any{f.fresh(), f.tenant(), member}
+		},
+	},
 	"party_assignments": {
 		rows: map[string]int{
 			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1,
@@ -643,6 +659,16 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			return nil
 		}); err != nil {
 			t.Fatalf("seed system: %v", err)
+		}
+
+		for i, person := range matrixActors[:2] {
+			tc := person.context(f)
+			if err := rls.WithTenantTx(sdk.WithTenantContext(ctx, tc), appDB, nil, func(_ context.Context, tx *sql.Tx) error {
+				exec(tx, `INSERT INTO core.saved_filters (id, tenant_id, membership_id, list_key, name, filters) VALUES ($1, $2, $3, 'projects.task', 'Mine', '{}')`, f.id(76+i), f.tenant(), tc.MembershipID)
+				return nil
+			}); err != nil {
+				t.Fatalf("seed the filters of a person: %v", err)
+			}
 		}
 	}
 	return a, b

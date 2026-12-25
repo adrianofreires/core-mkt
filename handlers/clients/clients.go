@@ -14,6 +14,11 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/directory"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/middleware"
+	"github.com/adrianofreires/core-mkt/sdk"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // Path is the list of clients. Each client has a page below it.
@@ -25,7 +30,6 @@ const (
 	maxDocument = 40
 	maxEmail    = 254
 	maxPhone    = 40
-	maxSearch   = 100
 )
 
 type client struct {
@@ -39,15 +43,17 @@ type client struct {
 	Phone     string `json:"phone"`
 	Archived  bool   `json:"archived"`
 	// Logo is the address of the image, or empty.
-	Logo string `json:"logo"`
+	Logo string   `json:"logo"`
+	Tags []string `json:"tags"`
 }
 
 type contact struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	JobTitle string `json:"jobTitle"`
-	Email    string `json:"email"`
-	Phone    string `json:"phone"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	JobTitle string   `json:"jobTitle"`
+	Email    string   `json:"email"`
+	Phone    string   `json:"phone"`
+	Tags     []string `json:"tags"`
 }
 
 type colleague struct {
@@ -56,34 +62,6 @@ type colleague struct {
 	Email     string `json:"email"`
 	DataScope string `json:"dataScope"`
 	Assigned  bool   `json:"assigned"`
-}
-
-// Index lists the clients that the person sees.
-func Index(r *web.Request) *web.Response {
-	var query struct {
-		Search   string `json:"search"`
-		Archived bool   `json:"archived"`
-		After    string `json:"after"`
-	}
-	if err := r.QueryInto(&query, rule.Field(&query.Search, rule.Max(maxSearch))); err != nil {
-		return web.Fail(err)
-	}
-
-	return with(r, func(p *auth.Principal) *web.Response {
-		found, more, err := store(r).List(r, p, clients.Query{Search: query.Search, Archived: query.Archived, After: query.After})
-		if err != nil {
-			return failure(err)
-		}
-		list := make([]client, len(found))
-		for i := range found {
-			list[i] = present(&found[i])
-		}
-
-		return page.Render(r, "Clients", "core.nav.clients", inertia.Props{
-			"clients": list, "more": more, "search": query.Search, "archived": query.Archived,
-			"laterPage": query.After != "", "canEdit": p.CanEditClients(), "seesAll": p.DataScope == auth.DataScopeAll,
-		})
-	})
 }
 
 // Show has a client, its contacts, and who works with it.
@@ -145,8 +123,13 @@ func Edit(r *web.Request) *web.Response {
 }
 
 func edit(r *web.Request, c *client, country string) *web.Response {
+	tags, err := tagChoices(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return page.Render(r, "ClientForm", "core.nav.clients", inertia.Props{
-		"client": c, "country": country, "countries": clients.Countries,
+		"client": c, "country": country, "countries": clients.Countries, "tags": tags,
 	})
 }
 
@@ -179,17 +162,38 @@ func Update(r *web.Request) *web.Response {
 	})
 }
 
-// Archive takes a client out of the list of active ones.
+// Archive takes a client out of the list of active ones, unless a module has open work for it.
 func Archive(r *web.Request) *web.Response {
-	return change(r, "core.clients.archived_done", func(p *auth.Principal, id string) error {
-		return store(r).SetArchived(r, p, id, true, r.IP())
-	})
+	return move(r, directory.Archive, "core.clients.archived_done")
 }
 
 // Restore brings an archived client back.
 func Restore(r *web.Request) *web.Response {
-	return change(r, "core.clients.restored", func(p *auth.Principal, id string) error {
-		return store(r).SetArchived(r, p, id, false, r.IP())
+	return move(r, directory.Restore, "core.clients.restored")
+}
+
+// move archives or restores one client with the rules of the change to many.
+func move(r *web.Request, action, done string) *web.Response {
+	return with(r, func(p *auth.Principal) *web.Response {
+		id := r.PathValue("client")
+		registry := services.From(r.Context()).Modules
+		who := modules.Who{Principal: p, Locale: middleware.CurrentLocale(r.Context()), IP: r.IP()}
+		result, err := registry.Bulk(r.Context(), db.From(r).Pool(), who, registry.Core(directory.Client), action, []string{id}, nil, false, 0)
+		if errors.Is(err, sdk.ErrNotFound) {
+			return web.Abort(http.StatusNotFound)
+		}
+		if err != nil {
+			return web.Fail(err)
+		}
+		if len(result.Left) > 0 && result.Left[0].Why != sdk.ErrUnchanged {
+			if result.Left[0].Title == "" {
+				return web.Abort(http.StatusNotFound)
+			}
+
+			return form.Refuse(r, result.Left[0].Why.Key, result.Left[0].Why.Values)
+		}
+
+		return form.Done(r, Path+"/"+id, done, nil)
 	})
 }
 
@@ -209,13 +213,14 @@ func Assign(r *web.Request) *web.Response {
 
 func input(r *web.Request) (clients.Params, error) {
 	var fields struct {
-		Kind      string `json:"kind"`
-		Name      string `json:"name"`
-		LegalName string `json:"legalName"`
-		Country   string `json:"country"`
-		Document  string `json:"document"`
-		Email     string `json:"email"`
-		Phone     string `json:"phone"`
+		Kind      string   `json:"kind"`
+		Name      string   `json:"name"`
+		LegalName string   `json:"legalName"`
+		Country   string   `json:"country"`
+		Document  string   `json:"document"`
+		Email     string   `json:"email"`
+		Phone     string   `json:"phone"`
+		Tags      []string `json:"tags"`
 	}
 	err := r.ValidateInto(&fields,
 		rule.Field(&fields.Kind, rule.Required, rule.In(string(clients.Organization), string(clients.Person))),
@@ -225,11 +230,12 @@ func input(r *web.Request) (clients.Params, error) {
 		rule.Field(&fields.Document, rule.Max(maxDocument)),
 		rule.Field(&fields.Email, rule.Email, rule.Max(maxEmail)),
 		rule.Field(&fields.Phone, rule.Max(maxPhone)),
+		rule.Field(&fields.Tags, rule.Max(sdk.MaxTags), rule.Each(rule.Required, rule.Max(sdk.MaxTagName))),
 	)
 
 	return clients.Params{
 		Kind: clients.Kind(fields.Kind), Name: fields.Name, LegalName: fields.LegalName, Country: fields.Country,
-		Document: fields.Document, Email: fields.Email, Phone: fields.Phone,
+		Document: fields.Document, Email: fields.Email, Phone: fields.Phone, Tags: fields.Tags,
 	}, err
 }
 
@@ -264,11 +270,26 @@ func failure(err error) *web.Response {
 }
 
 func present(c *clients.Client) client {
-	return client{c.ID, string(c.Kind), c.Name, c.LegalName, c.Country, c.Document, c.Email, c.Phone, c.Archived, c.Logo}
+	return client{c.ID, string(c.Kind), c.Name, c.LegalName, c.Country, c.Document, c.Email, c.Phone, c.Archived, c.Logo, c.Tags}
 }
 
 func presentContact(c *clients.Contact) contact {
-	return contact{c.ID, c.Name, c.JobTitle, c.Email, c.Phone}
+	return contact{c.ID, c.Name, c.JobTitle, c.Email, c.Phone, c.Tags}
 }
 
 func store(r *web.Request) *clients.Store { return clients.NewStore(db.From(r).Pool()) }
+
+// tagChoices are the tags of the agency, for the forms.
+func tagChoices(r *web.Request) ([]sdk.Option, error) {
+	principal, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	tags, err := store(r).Tags(r, principal)
+	options := []sdk.Option{}
+	for _, tag := range tags {
+		options = append(options, sdk.Option{Value: tag.Name, Text: tag.Name})
+	}
+
+	return options, err
+}

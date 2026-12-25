@@ -141,16 +141,16 @@ func TestTheProjectsOfTheAgency(t *testing.T) {
 	a.assertProjects(a.owner, "?search=%25")
 	a.assertProjects(a.owner, "?status=paused", "Natal")
 	a.assertProjects(a.owner, "?client="+idIn(client), "Site novo")
-	a.assertProjects(a.owner, "?client=internal", "Natal", "Blog da agência")
+	a.assertProjects(a.owner, "?client=none", "Natal", "Blog da agência")
 	a.assertProjects(a.owner, "?status=wrong%00&client=x&tag=y")
-	a.assertProjects(a.owner, "?tag="+a.open(a.owner, projectsPath).Prop[string]("list.filters.2.options.1.value"), "Site novo", "Natal")
+	a.assertProjects(a.owner, "?tag="+a.open(a.owner, projectsPath).Prop[string]("list.filters.6.options.0.value"), "Site novo", "Natal")
 
 	// The shortcut in the list.
 	a.owner.From(a.url(projectsPath)).Put(a.url(launch+"/status"), url.Values{"status": {"done"}}).
 		AssertInertia("RecordList").AssertProp("status", "Site novo: Done.").AssertPropCount("list.rows", 2)
 	a.owner.Put(a.url(launch+"/status"), url.Values{"status": {"wrong"}}).AssertNotFound()
 	a.assertProjects(a.owner, "?status=done", "Site novo")
-	a.assertProjects(a.owner, "?status=all", "Site novo", "Natal", "Blog da agência")
+	a.assertProjects(a.owner, "?status=", "Site novo", "Natal", "Blog da agência")
 
 	// The form starts with what is there, and keeps the code.
 	a.open(a.owner, launch+"/edit").AssertInertia("RecordForm").AssertProp("operation", "edit").AssertProp("title", "Site novo").
@@ -249,7 +249,7 @@ func TestOnlyTheProjectsInReachExist(t *testing.T) {
 	a.assertProjects(own, "")
 	a.assertProjects(onTeam, "?search=padaria")
 	a.assertProjects(onTeam, "?search=secreta")
-	a.assertProjects(onTeam, "?status=all&client="+idIn(client))
+	a.assertProjects(onTeam, "?status=&client="+idIn(client))
 	a.open(own, projectsPath).AssertProp("list.empty", "projects.project.empty_limited")
 
 	hidden := func(browser *laraveltest.Client, project string) {
@@ -287,7 +287,7 @@ func TestOnlyTheProjectsInReachExist(t *testing.T) {
 
 	// Whoever creates a project sees it, and nobody leaves the only thing that shows it to them.
 	mine := a.newProject(onTeam, "Da Bia", nil)
-	a.assertProjects(onTeam, "?mine=1", "Da oficina", "Da Bia")
+	a.assertProjects(onTeam, "?team="+a.member("bia"), "Da oficina", "Da Bia")
 	a.form(onTeam, http.MethodPost, mine+"/actions/team_remove", url.Values{"person": {a.member("bia")}}).AssertPropMissing("errors.person")
 	a.assertProjects(onTeam, "", "Da oficina", "Da Bia")
 	a.form(onTeam, http.MethodPost, oficina+"/actions/team_remove", url.Values{"person": {a.member("bia")}}).
@@ -360,12 +360,12 @@ func TestTheProjectsOfAnotherAgencyDoNotExist(t *testing.T) {
 	a, b := newProjectTeam(t), newProjectTeam(t)
 	project := a.newProject(a.owner, "Site", url.Values{"tags": {"Web"}})
 
-	b.assertProjects(b.owner, "?status=all")
+	b.assertProjects(b.owner, "?status=")
 	b.open(b.owner, project).AssertNotFound()
 	b.open(b.owner, project+"/edit").AssertNotFound()
 	b.form(b.owner, http.MethodPost, project+"/copy", url.Values{"name": {"x"}, "status": {"active"}, "lead": {b.member("owner")}}).AssertNotFound()
 	b.owner.Put(b.url(project+"/status"), url.Values{"status": {"done"}}).AssertNotFound()
-	b.open(b.owner, projectsPath).AssertPropCount("list.filters.2.options", 1)
+	b.open(b.owner, projectsPath).AssertPropCount("list.filters.6.options", 0)
 	b.open(b.owner, b.newProject(b.owner, "Meu", nil)).AssertProp("record.code", fmt.Sprintf("PRJ-%d-0001", time.Now().UTC().Year()))
 }
 

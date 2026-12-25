@@ -92,11 +92,11 @@ func export(ctx context.Context, tx sdk.Tx, id string, parts []string) (string, 
 		var table sdk.Table
 		switch part {
 		case "project":
-			table, err = c.projectTable(tx)
+			table, err = c.known.projectTable(tx, "project", c.project)
 		case "description":
 			table = sdk.Table{Name: "description", Columns: []string{"code", "name", "description"}, Rows: [][]string{{c.Code, c.Name, sdk.PlainText(c.Description)}}}
 		case "tasks":
-			table, err = c.taskTable(tx)
+			table, err = c.show.table(tx, c.tasks, false)
 		case "checklists":
 			table = c.checklistTable()
 		case "activity":
@@ -111,24 +111,31 @@ func export(ctx context.Context, tx sdk.Tx, id string, parts []string) (string, 
 	return c.Code, tables, nil
 }
 
-func (c contents) projectTable(tx sdk.Tx) (sdk.Table, error) {
-	status, err := tx.Text("projects.status."+c.Status, nil)
+func (l lookup) projectTable(tx sdk.Tx, name string, projects ...project) (sdk.Table, error) {
+	table := sdk.Table{Name: name, Columns: []string{"code", "name", "client", "status", "start", "due", "lead", "team", "estimated_hours", "tags"}}
+	for _, p := range projects {
+		status, err := tx.Text("projects.status."+p.Status, nil)
+		if err != nil {
+			return table, err
+		}
+		table.Rows = append(table.Rows, []string{
+			p.Code, p.Name, l.clients[p.ClientID].Name, status, p.StartsOn, p.DueOn, l.people[p.LeadID].Name,
+			strings.Join(namesOf(l.people, p.Team), ", "), plainHours(p.Minutes), strings.Join(tagNames(l.tags[p.ID]), ", "),
+		})
+	}
 
-	return sdk.Table{
-		Name:    "project",
-		Columns: []string{"code", "name", "client", "status", "start", "due", "lead", "team", "estimated_hours", "tags"},
-		Rows: [][]string{{
-			c.Code, c.Name, c.known.clients[c.ClientID].Name, status, c.StartsOn, c.DueOn, c.known.people[c.LeadID].Name,
-			strings.Join(namesOf(c.known.people, c.Team), ", "), plainHours(c.Minutes), strings.Join(tagNames(c.known.tags[c.ID]), ", "),
-		}},
-	}, err
+	return table, nil
 }
 
-func (c contents) taskTable(tx sdk.Tx) (sdk.Table, error) {
+// table has one line for each task. Those of one project do not repeat it.
+func (l taskLookup) table(tx sdk.Tx, tasks []task, alone bool) (sdk.Table, error) {
 	table := sdk.Table{Name: "tasks", Rows: [][]string{}, Columns: []string{
 		"name", "status", "priority", "people", "followers", "start", "due", "estimated_hours", "tags", "description",
 	}}
-	for _, t := range c.tasks {
+	if alone {
+		table.Columns = append([]string{"client", "project"}, table.Columns...)
+	}
+	for _, t := range tasks {
 		status, err := tx.Text("projects.task_status."+t.Status, nil)
 		if err != nil {
 			return table, err
@@ -137,10 +144,14 @@ func (c contents) taskTable(tx sdk.Tx) (sdk.Table, error) {
 		if err != nil {
 			return table, err
 		}
-		table.Rows = append(table.Rows, []string{
-			t.Title, status, priority, strings.Join(namesOf(c.show.people, t.People), ", "), strings.Join(namesOf(c.show.people, t.Followers), ", "),
-			t.StartsOn, t.DueOn, plainHours(t.Minutes), strings.Join(tagNames(c.show.tags[t.ID]), ", "), sdk.PlainText(t.Description),
-		})
+		row := []string{
+			t.Title, status, priority, strings.Join(namesOf(l.people, t.People), ", "), strings.Join(namesOf(l.people, t.Followers), ", "),
+			t.StartsOn, t.DueOn, plainHours(t.Minutes), strings.Join(tagNames(l.tags[t.ID]), ", "), sdk.PlainText(t.Description),
+		}
+		if alone {
+			row = append([]string{l.forWhom(t).Text, l.projects[t.ProjectID].Name}, row...)
+		}
+		table.Rows = append(table.Rows, row)
 	}
 
 	return table, nil
@@ -220,7 +231,7 @@ func document(ctx context.Context, tx sdk.Tx, id string, parts []string) (string
 	write := &writer{tx: tx}
 	doc := &sdk.Document{Title: c.Name, Code: c.Code}
 	if slices.Contains(parts, "project") {
-		doc.Parts = append(doc.Parts, sdk.DocumentPart{Facts: c.factsOnPaper(write)})
+		doc.Parts = append(doc.Parts, sdk.DocumentPart{Facts: c.known.factsOnPaper(write, c.project)})
 	}
 	if slices.Contains(parts, "description") && c.Description != "" {
 		doc.Parts = append(doc.Parts, sdk.DocumentPart{Title: write.text("projects.project.about"), Rich: c.Description})
@@ -237,11 +248,7 @@ func document(ctx context.Context, tx sdk.Tx, id string, parts []string) (string
 		for _, t := range c.tasks {
 			entry := sdk.DocumentEntry{Title: t.Title, Checklists: c.ofTasks[t.ID]}
 			if withTasks {
-				entry.Detail = strings.Join([]string{
-					write.text("projects.task_status." + t.Status),
-					write.or(strings.Join(namesOf(c.show.people, t.People), ", "), "projects.export.nobody"),
-					write.date(t.DueOn, "projects.project.no_due"),
-				}, " · ")
+				entry.Detail = c.show.onPaper(write, t)
 			}
 			if withTasks || len(entry.Checklists) > 0 {
 				part.Entries = append(part.Entries, entry)
@@ -278,21 +285,30 @@ func document(ctx context.Context, tx sdk.Tx, id string, parts []string) (string
 	return c.Code, doc, write.err
 }
 
-func (c contents) factsOnPaper(write *writer) []sdk.DocumentFact {
+// onPaper is what a document says of a task: its status, who does it, and by when.
+func (l taskLookup) onPaper(write *writer, t task) string {
+	return strings.Join([]string{
+		write.text("projects.task_status." + t.Status),
+		write.or(strings.Join(namesOf(l.people, t.People), ", "), "projects.export.nobody"),
+		write.date(t.DueOn, "projects.project.no_due"),
+	}, " · ")
+}
+
+func (l lookup) factsOnPaper(write *writer, p project) []sdk.DocumentFact {
 	hours := write.text("projects.project.no_hours")
-	if c.Minutes > 0 {
-		hours = write.textOf("projects.export.hours", map[string]any{"hours": plainHours(c.Minutes)})
+	if p.Minutes > 0 {
+		hours = write.textOf("projects.export.hours", map[string]any{"hours": plainHours(p.Minutes)})
 	}
 
 	return []sdk.DocumentFact{
-		{Name: write.text("projects.project.client"), Value: write.or(c.known.clients[c.ClientID].Name, "projects.project.internal")},
-		{Name: write.text("projects.project.status"), Value: write.text("projects.status." + c.Status)},
-		{Name: write.text("projects.project.lead"), Value: c.known.people[c.LeadID].Name},
+		{Name: write.text("projects.project.client"), Value: write.or(l.clients[p.ClientID].Name, "projects.project.internal")},
+		{Name: write.text("projects.project.status"), Value: write.text("projects.status." + p.Status)},
+		{Name: write.text("projects.project.lead"), Value: l.people[p.LeadID].Name},
 		{Name: write.text("projects.project.hours"), Value: hours},
-		{Name: write.text("projects.project.start"), Value: write.date(c.StartsOn, "projects.project.no_start")},
-		{Name: write.text("projects.project.due"), Value: write.date(c.DueOn, "projects.project.no_due")},
-		{Name: write.text("projects.project.team"), Value: strings.Join(namesOf(c.known.people, c.Team), ", ")},
-		{Name: write.text("projects.project.tags"), Value: write.or(strings.Join(tagNames(c.known.tags[c.ID]), ", "), "projects.project.no_tags")},
+		{Name: write.text("projects.project.start"), Value: write.date(p.StartsOn, "projects.project.no_start")},
+		{Name: write.text("projects.project.due"), Value: write.date(p.DueOn, "projects.project.no_due")},
+		{Name: write.text("projects.project.team"), Value: strings.Join(namesOf(l.people, p.Team), ", ")},
+		{Name: write.text("projects.project.tags"), Value: write.or(strings.Join(tagNames(l.tags[p.ID]), ", "), "projects.project.no_tags")},
 	}
 }
 
@@ -303,6 +319,14 @@ type writer struct {
 }
 
 func (w *writer) text(key string) string { return w.textOf(key, nil) }
+
+func (w *writer) textIf(key string) string {
+	if key == "" {
+		return ""
+	}
+
+	return w.text(key)
+}
 
 func (w *writer) textOf(key string, values map[string]any) string {
 	text, err := w.tx.Text(key, values)

@@ -10,13 +10,16 @@ import (
 	"go.laravel.com/webtest"
 )
 
-const clientsPath = "/app/clients"
+const (
+	clientsPath  = "/app/clients"
+	contactsPath = "/app/contacts"
+)
 
 func (a *agencyTeam) list(browser *laraveltest.Client, query string) []string {
 	a.t.Helper()
 	names := []string{}
-	for _, client := range a.open(browser, clientsPath+query).AssertInertia("Clients").Prop[[]listed]("clients") {
-		names = append(names, client.Name)
+	for _, client := range a.open(browser, clientsPath+query).AssertInertia("RecordList").Prop[[]taskRow]("list.rows") {
+		names = append(names, client.Title)
 	}
 
 	return names
@@ -116,7 +119,7 @@ func TestTheClientsOfTheAgency(t *testing.T) {
 
 	a.post(a.owner, acme+"/archive", nil).AssertProp("client.archived", true).AssertProp("status", "The client was archived.")
 	a.assertList(a.owner, "", "João")
-	a.assertList(a.owner, "?archived=1", "acme")
+	a.assertList(a.owner, "?status=inactive", "acme")
 	a.remove(a.owner, acme+"/archive").AssertProp("client.archived", false)
 
 	a.put(a.owner, contact, url.Values{"name": {"Zoé"}, "jobTitle": {"CEO"}, "phone": {"555"}}).AssertProp("status", "The contact was saved.").
@@ -151,7 +154,7 @@ func TestClientFormsRefuseBadValues(t *testing.T) {
 		"kind": "robot", "name": " ", "legalName": strings.Repeat("a", 161), "country": "XX", "document": strings.Repeat("1", 41),
 		"email": "not an address", "phone": strings.Repeat("1", 41),
 	} {
-		if message := a.post(a.owner, clientsPath, good(field, value)).AssertInertia("Clients").Prop[string]("errors." + field); message == "" {
+		if message := a.post(a.owner, clientsPath, good(field, value)).AssertInertia("RecordList").Prop[string]("errors." + field); message == "" {
 			t.Errorf("%s accepts %q", field, value)
 		}
 	}
@@ -164,7 +167,7 @@ func TestClientFormsRefuseBadValues(t *testing.T) {
 		a.open(a.owner, clientsPath+"/"+id+"/contacts/new").AssertNotFound()
 		a.post(a.owner, clientsPath+"/"+id+"/contacts", url.Values{"name": {"Zoé"}}).AssertNotFound()
 	}
-	a.open(a.owner, clientsPath+"?after=invented").AssertNotFound()
+	a.assertList(a.owner, "?after=invented", "Acme")
 }
 
 // What this delivery promises: neither a list, nor a search, nor an address shows someone a client
@@ -184,7 +187,7 @@ func TestOnlyTheAssignedClientsExist(t *testing.T) {
 	a.assertList(bia, "?search=mia", "Mine")
 	a.assertList(bia, "?search=oscar")
 	a.assertList(bia, "?search=other")
-	a.open(bia, clientsPath+"?after="+strings.TrimPrefix(other, clientsPath+"/")).AssertPropCount("clients", 0)
+	a.assertList(bia, "?after="+idIn(other))
 	a.open(bia, mine).AssertInertia("Client").AssertPropCount("contacts", 1).AssertPropMissing("team")
 
 	fields := url.Values{"kind": {"organization"}, "name": {"Taken"}}
@@ -271,9 +274,11 @@ func TestClientsNeedPermission(t *testing.T) {
 	}
 	allow("core.parties.write")
 	a.open(bia, "/app").AssertProp("user.canSeeClients", false)
-	for _, res := range append(changes(), a.open(bia, clientsPath), a.open(bia, client)) {
+	for _, res := range append(changes(), a.open(bia, client)) {
 		res.AssertForbidden()
 	}
+	a.open(bia, clientsPath).AssertNotFound()
+	a.open(bia, contactsPath).AssertNotFound()
 }
 
 func TestTheClientsOfAnotherAgencyDoNotExist(t *testing.T) {
@@ -300,10 +305,10 @@ func TestTheListOfClientsHasPages(t *testing.T) {
 			INSERT INTO core.parties (id, tenant_id, kind, display_name)
 			SELECT gen_random_uuid(), $1, 'organization', 'Client ' || LPAD(LEAST(i, 50)::text, 2, '0') FROM generate_series(1, 51) i RETURNING id)
 		INSERT INTO core.party_roles (tenant_id, party_id, role_type) SELECT $1, id, 'client' FROM p`, tenantOf(t, a.domain))
-	first := a.open(a.owner, clientsPath).AssertPropCount("clients", 50).AssertProp("more", true).AssertProp("laterPage", false)
-	last := first.Prop[[]listed]("clients")[49]
-	second := a.open(a.owner, clientsPath+"?after="+last.ID).AssertPropCount("clients", 1).AssertProp("more", false).AssertProp("laterPage", true)
-	if next := second.Prop[listed]("clients.0"); next.Name != last.Name || next.ID == last.ID {
+	first := a.open(a.owner, clientsPath).AssertPropCount("list.rows", 50).AssertProp("list.more", true).AssertProp("list.total", 51).AssertProp("laterPage", false)
+	last := first.Prop[[]taskRow]("list.rows")[49]
+	second := a.open(a.owner, clientsPath+"?after="+last.ID).AssertPropCount("list.rows", 1).AssertProp("list.more", false).AssertProp("laterPage", true)
+	if next := second.Prop[taskRow]("list.rows.0"); next.Title != last.Title || next.ID == last.ID {
 		t.Errorf("the second page starts with %+v after %+v", next, last)
 	}
 }

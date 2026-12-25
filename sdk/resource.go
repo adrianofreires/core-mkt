@@ -36,9 +36,19 @@ type Resource struct {
 	Own bool
 	// Delete takes a record away for good, or is nil.
 	Delete *Deletion
+	// Bulk are the changes to many records at once, in the order of the screen.
+	Bulk []Bulk
 
 	// List returns a page of records.
 	List func(ctx context.Context, tx Tx, q ListQuery) (*List, error)
+	// Matching returns the IDs of every record that List finds for q, on any page, up to limit. It goes with
+	// Bulk and with ExportMany, for "select all".
+	Matching func(ctx context.Context, tx Tx, q ListQuery, limit int) (ids []string, err error)
+	// ExportMany returns those of the records that may leave, or is nil. Paper asks for a document in place
+	// of the tables.
+	ExportMany func(ctx context.Context, tx Tx, ids []string, paper bool) (*Exported, error)
+	// ExportHelp is the key of what a person should know before that export, or is empty.
+	ExportHelp string
 	// Show returns a record, open at one of its tabs. An unknown tab opens the first one.
 	Show func(ctx context.Context, tx Tx, id, tab string) (*Record, error)
 	// Form returns the fields to create, change, or copy a record, with their values.
@@ -65,6 +75,13 @@ type Deletion struct {
 	Run func(ctx context.Context, tx Tx, id string) (title, code string, err error)
 }
 
+// Exported is what leaves of many records. Left has the records that stay.
+type Exported struct {
+	Tables   []Table
+	Document *Document
+	Left     []Left
+}
+
 // ResourceProvider is implemented by a module that has screens for the agency.
 type ResourceProvider interface {
 	Resources() []Resource
@@ -88,11 +105,22 @@ const (
 	IconUrgent    Icon = "chevrons-up"
 	IconChecklist Icon = "square-check"
 	IconLink      Icon = "link"
+	IconPeople    Icon = "users"
+	IconPerson    Icon = "user"
+	IconDate      Icon = "calendar"
+	IconTag       Icon = "tag"
+	IconDelete    Icon = "trash"
+	IconArchive   Icon = "archive"
+	IconRestore   Icon = "undo"
+	IconLow       Icon = "chevron-down"
+	IconNormal    Icon = "minus"
+	IconExport    Icon = "download"
 )
 
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
 var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
-	IconHigh, IconUrgent, IconChecklist, IconLink}
+	IconHigh, IconUrgent, IconChecklist, IconLink, IconPeople, IconPerson, IconDate, IconTag, IconDelete, IconArchive, IconRestore,
+	IconLow, IconNormal, IconExport}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -129,6 +157,24 @@ type Option struct {
 	// Members are the only choices that a field with [Field.Within] offers while this one is chosen.
 	// Without any, it offers all.
 	Members []string `json:"members,omitempty"`
+	// Icon, with its Tone, Image, and Color show the choice in a filter and in a FieldChoices. As says that
+	// it is a "person", a "client", or a "tag". Use the functions below.
+	Icon  Icon     `json:"icon,omitempty"`
+	Tone  Tone     `json:"tone,omitempty"`
+	As    CellKind `json:"as,omitempty"`
+	Image string   `json:"image,omitempty"`
+	Color string   `json:"color,omitempty"`
+}
+
+// PersonOption, ClientOption, TagOption, and StatusOption are choices whose value is the ID, or the
+// status.
+func PersonOption(p Person) Option { return Option{Value: p.ID, Text: p.Name, As: "person"} }
+func ClientOption(c Client) Option {
+	return Option{Value: c.ID, Text: c.Name, As: "client", Image: c.Logo}
+}
+func TagOption(t Tag) Option { return Option{Value: t.ID, Text: t.Name, As: "tag", Color: t.Color} }
+func StatusOption(s Status) Option {
+	return Option{Value: s.Value, Label: s.Label, Icon: s.Icon, Tone: s.Tone}
 }
 
 // Tag is a label that the whole agency shares. Color is a token of the design system.
@@ -174,6 +220,8 @@ type Cell struct {
 	Total  int64          `json:"total,omitzero"`
 	Tags   []Tag          `json:"tags,omitempty"`
 	People []string       `json:"people,omitempty"`
+	// Mark goes below the value, such as the priority below a date.
+	Mark *Mark `json:"mark,omitempty"`
 }
 
 // NoValue shows a text in place of a value that is missing.
@@ -204,6 +252,9 @@ func DueCell(date string, days *int) Cell { return Cell{Kind: "date", Text: date
 // HoursCell shows minutes as hours.
 func HoursCell(minutes int64) Cell { return Cell{Kind: "hours", Number: minutes} }
 
+// NumberCell shows a count.
+func NumberCell(n int64) Cell { return Cell{Kind: "number", Number: n} }
+
 // TagsCell shows tags.
 func TagsCell(tags []Tag) Cell { return Cell{Kind: "tags", Tags: tags} }
 
@@ -221,13 +272,22 @@ type ListQuery struct {
 	// Tab is one of the lists that a List names in Tabs, or anything else for the first one.
 	Tab    string
 	Search string
-	// Filters has what the address says for each filter. The module checks it, because people write
-	// addresses too.
-	Filters map[string]string
+	// Filters has what the address says of each filter: read it with Chosen.
+	Filters map[string][]string
 	// After is the last record of the page before.
 	After string
 	// With narrows the list to the records of another one: see [Children].
 	With map[string]string
+}
+
+// Chosen returns the values of a filter. While the address says nothing of the filter, they are the usual
+// ones. The module checks them, because people write addresses too.
+func (q ListQuery) Chosen(name string, usual ...string) []string {
+	if chosen, ok := q.Filters[name]; ok {
+		return chosen
+	}
+
+	return usual
 }
 
 // List is a page of records, of at most [PageSize].
@@ -242,8 +302,9 @@ type List struct {
 	Rows        []Row    `json:"rows"`
 	// Groups split the rows, which come in the same order, or there are none.
 	Groups []Group `json:"groups,omitempty"`
-	// More reports that there is another page.
-	More bool `json:"more"`
+	// More reports that there is another page, and Total counts the records of all of them.
+	More  bool `json:"more"`
+	Total int  `json:"total"`
 	// Empty is the key of the text for a page without records.
 	Empty string `json:"empty"`
 	// Hint is the key of a line below the list, with HintValues.
@@ -258,12 +319,19 @@ type Group struct {
 	Count int    `json:"count"`
 }
 
-// Filter narrows a list: with options it is a choice, and without them a box to check, whose value is 1.
+// Filter narrows a list. A record passes with any of the values of a filter, and has to pass every filter.
 type Filter struct {
 	Name    string   `json:"name"`
 	Label   string   `json:"label"`
-	Options []Option `json:"options,omitempty"`
-	Value   string   `json:"value"`
+	Options []Option `json:"options"`
+	// Dates makes it a filter of a civil date, without Options: see [DayChoice].
+	Dates bool `json:"dates,omitzero"`
+	// Late offers what is overdue in a filter of dates, and None is the key of "without a date".
+	Late  bool     `json:"late,omitzero"`
+	None  string   `json:"none,omitempty"`
+	Value []string `json:"value"`
+	// Usual is the value while the person chooses nothing: that of [ListQuery.Chosen].
+	Usual []string `json:"usual,omitempty"`
 }
 
 // Column is a column after the name of the record.
@@ -276,18 +344,29 @@ type Column struct {
 
 // Row is a record in a list. It has a cell for each column.
 type Row struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Code   string `json:"code,omitempty"`
-	Status string `json:"status,omitempty"`
-	Tags   []Tag  `json:"tags,omitempty"`
-	Marks  []Mark `json:"marks,omitempty"`
-	Cells  []Cell `json:"cells"`
-	Group  string `json:"group,omitempty"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// For is the client of the record, as a [ClientCell], or a [NoValue] for one without a client. Its logo
+	// goes before the name, and its own name above. Within goes below, such as the project of a task.
+	For    *Cell  `json:"for,omitempty"`
+	Within string `json:"within,omitempty"`
+	// Picture is the client that the record itself is, as a [ClientCell]. Only its picture shows.
+	Picture *Cell  `json:"picture,omitempty"`
+	Code    string `json:"code,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Tags    []Tag  `json:"tags,omitempty"`
+	Marks   []Mark `json:"marks,omitempty"`
+	Cells   []Cell `json:"cells"`
+	Group   string `json:"group,omitempty"`
 	// Own reports that the person may change this record without the permission: see [Resource.Own].
 	Own bool `json:"own,omitzero"`
 	// Pending counts the open items of its checklists.
 	Pending int `json:"pending,omitzero"`
+	// State is what [Bulk.Only] compares, and Muted shows a record that is out of use.
+	State string `json:"state,omitempty"`
+	Muted bool   `json:"muted,omitzero"`
+	// Href opens another page in place of that of the record.
+	Href string `json:"href,omitempty"`
 }
 
 // Mark is a detail below the name of a row. With Text, Label only explains it.
@@ -472,6 +551,10 @@ const (
 	// [Values.Rows]. FieldHidden is a column that nobody sees.
 	FieldRows   FieldKind = "rows"
 	FieldHidden FieldKind = "hidden"
+	// FieldChoices accepts any of Options, all of them on the screen.
+	FieldChoices FieldKind = "choices"
+	// FieldNumber accepts a whole number from Min to Max.
+	FieldNumber FieldKind = "number"
 )
 
 // Field is a field of a form. Label and Hint are keys of texts.
@@ -483,6 +566,7 @@ type Field struct {
 	Required bool      `json:"required,omitzero"`
 	// Max is the greatest number of characters of a text.
 	Max     int      `json:"max,omitzero"`
+	Min     int      `json:"min,omitzero"`
 	Options []Option `json:"options,omitempty"`
 	Value   []string `json:"value"`
 	// Leader names a FieldSelect whose person always belongs to this FieldPeople.
@@ -498,8 +582,11 @@ type Field struct {
 	// Group is the key of the title of the fields that share it, next to each other.
 	Group string `json:"group,omitempty"`
 	// Half puts two fields side by side.
-	Half    bool    `json:"half,omitzero"`
-	Columns []Field `json:"columns,omitempty"`
+	Half bool `json:"half,omitzero"`
+	// When names a FieldSelect, and Is the values of it with which this field exists.
+	When    string   `json:"when,omitempty"`
+	Is      []string `json:"is,omitempty"`
+	Columns []Field  `json:"columns,omitempty"`
 }
 
 // Values are what a person sent, by the name of the field.
@@ -624,9 +711,9 @@ type Tx interface {
 	SetTags(ctx context.Context, kind, id string, names []string) error
 	// DropTags forgets the tags of records that no longer exist.
 	DropTags(ctx context.Context, kind string, ids ...string) error
-	// WithTag returns the IDs of the records that have a tag, and FindByTag of those with a tag whose
-	// name has a text.
-	WithTag(ctx context.Context, kind, tagID string) ([]string, error)
+	// WithTag returns the IDs of the records that have any of these tags, and FindByTag of those with a tag
+	// whose name has a text.
+	WithTag(ctx context.Context, kind string, tagIDs ...string) ([]string, error)
 	FindByTag(ctx context.Context, kind, text string) ([]string, error)
 }
 
@@ -654,8 +741,11 @@ func (r *Resource) Key(moduleID, name string) string { return moduleID + "." + r
 // TextKeys lists the texts that the Core needs from the module for this resource.
 func (r *Resource) TextKeys(moduleID string) []string {
 	var keys []string
-	names := []string{"title", "description", "search_help", "create", "create_action", "copy", "created", "back"}
-	if !r.Inline {
+	names := []string{"title", "description", "search_help", "count"}
+	if r.Save != nil { // The Core has other pages for its own records.
+		names = append(names, "create", "create_action", "copy", "created", "back")
+	}
+	if r.Save != nil && !r.Inline {
 		names = append(names, "edit", "save", "saved", "back_to_one")
 	}
 	if len(r.Statuses) > 0 {
@@ -673,6 +763,22 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	for _, action := range r.Actions {
 		if !action.Quiet {
 			keys = append(keys, r.Key(moduleID, action.Name+"_done"))
+		}
+	}
+	if len(r.Bulk) > 0 || r.ExportMany != nil {
+		for _, name := range []string{"selected", "page_selected", "select_all", "select_left"} {
+			keys = append(keys, r.Key(moduleID, name))
+		}
+	}
+	if r.ExportHelp != "" {
+		keys = append(keys, r.ExportHelp)
+	}
+	for _, action := range r.Bulk {
+		keys = append(keys, action.Label, action.Title)
+		for _, key := range []string{action.Help, action.Button} {
+			if key != "" {
+				keys = append(keys, key)
+			}
 		}
 	}
 	for _, status := range r.Statuses {

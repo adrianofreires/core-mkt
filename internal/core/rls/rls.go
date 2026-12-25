@@ -65,22 +65,33 @@ func WithSystemTx(ctx context.Context, db *sql.DB, tenantID string, opts *sql.Tx
 // AsSystem runs fn as a trusted Core service inside a transaction of WithTenantTx, for an answer that the
 // person may have although Row-Level Security hides where it comes from, such as the name of a client.
 // The caller decides what to reveal. After an error, roll the transaction back.
-func AsSystem(ctx context.Context, tx *sql.Tx, fn func() error) (err error) {
-	var actor string
-	if err := tx.QueryRowContext(ctx, `SELECT current_setting('app.actor_type')`).Scan(&actor); err != nil {
-		return fmt.Errorf("rls: read the actor: %w", err)
+func AsSystem(ctx context.Context, tx *sql.Tx, fn func() error) error {
+	return withSetting(ctx, tx, "app.actor_type", actorSystem, fn)
+}
+
+// WithWholeScope runs fn as the same person, but as if they saw every record of the agency, for a rule
+// that also depends on those that they do not see. The caller must not reveal what fn finds, only what the
+// rule says.
+func WithWholeScope(ctx context.Context, tx *sql.Tx, fn func() error) error {
+	return withSetting(ctx, tx, "app.data_scope", string(sdk.DataScopeAll), fn)
+}
+
+func withSetting(ctx context.Context, tx *sql.Tx, name, value string, fn func() error) (err error) {
+	var before string
+	if err := tx.QueryRowContext(ctx, `SELECT current_setting($1)`, name).Scan(&before); err != nil {
+		return fmt.Errorf("rls: read %s: %w", name, err)
 	}
-	set := func(actor string) error {
-		_, err := tx.ExecContext(ctx, `SELECT set_config('app.actor_type', $1, true)`, actor)
+	set := func(value string) error {
+		_, err := tx.ExecContext(ctx, `SELECT set_config($1, $2, true)`, name, value)
 
 		return err
 	}
-	if err := set(actorSystem); err != nil {
-		return fmt.Errorf("rls: act as the system: %w", err)
+	if err := set(value); err != nil {
+		return fmt.Errorf("rls: set %s: %w", name, err)
 	}
 	defer func() {
-		if restoreErr := set(actor); restoreErr != nil {
-			err = errors.Join(err, fmt.Errorf("rls: stop acting as the system: %w", restoreErr))
+		if restoreErr := set(before); restoreErr != nil {
+			err = errors.Join(err, fmt.Errorf("rls: restore %s: %w", name, restoreErr))
 		}
 	}()
 

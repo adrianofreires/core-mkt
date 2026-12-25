@@ -1,0 +1,396 @@
+package directory
+
+import (
+	"context"
+	"database/sql"
+	"slices"
+	"strings"
+
+	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+const (
+	active   = "active"
+	archived = "inactive"
+)
+
+// client is a line of the list.
+type client struct {
+	ID, Name, Kind, LegalName, Country, Document, Email, Phone, Status, Since string
+}
+
+const fromClients = `
+	FROM core.parties p
+	JOIN core.party_roles pr ON pr.tenant_id = p.tenant_id AND pr.party_id = p.id AND pr.role_type = 'client'
+	WHERE p.tenant_id = core.rls_tenant_id() AND p.deleted_at IS NULL`
+
+// since is the civil date, for the agency, on which it added the client.
+const since = `(pr.created_at AT TIME ZONE (SELECT t.default_timezone FROM core.tenants t WHERE t.id = p.tenant_id))::date`
+
+const selectClients = `
+	SELECT p.id::text, p.display_name, p.kind, COALESCE(p.legal_name, ''), COALESCE(p.country_code, ''),
+		COALESCE((SELECT d.value FROM core.legal_identifiers d WHERE d.tenant_id = p.tenant_id AND d.party_id = p.id AND d.is_primary
+			ORDER BY d.country_code = COALESCE(p.country_code, '') DESC, d.country_code LIMIT 1), ''),
+		COALESCE(p.primary_email, ''), COALESCE(p.primary_phone, ''), p.status, ` + since + `::text` + fromClients
+
+const byName = ` ORDER BY LOWER(p.display_name), p.id`
+
+func scanClient(row sdk.Scanner, c *client) error {
+	return row.Scan(&c.ID, &c.Name, &c.Kind, &c.LegalName, &c.Country, &c.Document, &c.Email, &c.Phone, &c.Status, &c.Since)
+}
+
+func whichClients(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where, error) {
+	where := sdk.NewWhere()
+	if chosen := q.Chosen("status", active); len(chosen) > 0 {
+		where.And(`p.status = ANY(?::text[])`, chosen)
+	}
+	if chosen := q.Chosen("team"); len(chosen) > 0 {
+		ids, err := collect(ctx, tx, `SELECT p.id::text`+fromClients)
+		if err != nil {
+			return nil, err
+		}
+		found, err := workers(ctx, tx, ids)
+		if err != nil {
+			return nil, err
+		}
+		ids = slices.DeleteFunc(ids, func(id string) bool {
+			team := found[id]
+
+			return !(len(team) == 0 && slices.Contains(chosen, nobody)) &&
+				!slices.ContainsFunc(team, func(person string) bool { return slices.Contains(chosen, person) })
+		})
+		where.And(`p.id = ANY(?::uuid[])`, ids)
+	}
+	works, err := shownWorks(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	for _, work := range works {
+		chosen := q.Chosen(work.Module)
+		with, without := slices.Contains(chosen, "with"), slices.Contains(chosen, "without")
+		if with != without {
+			ids := []string{}
+			for id := range work.Count {
+				ids = append(ids, id)
+			}
+			where.And(`(p.id = ANY(?::uuid[])) = ?::boolean`, ids, with)
+		}
+	}
+	if err := withTags(ctx, tx, where, Client, q); err != nil {
+		return nil, err
+	}
+	if choice := sdk.DayChoice(q.Filters["since"]); choice != "" {
+		today, err := tx.Today(ctx)
+		if err != nil {
+			return nil, err
+		}
+		where.Day(since, choice, today, "false")
+	}
+	if search := strings.TrimSpace(q.Search); search != "" {
+		byTag, err := tx.FindByTag(ctx, Client, search)
+		if err != nil {
+			return nil, err
+		}
+		document := clients.DocumentKey(search)
+		where.And(`STRPOS(core.search_text(CONCAT_WS(E'\n', p.display_name, p.legal_name, p.primary_email)), core.search_text(?)) > 0
+			OR (? <> '' AND EXISTS (
+				SELECT 1 FROM core.legal_identifiers i
+				WHERE i.tenant_id = p.tenant_id AND i.party_id = p.id AND STARTS_WITH(i.value_normalized, ?)))
+			OR EXISTS (
+				SELECT 1 FROM core.party_relationships r JOIN core.parties c ON c.tenant_id = r.tenant_id AND c.id = r.source_party_id
+				WHERE r.tenant_id = p.tenant_id AND r.target_party_id = p.id AND r.relation_type = 'contact_of' AND c.deleted_at IS NULL
+				  AND STRPOS(core.search_text(CONCAT_WS(E'\n', c.display_name, c.primary_email)), core.search_text(?)) > 0)
+			OR p.id = ANY(?::uuid[])`, search, document, document, search, byTag)
+	}
+
+	return where, nil
+}
+
+// shownWorks are the works whose numbers the person may read.
+func shownWorks(ctx context.Context, tx sdk.Tx) ([]modules.Work, error) {
+	works, err := modules.Works(ctx, tx, false)
+
+	return slices.DeleteFunc(slices.Clone(works), func(work modules.Work) bool { return !tx.Can(work.Permission) }), err
+}
+
+func matchingClients(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, limit int) ([]string, error) {
+	where, err := whichClients(ctx, tx, q)
+	if err != nil {
+		return nil, err
+	}
+
+	return collect(ctx, tx, `SELECT p.id::text`+fromClients+where.String()+byName+` LIMIT `+where.Arg(limit), where.Args...)
+}
+
+func listClients(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
+	limited := tx.Person().DataScope != sdk.DataScopeAll
+	page := &sdk.List{Rows: []sdk.Row{}, Columns: []sdk.Column{{Label: "core.client.team", Wide: true}}}
+	page.Empty = emptyText(q, "core.clients.empty", "core.client.no_match")
+	if limited {
+		page.Description = "core.clients.description_limited"
+		page.Empty = emptyText(q, "core.clients.empty_limited", "core.client.no_match")
+	}
+
+	where, err := whichClients(ctx, tx, q)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*)`+fromClients+where.String(), where.Args...).Scan(&page.Total); err != nil {
+		return nil, err
+	}
+	if q.After != "" {
+		where.And(`(LOWER(p.display_name), p.id) > (
+			SELECT LOWER(l.display_name), l.id FROM core.parties l WHERE l.tenant_id = p.tenant_id AND l.id = ?::uuid)`, q.After)
+	}
+	rows, err := tx.Query(ctx, selectClients+where.String()+byName+` LIMIT `+where.Arg(sdk.PageSize+1), where.Args...)
+	found, err := sdk.Collect(rows, err, scanClient)
+	if err != nil {
+		return nil, err
+	}
+	if len(found) > sdk.PageSize {
+		found, page.More = found[:sdk.PageSize], true
+	}
+
+	show, err := lookUpClients(ctx, tx, found)
+	if err != nil {
+		return nil, err
+	}
+	works, err := shownWorks(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	for _, work := range works {
+		page.Columns = append(page.Columns, sdk.Column{Label: work.Column, Wide: true})
+	}
+	page.Columns = append(page.Columns, sdk.Column{Label: "core.client.since", Wide: true, Extra: true})
+	for _, c := range found {
+		picture := sdk.ClientCell(show.known[c.ID])
+		row := sdk.Row{
+			ID: c.ID, Title: c.Name, Picture: &picture, Tags: show.tags[c.ID], State: c.Status, Muted: c.Status == archived,
+			Cells: []sdk.Cell{sdk.PeopleCell(namesOf(show.people, show.team[c.ID]))},
+		}
+		if c.Email != "" {
+			row.Marks = append(row.Marks, sdk.Mark{Text: c.Email})
+		}
+		if c.Status == archived {
+			row.Marks = append(row.Marks, sdk.Mark{Label: "core.client.archived_one"})
+		}
+		for _, work := range works {
+			if n := work.Count[c.ID]; n > 0 {
+				row.Cells = append(row.Cells, sdk.NumberCell(int64(n)))
+			} else {
+				row.Cells = append(row.Cells, sdk.NoValue("core.records.none"))
+			}
+		}
+		row.Cells = append(row.Cells, sdk.DateCell(c.Since))
+		page.Rows = append(page.Rows, row)
+	}
+	page.Filters, err = clientFilters(ctx, tx, q, works)
+
+	return page, err
+}
+
+type clientLookup struct {
+	known  map[string]sdk.Client
+	team   map[string][]string
+	people map[string]sdk.Person
+	tags   map[string][]sdk.Tag
+}
+
+func lookUpClients(ctx context.Context, tx sdk.Tx, found []client) (show clientLookup, err error) {
+	ids := []string{}
+	for _, c := range found {
+		ids = append(ids, c.ID)
+	}
+	if show.known, err = tx.ClientsByID(ctx, ids...); err != nil {
+		return show, err
+	}
+	if show.team, err = workers(ctx, tx, ids); err != nil {
+		return show, err
+	}
+	members := []string{}
+	for _, team := range show.team {
+		members = append(members, team...)
+	}
+	if show.people, err = tx.People(ctx, members...); err != nil {
+		return show, err
+	}
+	show.tags, err = tx.TagsOf(ctx, Client, ids...)
+
+	return show, err
+}
+
+func clientFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, works []modules.Work) ([]sdk.Filter, error) {
+	ids, err := collect(ctx, tx, `SELECT p.id::text`+fromClients)
+	if err != nil {
+		return nil, err
+	}
+	teams, err := workers(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	members := []string{}
+	for _, team := range teams {
+		members = append(members, team...)
+	}
+	known, err := tx.People(ctx, members...)
+	if err != nil {
+		return nil, err
+	}
+	people := []sdk.Option{}
+	for _, person := range known {
+		people = append(people, sdk.PersonOption(person))
+	}
+	slices.SortFunc(people, byText)
+
+	filters := []sdk.Filter{
+		{Name: "status", Label: "core.client.status", Value: q.Chosen("status", active), Usual: []string{active}, Options: []sdk.Option{
+			{Value: active, Label: "core.client.active"}, {Value: archived, Label: "core.client.archived"},
+		}},
+		{Name: "team", Label: "core.client.team", Value: q.Chosen("team"), Options: append(people, sdk.Option{Value: nobody, Label: "core.records.nobody"})},
+	}
+	for _, work := range works {
+		filters = append(filters, sdk.Filter{Name: work.Module, Label: work.Label, Value: q.Chosen(work.Module), Options: []sdk.Option{
+			{Value: "with", Label: work.With}, {Value: "without", Label: work.Without},
+		}})
+	}
+	tags, err := tagFilter(ctx, tx, q)
+	day := sdk.Filter{Name: "since", Label: "core.client.since", Dates: true, Options: []sdk.Option{}}
+	if choice := sdk.DayChoice(q.Filters["since"]); choice != "" {
+		day.Value = []string{choice}
+	}
+
+	return append(filters, tags, day), err
+}
+
+func clientName(ctx context.Context, tx sdk.Tx, id string) (name string, err error) {
+	err = tx.QueryRow(ctx, `SELECT p.display_name`+fromClients+` AND p.id = $1`, id).Scan(&name)
+
+	return name, err
+}
+
+func clientBulk() []sdk.Bulk {
+	setArchived := func(to bool) func(context.Context, sdk.Tx, string, sdk.Values) (string, error) {
+		return func(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) (string, error) {
+			name, err := clientName(ctx, tx, id)
+			if err != nil {
+				return "", err
+			}
+			if to {
+				// Work of the client that this person does not see also counts.
+				works, err := modules.Works(ctx, tx, true)
+				if err != nil {
+					return name, err
+				}
+				for _, work := range works {
+					if work.Count[id] > 0 {
+						return name, &sdk.Refusal{Key: work.Refusal}
+					}
+				}
+			}
+
+			return name, change(tx, func(raw *sql.Tx, who modules.Who) error {
+				return clients.SetArchived(ctx, raw, who.Principal, id, to, who.IP)
+			})
+		}
+	}
+
+	return []sdk.Bulk{
+		{
+			Name: "assign", Label: "core.client.assign", Title: "core.client.assign_title", Help: "core.client.assign_help", Icon: sdk.IconPeople,
+			Fields: assignFields, Done: said("core.client.assign_done"),
+			Each: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (string, error) {
+				name, err := clientName(ctx, tx, id)
+				if err != nil {
+					return "", err
+				}
+
+				return name, change(tx, func(raw *sql.Tx, who modules.Who) error {
+					return clients.Assign(ctx, raw, who.Principal, id, func(member string, assigned bool) bool {
+						chosen := slices.Contains(values["people"], member)
+						switch values.Get("mode") {
+						case "add":
+							return assigned || chosen
+						case "remove":
+							return assigned && !chosen
+						}
+
+						return chosen
+					}, who.IP)
+				})
+			},
+		},
+		tagBulk(Client, fromClients, func(ctx context.Context, tx sdk.Tx, id string, names []string) error {
+			return change(tx, func(raw *sql.Tx, who modules.Who) error {
+				return clients.SetTags(ctx, raw, who.Principal, id, names, who.IP)
+			})
+		}, clientName),
+		{
+			Name: Archive, Label: "core.bulk.archive_label", Title: "core.client.archive_title", Help: "core.client.archive_help", Button: "core.bulk.archive",
+			Icon: sdk.IconArchive, Only: active, Each: setArchived(true), Done: said("core.bulk.archived"),
+		},
+		{
+			Name: Restore, Label: "core.bulk.restore_label", Title: "core.client.restore_title", Button: "core.bulk.restore",
+			Icon: sdk.IconRestore, Only: archived, Each: setArchived(false), Done: said("core.bulk.restored"),
+		},
+	}
+}
+
+func assignFields(ctx context.Context, tx sdk.Tx, _ []string) ([]sdk.Field, error) {
+	team, err := tx.Team(ctx)
+	options := []sdk.Option{}
+	for _, person := range team {
+		option := sdk.PersonOption(person)
+		option.Text += ", " + person.RoleName
+		options = append(options, option)
+	}
+
+	return []sdk.Field{
+		{Name: "mode", Kind: sdk.FieldSelect, Label: "core.bulk.mode", Required: true, Value: []string{"add"}, Options: []sdk.Option{
+			{Value: "add", Label: "core.client.assign_add"}, {Value: "replace", Label: "core.client.assign_replace"}, {Value: "remove", Label: "core.client.assign_remove"},
+		}},
+		{Name: "people", Kind: sdk.FieldChoices, Label: "core.client.people", Required: true, Options: options},
+	}, err
+}
+
+func exportClients(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*sdk.Exported, error) {
+	rows, err := tx.Query(ctx, selectClients+` AND p.id = ANY($1::uuid[])`+byName, ids)
+	found, err := sdk.Collect(rows, err, scanClient)
+	if err != nil || len(found) == 0 {
+		return &sdk.Exported{}, err
+	}
+	show, err := lookUpClients(ctx, tx, found)
+	if err != nil {
+		return nil, err
+	}
+	say := &texts{tx: tx}
+	table := sdk.Table{Name: "clients", Columns: []string{
+		"name", "type", "legal_name", "country", "document", "email", "phone", "status", "since", "team", "tags",
+	}}
+	doc := &sdk.Document{Title: say.of("core.client.title")}
+	for _, c := range found {
+		kind, status := say.of("core.clients.kind_"+c.Kind), say.of("core.client.active_one")
+		if c.Status == archived {
+			status = say.of("core.client.archived_one")
+		}
+		team, tags := strings.Join(namesOf(show.people, show.team[c.ID]), ", "), strings.Join(tagNames(show.tags[c.ID]), ", ")
+		table.Rows = append(table.Rows, []string{c.Name, kind, c.LegalName, c.Country, c.Document, c.Email, c.Phone, status, c.Since, team, tags})
+		if !paper {
+			continue
+		}
+		day, err := tx.Date(c.Since)
+		if err != nil {
+			return nil, err
+		}
+		doc.Parts = append(doc.Parts, sdk.DocumentPart{Title: c.Name, Facts: say.facts(
+			"core.clients.kind", kind, "core.clients.legal_name", c.LegalName, "core.clients.document", c.Document, "core.clients.email", c.Email,
+			"core.clients.phone", c.Phone, "core.client.status", status, "core.client.since", day, "core.client.team", team, "core.bulk.tags", tags)})
+	}
+	if paper {
+		return &sdk.Exported{Document: doc}, say.err
+	}
+
+	return &sdk.Exported{Tables: []sdk.Table{table}}, say.err
+}
