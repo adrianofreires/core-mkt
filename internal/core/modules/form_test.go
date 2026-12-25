@@ -16,12 +16,13 @@ func TestAModuleReceivesOnlyWhatItsFieldsAllow(t *testing.T) {
 		{Name: "day", Kind: sdk.FieldDate},
 		{Name: "hours", Kind: sdk.FieldHours},
 		{Name: "tags", Kind: sdk.FieldTags},
+		{Name: "sum", Kind: sdk.FieldShown},
 		{Name: "team", Kind: sdk.FieldPeople, Leader: "lead", Options: []sdk.Option{{Value: "ana"}, {Value: "bia"}, {Value: "caio"}}},
 	}
 
 	values, invalid := CheckForm(fields, map[string][]string{
 		"name": {" Site "}, "client": {""}, "lead": {"bia"}, "day": {"2026-02-28"}, "hours": {"0.1"},
-		"tags": {"Web", " ", "WEB", "Blog"}, "team": {"caio", "caio", "stranger"}, "tenant_id": {"other"},
+		"tags": {"Web", " ", "WEB", "Blog"}, "team": {"caio", "caio", "stranger"}, "tenant_id": {"other"}, "sum": {"9"},
 	})
 	want := sdk.Values{
 		"name": {"Site"}, "client": nil, "lead": {"bia"}, "day": {"2026-02-28"}, "hours": {"6"},

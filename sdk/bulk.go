@@ -26,6 +26,9 @@ type Bulk struct {
 	// the reason, and [ErrUnchanged] says that there was nothing to change. A record that the person does
 	// not see has no name: ErrNotFound.
 	Each func(ctx context.Context, tx Tx, id string, values Values) (title string, err error)
+	// First returns those of the records that change before the others, or is nil: a part goes before its
+	// whole, which would take it along.
+	First func(ctx context.Context, tx Tx, ids []string) ([]string, error)
 	// Warn returns what the person should know before they change these records, or an empty Notice. It may
 	// be nil.
 	Warn func(ctx context.Context, tx Tx, ids []string, values Values) (Notice, error)
@@ -38,8 +41,8 @@ const DefaultButton = "core.bulk.change"
 
 // Notice is the key of a text and its values.
 type Notice struct {
-	Key    string
-	Values map[string]any
+	Key    string         `json:"key"`
+	Values map[string]any `json:"values,omitempty"`
 }
 
 // Refusal is why a record stays out of a [Bulk]. Its text is about the record, such as "It has no due

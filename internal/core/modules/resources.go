@@ -140,6 +140,8 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		return errors.New("List, Show, Form, and Save are required")
 	case (len(r.Statuses) > 0) != (r.SetStatus != nil), (len(r.Exports) > 0) != (r.Export != nil), r.Document != nil && r.Export == nil:
 		return errors.New("SetStatus goes with Statuses, and Export and Document with Exports")
+	case (r.Wholes != nil) != slices.ContainsFunc(r.Actions, func(action sdk.Action) bool { return action.Name == sdk.PartInto }):
+		return errors.New("Wholes goes with the action " + sdk.PartInto)
 	case r.Delete != nil && r.Delete.Run == nil:
 		return errors.New("Delete needs Run")
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
@@ -212,6 +214,8 @@ type Outcome struct {
 	// Key is the text that the module chose with sdk.Tx.Say, or empty.
 	Key    string
 	Values map[string]any
+	// Offer goes beside that text, or is nil.
+	Offer *sdk.Offer
 	// Details go to the audit trail. They must not hold secrets.
 	Details map[string]any
 }

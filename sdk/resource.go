@@ -69,6 +69,8 @@ type Resource struct {
 	// SetStatus changes only the situation, to one of Statuses, and returns the name of the record. The
 	// person saw it in the status seen, or insists when that is empty: see [Changed].
 	SetStatus func(ctx context.Context, tx Tx, id, status, seen string) (title string, err error)
+	// Wholes finds the records that may take one inside them, for the action [PartInto], or is nil.
+	Wholes Wholes
 	// Export returns the chosen parts of a record, and a name for the file.
 	Export func(ctx context.Context, tx Tx, id string, parts []string) (name string, tables []Table, err error)
 	// Document returns the same parts to read on paper, or is nil. The Core makes the PDF.
@@ -124,12 +126,13 @@ const (
 	IconLow       Icon = "chevron-down"
 	IconNormal    Icon = "minus"
 	IconExport    Icon = "download"
+	IconPart      Icon = "list-tree"
 )
 
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
 var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
 	IconHigh, IconUrgent, IconChecklist, IconLink, IconPeople, IconPerson, IconDate, IconTag, IconDelete, IconArchive, IconRestore,
-	IconLow, IconNormal, IconExport}
+	IconLow, IconNormal, IconExport, IconPart}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -322,6 +325,10 @@ type List struct {
 	// More reports that there is another page, and Total counts the records of all of them.
 	More  bool `json:"more"`
 	Total int  `json:"total"`
+	// Parts counts the records of Total that are parts of another one. Nested says that a part is only in
+	// [Row.Parts], and not in Rows, while its whole passes the filters too.
+	Parts  int  `json:"parts,omitzero"`
+	Nested bool `json:"nested,omitzero"`
 	// Empty is the key of the text for a page without records.
 	Empty string `json:"empty"`
 	// Hint is the key of a line below the list, with HintValues.
@@ -379,6 +386,10 @@ type Row struct {
 	Own bool `json:"own,omitzero"`
 	// Pending counts the open items of its checklists.
 	Pending int `json:"pending,omitzero"`
+	// PartOf takes the place of Within in a part. Parts are the records inside this one, in their order, with
+	// cells when the list is Nested.
+	PartOf *Whole `json:"part_of,omitempty"`
+	Parts  []Card `json:"parts,omitempty"`
 	// State is what [Bulk.Only] compares, and Muted shows a record that is out of use.
 	State string `json:"state,omitempty"`
 	Muted bool   `json:"muted,omitzero"`
@@ -405,14 +416,20 @@ type Record struct {
 	// Facts stay beside the panels of the open tab.
 	Facts  []Fact  `json:"facts,omitempty"`
 	Panels []Panel `json:"panels"`
-	// Own and Pending are those of [Row].
-	Own     bool `json:"own,omitzero"`
-	Pending int  `json:"pending,omitzero"`
+	// Own, Pending, PartOf, and Parts are those of [Row].
+	Own     bool   `json:"own,omitzero"`
+	Pending int    `json:"pending,omitzero"`
+	PartOf  *Whole `json:"part_of,omitempty"`
+	Parts   []Card `json:"parts,omitempty"`
+	// Goes is the action that the person may use to move the record: [PartOut], [PartInto], or empty.
+	Goes string `json:"goes,omitempty"`
 	// Withheld are the values of [Resource.Exports] that this record does not offer. Export and
 	// Document leave them out too, whatever they receive.
 	Withheld []string `json:"-"`
 	// Hint is the key of a line above the panels.
 	Hint string `json:"hint,omitempty"`
+	// Note is the key of a line below the facts.
+	Note string `json:"note,omitempty"`
 	// Parent is the record that this one belongs to, if the person sees it.
 	Parent *Parent `json:"parent,omitempty"`
 	// Children are records of another kind that belong to this one.
@@ -474,6 +491,8 @@ const (
 	// PanelLinks shows Entries whose Text is an address. Add receives the values "url" and "title", and
 	// Remove the value "id".
 	PanelLinks PanelKind = "links"
+	// PanelParts shows Parts, for the records inside this one. Add is [PartAdd] for whoever divides it.
+	PanelParts PanelKind = "parts"
 )
 
 // Panel is a block of a record. Label, Hint, and Empty are keys of texts.
@@ -490,6 +509,9 @@ type Panel struct {
 	Done       int64       `json:"done,omitzero"`
 	Total      int64       `json:"total,omitzero"`
 	Checklists []Checklist `json:"checklists,omitempty"`
+	Parts      *Parts      `json:"parts,omitempty"`
+	// Splits lets the person make a part of an item of Checklists, with the action [PartFrom].
+	Splits bool `json:"splits,omitzero"`
 	// Add and Remove name actions of the resource. Leave them empty for whoever may not run them.
 	Add    string `json:"add,omitempty"`
 	Remove string `json:"remove,omitempty"`
@@ -508,7 +530,7 @@ type Member struct {
 	Role string `json:"role,omitempty"`
 }
 
-// Entry is a note or an event.
+// Entry is a note or an event. The title of an event names the part of the record where it happened.
 type Entry struct {
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"`
@@ -575,6 +597,9 @@ const (
 	FieldChoices FieldKind = "choices"
 	// FieldNumber accepts a whole number from Min to Max.
 	FieldNumber FieldKind = "number"
+	// FieldShown has no input: the person reads Shown, with a text below it, and may run Button. Nothing that
+	// someone sends for it arrives.
+	FieldShown FieldKind = "shown"
 )
 
 // Field is a field of a form. Label and Hint are keys of texts.
@@ -607,6 +632,16 @@ type Field struct {
 	When    string   `json:"when,omitempty"`
 	Is      []string `json:"is,omitempty"`
 	Columns []Field  `json:"columns,omitempty"`
+	// Shown is the value of a FieldShown, and Below a line about it. Button is an action of the record.
+	Shown  *Cell   `json:"shown,omitempty"`
+	Below  *Notice `json:"below,omitempty"`
+	Button *Button `json:"button,omitempty"`
+}
+
+// Button runs an action of the record. Label is the key of its text.
+type Button struct {
+	Label  string `json:"label"`
+	Action string `json:"action"`
 }
 
 // Values are what a person sent, by the name of the field.
@@ -706,8 +741,9 @@ type Tx interface {
 	// the agency. They too are only for texts that become data.
 	Date(day string) (string, error)
 	Moments(ctx context.Context, at ...string) ([]string, error)
-	// Say replaces the text that tells the person that a change worked.
+	// Say replaces the text that tells the person that a change worked, and Offer puts a button beside it.
 	Say(key string, values map[string]any)
+	Offer(offer Offer)
 
 	// WholeAgency runs fn with every record of the agency, also those that the person does not see, for a
 	// change that is not about one record, such as taking a status away. The policies of the module decide
@@ -763,6 +799,13 @@ func Collect[T any](rows *sql.Rows, err error, scan func(Scanner, *T) error) ([]
 // Key returns the key of one of the texts of the resource in a module.
 func (r *Resource) Key(moduleID, name string) string { return moduleID + "." + r.Kind + "." + name }
 
+// partTexts are those of a kind of record that has parts.
+var partTexts = []string{
+	"count_parts", "delete_many", "delete_parts", "finish_only", "part_create", "part_from", "part_into", "part_into_action",
+	"part_into_moves", "part_into_none", "part_into_search", "part_new", "part_new_help", "part_of", "part_out", "parts_help",
+	"parts_late", "parts_none", "parts_of", "parts_open", "parts_read_only", "parts_share", "parts_sum",
+}
+
 // TextKeys lists the texts that the Core needs from the module for this resource.
 func (r *Resource) TextKeys(moduleID string) []string {
 	var keys []string
@@ -781,6 +824,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Board != nil {
 		names = append(names, "one", "none", "open_one", "read_only", "undated")
+	}
+	if r.Wholes != nil {
+		names = append(names, partTexts...)
 	}
 	if r.Copy != nil {
 		names = append(names, "copied")

@@ -130,6 +130,7 @@ func share(r *web.Request) (inertia.Props, error) {
 	props := inertia.Props{
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
+		"offer":  r.Session().Get("offer"),
 		"source": map[string]string{
 			"version": version.Name,
 			"url":     services.From(r.Context()).SourceURL,
