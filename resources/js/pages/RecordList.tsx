@@ -2,7 +2,7 @@ import { Link } from '@inertiajs/react';
 import { TabLinks, moduleText, t } from '../../../web/ui-kit';
 import { AgencyLayout } from '../layouts/AgencyLayout';
 import { useFresh } from '../records/fresh';
-import { PRIMARY_LINK } from '../records/look';
+import { LINK, PRIMARY_LINK } from '../records/look';
 import { useSaid } from '../records/Offered';
 import { RecordListing } from '../records/RecordListing';
 import type { List, Listing } from '../records/types';
@@ -16,7 +16,7 @@ interface Page {
 
 /** The records of a module, one per line. */
 export default function RecordList({ pages, ...props }: Listing & { list: List; pages?: Page[] }) {
-  const { path, texts, creates, inline, list } = props;
+  const { path, texts, creates, imports, inline, list } = props;
   const { notice, bar } = useSaid();
   useFresh(['list', 'board', 'statuses']);
   const create = useCreate(props.creates ? props : null);
@@ -26,14 +26,23 @@ export default function RecordList({ pages, ...props }: Listing & { list: List; 
       title={moduleText(pages?.[0].label ?? `${texts}title`)}
       subtitle={moduleText(list.description ?? `${texts}description`)}
       actions={
-        creates &&
-        (inline ? (
-          create.button
-        ) : (
-          <Link href={`${path}/new`} className={PRIMARY_LINK}>
-            {moduleText(`${texts}create`)}
-          </Link>
-        ))
+        (creates || imports) && (
+          <>
+            {imports && (
+              <Link href={imports} className={LINK}>
+                {t('core.import.open')}
+              </Link>
+            )}
+            {creates &&
+              (inline ? (
+                create.button
+              ) : (
+                <Link href={`${path}/new`} className={PRIMARY_LINK}>
+                  {moduleText(`${texts}create`)}
+                </Link>
+              ))}
+          </>
+        )
       }
     >
       <div className="space-y-4">
