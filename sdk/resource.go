@@ -386,8 +386,8 @@ type Row struct {
 	Own bool `json:"own,omitzero"`
 	// Pending counts the open items of its checklists.
 	Pending int `json:"pending,omitzero"`
-	// PartOf takes the place of Within in a part. Parts are the records inside this one, in their order, with
-	// cells when the list is Nested.
+	// PartOf takes the place of Within in a part. Parts are the records inside this one, in their order. In
+	// a Nested list, those that pass the filters have cells, and the others only count.
 	PartOf *Whole `json:"part_of,omitempty"`
 	Parts  []Card `json:"parts,omitempty"`
 	// State is what [Bulk.Only] compares, and Muted shows a record that is out of use.

@@ -22,6 +22,7 @@ import { useHold } from './fresh';
 import { CARD, FLOATING, H2, INPUT, MUTED } from './look';
 import { inTurn } from './queue';
 import { RecordTable } from './RecordTable';
+import { listedParts } from './parts';
 import type { Bulk, List, Listing, Period, View } from './types';
 import { useRecordActions } from './useRecordActions';
 import { BoardView } from './boards/BoardView';
@@ -123,13 +124,13 @@ export function RecordListing(props: RecordListingProps) {
     .map((group) => ({ ...group, rows: list.rows.filter((row) => (row.group ?? '') === group.name) }))
     .filter((group) => group.rows.length > 0);
   const order = groups.flatMap((group) =>
-    group.rows.flatMap((row) => [row.id, ...(open.has(row.id) ? (row.parts ?? []).map((part) => part.id) : [])]),
+    group.rows.flatMap((row) => [row.id, ...(open.has(row.id) ? listedParts(row).map((part) => part.id) : [])]),
   );
   const selectable = kind.bulk.length > 0;
   const whole = marked.size > 0 && marked.size === order.length && order.every((id) => marked.has(id));
   // Nobody knows here the state of a record of another page.
   const elsewhere = [...marked].some((id) => !order.includes(id));
-  const shown = list.rows.flatMap((row) => [row, ...(row.parts ?? [])]);
+  const shown = list.rows.flatMap((row) => [row, ...listedParts(row)]);
   const offered = kind.bulk.filter(
     ({ only }) => !only || elsewhere || shown.some((row) => marked.has(row.id) && row.state === only),
   );
@@ -356,7 +357,9 @@ export function RecordListing(props: RecordListingProps) {
                       if (!next.delete(id)) next.add(id);
                       else
                         mark(
-                          (list.rows.find((row) => row.id === id)?.parts ?? []).map((part) => part.id),
+                          list.rows
+                            .filter((row) => row.id === id)
+                            .flatMap((row) => listedParts(row).map((part) => part.id)),
                           false,
                         );
                       setOpen(next);

@@ -480,3 +480,12 @@ func number(text string) int64 {
 
 	return n
 }
+
+func idsOf(tasks []task) []string {
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
+
+	return ids
+}

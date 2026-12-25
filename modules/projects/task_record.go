@@ -22,7 +22,7 @@ func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error)
 	}
 	record := &sdk.Record{Title: t.Title, Status: t.Status, Own: t.isFor(tx), Tabs: []sdk.Tab{}}
 	record.Pending = known.items[id][1] - known.items[id][0]
-	record.PartOf, record.Parts = t.wholeOf(), known.partsIn(tx, t, false)
+	record.PartOf, record.Parts = t.wholeOf(), known.partsIn(tx, t, nil)
 	if tx.Can(write) {
 		switch {
 		case t.ParentID != "":

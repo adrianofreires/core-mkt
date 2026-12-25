@@ -20,6 +20,7 @@ import {
 import { PartOf, Share } from './PartOf';
 import { MarkText, RecordCell, StatusIcon, StatusName } from './RecordCell';
 import { optionText, type Cell, type Kind, type List, type Row } from './types';
+import { listedParts } from './parts';
 import type { RecordActions } from './useRecordActions';
 
 interface RecordTableProps {
@@ -53,7 +54,7 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
   const picking = !!selection?.picking;
   const lines = rows.flatMap((row) => [
     { row, inside: false },
-    ...(open?.has(row.id) ? (row.parts ?? []).map((part) => ({ row: part as Row, inside: true })) : []),
+    ...(open?.has(row.id) ? listedParts(row).map((part) => ({ row: part as Row, inside: true })) : []),
   ]);
   const ids = lines.map(({ row }) => row.id);
   const chosen = ids.filter((id) => selection?.marked.has(id)).length;
@@ -189,8 +190,10 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
                       </span>
                     )}
                     <Details row={row}>
-                      {!onOpen && <Share record={row} statuses={statuses ?? []} texts={texts} />}
-                      {onOpen && !!row.parts?.length && (
+                      {!(onOpen && listedParts(row).length) && (
+                        <Share record={row} statuses={statuses ?? []} texts={texts} />
+                      )}
+                      {onOpen && listedParts(row).length > 0 && (
                         <button
                           type="button"
                           aria-expanded={!!open?.has(row.id)}

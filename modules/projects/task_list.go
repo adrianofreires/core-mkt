@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -170,6 +171,7 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 	// What a person has to do goes by date, each subtask on its own.
 	page.Nested = scope != mine && scope != following
 	with, from := ``, fromTasks+where.String()
+	matching := slices.Clone(where.Args)
 	if page.Nested {
 		with, from = `WITH found AS (SELECT t.*`+from+`) `, topTasks
 	}
@@ -194,9 +196,17 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 	if err != nil {
 		return nil, err
 	}
+	var listed []string // the subtasks that pass the filters too
+	if page.Nested {
+		listed, err = idsIn(ctx, tx, `SELECT t.id::text`+fromTasks+where.String()+
+			` AND t.parent_id = ANY($`+strconv.Itoa(len(matching)+1)+`::uuid[])`, append(matching, idsOf(all))...)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, one := range found {
 		line := show.row(tx, one.task, alone)
-		line.Parts = show.partsIn(tx, one.task, page.Nested)
+		line.Parts = show.partsIn(tx, one.task, listed)
 		if scope == mine {
 			line.Group = one.group
 		}
@@ -455,11 +465,11 @@ func (l taskLookup) row(tx sdk.Tx, t task, alone bool) sdk.Row {
 }
 
 // partsIn are the subtasks of a task, for a line, a card, or a page that has it. Only a list has cells.
-func (l taskLookup) partsIn(tx sdk.Tx, t task, cells bool) []sdk.Card {
+func (l taskLookup) partsIn(tx sdk.Tx, t task, listed []string) []sdk.Card {
 	parts := []sdk.Card{}
 	for _, part := range l.inside[t.ID] {
 		card := l.card(tx, part, false)
-		if cells {
+		if slices.Contains(listed, part.ID) {
 			card.Cells = l.row(tx, part, false).Cells
 		}
 		parts = append(parts, card)

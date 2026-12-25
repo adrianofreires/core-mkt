@@ -592,7 +592,7 @@ func partsFirst(ctx context.Context, tx sdk.Tx, ids []string) ([]string, error) 
 func partsPanel(ctx context.Context, tx sdk.Tx, known taskLookup, t task) (sdk.Panel, error) {
 	inside := known.inside[t.ID]
 	parts := &sdk.Parts{List: []sdk.Part{}, Minutes: sumOf(inside), Due: t.DueOn, Max: maxParts}
-	cards := known.partsIn(tx, t, true)
+	cards := known.partsIn(tx, t, idsOf(inside))
 	for i, part := range inside {
 		if t.DueOn != "" && part.DueOn > t.DueOn && isOpen(part) {
 			parts.Late++

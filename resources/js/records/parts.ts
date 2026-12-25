@@ -13,6 +13,10 @@ export function shareOf(record: Pick<Row, 'parts'>, statuses: Status[]): { done:
   return total ? { done: total - openParts(record, statuses).length, total } : undefined;
 }
 
+/** The parts that a list shows below their whole. The others do not pass its filters, and only count. */
+export const listedParts = (record: Pick<Row, 'parts'>): Card[] =>
+  (record.parts ?? []).filter((part) => part.cells?.length);
+
 /**
  * Puts each part right after its whole, when both are in the list, in the order that the whole gives to
  * them. Those of a closed one stay out.

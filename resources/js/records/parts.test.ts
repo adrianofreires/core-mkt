@@ -1,5 +1,5 @@
 import { expect, test } from 'vite-plus/test';
-import { nest, openParts, shareOf } from './parts';
+import { listedParts, nest, openParts, shareOf } from './parts';
 import type { Card, Status } from './types';
 
 const statuses = [{ value: 'todo' }, { value: 'done', final: true }] as Status[];
@@ -22,4 +22,10 @@ test('puts parts below their whole, in the order of the whole', () => {
   // "c" is out of the view, and the wholes of "d" and "e" are not in it.
   expect(ids(nest(cards))).toBe('xwabde');
   expect(ids(nest(cards, ['w']))).toBe('xwde');
+});
+
+test('lists only the parts that pass the filters', () => {
+  const cells = [{ kind: 'none' }] as Card['cells'];
+
+  expect(ids(listedParts(card('w', { parts: [card('a', { cells }), card('b')] })))).toBe('a');
 });

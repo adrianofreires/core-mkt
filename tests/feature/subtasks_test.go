@@ -356,6 +356,9 @@ func TestListsWithSubtasks(t *testing.T) {
 	a.assertTasks(a.owner, "?tab=all&search=blog", "Texto") // Alone, because its task does not match.
 	a.assertTasks(a.owner, "?tab=all&level=part", "Texto", "Arte")
 	a.assertTasks(a.owner, "?tab=all&level=main", "Campanha", "Outra")
+	// A part that the filter leaves out only counts, and has no cells to show.
+	a.open(a.owner, tasksPath+"?tab=all&people="+owner).AssertProp("list.total", 3).AssertPropCount("list.rows.0.parts", 2).
+		AssertProp("list.rows.0.parts.0.cells.0.kind", "status").AssertPropCount("list.rows.0.parts.1.cells", 0)
 	if ids := a.ids(a.owner, tasksPath+"/ids?tab=all"); len(ids) != 4 {
 		t.Errorf("got %d records to choose", len(ids))
 	}
