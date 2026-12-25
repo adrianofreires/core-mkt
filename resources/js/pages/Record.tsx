@@ -19,6 +19,8 @@ import {
 import { AgencyLayout } from '../layouts/AgencyLayout';
 import { ExportDrawer } from '../records/ExportDrawer';
 import { Conflict } from '../records/Conflict';
+import { Comments } from '../records/comments/Comments';
+import type { Talk } from '../records/comments/talk';
 import { Extras } from '../records/extras/Extras';
 import { JustNow } from '../records/extras/JustNow';
 import type { About } from '../records/extras/reminders';
@@ -77,10 +79,22 @@ interface RecordProps extends Kind {
   children?: (Listing & { quick?: string }) | null;
   /** What the person keeps about the record. */
   about?: About;
+  /** The comments, on the page or on the tab that has them. */
+  talk?: Talk;
 }
 
 /** One record of a module. The module chooses the tabs, the facts, the panels, and the fields. */
-export default function RecordPage({ id, record, exports, paper, fields = [], children, about, ...kind }: RecordProps) {
+export default function RecordPage({
+  id,
+  record,
+  exports,
+  paper,
+  fields = [],
+  children,
+  about,
+  talk,
+  ...kind
+}: RecordProps) {
   const { path, texts, statuses, canWrite, inline, deletion } = kind;
   const { notice, bar } = useSaid();
   const [moving, setMoving] = useState(false);
@@ -89,7 +103,7 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
   const actions = useRecordActions(kind);
   const create = useCreate(children, 'children');
 
-  useFresh(['record', 'statuses', 'fields', 'children', 'exports', 'about'], kind.module);
+  useFresh(['record', 'statuses', 'fields', 'children', 'exports', 'about', 'talk'], kind.module);
 
   const address = `${path}/${id}`;
   const subject = { ...record, id, repeats: !!record.repeating?.rule };
@@ -199,6 +213,13 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
     </dl>
   );
   const note = record.note && <p className={`text-xs ${MUTED}`}>{moduleText(record.note)}</p>;
+  // A comment may become a part of this record, or of the one that this is a part of.
+  const whole = panels.some(({ kind, add }) => kind === 'parts' && add)
+    ? id
+    : canWrite
+      ? record.part_of?.id
+      : undefined;
+
   const main = (
     <>
       {fields
@@ -222,6 +243,9 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
           list={children.list}
           quickAdd={children.quick && children.canWrite ? `${address}/actions/${children.quick}` : undefined}
         />
+      )}
+      {talk && (
+        <Comments key={id} talk={talk} titled={!talk.tab} partsAt={whole && `${path}/${whole}/actions/part_add`} />
       )}
     </>
   );

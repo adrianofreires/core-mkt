@@ -18,7 +18,7 @@ import {
   t,
 } from '../../../web/ui-kit';
 import { PartOf, Share } from './PartOf';
-import { MarkText, RecordCell, RepeatSign, StatusIcon, StatusName } from './RecordCell';
+import { CommentsSign, MarkText, RecordCell, RepeatSign, StatusIcon, StatusName } from './RecordCell';
 import { optionText, type Cell, type Kind, type List, type Row } from './types';
 import { listedParts } from './parts';
 import type { RecordActions } from './useRecordActions';
@@ -328,7 +328,8 @@ function Check({ label, checked, some = false, onChange }: CheckProps) {
 
 /** What comes below the name: the code, the marks, and the tags. */
 function Details({ row, children }: { row: Row; children?: ReactNode }) {
-  if (!row.code && !row.marks?.length && !row.tags?.length && !row.parts?.length && !row.repeats) return null;
+  if (!row.code && !row.marks?.length && !row.tags?.length && !row.parts?.length && !row.repeats && !row.comments)
+    return null;
 
   return (
     <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
@@ -342,6 +343,7 @@ function Details({ row, children }: { row: Row; children?: ReactNode }) {
         <MarkText key={index} mark={mark} />
       ))}
       {children}
+      <CommentsSign count={row.comments} />
       {!!row.tags?.length && (
         <span className="flex flex-wrap gap-1.5">
           {row.tags.map((tag) => (

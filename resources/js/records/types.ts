@@ -131,6 +131,7 @@ export interface Row {
   repeats?: boolean;
   /** The open items of its checklists. */
   pending?: number;
+  comments?: number;
   state?: string;
   /** Out of use, or finished. */
   muted?: boolean;

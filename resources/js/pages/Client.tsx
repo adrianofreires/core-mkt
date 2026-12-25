@@ -5,6 +5,10 @@ import type { DataScope } from '../components/DataScopeField';
 import { LogoField } from '../components/LogoField';
 import { Reminders } from '../records/extras/Reminders';
 import type { About } from '../records/extras/reminders';
+import { Comments } from '../records/comments/Comments';
+import type { Talk } from '../records/comments/talk';
+import { useFresh } from '../records/fresh';
+import { useSaid } from '../records/Offered';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 
 export interface Client {
@@ -48,14 +52,17 @@ interface ClientProps {
   team?: Colleague[];
   /** What the person keeps about the client. */
   about: About;
+  talk: Talk;
 }
 
 const SECTION = 'space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-5 text-start';
 const ACTION =
   'rounded-md border border-[var(--border-strong)] px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)]';
 
-export default function ClientPage({ client, contacts, canEdit, team, about }: ClientProps) {
-  const { status, errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
+export default function ClientPage({ client, contacts, canEdit, team, about, talk }: ClientProps) {
+  const { errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
+  const { notice, bar } = useSaid();
+  useFresh(['client', 'contacts', 'about', 'talk'], 'core');
   const path = `/app/clients/${client.id}`;
   const details = [
     [t('core.clients.kind'), t(`core.clients.kind_${client.kind}`)],
@@ -79,7 +86,7 @@ export default function ClientPage({ client, contacts, canEdit, team, about }: C
         <Link href="/app/clients" className="block text-start text-sm text-[var(--text-secondary)] underline">
           {t('core.clients.back')}
         </Link>
-        {status && <Notice tone="positive">{status}</Notice>}
+        {notice}
         {errors.form && <Notice tone="danger">{errors.form}</Notice>}
         {client.archived && <Notice tone="warning">{t('core.clients.archived')}</Notice>}
 
@@ -150,6 +157,8 @@ export default function ClientPage({ client, contacts, canEdit, team, about }: C
           <Reminders about={{ key: about.key, id: client.id, texts: '', due: '' }} list={about.reminders} />
         </div>
 
+        <Comments talk={talk} titled />
+
         {team && <Team path={path} team={team} />}
 
         {canEdit && (
@@ -164,6 +173,7 @@ export default function ClientPage({ client, contacts, canEdit, team, about }: C
             )}
           </section>
         )}
+        {bar}
       </div>
     </AgencyLayout>
   );

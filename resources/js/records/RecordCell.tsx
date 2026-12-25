@@ -1,7 +1,8 @@
 import { Link } from '@inertiajs/react';
 import {
-  IconRepeat,
   Avatar,
+  IconMessage,
+  IconRepeat,
   ModuleIcon,
   ProgressBar,
   Tag,
@@ -172,6 +173,20 @@ export function RepeatSign() {
     <span title={t('core.records.repeats')} className="inline-flex items-center">
       <IconRepeat className="size-3.5 shrink-0" />
       <span className="sr-only">{t('core.records.repeats')}</span>
+    </span>
+  );
+}
+
+/** How many comments a record has. Nothing when it has none. */
+export function CommentsSign({ count = 0 }: { count?: number }) {
+  if (count === 0) return null;
+  const text = t('core.comments.count', { count });
+
+  return (
+    <span title={text} className="inline-flex items-center gap-1 tabular-nums">
+      <IconMessage className="size-3.5 shrink-0" />
+      <span className="sr-only">{text}</span>
+      <span aria-hidden="true">{formatNumber(count)}</span>
     </span>
   );
 }

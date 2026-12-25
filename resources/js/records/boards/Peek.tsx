@@ -1,6 +1,15 @@
 import { useState, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
-import { Button, Dialog, SelectField, TextField, formatDate, moduleText, t } from '../../../../web/ui-kit';
+import {
+  Button,
+  Dialog,
+  SelectField,
+  TextField,
+  formatDate,
+  formatNumber,
+  moduleText,
+  t,
+} from '../../../../web/ui-kit';
 import { MUTED } from '../look';
 import { PartOf } from '../PartOf';
 import { shareOf } from '../parts';
@@ -110,6 +119,7 @@ export function Peek({ card, statuses, texts, address, change, onClose }: PeekPr
               {t('core.records.progress', { done: card.done ?? 0, total: card.items })}
             </Line>
           )}
+          {!!card.comments && <Line name={t('core.comments.title')}>{formatNumber(card.comments)}</Line>}
         </dl>
         {!card.own && <p className={`text-xs ${MUTED}`}>{moduleText(`${texts}read_only`)}</p>}
         <div className="flex flex-wrap gap-2">
