@@ -19,7 +19,7 @@ func tasks() sdk.Resource {
 	return sdk.Resource{
 		Kind: taskKind, Path: "projects-tasks", Icon: sdk.IconTasks, Read: read, Write: write, Inline: true, Own: true,
 		Statuses: taskStatuses, StatusesOf: currentStatuses, StatusEditor: statusEditor(),
-		Actions: []sdk.Action{
+		Actions: append([]sdk.Action{
 			// Each one checks that the person does the task, or may change any.
 			{Name: "checklist", Quiet: true, Run: taskChecklist},
 			{Name: "link_add", Quiet: true, Run: addLink},
@@ -43,8 +43,19 @@ func tasks() sdk.Resource {
 			{Name: reopen, Quiet: true, Run: reopenTask},
 			{Name: shift, Quiet: true, Run: shiftParts},
 			{Name: keepSum, Quiet: true, Run: forgetOwnHours},
-		},
-		Delete: &sdk.Deletion{Permission: write, Run: deleteTask},
+			// For whoever sees the task.
+			{Name: sdk.Follow, Run: follow},
+			{Name: sdk.Unfollow, Run: unfollow},
+		}, repeatActions(taskAction)...),
+		Delete: &sdk.Deletion{Permission: write, Run: deleteTask, Skip: func(ctx context.Context, tx sdk.Tx, id string) error {
+			if _, err := lockWhole(ctx, tx, id); err != nil {
+				return err
+			}
+
+			return bearNow(ctx, tx, ofTask(id), false)
+		}},
+		Briefs: taskBriefs, Day: taskDay,
+		Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeStatus, sdk.NoticeDue, sdk.NoticeDone},
 		List:   listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
 		Matching: matchingTasks, Bulk: taskBulk(), ExportMany: exportTasks, ExportHelp: "projects.bulk.export_help",
 		Wholes: findWholes, Import: importTasks(),
@@ -67,6 +78,8 @@ type task struct {
 	SeesParent            bool
 	// DoneOn is only for a new task that comes from another tool: the civil date when it was done.
 	DoneOn string
+	// Born reports that a repetition creates it, for the author of the one before.
+	Born bool
 }
 
 const taskColumns = `t.id::text, t.title, t.description, COALESCE(t.project_id::text, ''), COALESCE(t.client_id::text, ''), t.status, t.priority,
@@ -161,6 +174,13 @@ func insertTask(ctx context.Context, tx sdk.Tx, t *task, tags []string) error {
 		return err
 	}
 
+	if err := tellTask(ctx, tx, task{}, *t); err != nil {
+		return err
+	}
+	if t.Born {
+		return logInProject(ctx, tx, *t, "task_born")
+	}
+
 	return logInProject(ctx, tx, *t, "task_added")
 }
 
@@ -182,7 +202,10 @@ func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
 	who := tx.Person()
 	ids := make([]string, len(tasks))
 	for i, t := range tasks {
-		t.ID, t.AuthorID = sdk.NewID(), who.MembershipID
+		t.ID = sdk.NewID()
+		if !t.Born {
+			t.AuthorID = who.MembershipID
+		}
 		t.People, t.Followers = list(t.People), list(t.Followers)
 		ids[i] = t.ID
 	}
@@ -195,20 +218,26 @@ func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
 			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, place)
 		SELECT n."ID", $1, NULLIF(n."ProjectID", '')::uuid, NULLIF(n."ClientID", '')::uuid, n."Title", n."Description", n."Status", n."Priority",
 			NULLIF(n."StartsOn", '')::date, NULLIF(n."DueOn", '')::date, n."Minutes", n."People", n."Followers", n."Everyone",
-			CASE WHEN n."Status" = 'done' THEN LEAST(NOW(), (NULLIF(n."DoneOn", '')::date + TIME '12:00') AT TIME ZONE 'UTC') END, $2, $3, $3,
+			CASE WHEN n."Status" = 'done' THEN LEAST(NOW(), (NULLIF(n."DoneOn", '')::date + TIME '12:00') AT TIME ZONE 'UTC') END, n."AuthorID",
+			CASE WHEN n."AuthorID" = $2 THEN $3 ELSE (SELECT m.user_id FROM core.memberships m WHERE m.tenant_id = $1 AND m.id = n."AuthorID") END, $3,
 			NULLIF(n."ParentID", '')::uuid, CASE WHEN n."ParentID" <> '' THEN n."ParentTitle" END,
 			CASE WHEN n."ParentID" = '' THEN 0 ELSE ROW_NUMBER() OVER (PARTITION BY n."ParentID" ORDER BY n.at)
 				+ COALESCE((SELECT MAX(p.place) FROM mod_projects.tasks p WHERE p.parent_id = NULLIF(n."ParentID", '')::uuid), 0) END
 		FROM ROWS FROM (jsonb_to_recordset($4::jsonb) AS ("ID" uuid, "ProjectID" text, "ClientID" text, "Title" text, "Description" text,
 			"Status" text, "Priority" text, "StartsOn" text, "DueOn" text, "Minutes" bigint, "People" uuid[], "Followers" uuid[],
-			"Everyone" boolean, "ParentID" text, "ParentTitle" text, "DoneOn" text)) WITH ORDINALITY
+			"Everyone" boolean, "ParentID" text, "ParentTitle" text, "DoneOn" text, "AuthorID" uuid)) WITH ORDINALITY
 			n ("ID", "ProjectID", "ClientID", "Title", "Description", "Status", "Priority", "StartsOn", "DueOn", "Minutes", "People", "Followers",
-			"Everyone", "ParentID", "ParentTitle", "DoneOn", at)`,
+			"Everyone", "ParentID", "ParentTitle", "DoneOn", "AuthorID", at)`,
 		who.TenantID, who.MembershipID, who.UserID, string(rows)); err != nil {
 		return err
 	}
 
-	return logTasks(ctx, tx, ids, "task_created")
+	action := "task_created"
+	if len(tasks) > 0 && tasks[0].Born {
+		action = "task_born"
+	}
+
+	return logTasks(ctx, tx, ids, action)
 }
 
 // updateTask saves what the caller changed in a task that it has locked. tags is nil when they stay.
@@ -268,11 +297,22 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 		WHERE id = $1`,
 		t.ID, t.ProjectID, t.ClientID, t.Title, t.Description, t.Status, t.Priority, t.StartsOn, t.DueOn, t.Minutes,
 		list(t.People), list(t.Followers), t.Everyone, tx.Person().UserID)
-	if err != nil || t.ParentID != "" {
+	if err != nil {
+		return err
+	}
+	if err := tellTask(ctx, tx, before, t); err != nil || t.ParentID != "" {
+		return err
+	}
+	if t.Title != before.Title {
+		if err := renameNext(ctx, tx, ofTask(t.ID), before.Title, t.Title); err != nil {
+			return err
+		}
+	}
+	if err := followWhole(ctx, tx, before, t); err != nil || t.Status != done || before.Status == done {
 		return err
 	}
 
-	return followWhole(ctx, tx, before, t)
+	return bearNow(ctx, tx, ofTask(t.ID), true)
 }
 
 func setTaskStatus(ctx context.Context, tx sdk.Tx, id, status, seen string) (string, error) {
@@ -319,7 +359,7 @@ func deleteTask(ctx context.Context, tx sdk.Tx, id string) (title, code string, 
 	if err := logInProject(ctx, tx, t, "task_deleted"); err != nil {
 		return "", "", err
 	}
-	if err := tx.DropTags(ctx, taskKind, ids...); err != nil {
+	if err := tx.Forget(ctx, taskKind, ids...); err != nil {
 		return "", "", err
 	}
 	_, err = tx.Exec(ctx, `DELETE FROM mod_projects.tasks WHERE id = $1`, id)

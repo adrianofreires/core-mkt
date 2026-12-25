@@ -361,6 +361,31 @@ export const IconListTree = lucide(
 export const IconOut = lucide('M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6');
 export const IconLetter = lucide('m6 16 6-12 6 12', 'M8 12h8');
 
+export const IconRepeat = lucide(
+  'm17 2 4 4-4 4',
+  'M3 11v-1a4 4 0 0 1 4-4h14',
+  'm7 22-4-4 4-4',
+  'M21 13v1a4 4 0 0 1-4 4H3',
+);
+export const IconBell = lucide(
+  'M10.268 21a2 2 0 0 0 3.464 0',
+  'M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326',
+);
+export const IconBellOff = lucide(
+  'M10.268 21a2 2 0 0 0 3.464 0',
+  'M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742',
+  'm2 2 20 20',
+  'M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05',
+);
+export const IconAlarm = lucide(
+  'M12 5a8 8 0 1 0 0 16 8 8 0 1 0 0-16',
+  'M12 9v4l2 2',
+  'M5 3 2 6',
+  'm22 6-3-3',
+  'M6.38 18.7 4 21',
+  'M17.64 18.67 20 21',
+);
+
 /** The icons that a module may choose, by their names in the SDK (sdk.Icons). */
 export const MODULE_ICONS = {
   folder: IconFolder,
@@ -388,6 +413,7 @@ export const MODULE_ICONS = {
   minus: IconMinus,
   download: IconDownload,
   'list-tree': IconListTree,
+  repeat: IconRepeat,
 } satisfies Record<string, ComponentType<IconProps>>;
 
 export type ModuleIconName = keyof typeof MODULE_ICONS;

@@ -32,6 +32,17 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 		Tabs:     []sdk.Tab{{Name: "overview", Label: "projects.tabs.overview"}},
 		Withheld: p.withheld(),
 	}
+	s, err := seriesOf(ctx, tx, ofProject(id))
+	if err != nil {
+		return nil, err
+	}
+	if s != nil || tx.Can(write) && p.Status != "done" && p.Status != "cancelled" {
+		today, err := tx.Today(ctx)
+		if err != nil {
+			return nil, err
+		}
+		record.Repeating = repeating(s, p.StartsOn, p.DueOn, tx.Can(write), true, today)
+	}
 	for _, name := range tabs {
 		if !p.has(name) {
 			continue
@@ -190,7 +201,11 @@ func setStatus(ctx context.Context, tx sdk.Tx, id, status, seen string) (string,
 		return "", err
 	}
 
-	return p.Name, changes{{"status", p.Status, status}}.log(ctx, tx, ofProject(id))
+	if err := (changes{{"status", p.Status, status}}).log(ctx, tx, ofProject(id)); err != nil || status != "done" {
+		return p.Name, err
+	}
+
+	return p.Name, bearNow(ctx, tx, ofProject(id), true)
 }
 
 func addToTeam(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
@@ -213,6 +228,7 @@ func addToTeam(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) err
 	if err := changeTeam(ctx, tx, id, append(p.Team, person)); err != nil {
 		return err
 	}
+	tellTeam(tx, id, p.Team, []string{person})
 
 	return log(ctx, tx, ofProject(id), "person_added", map[string]string{"person": person})
 }
@@ -271,10 +287,10 @@ func deleteProject(ctx context.Context, tx sdk.Tx, id string) (title, code strin
 	if err != nil {
 		return "", "", err
 	}
-	if err := tx.DropTags(ctx, taskKind, ids...); err != nil {
+	if err := tx.Forget(ctx, taskKind, ids...); err != nil {
 		return "", "", err
 	}
-	if err := tx.DropTags(ctx, kind, id); err != nil {
+	if err := tx.Forget(ctx, kind, id); err != nil {
 		return "", "", err
 	}
 	_, err = tx.Exec(ctx, `DELETE FROM mod_projects.projects WHERE id = $1`, id)

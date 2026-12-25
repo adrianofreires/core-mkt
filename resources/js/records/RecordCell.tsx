@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 import {
+  IconRepeat,
   Avatar,
   ModuleIcon,
   ProgressBar,
@@ -164,6 +165,16 @@ const CellMark = ({ mark }: { mark: Mark }) => (
     <MarkText mark={mark} />
   </span>
 );
+
+/** Another one comes after this record. */
+export function RepeatSign() {
+  return (
+    <span title={t('core.records.repeats')} className="inline-flex items-center">
+      <IconRepeat className="size-3.5 shrink-0" />
+      <span className="sr-only">{t('core.records.repeats')}</span>
+    </span>
+  );
+}
 
 export function MarkText({ mark }: { mark: Mark }) {
   const label = mark.label ? moduleText(mark.label) : '';

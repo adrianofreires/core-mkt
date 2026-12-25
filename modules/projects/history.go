@@ -130,7 +130,11 @@ func activity(ctx context.Context, tx sdk.Tx, of owner, limit int) ([]sdk.Entry,
 	}
 	for i := range entries {
 		e := &entries[i]
+		e.Mine = e.Person == tx.Person().MembershipID
 		e.Person = names.people[e.Person].Name
+		if strings.HasSuffix(e.Label, "born") { // Nobody did it.
+			e.Mine, e.Person = false, ""
+		}
 		if person, ok := e.Values["person"].(string); ok {
 			e.Values["person"] = names.people[person].Name
 		}

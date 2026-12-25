@@ -1,5 +1,7 @@
 import { moduleText, type ModuleIconName, type MessageValues, type TagColor } from '../../../web/ui-kit';
 import type { Checklist } from './checklists';
+import type { Following } from './extras/NoticesBox';
+import type { Repeating } from './repeat';
 
 // The types of sdk/resource.go, as the server sends them. A Label or a Hint is the key of a text.
 
@@ -125,6 +127,8 @@ export interface Row {
   group?: string;
   /** The person may change it without the permission. */
   own?: boolean;
+  /** Another one comes after it. */
+  repeats?: boolean;
   /** The open items of its checklists. */
   pending?: number;
   state?: string;
@@ -286,6 +290,8 @@ export interface Entry {
   title?: string;
   text?: string;
   person?: string;
+  /** The person did it. */
+  mine?: boolean;
   label?: string;
   values?: Record<string, string>;
   from?: Cell;
@@ -334,3 +340,9 @@ export interface Panel {
 
 /** The name of a choice or of a status. */
 export const optionText = (option: Pick<Option, 'text' | 'label'>) => option.text ?? moduleText(option.label ?? '');
+
+/** What the page of a record says of its repetition and of who receives its notices. */
+export interface Around {
+  repeating?: Repeating;
+  following?: Following;
+}

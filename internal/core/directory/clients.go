@@ -398,3 +398,16 @@ func exportClients(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*s
 
 	return &sdk.Exported{Tables: []sdk.Table{table}}, say.err
 }
+
+// clientBriefs names clients, also those that are archived.
+func clientBriefs(ctx context.Context, tx sdk.Tx, ids []string) (map[string]sdk.Brief, error) {
+	type named struct{ id, name string }
+	rows, err := tx.Query(ctx, `SELECT p.id::text, p.display_name`+fromClients+` AND p.id = ANY($1::uuid[])`, ids)
+	found, err := sdk.Collect(rows, err, func(row sdk.Scanner, n *named) error { return row.Scan(&n.id, &n.name) })
+	briefs := map[string]sdk.Brief{}
+	for _, one := range found {
+		briefs[one.id] = sdk.Brief{Title: one.name}
+	}
+
+	return briefs, err
+}

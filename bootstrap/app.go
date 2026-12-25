@@ -24,6 +24,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
 	"github.com/adrianofreires/core-mkt/internal/core/version"
@@ -119,6 +120,7 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 
 		Commands: commands.All,
 		Jobs:     jobs.All,
+		Ticks:    jobs.Ticks(registry),
 
 		Services: laravel.BuildServices(func(env *config.Env, _ *laravel.App) services.Services {
 			return services.New(env, registry)
@@ -145,6 +147,11 @@ func share(r *web.Request) (inertia.Props, error) {
 		}
 	}
 	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
+		unread, err := notices.Unread(r.Context(), db.From(r).Pool(), principal)
+		if err != nil {
+			return nil, err
+		}
+		props["unread"] = unread
 		props["menu"] = records.Menu(services.From(r.Context()).Modules, principal)
 		props["user"] = map[string]any{
 			"name":           principal.FullName,

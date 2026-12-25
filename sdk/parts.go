@@ -75,6 +75,7 @@ type Offer struct {
 	Label       string
 	LabelValues map[string]any
 	ID          string
-	Action      string
-	Values      Values
+	// Action is empty for a button that only opens the record.
+	Action string
+	Values Values
 }

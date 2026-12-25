@@ -106,9 +106,17 @@ func listProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, e
 	if err != nil {
 		return nil, err
 	}
+	ids := []string{}
+	for _, p := range found {
+		ids = append(ids, p.ID)
+	}
+	repeats, err := repeatingAmong(ctx, tx, "project_id", ids)
+	if err != nil {
+		return nil, err
+	}
 	for _, p := range found {
 		page.Rows = append(page.Rows, sdk.Row{
-			ID: p.ID, Title: p.Name, Code: p.Code, Status: p.Status, Tags: show.tags[p.ID],
+			ID: p.ID, Title: p.Name, Code: p.Code, Status: p.Status, Tags: show.tags[p.ID], Repeats: repeats[p.ID],
 			Cells: []sdk.Cell{show.client(p), sdk.PersonCell(show.people[p.LeadID]), sdk.StatusCell(p.Status), progress[p.ID], show.due(p)},
 		})
 	}

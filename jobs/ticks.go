@@ -1,0 +1,58 @@
+package jobs
+
+import (
+	"context"
+	"net/url"
+	"time"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/db"
+
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/notices"
+	"github.com/adrianofreires/core-mkt/mails"
+)
+
+// The names of the ticks of the worker.
+const (
+	NoticesTick = "core.notices"
+	AgendaTick  = "core.agenda"
+	MailsTick   = "core.reminder_mails"
+)
+
+// Ticks are what the worker does without a job of the queue: it delivers the events that the changes left in
+// core.outbox_events, and looks at the clock. Every worker runs them, and the database gives each piece of
+// work to only one (EM-63).
+func Ticks(registry *modules.Registry) []laravel.Tick {
+	worker := func(host laravel.Host) bool { return host.IsWorker() }
+
+	return []laravel.Tick{
+		{Name: NoticesTick, Every: 2 * time.Second, When: worker, Run: func(ctx context.Context) error {
+			return notices.Relay(ctx, db.From(ctx).Pool(), registry)
+		}},
+		{Name: AgendaTick, Every: 20 * time.Second, Immediately: true, When: worker, Run: func(ctx context.Context) error {
+			return notices.Agenda(ctx, db.From(ctx).Pool(), registry, time.Now())
+		}},
+		{Name: MailsTick, Every: 20 * time.Second, When: worker, Run: func(ctx context.Context) error {
+			return notices.Mails(ctx, db.From(ctx).Pool(), registry, time.Now(), sendReminder)
+		}},
+	}
+}
+
+func sendReminder(ctx context.Context, reminder notices.Mail) error {
+	return send(ctx, reminder.Email, mails.Reminder{Mail: reminder, URL: addressOf(config.From(ctx).App.URL, reminder.Domain)})
+}
+
+// addressOf is the address of an agency, with the scheme and the port of this installation.
+func addressOf(app, domain string) string {
+	address, err := url.Parse(app)
+	if err != nil || address.Scheme == "" {
+		address = &url.URL{Scheme: "https"}
+	}
+	if port := address.Port(); port != "" {
+		domain += ":" + port
+	}
+
+	return address.Scheme + "://" + domain
+}

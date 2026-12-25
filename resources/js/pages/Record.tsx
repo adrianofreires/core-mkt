@@ -19,6 +19,9 @@ import {
 import { AgencyLayout } from '../layouts/AgencyLayout';
 import { ExportDrawer } from '../records/ExportDrawer';
 import { Conflict } from '../records/Conflict';
+import { Extras } from '../records/extras/Extras';
+import { JustNow } from '../records/extras/JustNow';
+import type { About } from '../records/extras/reminders';
 import { split } from '../records/fields';
 import { useFresh } from '../records/fresh';
 import { Fact, InlineFields, InlineText, RenameDialog, useInline } from '../records/InlineFields';
@@ -31,6 +34,7 @@ import { RecordCell } from '../records/RecordCell';
 import { RecordListing } from '../records/RecordListing';
 import {
   optionText,
+  type Around,
   type Card,
   type Cell,
   type Field,
@@ -46,7 +50,7 @@ import { useRecordActions } from '../records/useRecordActions';
 
 interface RecordProps extends Kind {
   id: string;
-  record: {
+  record: Around & {
     title: string;
     code?: string;
     status?: string;
@@ -71,10 +75,12 @@ interface RecordProps extends Kind {
   fields?: Field[];
   /** The records that belong to this one. The list comes only on its tab. */
   children?: (Listing & { quick?: string }) | null;
+  /** What the person keeps about the record. */
+  about?: About;
 }
 
 /** One record of a module. The module chooses the tabs, the facts, the panels, and the fields. */
-export default function RecordPage({ id, record, exports, paper, fields = [], children, ...kind }: RecordProps) {
+export default function RecordPage({ id, record, exports, paper, fields = [], children, about, ...kind }: RecordProps) {
   const { path, texts, statuses, canWrite, inline, deletion } = kind;
   const { notice, bar } = useSaid();
   const [moving, setMoving] = useState(false);
@@ -83,10 +89,10 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
   const actions = useRecordActions(kind);
   const create = useCreate(children, 'children');
 
-  useFresh(['record', 'statuses', 'fields', 'children', 'exports']);
+  useFresh(['record', 'statuses', 'fields', 'children', 'exports', 'about'], kind.module);
 
   const address = `${path}/${id}`;
-  const subject = { ...record, id };
+  const subject = { ...record, id, repeats: !!record.repeating?.rule };
   const changes = canWrite || !!record.own;
   const editor = useInline(address, fields);
   const name = fields[0];
@@ -220,6 +226,19 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
     </>
   );
 
+  const extras = about && (
+    <Extras
+      id={id}
+      address={address}
+      texts={texts}
+      title={record.title}
+      about={about}
+      repeating={record.repeating}
+      following={record.following}
+    />
+  );
+  const news = <JustNow key={record.tab} entries={panels.find(({ kind }) => kind === 'events')?.entries} />;
+
   let content: ReactNode = main;
   if (fields.length > 0) {
     const aside = split(
@@ -230,6 +249,7 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
     content = (
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_1fr]">
         <aside className={`${CARD} space-y-4 p-5 lg:col-start-2`}>
+          {news}
           {unknown && <Notice tone="danger">{unknown[1]}</Notice>}
           {statusField}
           <InlineFields inline={editor} fields={aside.find((part) => !part.name)?.fields ?? []} />
@@ -249,6 +269,7 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
                 <InlineFields inline={editor} fields={part.fields} />
               </section>
             ))}
+          {extras}
         </div>
         <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">{main}</div>
       </div>
@@ -256,11 +277,15 @@ export default function RecordPage({ id, record, exports, paper, fields = [], ch
   } else if (facts.length > 0) {
     content = (
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <aside className={`${CARD} space-y-4 p-5 lg:order-2`}>
-          {changes && statusField}
-          {factList}
-          {note}
-        </aside>
+        <div className="space-y-4 max-lg:contents lg:order-2">
+          <aside className={`${CARD} space-y-4 p-5`}>
+            {news}
+            {changes && statusField}
+            {factList}
+            {note}
+          </aside>
+          <div className="max-lg:order-3">{extras}</div>
+        </div>
         <div className="min-w-0 space-y-4">{main}</div>
       </div>
     );

@@ -53,7 +53,7 @@ func (r *Registry) Bulk(ctx context.Context, db *sql.DB, who Who, res *Resource,
 
 	ctx = sdk.WithTenantContext(ctx, who.Principal.ToTenantContext())
 	err = rls.WithTenantTx(ctx, db, nil, func(ctx context.Context, tx *sql.Tx) error {
-		run := &request{tx: tx, reg: r, module: res.Module, who: who, Outcome: &Outcome{}}
+		run := &request{tx: tx, reg: r, module: res.Module, who: who, told: &[]Event{}, Outcome: &Outcome{}}
 		if action.Fields != nil {
 			if result.Fields, err = action.Fields(ctx, run, ids); err != nil {
 				return err
@@ -97,10 +97,12 @@ func (r *Registry) Bulk(ctx context.Context, db *sql.DB, who Who, res *Resource,
 			return errOnlyChecking
 		}
 		if action.Done != nil {
-			result.Notice, err = action.Done(ctx, run, checked)
+			if result.Notice, err = action.Done(ctx, run, checked); err != nil {
+				return err
+			}
 		}
 
-		return err
+		return run.leave(ctx)
 	})
 	if errors.Is(err, errOnlyChecking) {
 		err = nil
@@ -120,6 +122,7 @@ func (r *request) each(ctx context.Context, res *Resource, action sdk.Bulk, ids 
 		if _, err := r.tx.ExecContext(ctx, `SAVEPOINT bulk`); err != nil {
 			return nil, nil, err
 		}
+		before := len(*r.told)
 		title, refused := action.Each(ctx, r, id, values)
 		if refused == nil {
 			changed = append(changed, id)
@@ -140,6 +143,7 @@ func (r *request) each(ctx context.Context, res *Resource, action sdk.Bulk, ids 
 			left = append(left, sdk.Left{ID: id, Title: title, Why: why})
 		}
 		if refused != nil || undo {
+			*r.told = (*r.told)[:before]
 			if _, err := r.tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT bulk`); err != nil {
 				return nil, nil, err
 			}
@@ -204,7 +208,7 @@ func Works(ctx context.Context, tx sdk.Tx, whole bool) ([]Work, error) {
 				continue
 			}
 			work := worker.ClientWork()
-			count, err := work.Count(ctx, &request{tx: r.tx, reg: r.reg, module: m.manifest.ID, who: r.who, Outcome: &Outcome{}})
+			count, err := work.Count(ctx, &request{tx: r.tx, reg: r.reg, module: m.manifest.ID, who: r.who, told: r.told, Outcome: &Outcome{}})
 			if err != nil {
 				return err
 			}

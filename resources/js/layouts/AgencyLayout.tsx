@@ -11,11 +11,14 @@ import {
   type ModuleIconName,
   type SourceLinkProps,
 } from '../../../web/ui-kit';
+import { Bell } from '../notices/Bell';
 
 /** A button beside the message: sdk.Offer. */
 export interface Offer {
   label: string;
-  address: string;
+  /** An action of a record, or a page that the button only opens. */
+  address?: string;
+  opens?: string;
   values: Record<string, string[]> | null;
 }
 
@@ -40,6 +43,8 @@ export interface SharedProps {
   status?: string | null;
   /** What often comes after the change that the message is about. */
   offer?: Offer | null;
+  /** How many notices the person has not read, up to 100. */
+  unread: number;
   [key: string]: unknown;
 }
 
@@ -63,6 +68,7 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
       pageSubtitle={subtitle}
       secondaryActions={actions}
       linkComponent={Link}
+      bell={<Bell />}
       navItems={[
         { id: 'home', label: t('core.nav.home'), href: '/app', active: path === '/app', icon: 'dashboard' },
         ...(props.user.canSeeClients

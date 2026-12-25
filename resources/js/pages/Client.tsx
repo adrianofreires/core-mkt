@@ -3,6 +3,8 @@ import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { Avatar, Button, CheckboxField, Notice, Tag, countryName, t } from '../../../web/ui-kit';
 import type { DataScope } from '../components/DataScopeField';
 import { LogoField } from '../components/LogoField';
+import { Reminders } from '../records/extras/Reminders';
+import type { About } from '../records/extras/reminders';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 
 export interface Client {
@@ -44,13 +46,15 @@ interface ClientProps {
   canEdit: boolean;
   /** Only for whoever may choose who works with the client. */
   team?: Colleague[];
+  /** What the person keeps about the client. */
+  about: About;
 }
 
 const SECTION = 'space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-5 text-start';
 const ACTION =
   'rounded-md border border-[var(--border-strong)] px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)]';
 
-export default function ClientPage({ client, contacts, canEdit, team }: ClientProps) {
+export default function ClientPage({ client, contacts, canEdit, team, about }: ClientProps) {
   const { status, errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
   const path = `/app/clients/${client.id}`;
   const details = [
@@ -141,6 +145,10 @@ export default function ClientPage({ client, contacts, canEdit, team }: ClientPr
             </ul>
           )}
         </section>
+
+        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)]">
+          <Reminders about={{ key: about.key, id: client.id, texts: '', due: '' }} list={about.reminders} />
+        </div>
 
         {team && <Team path={path} team={team} />}
 

@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/config"
 
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
+	"github.com/adrianofreires/core-mkt/internal/core/live"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
 	"github.com/adrianofreires/core-mkt/internal/core/version"
@@ -26,6 +27,8 @@ type Services struct {
 	SourceURL string
 	// Modules are the modules compiled into the binary.
 	Modules *modules.Registry
+	// Live tells the open pages of this server what changed.
+	Live *live.Hub
 }
 
 func New(env *config.Env, registry *modules.Registry) Services {
@@ -38,6 +41,7 @@ func New(env *config.Env, registry *modules.Registry) Services {
 		VaultKeys:    keys,
 		SourceURL:    cmp.Or(env.String("SOURCE_URL", ""), version.SourceURL()),
 		Modules:      registry,
+		Live:         &live.Hub{},
 	}
 }
 

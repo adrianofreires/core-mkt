@@ -9,6 +9,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
+	"github.com/adrianofreires/core-mkt/internal/core/notices"
 )
 
 // SecurityQueue is the queue of e-mails that people wait for in order to get in (ADR-07).
@@ -20,6 +21,9 @@ const (
 	ResetPasswordPath = "/auth/agency/reset-password"
 	InvitationPath    = "/auth/agency/invitation"
 )
+
+// RemindersPath is the page of the reminders of a person.
+const RemindersPath = "/app/reminders"
 
 // Configured reports whether e-mails leave this installation. In local development and in tests the
 // log is a valid destination.
@@ -47,6 +51,24 @@ type Invitation struct {
 func (m Invitation) Build(ctx context.Context) mail.Message {
 	return notice(ctx, "invitation", m.Invitation.Locale, m.Invitation.Agency, m.URL+InvitationPath+"#"+m.Invitation.Token,
 		map[string]any{"agency": m.Invitation.Agency, "person": m.Invitation.InvitedBy, "days": int(auth.InvitationTTL.Hours() / 24)})
+}
+
+// Reminder is one that someone also wanted by e-mail.
+type Reminder struct {
+	notices.Mail
+	URL string // Address of the agency.
+}
+
+func (m Reminder) Build(ctx context.Context) mail.Message {
+	name, path := "reminder", m.Path
+	if m.From != "" {
+		name = "reminder_from"
+	}
+	if path == "" {
+		path = RemindersPath
+	}
+
+	return notice(ctx, name, m.Locale, m.Agency, m.URL+path, map[string]any{"text": m.Text, "title": m.Title, "person": m.From, "agency": m.Agency})
 }
 
 // Test proves that the e-mail service works.

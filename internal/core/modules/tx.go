@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/entity"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/tags"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -23,6 +24,10 @@ type request struct {
 	who    Who
 	// works are the answers of Works, which many records of one change ask for.
 	works map[bool][]Work
+	// told are the events of the transaction, which every request in it shares.
+	told *[]Event
+	// chore reports that nobody asked: the Core does what someone set up before (sdk.Chore).
+	chore bool
 	*Outcome
 }
 
@@ -93,6 +98,27 @@ func (r *request) Say(key string, values map[string]any) {
 }
 
 func (r *request) Offer(offer sdk.Offer) { r.Outcome.Offer = &offer }
+
+func (r *request) Tell(event sdk.Event) {
+	if len(event.To) > 0 {
+		*r.told = append(*r.told, Event{r.module, event})
+	}
+}
+
+func (r *request) DueChanged(ctx context.Context, kind, id, due string) error {
+	if due == "" {
+		return nil
+	}
+
+	return rls.AsSystem(ctx, r.tx, func() error {
+		_, err := r.tx.ExecContext(ctx, `
+			UPDATE core.reminders SET day = $4::date - before_days
+			WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3 AND before_days IS NOT NULL AND sent_at IS NULL`,
+			r.tenant(), r.entity(kind), id, due)
+
+		return err
+	})
+}
 
 func (r *request) Date(day string) (string, error) {
 	date, err := time.Parse(time.DateOnly, day)
@@ -289,8 +315,8 @@ func (r *request) AddTags(ctx context.Context, kind string, names map[string][]s
 	return explain(r.tagged(kind).Add(ctx, r.tx, r.who.Principal.UserID, names))
 }
 
-func (r *request) DropTags(ctx context.Context, kind string, ids ...string) error {
-	return explain(r.tagged(kind).Drop(ctx, r.tx, ids...))
+func (r *request) Forget(ctx context.Context, kind string, ids ...string) error {
+	return entity.Forget(ctx, r.tx, r.tenant(), r.entity(kind), ids...)
 }
 
 func (r *request) WithTag(ctx context.Context, kind string, tagIDs ...string) ([]string, error) {

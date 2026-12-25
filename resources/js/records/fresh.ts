@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { router } from '@inertiajs/react';
+import { useLive } from '../live';
 import { isDue } from './due';
 import { isSending } from './queue';
 
@@ -51,20 +52,31 @@ export function useHold(active: boolean) {
 }
 
 /**
- * Asks the server for these props every 30 seconds, and when the person comes back to the tab, so that
- * the page shows what others changed.
+ * Asks the server for these props when it says that something of the module changed, when the person comes
+ * back to the tab, and every 30 seconds for what nobody said, so that the page shows what others changed.
  */
-export function useFresh(props: string[]) {
+export function useFresh(props: string[], module?: string) {
   const only = useRef(props);
   only.current = props;
+  const told = useRef(false);
+  useLive((topic) => {
+    if (topic === module) told.current = true;
+  });
 
   useEffect(() => {
     let asked = Date.now();
     let back = false;
     const look = () => {
-      if (document.hidden || cancel || isHeld() || !isDue({ now: Date.now(), asked, touched, back })) return;
+      if (
+        document.hidden ||
+        cancel ||
+        isHeld() ||
+        !isDue({ now: Date.now(), asked, touched, back, told: told.current })
+      )
+        return;
       asked = Date.now();
       back = false;
+      told.current = false;
       router.reload({
         only: only.current,
         showProgress: false,
