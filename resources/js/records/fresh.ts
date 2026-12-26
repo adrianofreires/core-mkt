@@ -78,7 +78,7 @@ export function useFresh(props: string[], module?: string) {
       back = false;
       told.current = false;
       router.reload({
-        only: only.current,
+        only: [...only.current, 'timer'],
         showProgress: false,
         onCancelToken: (token) => {
           cancel = () => {

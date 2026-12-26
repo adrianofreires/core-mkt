@@ -68,12 +68,16 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	if tab == talkTab {
 		record.Tab = tab
 	}
+	record.Tabs = slices.Insert(record.Tabs, at, sdk.Tab{Name: hoursTab, Label: "projects.tabs.hours"})
+	if tab == hoursTab {
+		record.Tab = tab
+	}
 	if p.has("tasks") {
 		record.Children = &sdk.Children{Kind: taskKind, Tab: "tasks", With: map[string]string{"project": id}, Quick: "task_add"}
 	}
 	var panel sdk.Panel
 	switch record.Tab {
-	case "tasks", talkTab: // The Core shows them.
+	case "tasks", talkTab, hoursTab: // The Core shows them.
 	case "checklist":
 		panel, err = checklistsPanel(ctx, tx, ofProject(id), p.runs(tx))
 	case "notes":
@@ -100,14 +104,11 @@ func overview(ctx context.Context, tx sdk.Tx, p project) ([]sdk.Fact, []sdk.Pane
 		{Label: "projects.project.lead", Cell: sdk.PersonCell(known.people[p.LeadID])},
 		{Label: "projects.project.start", Cell: sdk.NoValue("projects.project.no_start")},
 		{Label: "projects.project.due", Cell: known.due(p)},
-		{Label: "projects.project.hours", Cell: sdk.NoValue("projects.project.no_hours")},
+		{Label: "projects.project.hours", Cell: sdk.SpentCell(p.Minutes)},
 		{Label: "projects.project.tags", Cell: sdk.NoValue("projects.project.no_tags")},
 	}
 	if p.StartsOn != "" {
 		facts[2].Cell = sdk.DateCell(p.StartsOn)
-	}
-	if p.Minutes > 0 {
-		facts[4].Cell = sdk.HoursCell(p.Minutes)
 	}
 	if tags := known.tags[p.ID]; len(tags) > 0 {
 		facts[5].Cell = sdk.TagsCell(tags)

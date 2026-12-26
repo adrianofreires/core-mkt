@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import {
   Avatar,
+  IconClock,
   IconMessage,
   IconRepeat,
   ModuleIcon,
@@ -8,11 +9,13 @@ import {
   Tag,
   Tooltip,
   formatDate,
+  formatMoney,
   formatNumber,
   moduleText,
   t,
 } from '../../../web/ui-kit';
-import { optionText, type Cell, type Mark, type Status } from './types';
+import { clock } from '../hours/time';
+import { optionText, type Cell, type Mark, type Status, type TimeMark } from './types';
 
 export const TONES = {
   '': 'text-[var(--text-secondary)]',
@@ -143,6 +146,18 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
           {cell.mark && <CellMark mark={cell.mark} />}
         </span>
       );
+    case 'clock':
+      return <span className="font-medium whitespace-nowrap tabular-nums">{clock(cell.number ?? 0)}</span>;
+    case 'spent':
+      return (
+        <span className="tabular-nums">
+          {cell.total
+            ? t('core.hours.mark', { spent: clock(cell.number ?? 0), planned: clock(cell.total) })
+            : clock(cell.number ?? 0)}
+        </span>
+      );
+    case 'money':
+      return <span className="whitespace-nowrap tabular-nums">{formatMoney(cell.number ?? 0, cell.text ?? '')}</span>;
     case 'tags':
       return (
         <span className="flex flex-wrap gap-1.5">
@@ -187,6 +202,25 @@ export function CommentsSign({ count = 0 }: { count?: number }) {
       <IconMessage className="size-3.5 shrink-0" />
       <span className="sr-only">{text}</span>
       <span aria-hidden="true">{formatNumber(count)}</span>
+    </span>
+  );
+}
+
+/** The time that a record took. Nothing before the first minute. */
+export function TimeSign({ time }: { time?: TimeMark }) {
+  if (!time?.spent) return null;
+  const { spent, planned } = time;
+  const over = planned > 0 && spent > planned;
+  const text = planned ? t('core.hours.mark', { spent: clock(spent), planned: clock(planned) }) : clock(spent);
+
+  return (
+    <span
+      title={over ? t('core.hours.over', { time: clock(spent - planned) }) : t('core.hours.logged')}
+      className={`inline-flex items-center gap-1 whitespace-nowrap tabular-nums ${over ? TONES.warning : ''}`}
+    >
+      <IconClock className="size-3.5 shrink-0" />
+      <span className="sr-only">{t('core.hours.card')}</span>
+      {text}
     </span>
   );
 }

@@ -4,7 +4,7 @@
 - **Date:** 2026-12-22
 - **Scope:** Extensibility, Go Package Architecture, `sdk/`, Docker Build
 - **Related ADRs:** ADR-01, ADR-02, ADR-04, ADR-05, ADR-06, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`
 
 ## Context
 

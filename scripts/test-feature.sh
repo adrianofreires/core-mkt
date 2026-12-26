@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Runs the feature tests in three parts at the same time, each on its own
+# Runs the feature tests in four parts at the same time, each on its own
 # database. Under the race detector every password takes seconds, and in one part
 # the suite passes the limit of 10 minutes of go test.
 #
-# The last part runs whatever the others leave out, so no test is ever lost.
+# Each part takes every fourth test, so that they stay even as the suite grows.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -20,9 +20,10 @@ part() {
   pids+=("$!")
 }
 
-part -test.run '^Test[A-C]'
-part -test.run '^Test[D-R]'
-part -test.skip '^Test[A-R]'
+(cd tests/feature && "$logs/feature.test" -test.list .) | grep '^Test' >"$logs/tests"
+for i in 0 1 2 3; do
+  part -test.run "^($(awk -v i="$i" 'NR % 4 == i' "$logs/tests" | paste -sd '|'))\$"
+done
 
 failed=0
 for i in "${!pids[@]}"; do
@@ -33,4 +34,8 @@ done
 echo "Feature tests: $(cat "$logs"/*.log | grep -c '^--- PASS: ') passed," \
   "$(cat "$logs"/*.log | grep -c '^--- FAIL: ' || true) failed," \
   "$(cat "$logs"/*.log | grep -c '^--- SKIP: ' || true) skipped."
+if [ "$(cat "$logs"/*.log | grep -cE '^--- (PASS|FAIL|SKIP): ')" -ne "$(wc -l <"$logs/tests")" ]; then
+  echo "Some feature tests did not run." >&2
+  failed=1
+fi
 exit "$failed"

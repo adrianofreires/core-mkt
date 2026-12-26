@@ -9,6 +9,7 @@ export type NoticeKind =
   | 'deadline'
   | 'morning'
   | 'reminder'
+  | 'timer'
   | 'mention'
   | 'everyone'
   | 'reply'

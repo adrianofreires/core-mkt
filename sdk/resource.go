@@ -80,6 +80,8 @@ type Resource struct {
 	Notices []NoticeKind
 	// Talk lets the team comment on these records, or is nil. It needs Briefs.
 	Talk *Talk
+	// Timed lets the team spend hours on these records, or is nil. It needs Briefs.
+	Timed *Timed
 	// Day returns what waits for the person of tx, for the summary of the morning, or is nil.
 	Day func(ctx context.Context, tx Tx, q DayQuery) (DayWork, error)
 	// Import brings records of this kind from a file, or is nil. It needs the permission Write.
@@ -144,12 +146,13 @@ const (
 	IconExport    Icon = "download"
 	IconPart      Icon = "list-tree"
 	IconRepeat    Icon = "repeat"
+	IconMoney     Icon = "banknote"
 )
 
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
 var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
 	IconHigh, IconUrgent, IconChecklist, IconLink, IconPeople, IconPerson, IconDate, IconTag, IconDelete, IconArchive, IconRestore,
-	IconLow, IconNormal, IconExport, IconPart, IconRepeat}
+	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -285,6 +288,18 @@ func DueCell(date string, days *int) Cell { return Cell{Kind: "date", Text: date
 // HoursCell shows minutes as hours.
 func HoursCell(minutes int64) Cell { return Cell{Kind: "hours", Number: minutes} }
 
+// ClockCell shows time that passed, to the minute, such as 1h30.
+func ClockCell(minutes int64) Cell { return Cell{Kind: "clock", Number: minutes} }
+
+// SpentCell shows the estimate of a record of a [Timed] group in minutes, and the Core adds how much of it was
+// spent.
+func SpentCell(planned int64) Cell { return Cell{Kind: "spent", Total: planned} }
+
+// MoneyCell shows an amount in minor units of a currency.
+func MoneyCell(minor int64, currency string) Cell {
+	return Cell{Kind: "money", Number: minor, Text: currency}
+}
+
 // NumberCell shows a count.
 func NumberCell(n int64) Cell { return Cell{Kind: "number", Number: n} }
 
@@ -407,6 +422,8 @@ type Row struct {
 	Pending int `json:"pending,omitzero"`
 	// Comments counts what the team wrote about it. The Core fills it in.
 	Comments int `json:"comments,omitzero"`
+	// Time is how much of its estimate it took, for a [Timed] kind. The Core fills it in.
+	Time *TimeMark `json:"time,omitempty"`
 	// PartOf takes the place of Within in a part. Parts are the records inside this one, in their order. In
 	// a Nested list, those that pass the filters have cells, and the others only count.
 	PartOf *Whole `json:"part_of,omitempty"`
@@ -821,12 +838,20 @@ type Tx interface {
 	SetTags(ctx context.Context, kind, id string, names []string) error
 	// AddTags gives new records their tags, by the ID of each record, and creates those that do not exist.
 	AddTags(ctx context.Context, kind string, tags map[string][]string) error
-	// Commented returns which of these records have comments, for a change that would lose them without anyone
-	// asking for it, such as [Import.Undo].
-	Commented(ctx context.Context, kind string, ids ...string) ([]string, error)
+	// Kept returns which of these records have comments or hours, for a change that would lose them without
+	// anyone asking for it, such as [Import.Undo].
+	Kept(ctx context.Context, kind string, ids ...string) ([]string, error)
 	// Forget takes away what the Core keeps about records that no longer exist: their tags, notices, reminders,
-	// and comments.
+	// comments, and hours.
 	Forget(ctx context.Context, kind string, ids ...string) error
+	// CopyRate charges the hours of a record as those of another one, for a copy or for a part that becomes a
+	// record of its own.
+	CopyRate(ctx context.Context, kind, from, to string) error
+	// Spent returns the minutes that the team worked on each record of a kind. Those without any are not there.
+	Spent(ctx context.Context, kind string) (map[string]int64, error)
+	// StopTimer saves the time of the person if their timer runs on this record, because it is finished. One
+	// that they seem to have forgotten goes on, and asks them.
+	StopTimer(ctx context.Context, kind, id string) error
 	// WithTag returns the IDs of the records that have any of these tags, and FindByTag of those with a tag
 	// whose name has a text.
 	WithTag(ctx context.Context, kind string, tagIDs ...string) ([]string, error)

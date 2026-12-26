@@ -290,7 +290,7 @@ type brought struct {
 	changed                  bool
 }
 
-// noted returns those of the records that have a note, of anyone. Nobody learns whose it is.
+// noted returns those of the records that have a note, a comment, or hours, of anyone. Nobody learns whose it is.
 func noted(ctx context.Context, tx sdk.Tx, kind, column string, ids []string) (found []string, err error) {
 	err = tx.WholeAgency(ctx, func() error {
 		rows, err := tx.Query(ctx, `SELECT DISTINCT `+column+`::text FROM mod_projects.notes WHERE `+column+` = ANY($1::uuid[])`, ids)
@@ -301,9 +301,9 @@ func noted(ctx context.Context, tx sdk.Tx, kind, column string, ids []string) (f
 	if err != nil {
 		return nil, err
 	}
-	talked, err := tx.Commented(ctx, kind, ids...)
+	kept, err := tx.Kept(ctx, kind, ids...)
 
-	return append(found, talked...), err
+	return append(found, kept...), err
 }
 
 // undoTasks takes tasks away. A task and its subtasks go or stay together.

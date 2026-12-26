@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
 import { Button, Dialog, TextField, formatList, moduleText, t } from '../../../web/ui-kit';
+import { clock } from '../hours/time';
 import { Conflict } from './Conflict';
 import { FinishDialog } from './FinishDialog';
 import { openParts } from './parts';
 import { inTurn } from './queue';
 import type { Kind, Row, Status } from './types';
 
-type Subject = Pick<Row, 'id' | 'title' | 'code' | 'status' | 'pending' | 'parts' | 'repeats'>;
+type Subject = Pick<Row, 'id' | 'title' | 'code' | 'status' | 'pending' | 'parts' | 'repeats' | 'time'>;
 
 export interface RecordActions {
   setStatus: (record: Subject, status: Status) => void;
@@ -177,6 +178,9 @@ function DeleteDialog({ record, address, texts, typed, onClose }: DeleteDialogPr
           )}
           {moduleText(`${texts}delete_help`)}
         </p>
+        {!!record.time?.spent && (
+          <p className="text-sm font-medium">{t('core.hours.lost', { time: clock(record.time.spent) })}</p>
+        )}
         {typed && (
           <TextField
             label={t('core.records.delete_type', { code: record.code ?? '' })}

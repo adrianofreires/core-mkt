@@ -380,6 +380,43 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), ownMember(f, tc), f.resource()}
 		},
 	},
+	"time_entries": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `note = 'Hi'`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)
+				VALUES ($1, $2, $3, 'projects.task', $4, '2026-03-02', 60, TRUE, 'BRL', 'person', $5, $5)`,
+				[]any{f.fresh(), f.tenant(), ownMember(f, tc), f.resource(), f.userAdmin()}
+		},
+	},
+	"timers": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `told_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.timers (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, 'projects.task', $3)`,
+				[]any{f.tenant(), f.memberStaff(), f.resource()}
+		},
+	},
+	"hour_values": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `rate = 1`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.hour_values (tenant_id, record_key, record_id, currency, updated_by) VALUES ($1, 'projects.task', $2, 'BRL', $3)`,
+				[]any{f.tenant(), f.fresh(), f.userAdmin()}
+		},
+	},
+	"work_terms": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `rate = 1`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.work_terms (tenant_id, membership_id, currency, updated_by) VALUES ($1, $2, 'BRL', $3)`,
+				[]any{f.tenant(), f.memberStaff(), f.userAdmin()}
+		},
+	},
 	"comment_marks": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "IUD"},
@@ -767,6 +804,11 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			}
 			exec(tx, `INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, body) VALUES ($1, $2, $3, 'projects.task', $4, 'Hi')`, f.id(84), tid, f.memberAdmin(), f.resource())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
+			exec(tx, `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)
+				VALUES ($1, $2, $3, 'projects.task', $4, '2026-03-02', 60, TRUE, 'BRL', 'person', $5, $5)`, f.id(85), tid, f.memberAdmin(), f.resource(), f.userAdmin())
+			exec(tx, `INSERT INTO core.timers (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, 'projects.task', $3)`, tid, f.memberAdmin(), f.resource())
+			exec(tx, `INSERT INTO core.hour_values (tenant_id, record_key, record_id, currency, updated_by) VALUES ($1, 'projects.task', $2, 'BRL', $3)`, tid, f.resource(), f.userAdmin())
+			exec(tx, `INSERT INTO core.work_terms (tenant_id, membership_id, currency, updated_by) VALUES ($1, $2, 'BRL', $3)`, tid, f.memberAdmin(), f.userAdmin())
 			for i, c := range []struct{ party, user, member, link string }{
 				{f.party1(), f.userClient1(), f.memberClient1(), f.link1()},
 				{f.party2(), f.userClient2(), f.memberClient2(), f.id(53)},

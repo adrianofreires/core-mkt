@@ -13,6 +13,7 @@ export function saidText(one: Said): string {
 export function noticeText(one: Told): string {
   if (one.kind === 'morning') return formatList((one.work ?? []).flatMap(pileTexts));
   if (one.kind === 'reminder') return one.text ?? '';
+  if (one.kind === 'timer') return t('core.notices.said_timer');
   if (one.kind === 'deadline') return moduleText(`${one.texts}notice_deadline`, { days: one.days });
   if (one.kind === 'mention') return t('core.notices.said_mention');
   if (one.kind === 'everyone') return t('core.notices.said_everyone');

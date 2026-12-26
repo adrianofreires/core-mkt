@@ -20,9 +20,9 @@ import { chosenOf, chosenText, queryOf, usedOf, type Chosen } from './filters';
 import { useHold } from './fresh';
 import { CARD, FLOATING, H2, INPUT, MUTED } from './look';
 import { inTurn } from './queue';
-import { RecordTable } from './RecordTable';
+import { RecordTable, type LineActs } from './RecordTable';
 import { listedParts } from './parts';
-import type { Bulk, List, Listing, Period, View } from './types';
+import type { Bulk, List, Listing, Period, Row, View } from './types';
 import { useRecordActions } from './useRecordActions';
 import { BoardView } from './boards/BoardView';
 import { ViewSwitch } from './boards/ViewSwitch';
@@ -37,6 +37,9 @@ interface RecordListingProps extends Listing {
   list: List;
   /** The address of an action that creates a record from its name alone. */
   quickAdd?: string;
+  /** The title of a group whose name is not a text, such as a day. */
+  groupTitle?: (name: string) => string;
+  acts?: (row: Row) => LineActs;
 }
 
 /**
@@ -44,7 +47,18 @@ interface RecordListingProps extends Listing {
  * module chooses the filters, the columns, and the changes.
  */
 export function RecordListing(props: RecordListingProps) {
-  const { list, search = '', laterPage, quickAdd, with: within, listKey = '', saved = [], ...rest } = props;
+  const {
+    list,
+    search = '',
+    laterPage,
+    quickAdd,
+    with: within,
+    listKey = '',
+    saved = [],
+    groupTitle,
+    acts,
+    ...rest
+  } = props;
   const { view, board, period, ...kind } = rest;
   const { url } = usePage();
   const [here, parameters = ''] = url.split('?');
@@ -327,11 +341,17 @@ export function RecordListing(props: RecordListingProps) {
         />
       )}
       {groups.map((group) => (
-        <section key={group.name} aria-label={group.label ? moduleText(group.label) : undefined} className="space-y-2">
+        <section
+          key={group.name}
+          aria-label={group.label ? (groupTitle?.(group.name) ?? moduleText(group.label)) : undefined}
+          className="space-y-2"
+        >
           {group.label && (
             <h2 className={`flex items-baseline gap-2 text-start ${H2}`}>
-              {moduleText(group.label)}
-              <span className={`text-xs font-normal tabular-nums ${MUTED}`}>{formatNumber(group.count)}</span>
+              {groupTitle?.(group.name) ?? moduleText(group.label)}
+              {!groupTitle && (
+                <span className={`text-xs font-normal tabular-nums ${MUTED}`}>{formatNumber(group.count)}</span>
+              )}
             </h2>
           )}
           <div className={CARD}>
@@ -340,6 +360,7 @@ export function RecordListing(props: RecordListingProps) {
               columns={list.columns ?? []}
               rows={group.rows}
               actions={actions}
+              acts={acts}
               open={list.nested ? open : undefined}
               onOpen={
                 list.nested

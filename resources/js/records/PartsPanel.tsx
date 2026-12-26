@@ -18,13 +18,14 @@ import {
   t,
   useDismiss,
 } from '../../../web/ui-kit';
+import { hourChoices, useHours } from '../hours/Hours';
 import { linesOf } from './checklists';
 import { Choices } from './Choices';
 import { Conflict } from './Conflict';
 import { useHold } from './fresh';
 import { CARD, H2, INPUT, MUTED } from './look';
 import { inTurn } from './queue';
-import { CommentsSign, MarkText, People, RecordCell, StatusIcon, TONES } from './RecordCell';
+import { CommentsSign, MarkText, People, RecordCell, StatusIcon, TimeSign, TONES } from './RecordCell';
 import { useSorting } from './sorting';
 import { optionText, type Kind, type Panel, type Option, type Part, type Parts } from './types';
 import type { RecordActions } from './useRecordActions';
@@ -40,14 +41,17 @@ interface PartsPanelProps {
   actions: string;
   /** What a person does to any record, and so to each part. */
   own: RecordActions;
+  /** The title of the record. */
+  whole: string;
 }
 
 /** The records inside this one, each with what changes most often in it. */
-export function PartsPanel({ panel, kind, actions, own }: PartsPanelProps) {
+export function PartsPanel({ panel, kind, actions, own, whole }: PartsPanelProps) {
   const { path, texts, canWrite, deletion } = kind;
   const statuses = kind.statuses ?? [];
   const { list, minutes, late, due, max, people, people_hint: peopleHint } = panel.parts;
   const divides = !!panel.add;
+  const hours = useHours();
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
   const [said, setSaid] = useState('');
@@ -149,6 +153,8 @@ export function PartsPanel({ panel, kind, actions, own }: PartsPanelProps) {
         {sorting.sort(known).map((part) => {
           const status = statuses.find((one) => one.value === part.status);
           const names = part.people ?? [];
+          const subject = { key: texts.slice(0, -1), id: part.id, title: part.title, whole };
+          const clocks = part.time?.can ? hourChoices(hours, subject, status?.final) : [];
           const faces = <People names={names} compact />;
           const day = part.cells?.find((cell) => cell.kind === 'date');
           const date = part.due ? (
@@ -156,7 +162,7 @@ export function PartsPanel({ panel, kind, actions, own }: PartsPanelProps) {
           ) : (
             <span className={MUTED}>{t('core.board.no_due')}</span>
           );
-          const hours = part.minutes ? (
+          const estimate = part.minutes ? (
             <span className="whitespace-nowrap tabular-nums">
               {t('core.records.hours', { hours: formatNumber(part.minutes / 60) })}
             </span>
@@ -211,7 +217,7 @@ export function PartsPanel({ panel, kind, actions, own }: PartsPanelProps) {
                 >
                   <bdi>{part.title}</bdi>
                 </Link>
-                {(part.mark || !!part.items || !!part.comments) && (
+                {(part.mark || !!part.items || !!part.comments || !!part.time?.spent) && (
                   <span className={`mt-0.5 flex flex-wrap items-center gap-x-3 text-xs ${MUTED}`}>
                     {part.mark && <MarkText mark={part.mark} />}
                     {!!part.items && (
@@ -221,6 +227,7 @@ export function PartsPanel({ panel, kind, actions, own }: PartsPanelProps) {
                         {t('core.records.progress', { done: part.done ?? 0, total: part.items })}
                       </span>
                     )}
+                    <TimeSign time={part.time} />
                     <CommentsSign count={part.comments} />
                   </span>
                 )}
@@ -272,7 +279,7 @@ export function PartsPanel({ panel, kind, actions, own }: PartsPanelProps) {
                   <Pop
                     label={ask(t('core.parts.hours'), part.minutes ? formatNumber(part.minutes / 60) : '')}
                     end
-                    face={hours}
+                    face={estimate}
                   >
                     {(close) => (
                       <ValueForm
@@ -287,15 +294,23 @@ export function PartsPanel({ panel, kind, actions, own }: PartsPanelProps) {
                     )}
                   </Pop>
                 ) : (
-                  <span className={FACE}>{hours}</span>
+                  <span className={FACE}>{estimate}</span>
                 )}
               </span>
               <span className="has-[[aria-expanded=true]]:z-20 max-md:col-start-4 max-md:row-start-1">
+                {!divides && clocks.length > 0 && (
+                  <Menu
+                    label={t('core.checklist.actions', { name: part.title })}
+                    icon={<IconMore />}
+                    choices={clocks}
+                  />
+                )}
                 {divides && (
                   <Menu
                     label={t('core.checklist.actions', { name: part.title })}
                     icon={<IconMore />}
                     choices={[
+                      ...clocks,
                       {
                         id: 'up',
                         label: t('core.checklist.move_up'),

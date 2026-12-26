@@ -400,6 +400,14 @@ export const IconAlarm = lucide(
   'M6.38 18.7 4 21',
   'M17.64 18.67 20 21',
 );
+export const IconBanknote = lucide(
+  'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2',
+  'M12 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4',
+  'M6 12h.01M18 12h.01',
+);
+export const IconPlus = lucide('M5 12h14', 'M12 5v14');
+export const IconPlay = lucide('M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z');
+export const IconStop = lucide('M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2');
 
 /** The icons that a module may choose, by their names in the SDK (sdk.Icons). */
 export const MODULE_ICONS = {
@@ -429,6 +437,7 @@ export const MODULE_ICONS = {
   download: IconDownload,
   'list-tree': IconListTree,
   repeat: IconRepeat,
+  banknote: IconBanknote,
 } satisfies Record<string, ComponentType<IconProps>>;
 
 export type ModuleIconName = keyof typeof MODULE_ICONS;

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
+	"slices"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -24,6 +25,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
+	"github.com/adrianofreires/core-mkt/internal/core/hours"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
@@ -45,7 +47,8 @@ func Options() laravel.Options { return OptionsWith(declared) }
 // OptionsWith describes the application with other modules, for tests.
 func OptionsWith(entries []modules.Entry) laravel.Options {
 	var proxies []string
-	registry, registryErr := modules.New(entries, directory.Resources()...)
+	var registry *modules.Registry
+	registry, registryErr := modules.New(entries, slices.Concat(directory.Resources(), hours.Resources(func() *modules.Registry { return registry }))...)
 
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
@@ -136,6 +139,8 @@ func share(r *web.Request) (inertia.Props, error) {
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
 		"offer":  r.Session().Get("offer"),
+		// What changed in the hours, with what the person may do next.
+		"clocked": r.Session().Get("clocked"),
 		"source": map[string]string{
 			"version": version.Name,
 			"url":     services.From(r.Context()).SourceURL,
@@ -156,6 +161,19 @@ func share(r *web.Request) (inertia.Props, error) {
 			return nil, err
 		}
 		props["unread"] = unread
+		registry := services.From(r.Context()).Modules
+		if hours.Tracks(registry, principal) {
+			store := &hours.Store{DB: db.From(r).Pool(), Reg: registry}
+			timer, err := store.Now(r.Context(), modules.Who{Principal: principal, Locale: middleware.CurrentLocale(r.Context())})
+			if err != nil {
+				return nil, err
+			}
+			props["timer"] = timer
+			props["hourRights"] = map[string]any{
+				"me": principal.MembershipID, "team": principal.HasPermission(hours.Team),
+				"manage": principal.HasPermission(hours.Team) && principal.HasPermission(hours.Manage), "values": principal.HasPermission(hours.Values),
+			}
+		}
 		props["menu"] = records.Menu(services.From(r.Context()).Modules, principal)
 		props["user"] = map[string]any{
 			"name":            principal.FullName,

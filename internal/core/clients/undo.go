@@ -45,7 +45,7 @@ func undo(ctx context.Context, tx *sql.Tx, p *auth.Principal, key, action string
 		} else if err != nil {
 			return nil, fmt.Errorf("clients: undo: %w", err)
 		}
-		talked, err := entity.Commented(ctx, tx, p.TenantID, key, id)
+		talked, err := entity.Kept(ctx, tx, p.TenantID, key, id)
 		if err != nil {
 			return nil, err
 		}

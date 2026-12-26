@@ -182,6 +182,13 @@ func Core(tx sdk.Tx) (*sql.Tx, Who) {
 	return r.tx, r.who
 }
 
+// Inside is [Core] with the registry, for what the Core keeps about the records of any module.
+func Inside(tx sdk.Tx) (*sql.Tx, *Registry, Who) {
+	r := tx.(*request)
+
+	return r.tx, r.reg, r.who
+}
+
 // Work is what a module has open for clients. Count has only those who have something.
 type Work struct {
 	sdk.ClientWork

@@ -315,8 +315,8 @@ func (r *request) AddTags(ctx context.Context, kind string, names map[string][]s
 	return explain(r.tagged(kind).Add(ctx, r.tx, r.who.Principal.UserID, names))
 }
 
-func (r *request) Commented(ctx context.Context, kind string, ids ...string) ([]string, error) {
-	return entity.Commented(ctx, r.tx, r.tenant(), r.entity(kind), ids...)
+func (r *request) Kept(ctx context.Context, kind string, ids ...string) ([]string, error) {
+	return entity.Kept(ctx, r.tx, r.tenant(), r.entity(kind), ids...)
 }
 
 func (r *request) Forget(ctx context.Context, kind string, ids ...string) error {

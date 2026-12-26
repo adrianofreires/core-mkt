@@ -138,6 +138,11 @@ func activity(ctx context.Context, tx sdk.Tx, of owner, limit int) ([]sdk.Entry,
 		if person, ok := e.Values["person"].(string); ok {
 			e.Values["person"] = names.people[person].Name
 		}
+		if isAboutHours(e.Label) {
+			if err := readHours(tx, e.Values); err != nil {
+				return nil, err
+			}
+		}
 		if field, ok := strings.CutPrefix(e.Label, "projects.activity.changed_"); ok {
 			from, _ := e.Values["from"].(string)
 			to, _ := e.Values["to"].(string)

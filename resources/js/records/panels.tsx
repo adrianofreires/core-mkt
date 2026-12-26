@@ -36,6 +36,8 @@ export interface PanelProps {
   kind: Kind;
   /** What a person does to any record of the kind. */
   own: RecordActions;
+  /** The title of the record. */
+  whole: string;
   /** It shares the page with others, so it needs a title of its own. */
   titled: boolean;
 }

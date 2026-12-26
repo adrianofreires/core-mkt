@@ -88,6 +88,9 @@ func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (
 	if chosen := q.Chosen("author"); len(chosen) > 0 {
 		where.And(`t.author_id::text = ANY(?::text[])`, chosen)
 	}
+	if err := byHours(ctx, tx, where, q.Chosen("hours")); err != nil {
+		return nil, err
+	}
 	if err := withTags(ctx, tx, where, taskKind, "t.id", q.Filters["tag"]); err != nil {
 		return nil, err
 	}
@@ -108,6 +111,28 @@ func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (
 	}
 
 	return where, nil
+}
+
+// byHours keeps the tasks that took longer than their estimate, or that have none. The estimate of a task with
+// subtasks is theirs, and so is the time.
+func byHours(ctx context.Context, tx sdk.Tx, where *sdk.Where, chosen []string) error {
+	if len(chosen) == 0 {
+		return nil
+	}
+	spent, err := tx.Spent(ctx, taskKind)
+	if err != nil {
+		return err
+	}
+	ids, minutes := []string{}, []int64{}
+	for id, sum := range spent {
+		ids, minutes = append(ids, id), append(minutes, sum)
+	}
+	const planned = `COALESCE((SELECT SUM(c.estimated_minutes) FROM mod_projects.tasks c WHERE c.parent_id = t.id), t.estimated_minutes)`
+	where.And(`'none' = ANY(?::text[]) AND `+planned+` = 0 OR 'over' = ANY(?::text[]) AND `+planned+` > 0 AND `+planned+` < (
+		SELECT COALESCE(SUM(s.minutes), 0) FROM UNNEST(?::uuid[], ?::bigint[]) s (id, minutes) JOIN mod_projects.tasks c ON c.id = s.id
+		WHERE c.id = t.id OR c.parent_id = t.id)`, chosen, chosen, ids, minutes)
+
+	return nil
 }
 
 // topTasks are the tasks that a list shows on lines of their own. A subtask is inside its task when both are
@@ -335,6 +360,9 @@ func taskFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, scope string) 
 		dayFilter(q, "start", "projects.project.start", "projects.project.no_start", false),
 		sdk.Filter{Name: "priority", Label: "projects.task.priority", Options: priorityChoices(), Value: q.Chosen("priority")},
 		sdk.Filter{Name: "tag", Label: "projects.filters.tag", Options: tags, Value: q.Chosen("tag")},
+		sdk.Filter{Name: "hours", Label: "projects.tabs.hours", Value: q.Chosen("hours"), Options: []sdk.Option{
+			{Value: "over", Label: "projects.filters.hours_over", Icon: sdk.IconWaiting}, {Value: "none", Label: "projects.filters.hours_none"},
+		}},
 		sdk.Filter{Name: "author", Label: "projects.task.author", Options: authors, Value: q.Chosen("author")}), err
 }
 
