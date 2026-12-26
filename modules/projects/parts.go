@@ -246,6 +246,10 @@ func partOut(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) error {
 			return err
 		}
 	}
+	// It charged as its main task.
+	if err := tx.CopyRate(ctx, taskKind, t.ParentID, id); err != nil {
+		return err
+	}
 	tx.Say("projects.task.part_out_done", map[string]any{"name": t.Title})
 	_, err = tx.Exec(ctx, `
 		UPDATE mod_projects.tasks SET parent_id = NULL, parent_title = NULL, place = 0, updated_at = NOW(), updated_by = $2 WHERE id = $1`,

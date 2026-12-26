@@ -55,6 +55,7 @@ func tasks() sdk.Resource {
 			return bearNow(ctx, tx, ofTask(id), false)
 		}},
 		Talk:   &sdk.Talk{Crowd: taskCrowd},
+		Timed:  timedTasks(),
 		Briefs: taskBriefs, Day: taskDay,
 		Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeStatus, sdk.NoticeDue, sdk.NoticeDone},
 		List:    listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
@@ -277,6 +278,12 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 		}
 	}
 
+	if t.Status == done && before.Status != done {
+		if err := tx.StopTimer(ctx, taskKind, t.ID); err != nil {
+			return err
+		}
+	}
+
 	// The history goes first, because the person may leave the task with this change.
 	if err := all.log(ctx, tx, ofTask(t.ID)); err != nil {
 		return err
@@ -425,6 +432,10 @@ func again(ctx context.Context, tx sdk.Tx, original string, t task) (string, err
 		if err := insertLink(ctx, tx, t.ID, link.Title, link.Text); err != nil {
 			return "", err
 		}
+	}
+
+	if err := tx.CopyRate(ctx, taskKind, original, t.ID); err != nil {
+		return "", err
 	}
 
 	return t.ID, addChecklists(ctx, tx, ofTask(t.ID), lists[original])

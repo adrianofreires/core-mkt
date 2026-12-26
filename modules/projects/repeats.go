@@ -396,6 +396,9 @@ func bearProject(ctx context.Context, tx sdk.Tx, s series, today string) (born p
 	if err != nil {
 		return born, err
 	}
+	if err := tx.CopyRate(ctx, kind, old.ID, born.ID); err != nil {
+		return born, err
+	}
 	if err := addChecklists(ctx, tx, ofProject(born.ID), lists[old.ID]); err != nil {
 		return born, err
 	}

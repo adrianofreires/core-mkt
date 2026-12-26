@@ -43,13 +43,17 @@ func Resources() []*modules.Resource {
 		return p.CanEditClients()
 	}
 
+	pages := func(*auth.Principal) []modules.Page {
+		return []modules.Page{{Path: "/app/clients", Label: "core.client.title"}, {Path: "/app/contacts", Label: "core.contact.title"}}
+	}
+
 	return []*modules.Resource{
-		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Resource: sdk.Resource{
+		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Pages: pages, Heading: "core.client.title", Resource: sdk.Resource{
 			Kind: Client, Path: "clients", Icon: sdk.IconPeople, Read: read, Write: write,
 			List: listClients, Matching: matchingClients, Bulk: clientBulk(), ExportMany: exportClients, ExportHelp: "core.client.export_help",
 			Import: importClients(), Briefs: clientBriefs, Talk: &sdk.Talk{Crowd: clientCrowd},
 		}},
-		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, StartsElsewhere: true, Resource: sdk.Resource{
+		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Pages: pages, Heading: "core.client.title", StartsElsewhere: true, Resource: sdk.Resource{
 			Kind: contactKind, Path: "contacts", Icon: sdk.IconPerson, Read: read, Write: write,
 			List: listContacts, Matching: matchingContacts, Bulk: contactBulk(), ExportMany: exportContacts, ExportHelp: "core.contact.export_help",
 			Import: importContacts(),

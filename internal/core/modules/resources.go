@@ -19,15 +19,28 @@ type Resource struct {
 	sdk.Resource
 	Module string
 	// Allow also decides who reads a kind of record of the Core, or is nil. Permission is never enough for
-	// it alone.
+	// it alone, except where Read is empty.
 	Allow func(*auth.Principal) bool
 	// StartsElsewhere hides the button that creates a record from its list: a contact begins on the page of
 	// its client.
 	StartsElsewhere bool
 	// May also decides who runs each of Bulk, by its name, or is nil.
 	May func(p *auth.Principal, action string) bool
+	// Pages are those that share a page of the menu with the list, for the person, or is nil. Heading is the key
+	// of their title.
+	Pages   func(p *auth.Principal) []Page
+	Heading string
+	// Listed takes the place of List, or is nil. It also returns what the page shows beside the records, which
+	// the browser knows by the kind of record.
+	Listed func(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, any, error)
 	// Audits reports that Bulk records its own changes in the audit trail.
 	Audits bool
+}
+
+// Page is one of [Resource.Pages]. Label is the key of its name.
+type Page struct {
+	Path  string `json:"path"`
+	Label string `json:"label"`
 }
 
 // CoreID takes the place of the module for the records of the Core. Their other pages, besides the list,
@@ -36,7 +49,7 @@ const CoreID = "core"
 
 // Allows reports whether a person reads this kind of record.
 func (r *Resource) Allows(p *auth.Principal) bool {
-	return p.HasPermission(r.Read) && (r.Allow == nil || r.Allow(p))
+	return (r.Module == CoreID && r.Read == "" || p.HasPermission(r.Read)) && (r.Allow == nil || r.Allow(p))
 }
 
 // StatusesIn returns the statuses that the agency uses.
@@ -65,7 +78,7 @@ type Who struct {
 
 // corePaths are the pages of the Core below /app, which no module may take.
 var corePaths = []string{
-	"account", "clients", "comments", "contacts", "filters", "invitations", "live", "logos", "modules", "notices", "reminders", "roles", "sessions",
+	"account", "clients", "comments", "contacts", "filters", "hours", "invitations", "live", "logos", "modules", "notices", "reminders", "roles", "sessions",
 	"settings", "team", "two-factor",
 }
 
@@ -162,7 +175,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
 		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
-	if err := errors.Join(r.checkBulk(), r.checkTalk()); err != nil {
+	if err := errors.Join(r.checkBulk(), r.checkTalk(), r.checkTimed()); err != nil {
 		return err
 	}
 	icons := []sdk.Icon{r.Icon}

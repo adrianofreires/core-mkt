@@ -23,6 +23,8 @@ import (
 const (
 	Morning  = "morning"
 	Reminder = "reminder"
+	// ForgottenTimer is about a timer that ran for too long.
+	ForgottenTimer = "timer"
 
 	// Those of a comment: it calls the person by name, or everyone; it answers a conversation that they are
 	// in; or it is about something that they work on.

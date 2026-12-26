@@ -340,6 +340,9 @@ func insert(ctx context.Context, tx sdk.Tx, p project, target sdk.Target, values
 		if err != nil {
 			return err
 		}
+		if err := tx.CopyRate(ctx, kind, target.ID, p.ID); err != nil {
+			return err
+		}
 		action, details, lists = "copied", map[string]string{"code": original.Code}, known[target.ID]
 	}
 	code, err := tx.NextCode(ctx, kind, "PRJ")
