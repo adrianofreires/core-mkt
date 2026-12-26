@@ -130,7 +130,7 @@ func TestTheTeamPageShowsWhoHasAccess(t *testing.T) {
 	// Whoever does not manage the team sees neither it nor the roles.
 	bia := a.client.NewBrowser()
 	signIn(bia, a.domain, a.email("bia"), newPassword).AssertInertia("Home").
-		AssertProp("user.canManageTeam", false).AssertProp("user.canManageRoles", false)
+		AssertProp("user.hasSettings", false)
 	for _, path := range []string{teamPath, teamPath + "/" + a.member("bia"), rolesPath, rolesPath + "/new", rolesPath + "/" + a.role("Owner")} {
 		a.open(bia, path).AssertForbidden()
 	}
@@ -149,7 +149,7 @@ func TestAccessChangesAtOnce(t *testing.T) {
 	// The new role requires the second factor, also in the session that was open.
 	a.open(bia, "/app").AssertInertia("TwoFactorSetup")
 	tests.SetUpTwoFactor(t, bia, a.domain, a.email("bia"))
-	a.open(bia, "/app").AssertProp("user.canManageTeam", true)
+	a.open(bia, "/app").AssertProp("user.hasSettings", true)
 
 	// The role still allows it, but someone who sees part of the clients manages nobody.
 	a.giveAccess(a.owner, id, a.role("Administrator"), "own_only").AssertProp("members.1.dataScope", "own_only")

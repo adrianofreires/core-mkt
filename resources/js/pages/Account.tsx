@@ -68,7 +68,13 @@ export default function Account({ profile, locales, maxNameLength, mailAvailable
         dirty={dirty}
         ready={!!value.name.trim()}
         busy={busy}
-        onSave={() => router.put(PATH, { ...value }, { ...options, onSuccess: reset })}
+        onSave={() =>
+          router.put(
+            PATH,
+            { ...value },
+            { ...options, onSuccess: reset },
+          )
+        }
         onCancel={reset}
       />
     </AccountLayout>

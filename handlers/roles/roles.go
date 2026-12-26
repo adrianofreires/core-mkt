@@ -149,7 +149,10 @@ func permissionsOf(r *web.Request, principal *auth.Principal) ([]permission, err
 		groups[group] = append(groups[group], permission{p.Key, label, name, p.Dangerous, principal.HasPermission(p.Key)})
 	}
 	permissions := []permission{}
+	// Seeing comes first, because the others need it.
+	rank := func(p permission) int { return slices.Index([]string{"delete", "write", "read"}, p.Key[strings.LastIndex(p.Key, ".")+1:]) }
 	for _, group := range append(order, agency) {
+		slices.SortStableFunc(groups[group], func(a, b permission) int { return rank(b) - rank(a) })
 		permissions = append(permissions, groups[group]...)
 	}
 

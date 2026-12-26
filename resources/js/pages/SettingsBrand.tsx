@@ -114,7 +114,7 @@ export default function SettingsBrand({ color, brandStyle, maxMegabytes }: Setti
               onChange={(next) => set({ color: next })}
             />
             {value.color && (
-              <Button variant="ghost" className="mt-[26px]" onClick={() => set({ color: '' })}>
+              <Button variant="ghost" className="sm:mt-[26px]" onClick={() => set({ color: '' })}>
                 {t('core.brand.neutral')}
               </Button>
             )}

@@ -86,7 +86,8 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
           id: item.id,
           label: moduleText(item.label),
           href: item.path,
-          active: path === item.path || path.startsWith(`${item.path}/`),
+          // The options of a module are in the settings, under its own address.
+          active: !('sections' in props) && (path === item.path || path.startsWith(`${item.path}/`)),
           icon: item.icon,
         })),
         ...(props.user.hasSettings
