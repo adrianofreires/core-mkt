@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,6 +26,10 @@ type RoleDetails struct {
 	Role
 	Permissions []string
 	Members     int
+	// Holders are who keeps the role from being deleted: the names of its people, and the e-mails of those
+	// who were invited with it.
+	Holders []string
+	Invited []string
 	// Editable reports that p may change it: not the owner's, not p's own, which would change p's own
 	// access, and not one that holds more than p does.
 	Editable bool
@@ -34,6 +39,7 @@ type RoleDetails struct {
 type Permission struct {
 	Key            string
 	DescriptionKey string
+	Module         string
 	// Dangerous permissions make the second factor required.
 	Dangerous bool
 }
@@ -96,13 +102,21 @@ const selectRoles = `
 			FROM core.role_permissions rp WHERE rp.tenant_id = r.tenant_id AND rp.role_id = r.id), ''),
 		(SELECT count(*) FROM core.memberships m
 			WHERE m.tenant_id = r.tenant_id AND m.role_id = r.id AND m.status <> 'deactivated' AND m.deleted_at IS NULL),
+		COALESCE((SELECT json_agg(u.full_name ORDER BY LOWER(u.full_name)) FROM core.memberships m JOIN core.users u ON u.id = m.user_id
+			WHERE m.tenant_id = r.tenant_id AND m.role_id = r.id AND m.status <> 'deactivated' AND m.deleted_at IS NULL), '[]'),
+		COALESCE((SELECT json_agg(i.email ORDER BY i.email) FROM core.invitations i
+			WHERE i.tenant_id = r.tenant_id AND i.role_id = r.id AND i.accepted_at IS NULL AND i.revoked_at IS NULL), '[]'),
 		NOT r.is_system AND r.id::text <> $2 AND ` + withinReach + `
 	FROM core.roles r
 	WHERE r.tenant_id = $1 AND r.actor_scope = 'agency' AND r.deleted_at IS NULL`
 
 func (r *RoleDetails) scan(row interface{ Scan(...any) error }) error {
 	var permissions string
-	if err := row.Scan(&r.ID, &r.NameKey, &r.CustomName, &r.DataScope, &r.System, &permissions, &r.Members, &r.Editable); err != nil {
+	var holders, invited []byte
+	if err := row.Scan(&r.ID, &r.NameKey, &r.CustomName, &r.DataScope, &r.System, &permissions, &r.Members, &holders, &invited, &r.Editable); err != nil {
+		return err
+	}
+	if err := errors.Join(json.Unmarshal(holders, &r.Holders), json.Unmarshal(invited, &r.Invited)); err != nil {
 		return err
 	}
 	if permissions != "" {
@@ -167,20 +181,28 @@ const moduleOn = `(pm.module_id = 'core' OR EXISTS (
 	SELECT 1 FROM core.tenant_modules tm
 	WHERE tm.tenant_id = $1 AND tm.module_id = pm.module_id AND tm.enabled AND tm.status = 'active'))`
 
-// Permissions lists everything that a role of the team can allow.
+// withoutScreen are the permissions of what nobody can do yet. The screens that come with them take them out
+// of here. Roles that already have them keep them.
+var withoutScreen = []string{
+	"core.audit_logs.read", "core.domains.manage", "core.guest_links.manage", "core.portal.impersonate", "core.portal.policies.manage",
+	"core.secrets.manage",
+}
+
+// Permissions lists everything that a role of the team can allow and that already has an effect.
 func (s *SessionStore) Permissions(ctx context.Context, p *Principal) ([]Permission, error) {
 	var permissions []Permission
 	err := s.asMember(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT pm.key, pm.description_key, pm.is_dangerous FROM core.permissions pm
-			WHERE pm.actor_scope = 'agency' AND `+moduleOn+` ORDER BY pm.is_dangerous, pm.module_id <> 'core', pm.key`, p.TenantID)
+			SELECT pm.key, pm.description_key, pm.module_id, pm.is_dangerous FROM core.permissions pm
+			WHERE pm.actor_scope = 'agency' AND pm.key <> ALL ($2) AND `+moduleOn+` ORDER BY pm.is_dangerous, pm.module_id <> 'core', pm.key`,
+			p.TenantID, withoutScreen)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var permission Permission
-			if err := rows.Scan(&permission.Key, &permission.DescriptionKey, &permission.Dangerous); err != nil {
+			if err := rows.Scan(&permission.Key, &permission.DescriptionKey, &permission.Module, &permission.Dangerous); err != nil {
 				return err
 			}
 			permissions = append(permissions, permission)

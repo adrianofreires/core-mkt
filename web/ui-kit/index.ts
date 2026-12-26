@@ -7,6 +7,9 @@ export type { ClientPortalShellProps, PortalBrandOption } from './shells/ClientP
 export { GuestViewShell } from './shells/GuestViewShell';
 export type { GuestViewShellProps } from './shells/GuestViewShell';
 
+export { AgencyMark } from './AgencyMark';
+export type { AgencyMarkProps } from './AgencyMark';
+
 export { Avatar } from './Avatar';
 export type { AvatarProps } from './Avatar';
 
@@ -60,7 +63,10 @@ export { TabLinks } from './TabLinks';
 export type { TabLink, TabLinksProps } from './TabLinks';
 
 export { Tag } from './Tag';
-export type { TagColor, TagProps } from './Tag';
+export type { TagProps } from './Tag';
+
+export { NEUTRAL, accentOf, inkOf, isColor, typedColor } from './brand';
+export type { Accent } from './brand';
 
 export { TextAreaField } from './TextAreaField';
 export type { TextAreaFieldProps } from './TextAreaField';

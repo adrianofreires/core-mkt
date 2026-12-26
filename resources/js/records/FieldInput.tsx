@@ -310,6 +310,7 @@ export function TagsInput({ label, options, value, error, onChange }: TagsInputP
             <Tag
               key={tag}
               name={tag}
+              color={options.find((option) => option.value.toLowerCase() === tag.toLowerCase())?.color}
               removeLabel={t('core.form.remove_tag', { name: tag })}
               onRemove={() => onChange(value.filter((other) => other !== tag))}
             />

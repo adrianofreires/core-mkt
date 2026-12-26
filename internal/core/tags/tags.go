@@ -24,7 +24,7 @@ func scanID(row sdk.Scanner, id *string) error { return row.Scan(id) }
 // All lists the tags of an agency, by name.
 func All(ctx context.Context, tx *sql.Tx, tenant string) ([]sdk.Tag, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id::text, name, color_token FROM core.tags WHERE tenant_id = $1 ORDER BY LOWER(name)`, tenant)
+		SELECT id::text, name, color FROM core.tags WHERE tenant_id = $1 ORDER BY LOWER(name)`, tenant)
 
 	return sdk.Collect(rows, err, scan)
 }
@@ -36,7 +36,7 @@ func (of Of) Find(ctx context.Context, tx *sql.Tx, ids ...string) (map[string][]
 		tag    sdk.Tag
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT l.entity_id::text, t.id::text, t.name, t.color_token
+		SELECT l.entity_id::text, t.id::text, t.name, t.color
 		FROM core.tag_links l JOIN core.tags t ON t.tenant_id = l.tenant_id AND t.id = l.tag_id
 		WHERE l.tenant_id = $1 AND l.entity_type = $2 AND l.entity_id = ANY($3::uuid[])
 		ORDER BY LOWER(t.name)`, of.Tenant, of.Entity, ids)

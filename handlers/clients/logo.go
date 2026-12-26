@@ -1,7 +1,6 @@
 package clients
 
 import (
-	"bytes"
 	"errors"
 
 	"go.laravel.com/web"
@@ -9,6 +8,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/picture"
 )
 
 // LogosPath serves the images.
@@ -23,9 +23,9 @@ func StoreLogo(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	invalid := func() *web.Response {
-		return form.RefuseField(r, "logo", "core.clients.logo_invalid", map[string]any{"max": clients.MaxLogoBytes >> 20})
+		return form.RefuseField(r, "logo", "core.clients.logo_invalid", map[string]any{"max": picture.MaxBytes >> 20})
 	}
-	if fields.Logo == nil || fields.Logo.Size > clients.MaxLogoBytes {
+	if fields.Logo == nil || fields.Logo.Size > picture.MaxBytes {
 		return invalid()
 	}
 	file, err := fields.Logo.Open()
@@ -37,7 +37,7 @@ func StoreLogo(r *web.Request) *web.Response {
 	return with(r, func(p *auth.Principal) *web.Response {
 		id := r.PathValue("client")
 		err := store(r).SetLogo(r, p, id, file, r.IP())
-		if errors.Is(err, clients.ErrLogoInvalid) {
+		if errors.Is(err, picture.ErrInvalid) {
 			return invalid()
 		}
 		if err != nil {
@@ -63,8 +63,6 @@ func Logo(r *web.Request) *web.Response {
 			return failure(err)
 		}
 
-		// Another image has another address.
-		return web.Attachment("logo.png", bytes.NewReader(drawn)).WithHeader("Content-Disposition", "inline").
-			WithHeader("Content-Type", "image/png").WithHeader("Cache-Control", "private, max-age=31536000, immutable")
+		return form.Image(drawn)
 	})
 }

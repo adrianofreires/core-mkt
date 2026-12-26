@@ -23,16 +23,15 @@ export interface Offer {
 }
 
 export interface SharedProps {
-  agency: { name: string; domain: string; currency: string; timeZone: string };
+  /** Without a symbol, logo is empty. */
+  agency: { name: string; domain: string; currency: string; timeZone: string; logo: string };
   user: {
     name: string;
     email: string;
     timeZone: string;
     canSeeClients: boolean;
-    canManageTeam: boolean;
-    canManageRoles: boolean;
-    /** False when this installation has no modules. */
-    canManageModules: boolean;
+    /** Whether some section of the settings is for this person. */
+    hasSettings: boolean;
     hasSecondFactor: boolean;
   };
   /** The pages of the modules that the person may open. */
@@ -63,6 +62,7 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
   return (
     <AgencyShell
       agencyName={props.agency.name}
+      agencyLogo={props.agency.logo}
       workspaceDomain={props.agency.domain}
       pageTitle={title}
       pageSubtitle={subtitle}
@@ -89,68 +89,28 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
           active: path === item.path || path.startsWith(`${item.path}/`),
           icon: item.icon,
         })),
-        ...(props.user.canManageTeam
+        ...(props.user.hasSettings
           ? [
               {
-                id: 'team',
-                label: t('core.nav.team'),
-                href: '/app/team',
-                active: path.startsWith('/app/team'),
-                icon: 'team' as const,
-              },
-              {
-                id: 'invitations',
-                label: t('core.nav.invitations'),
-                href: '/app/invitations',
-                active: path === '/app/invitations',
-                icon: 'mail' as const,
+                id: 'settings',
+                label: t('core.settings.title'),
+                href: '/app/settings',
+                active: 'sections' in props,
+                icon: 'settings' as const,
               },
             ]
           : []),
-        ...(props.user.canManageRoles
-          ? [
-              {
-                id: 'roles',
-                label: t('core.nav.roles'),
-                href: '/app/roles',
-                active: path.startsWith('/app/roles'),
-                icon: 'roles' as const,
-              },
-            ]
-          : []),
-        ...(props.user.canManageModules
-          ? [
-              {
-                id: 'modules',
-                label: t('core.nav.modules'),
-                href: '/app/modules',
-                active: path.startsWith('/app/modules'),
-                icon: 'modules' as const,
-              },
-            ]
-          : []),
-        {
-          id: 'two-factor',
-          label: t('core.nav.two_factor'),
-          href: '/app/two-factor',
-          active: path.startsWith('/app/two-factor'),
-          icon: 'lock',
-        },
-        {
-          id: 'sessions',
-          label: t('core.nav.sessions'),
-          href: '/app/sessions',
-          active: path === '/app/sessions',
-          icon: 'security',
-        },
       ]}
       footer={<SourceLink {...props.source} />}
       account={
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 text-start">
-            <p className="truncate text-sm font-medium">{props.user.name}</p>
-            <p className="truncate text-xs text-[var(--text-secondary)]">{props.user.email}</p>
-          </div>
+          <Link
+            href="/app/account"
+            className="-mx-2 min-w-0 flex-1 rounded-md px-2 py-1 text-start hover:bg-[var(--surface-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
+          >
+            <bdi className="block truncate text-sm font-medium">{props.user.name}</bdi>
+            <span className="block truncate text-xs text-[var(--text-secondary)]">{t('core.account.title')}</span>
+          </Link>
           <Button
             variant="ghost"
             aria-label={t('core.auth.sign_out')}

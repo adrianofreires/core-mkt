@@ -56,7 +56,12 @@
   --qr-dark: #000000;
   --qr-light: #FFFFFF;
 
-  /* Closed 8-Token Tag & Chart Palette (core.tags — zero indigo/violet) */
+  /* A tag without a color of its own. The others calculate their tones from the color (brand.ts, tag.css). */
+  --tag-color: #737373;
+  --tag-ink-day: #616161;
+  --tag-ink-night: #A3A3A3;
+
+  /* Closed 8-Token Chart Palette (zero indigo/violet) */
   --tag-neutral-bg: #F0F0F0;
   --tag-neutral-fg: #404040;
   --tag-blue-bg: #EEF4FB;

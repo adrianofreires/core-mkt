@@ -5,7 +5,6 @@ import {
   Dialog,
   IconButton,
   IconFilter,
-  IconSettings,
   IconX,
   ModuleIcon,
   TabLinks,
@@ -257,14 +256,6 @@ export function RecordListing(props: RecordListingProps) {
                 />
               )}
             </div>
-            {kind.statusEditor && (
-              <IconButton
-                label={moduleText(`${kind.texts}statuses`)}
-                onClick={() => router.visit(kind.statusEditor ?? '')}
-              >
-                <IconSettings />
-              </IconButton>
-            )}
           </div>
         )}
       </div>

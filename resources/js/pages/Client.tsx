@@ -8,6 +8,7 @@ import type { About } from '../records/extras/reminders';
 import { Comments } from '../records/comments/Comments';
 import type { Talk } from '../records/comments/talk';
 import { useFresh } from '../records/fresh';
+import type { Option } from '../records/types';
 import { useSaid } from '../records/Offered';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 
@@ -47,6 +48,8 @@ interface Colleague {
 interface ClientProps {
   client: Client;
   contacts: Contact[];
+  /** Those of the agency, for their colors. */
+  tags: Option[];
   canEdit: boolean;
   /** Only for whoever may choose who works with the client. */
   team?: Colleague[];
@@ -59,7 +62,7 @@ const SECTION = 'space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[v
 const ACTION =
   'rounded-md border border-[var(--border-strong)] px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)]';
 
-export default function ClientPage({ client, contacts, canEdit, team, about, talk }: ClientProps) {
+export default function ClientPage({ client, contacts, tags, canEdit, team, about, talk }: ClientProps) {
   const { errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
   const { notice, bar } = useSaid();
   useFresh(['client', 'contacts', 'about', 'talk'], 'core');
@@ -108,7 +111,7 @@ export default function ClientPage({ client, contacts, canEdit, team, about, tal
             ))}
           </dl>
           <Reach email={client.email} phone={client.phone} />
-          <Tags names={client.tags} />
+          <Tags names={client.tags} all={tags} />
         </section>
 
         <section className={SECTION}>
@@ -136,7 +139,7 @@ export default function ClientPage({ client, contacts, canEdit, team, about, tal
                       </p>
                     )}
                     <Reach email={contact.email} phone={contact.phone} />
-                    <Tags names={contact.tags} />
+                    <Tags names={contact.tags} all={tags} />
                   </div>
                   {canEdit && (
                     <Link
@@ -179,13 +182,13 @@ export default function ClientPage({ client, contacts, canEdit, team, about, tal
   );
 }
 
-function Tags({ names }: { names: string[] }) {
+function Tags({ names, all }: { names: string[]; all: Option[] }) {
   if (names.length === 0) return null;
 
   return (
     <p className="flex flex-wrap gap-1.5">
       {names.map((name) => (
-        <Tag key={name} name={name} />
+        <Tag key={name} name={name} color={all.find((tag) => tag.value === name)?.color} />
       ))}
     </p>
   );

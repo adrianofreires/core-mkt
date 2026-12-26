@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/services"
@@ -25,4 +26,15 @@ func Render(r *web.Request, component, titleKey string, props ...inertia.Props) 
 	head.Merge(r, head.Head{Title: title + " · " + tenant.DisplayName, TitleTemplate: "%s"})
 
 	return inertia.Render(component, props...)
+}
+
+// Settings answers with a page of the settings, beside the list of its sections.
+func Settings(r *web.Request, component, titleKey string, props ...inertia.Props) *web.Response {
+	principal, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	sections := inertia.Props{"sections": Sections(services.From(r.Context()).Modules, principal)}
+
+	return Render(r, component, titleKey, append([]inertia.Props{sections}, props...)...)
 }

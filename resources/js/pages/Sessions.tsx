@@ -1,6 +1,8 @@
 import { router, usePage } from '@inertiajs/react';
 import { Button, formatDateTime, t } from '../../../web/ui-kit';
-import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
+import type { SharedProps } from '../layouts/AgencyLayout';
+import { CARD } from '../records/look';
+import { AccountLayout } from '../settings/SectionLayout';
 
 interface Session {
   id: string;
@@ -16,16 +18,15 @@ export default function Sessions({ sessions }: { sessions: Session[] }) {
   const { user } = usePage<SharedProps>().props;
 
   return (
-    <AgencyLayout
-      title={t('core.nav.sessions')}
-      subtitle={t('core.sessions.description')}
-      actions={
+    <AccountLayout
+      help={t('core.sessions.description')}
+      action={
         sessions.some((session) => !session.current) && (
           <Button onClick={() => router.delete('/app/sessions')}>{t('core.sessions.end_others')}</Button>
         )
       }
     >
-      <ul className="max-w-3xl divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)]">
+      <ul className={`${CARD} divide-y divide-[var(--border-subtle)]`}>
         {sessions.map((session) => {
           const device =
             [session.browser, session.system].filter(Boolean).join(' · ') || t('core.sessions.unknown_device');
@@ -59,6 +60,6 @@ export default function Sessions({ sessions }: { sessions: Session[] }) {
           );
         })}
       </ul>
-    </AgencyLayout>
+    </AccountLayout>
   );
 }

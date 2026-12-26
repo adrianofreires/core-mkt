@@ -1,4 +1,4 @@
-import { moduleText, type ModuleIconName, type MessageValues, type TagColor } from '../../../web/ui-kit';
+import { moduleText, type ModuleIconName, type MessageValues } from '../../../web/ui-kit';
 import type { Checklist } from './checklists';
 import type { Following } from './extras/NoticesBox';
 import type { Repeating } from './repeat';
@@ -20,7 +20,7 @@ export interface Status {
 export interface RecordTag {
   id: string;
   name: string;
-  color: TagColor;
+  color: string;
 }
 
 export interface Cell {
@@ -52,7 +52,7 @@ export interface Option {
   tone?: Tone;
   as?: 'person' | 'client' | 'tag';
   image?: string;
-  color?: TagColor;
+  color?: string;
 }
 
 /** What the server says about a kind of record. */
@@ -76,8 +76,6 @@ export interface Kind {
   views?: View[];
   /** The page that brings records from a file, for whoever may. */
   imports?: string;
-  /** The page that changes the statuses, for whoever may. */
-  statusEditor?: string;
   /** Absent for whoever may not delete. Typed asks for the code of the record first. */
   deletion?: { typed: boolean };
 }

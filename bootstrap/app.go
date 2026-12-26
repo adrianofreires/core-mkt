@@ -18,9 +18,11 @@ import (
 	"github.com/adrianofreires/core-mkt/commands"
 	"github.com/adrianofreires/core-mkt/database/migrations"
 	"github.com/adrianofreires/core-mkt/database/schema"
+	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/branding"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
@@ -85,6 +87,7 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 			return template.FuncMap{
 				"textDirection":  func() string { return i18n.Direction(middleware.CurrentLocale(ctx)) },
 				"translationURL": func() string { return translations.URL(ctx) },
+				"brandStyle":     func() template.CSS { return template.CSS(brandOf(ctx).CSS()) }, // It only has what the server calculated.
 			}
 		},
 		Translations: lang.Framework,
@@ -144,6 +147,7 @@ func share(r *web.Request) (inertia.Props, error) {
 			"currency": tenant.DefaultCurrency,
 			"timeZone": tenant.DefaultTimezone,
 			"domain":   tenant.Hostname,
+			"logo":     brandOf(r.Context()).LogoURL(),
 		}
 	}
 	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
@@ -154,19 +158,26 @@ func share(r *web.Request) (inertia.Props, error) {
 		props["unread"] = unread
 		props["menu"] = records.Menu(services.From(r.Context()).Modules, principal)
 		props["user"] = map[string]any{
-			"name":           principal.FullName,
-			"email":          principal.Email,
-			"timeZone":       principal.Timezone,
-			"canSeeClients":  principal.CanSeeClients(),
-			"canManageTeam":  principal.CanManageTeam(),
-			"canManageRoles": principal.CanManageRoles(),
-			// Nobody needs an empty page when the binary has no modules.
-			"canManageModules": principal.CanManageAgency() && !services.From(r.Context()).Modules.Empty(),
-			"hasSecondFactor":  principal.HasSecondFactor,
+			"name":            principal.FullName,
+			"email":           principal.Email,
+			"timeZone":        principal.Timezone,
+			"canSeeClients":   principal.CanSeeClients(),
+			"hasSettings":     len(page.Sections(services.From(r.Context()).Modules, principal)) > 0,
+			"hasSecondFactor": principal.HasSecondFactor,
 		}
 	}
 
 	return props, nil
+}
+
+// brandOf returns the brand of the agency whose domain the request came to, or the neutral one.
+func brandOf(ctx context.Context) branding.Brand {
+	tenant, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return branding.Brand{}
+	}
+
+	return branding.Parse(tenant.BrandingJSON)
 }
 
 // pageVersion makes the browser reload the page when the code, the texts, or the

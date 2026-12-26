@@ -21,7 +21,7 @@ import (
 	"github.com/adrianofreires/core-mkt/mails"
 )
 
-// Path is the page where the team sees its open invitations.
+// Path changes the invitations. The page of the team lists them.
 const Path = "/app/invitations"
 
 // perAgency keeps an agency from using the installation to send unwanted e-mail.
@@ -41,41 +41,38 @@ type entry struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-// Index lists the open invitations, with the form for a new one.
-func Index(r *web.Request) *web.Response {
-	principal, err := auth.MustPrincipalFromContext(r.Context())
-	if err != nil {
-		return web.Fail(err)
-	}
+// Index sends whoever kept the address of the page that this used to be.
+func Index(*web.Request) *web.Response { return web.Redirect(page.TeamPath) }
+
+// Listed returns what the page of the team shows about invitations: the open ones, and the form for another.
+func Listed(r *web.Request, principal *auth.Principal) (inertia.Props, error) {
 	store := auth.NewSessionStore(db.From(r).Pool())
 	assignable, err := store.AssignableRoles(r, principal)
 	if err != nil {
-		return web.Fail(err)
+		return nil, err
 	}
 	open, err := store.OpenInvitations(r, principal)
 	if err != nil {
-		return web.Fail(err)
+		return nil, err
 	}
 
 	roles := make([]role, len(assignable))
 	for i, a := range assignable {
 		roles[i].ID = a.ID
 		if roles[i].Name, err = form.RoleName(r, a); err != nil {
-			return web.Fail(err)
+			return nil, err
 		}
 	}
 	entries := make([]entry, len(open))
 	for i, o := range open {
 		name, err := form.RoleName(r, o.Role)
 		if err != nil {
-			return web.Fail(err)
+			return nil, err
 		}
 		entries[i] = entry{o.ID, o.Email, name, o.SentAt != nil, !o.ExpiresAt.After(time.Now()), o.ExpiresAt}
 	}
 
-	return page.Render(r, "Invitations", "core.nav.invitations", inertia.Props{
-		"available": mails.Configured(config.From(r)), "roles": roles, "invitations": entries,
-	})
+	return inertia.Props{"available": mails.Configured(config.From(r)), "roles": roles, "invitations": entries}, nil
 }
 
 // Store invites someone.
@@ -150,7 +147,7 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.Redirect(Path)
+	return form.Done(r, page.TeamPath, "core.invitations.revoked", nil)
 }
 
 func maySend(r *web.Request, p *auth.Principal) *web.Response {
@@ -166,5 +163,5 @@ func send(r *web.Request, p *auth.Principal, id string) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.Redirect(Path)
+	return form.Done(r, page.TeamPath, "core.invitations.sent", nil)
 }

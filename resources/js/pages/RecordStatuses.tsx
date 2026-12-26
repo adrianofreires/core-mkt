@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, router } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 import {
   Button,
   Dialog,
@@ -12,9 +12,10 @@ import {
   moduleText,
   t,
 } from '../../../web/ui-kit';
-import { AgencyLayout } from '../layouts/AgencyLayout';
 import { CARD, INPUT, MUTED } from '../records/look';
 import { TONES } from '../records/RecordCell';
+import { SettingsLayout } from '../settings/SectionLayout';
+import { SaveBar } from '../settings/parts';
 import { optionText, type Kind, type Option } from '../records/types';
 
 interface One {
@@ -29,13 +30,15 @@ interface StatusesProps extends Kind {
   list: One[];
   kinds: Option[];
   most: number;
+  /** Where this page is, and saves. */
+  address: string;
 }
 
 const LONGEST = 40;
 const plain = (name: string) => name.trim().toLocaleLowerCase();
 
 /** The statuses of a kind of record, for the whole agency. The first and the last one always exist. */
-export default function RecordStatuses({ path, texts, statusEditor, list: saved, kinds, most }: StatusesProps) {
+export default function RecordStatuses({ texts, list: saved, kinds, most, address }: StatusesProps) {
   const [list, setList] = useState(saved);
   const [moves, setMoves] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState<One>();
@@ -58,28 +61,35 @@ export default function RecordStatuses({ path, texts, statusEditor, list: saved,
     return taken ? t('core.statuses.name_taken') : undefined;
   };
 
+  const cancel = () => {
+    setList(saved);
+    setMoves({});
+    setTried(false);
+    setError(undefined);
+  };
   const save = () => {
     setTried(true);
     if (busy || list.some(wrong)) return;
     setBusy(true);
     router.put(
-      statusEditor ?? path,
+      address,
       {
         seen: saved.map((one) => one.value),
         statuses: list.map(({ value, name, kind }) => ({ value, name, kind })),
         moves,
       },
-      { onError: (errors) => setError(Object.values(errors)[0]), onFinish: () => setBusy(false) },
+      {
+        preserveScroll: true,
+        preserveState: 'errors',
+        onError: (errors) => setError(Object.values(errors)[0]),
+        onFinish: () => setBusy(false),
+      },
     );
   };
 
   return (
-    <AgencyLayout title={moduleText(`${texts}statuses`)}>
-      <div className="max-w-3xl space-y-4 text-start">
-        <Link href={path} className={`inline-block text-sm underline ${MUTED}`}>
-          {t('core.statuses.back')}
-        </Link>
-        <p className={`max-w-[70ch] text-sm ${MUTED}`}>{moduleText(`${texts}statuses_help`)}</p>
+    <SettingsLayout help={moduleText(`${texts}statuses_help`)}>
+      <div className="space-y-4">
         {error && <Notice tone="danger">{error}</Notice>}
         <ol className={`${CARD} divide-y divide-[var(--border-subtle)]`}>
           {list.map((one, at) => {
@@ -157,25 +167,18 @@ export default function RecordStatuses({ path, texts, statusEditor, list: saved,
             );
           })}
         </ol>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" disabled={busy} onClick={save}>
-            {t('core.records.save')}
-          </Button>
-          <Button
-            disabled={list.length >= most}
-            onClick={() => {
-              setTried(false);
-              setList(list.toSpliced(-1, 0, { value: `new-${Date.now()}`, name: '', kind: 'doing', used: 0 }));
-            }}
-          >
-            {t('core.statuses.add')}
-          </Button>
-          <Button variant="ghost" onClick={() => router.visit(path)}>
-            {t('core.form.cancel')}
-          </Button>
-        </div>
+        <Button
+          disabled={list.length >= most}
+          onClick={() => {
+            setTried(false);
+            setList(list.toSpliced(-1, 0, { value: `new-${Date.now()}`, name: '', kind: 'doing', used: 0 }));
+          }}
+        >
+          {t('core.statuses.add')}
+        </Button>
         <p className={`text-xs ${MUTED}`}>{t('core.statuses.limit', { count: most })}</p>
       </div>
+      <SaveBar dirty={JSON.stringify(list) !== JSON.stringify(saved)} busy={busy} onSave={save} onCancel={cancel} />
       {removing && (
         <Dialog
           title={t('core.statuses.delete_question', { name: removing.name })}
@@ -215,6 +218,6 @@ export default function RecordStatuses({ path, texts, statusEditor, list: saved,
           </div>
         </Dialog>
       )}
-    </AgencyLayout>
+    </SettingsLayout>
   );
 }

@@ -217,7 +217,7 @@ func tagOptions(ctx context.Context, tx sdk.Tx, kind, id string) (options []sdk.
 	}
 	options, names = []sdk.Option{}, []string{}
 	for _, tag := range all {
-		options = append(options, sdk.Option{Value: tag.Name, Text: tag.Name})
+		options = append(options, sdk.Option{Value: tag.Name, Text: tag.Name, Color: tag.Color})
 	}
 	if id == "" {
 		return options, names, nil
