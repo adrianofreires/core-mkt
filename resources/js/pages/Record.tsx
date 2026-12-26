@@ -16,6 +16,9 @@ import {
   moduleText,
   t,
 } from '../../../web/ui-kit';
+import { HoursCard } from '../hours/HoursCard';
+import { GroupHours } from '../hours/Totals';
+import type { GroupHoursOf, HoursOf } from '../hours/types';
 import { AgencyLayout } from '../layouts/AgencyLayout';
 import { ExportDrawer } from '../records/ExportDrawer';
 import { Conflict } from '../records/Conflict';
@@ -79,6 +82,10 @@ interface RecordProps extends Kind {
   children?: (Listing & { quick?: string }) | null;
   /** What the person keeps about the record. */
   about?: About;
+  /** The time that it took, for a kind of record on which people spend hours. */
+  hours?: HoursOf | null;
+  /** On the tab of the hours of its records. */
+  groupHours?: GroupHoursOf;
   /** The comments, on the page or on the tab that has them. */
   talk?: Talk;
 }
@@ -93,6 +100,8 @@ export default function RecordPage({
   children,
   about,
   talk,
+  hours,
+  groupHours,
   ...kind
 }: RecordProps) {
   const { path, texts, statuses, canWrite, inline, deletion } = kind;
@@ -103,10 +112,13 @@ export default function RecordPage({
   const actions = useRecordActions(kind);
   const create = useCreate(children, 'children');
 
-  useFresh(['record', 'statuses', 'fields', 'children', 'exports', 'about', 'talk'], kind.module);
+  useFresh(
+    ['record', 'statuses', 'fields', 'children', 'exports', 'about', 'talk', 'hours', 'groupHours'],
+    kind.module,
+  );
 
   const address = `${path}/${id}`;
-  const subject = { ...record, id, repeats: !!record.repeating?.rule };
+  const subject = { ...record, id, repeats: !!record.repeating?.rule, time: hours ?? undefined };
   const changes = canWrite || !!record.own;
   const editor = useInline(address, fields);
   const name = fields[0];
@@ -234,6 +246,7 @@ export default function RecordPage({
           actions={`${address}/actions`}
           kind={kind}
           own={actions}
+          whole={record.title}
           titled={panels.length > 1}
         />
       ))}
@@ -244,22 +257,30 @@ export default function RecordPage({
           quickAdd={children.quick && children.canWrite ? `${address}/actions/${children.quick}` : undefined}
         />
       )}
+      {groupHours && <GroupHours group={groupHours} />}
       {talk && (
         <Comments key={id} talk={talk} titled={!talk.tab} partsAt={whole && `${path}/${whole}/actions/part_add`} />
       )}
     </>
   );
 
-  const extras = about && (
-    <Extras
-      id={id}
-      address={address}
-      texts={texts}
-      title={record.title}
-      about={about}
-      repeating={record.repeating}
-      following={record.following}
-    />
+  const extras = (
+    <>
+      {hours && (
+        <HoursCard key={id} card={hours} title={record.title} whole={record.part_of?.title} finished={!!now?.final} />
+      )}
+      {about && (
+        <Extras
+          id={id}
+          address={address}
+          texts={texts}
+          title={record.title}
+          about={about}
+          repeating={record.repeating}
+          following={record.following}
+        />
+      )}
+    </>
   );
   const news = <JustNow key={record.tab} entries={panels.find(({ kind }) => kind === 'events')?.entries} />;
 
@@ -308,7 +329,7 @@ export default function RecordPage({
             {factList}
             {note}
           </aside>
-          <div className="max-lg:order-3">{extras}</div>
+          <div className="space-y-4 max-lg:order-3">{extras}</div>
         </div>
         <div className="min-w-0 space-y-4">{main}</div>
       </div>

@@ -43,8 +43,8 @@ export default function TeamMember({ member, roles, dataScopes }: TeamMemberProp
           onClose={() => setRemoving(false)}
         />
       )}
-      <Link href="/app/team" className="block text-start text-sm text-[var(--text-secondary)] underline">
-        {t('core.team.back')}
+      <Link href={path} className="block text-start text-sm text-[var(--text-secondary)] underline">
+        {t('core.team.back_profile')}
       </Link>
       {member.suspended && <Notice tone="warning">{t('core.team.suspended')}</Notice>}
 

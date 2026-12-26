@@ -16,9 +16,11 @@ import {
   Tag,
   moduleText,
   t,
+  type MenuChoice,
 } from '../../../web/ui-kit';
+import { hourChoices, useHours } from '../hours/Hours';
 import { PartOf, Share } from './PartOf';
-import { CommentsSign, MarkText, RecordCell, RepeatSign, StatusIcon, StatusName } from './RecordCell';
+import { CommentsSign, MarkText, RecordCell, RepeatSign, StatusIcon, StatusName, TimeSign } from './RecordCell';
 import { optionText, type Cell, type Kind, type List, type Row } from './types';
 import { listedParts } from './parts';
 import type { RecordActions } from './useRecordActions';
@@ -33,6 +35,16 @@ interface RecordTableProps {
   onOpen?: (id: string) => void;
   /** Absent when there is nothing that the person may do to many records. */
   selection?: Selection;
+  /** What the lines do, for records that have no page of their own. */
+  acts?: (row: Row) => LineActs;
+}
+
+export interface LineActs {
+  /** In place of going to the page of the record. */
+  open?: () => void;
+  shortcuts: MenuChoice[];
+  /** The other choices of the menu on phones. */
+  more: MenuChoice[];
 }
 
 interface Selection {
@@ -48,7 +60,8 @@ const WIDTHS: Partial<Record<Cell['kind'], string>> = { status: 'w-44', people: 
 const CELL = 'lg:px-3 lg:py-2.5';
 
 /** Records, one per line. On a phone each one becomes a block. */
-export function RecordTable({ kind, columns, rows, actions, open, onOpen, selection }: RecordTableProps) {
+export function RecordTable({ kind, columns, rows, actions, open, onOpen, selection, acts }: RecordTableProps) {
+  const hours = useHours();
   const { path, texts, statuses, canWrite, inline, deletion } = kind;
   const own = kind.module !== 'core'; // The Core has no generic copies or deletions.
   const picking = !!selection?.picking;
@@ -76,7 +89,7 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
           {rows[0]?.cells.map((cell, index) => (
             <col key={index} className={WIDTHS[cell.kind]} />
           ))}
-          <col className="w-24" />
+          <col className="w-28" />
         </colgroup>
       )}
       <thead className="max-lg:hidden">
@@ -94,7 +107,7 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
               {moduleText(column.label)}
             </th>
           ))}
-          <th scope="col" className={own ? 'w-40' : 'w-4'}>
+          <th scope="col" className={own ? 'w-40' : acts ? 'w-20' : 'w-4'}>
             <span className="sr-only">{t('core.records.actions')}</span>
           </th>
         </tr>
@@ -109,7 +122,8 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
         {lines.map(({ row, inside }) => {
           const address = row.href ?? `${path}/${row.id}`;
           const marked = !!selection?.marked.has(row.id);
-          const view = () => router.visit(address);
+          const line = acts?.(row);
+          const view = line?.open ?? (() => router.visit(address));
           const changes = !!statuses && (canWrite || !!row.own);
           const choices = (mark: boolean) =>
             (statuses ?? []).map((status) => ({
@@ -131,7 +145,13 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
             icon: <IconTrash />,
             onSelect: () => actions.remove(row),
           };
-          const shortcuts = [...(own && canWrite ? [copy] : []), ...(deletion ? [remove] : [])];
+          const [timer, log] = row.time?.can
+            ? hourChoices(hours, { key: texts.slice(0, -1), id: row.id, title: row.title, whole: row.part_of?.title })
+            : [];
+          // The time of what is finished is still logged by hand.
+          const clocks = timer && !(row.muted && !hours?.isOn({ key: texts.slice(0, -1), id: row.id })) ? [timer] : [];
+          const generic = [...(own && canWrite ? [copy] : []), ...(deletion ? [remove] : [])];
+          const shortcuts = line?.shortcuts ?? [...clocks, ...generic];
 
           return (
             <tr
@@ -174,6 +194,10 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
                         if (picking)
                           event.preventDefault(); // The line itself takes it.
                         else event.stopPropagation();
+                        if (line?.open && !picking) {
+                          event.preventDefault();
+                          line.open();
+                        }
                       }}
                       className={`text-sm font-medium break-words ${row.muted ? 'text-[var(--text-secondary)]' : ''}`}
                     >
@@ -259,15 +283,19 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
                     </IconButton>
                   ))}
                 </span>
-                {(changes || shortcuts.length > 0) && own && (
+                {(changes || shortcuts.length > 0) && (own || line) && (
                   <Menu
                     className="lg:hidden"
                     label={t('core.records.actions')}
                     icon={<IconMore />}
                     choices={[
-                      { id: 'view', label: t('core.records.view'), icon: <IconEye />, onSelect: view },
+                      ...(line
+                        ? line.more
+                        : [{ id: 'view', label: t('core.records.view'), icon: <IconEye />, onSelect: view }]),
+                      ...clocks,
+                      ...(log ? [log] : []),
                       ...(changes ? choices(true) : []),
-                      ...shortcuts,
+                      ...(line?.shortcuts ?? generic),
                     ]}
                   />
                 )}
@@ -328,7 +356,15 @@ function Check({ label, checked, some = false, onChange }: CheckProps) {
 
 /** What comes below the name: the code, the marks, and the tags. */
 function Details({ row, children }: { row: Row; children?: ReactNode }) {
-  if (!row.code && !row.marks?.length && !row.tags?.length && !row.parts?.length && !row.repeats && !row.comments)
+  if (
+    !row.code &&
+    !row.marks?.length &&
+    !row.tags?.length &&
+    !row.parts?.length &&
+    !row.repeats &&
+    !row.comments &&
+    !row.time?.spent
+  )
     return null;
 
   return (
@@ -343,6 +379,7 @@ function Details({ row, children }: { row: Row; children?: ReactNode }) {
         <MarkText key={index} mark={mark} />
       ))}
       {children}
+      <TimeSign time={row.time} />
       <CommentsSign count={row.comments} />
       {!!row.tags?.length && (
         <span className="flex flex-wrap gap-1.5">

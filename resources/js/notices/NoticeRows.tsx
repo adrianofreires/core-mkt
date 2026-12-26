@@ -6,6 +6,7 @@ import {
   IconBellOff,
   IconCalendar,
   IconCheck,
+  IconClock,
   IconMail,
   IconMore,
   IconRepeat,
@@ -219,7 +220,8 @@ function Row({ one, when, run, onLeave }: { one: Told; when: string; run: Run; o
 }
 
 function Sign({ kind }: { kind: NoticeKind }) {
-  const Icon = kind === 'reminder' ? IconAlarm : kind === 'repeat' ? IconRepeat : IconCalendar;
+  const Icon =
+    kind === 'timer' ? IconClock : kind === 'reminder' ? IconAlarm : kind === 'repeat' ? IconRepeat : IconCalendar;
 
   return (
     <span

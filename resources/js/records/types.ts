@@ -24,7 +24,21 @@ export interface RecordTag {
 }
 
 export interface Cell {
-  kind: 'none' | 'text' | 'number' | 'person' | 'people' | 'client' | 'status' | 'date' | 'hours' | 'tags' | 'progress';
+  kind:
+    | 'none'
+    | 'text'
+    | 'number'
+    | 'person'
+    | 'people'
+    | 'client'
+    | 'status'
+    | 'date'
+    | 'hours'
+    | 'tags'
+    | 'progress'
+    | 'clock'
+    | 'spent'
+    | 'money';
   text?: string;
   label?: string;
   values?: Record<string, string>;
@@ -100,6 +114,13 @@ export interface Mark {
   tone?: Tone;
 }
 
+/** How much of its estimate a record took. Can says that the person may spend hours on it. */
+export interface TimeMark {
+  spent: number;
+  planned: number;
+  can: boolean;
+}
+
 /** The record that a part belongs to, without an ID for whoever does not see it. */
 export interface Whole {
   id?: string;
@@ -130,6 +151,8 @@ export interface Row {
   /** The open items of its checklists. */
   pending?: number;
   comments?: number;
+  /** The time that it took, in minutes, for a kind of record on which people spend hours. */
+  time?: TimeMark;
   state?: string;
   /** Out of use, or finished. */
   muted?: boolean;

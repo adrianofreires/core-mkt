@@ -40,6 +40,8 @@ export interface AgencyShellProps {
   onOpenCommandPalette?: () => void;
   /** What waits for the person: at the end of the page's header, and beside the menu on phones. */
   bell?: ReactNode;
+  /** The timer of the person while it runs: before the bell, and in a line of its own on phones. */
+  timer?: ReactNode;
   children: ReactNode;
 }
 
@@ -83,6 +85,7 @@ export function AgencyShell({
   footer,
   onOpenCommandPalette,
   bell,
+  timer,
   children,
 }: AgencyShellProps) {
   // On phones the navigation stays closed, so that each page starts with its own content.
@@ -112,6 +115,7 @@ export function AgencyShell({
               {open ? t('core.shell.close_menu') : t('core.shell.open_menu')}
             </button>
           </div>
+          {!wide && timer && <div className="mt-3">{timer}</div>}
         </div>
 
         {onOpenCommandPalette && (
@@ -178,6 +182,7 @@ export function AgencyShell({
           </div>
 
           <div className="flex items-center gap-2.5">
+            {wide && timer}
             {secondaryActions}
             {primaryAction}
             {wide && bell}

@@ -1,6 +1,17 @@
 import { useState, type FormEvent } from 'react';
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { Avatar, Button, Dialog, Notice, SelectField, TextField, formatDateTime, t } from '../../../web/ui-kit';
+import {
+  Avatar,
+  Button,
+  Dialog,
+  Notice,
+  SelectField,
+  TextField,
+  formatDateTime,
+  formatMoney,
+  formatNumber,
+  t,
+} from '../../../web/ui-kit';
 import type { DataScope } from '../components/DataScopeField';
 import { useIdentityCheck } from '../components/IdentityCheck';
 import type { SharedProps } from '../layouts/AgencyLayout';
@@ -22,6 +33,10 @@ export interface Member {
   self: boolean;
   /** False for oneself, and for whoever has a role that allows more. */
   manageable: boolean;
+  /** How many minutes the person works in a week. */
+  week: number;
+  /** What the agency charges for an hour, for whoever sees values. */
+  rate?: number;
 }
 
 interface Invitation {
@@ -45,7 +60,7 @@ interface TeamProps {
 const LIST = `${CARD} divide-y divide-[var(--border-subtle)]`;
 
 export default function Team({ members, available, roles, invitations }: TeamProps) {
-  const { user } = usePage<SharedProps>().props;
+  const { user, agency } = usePage<SharedProps>().props;
   const [inviting, setInviting] = useState(false);
   const { attempt, dialog } = useIdentityCheck();
 
@@ -130,15 +145,13 @@ export default function Team({ members, available, roles, invitations }: TeamPro
                 </span>
               }
               actions={
-                member.manageable && (
-                  <Link
-                    href={`/app/team/${member.id}`}
-                    aria-label={t('core.team.change_named', { name: member.name })}
-                    className={`rounded-md px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] ${MUTED}`}
-                  >
-                    {t('core.team.change')}
-                  </Link>
-                )
+                <Link
+                  href={`/app/team/${member.id}`}
+                  aria-label={t('core.team.profile_named', { name: member.name })}
+                  className={`rounded-md px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] ${MUTED}`}
+                >
+                  {t('core.team.profile_open')}
+                </Link>
               }
             >
               <p>
@@ -149,6 +162,11 @@ export default function Team({ members, available, roles, invitations }: TeamPro
                 {' · '}
                 {t(`core.data_scope.${member.dataScope}`)}
                 {!member.hasSecondFactor && ` · ${t('core.team.no_second_factor')}`}
+              </p>
+              <p>
+                {t('core.hours.per_week', { hours: formatNumber(member.week / 60) })}
+                {member.rate !== undefined &&
+                  ` · ${member.rate ? t('core.hours.rate_plain', { rate: formatMoney(member.rate, agency.currency) }) : t('core.team.no_rate')}`}
               </p>
               {member.suspended && (
                 <p className="font-medium text-[var(--status-warning)]">{t('core.team.suspended')}</p>
