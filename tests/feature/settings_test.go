@@ -171,7 +171,14 @@ func TestTheTagsOfTheAgency(t *testing.T) {
 	key := a.open(bia, tasksPath).Prop[string]("listKey")
 	a.post(bia, filtersPath, url.Values{"list": {key}, "name": {"Mine"}, "values[tag][]": {ids["Urgent"], ids["Rush"]}})
 	a.put(a.owner, urgent, url.Values{"name": {"rush"}, "color": {"#E11D48"}}).AssertProp("errors.name", "Another tag already has this name")
-	a.put(a.owner, urgent, url.Values{"name": {"rush"}, "color": {"#E11D48"}, "join": {"1"}}).AssertPropMissing("errors.name")
+	join := url.Values{"name": {"rush"}, "color": {"#E11D48"}}
+	asSystem(t, a.domain, forgetIdentity)
+	// Not even with what the other address takes, or without a recent confirmation.
+	a.put(a.owner, urgent, url.Values{"name": {"rush"}, "color": {"#E11D48"}, "join": {"1"}}).AssertProp("errors.name", "Another tag already has this name")
+	a.owner.From(a.url(tagsPath)).Post(a.url(urgent+"/join"), join).AssertProp("errors.identity", "Confirm that it is you to go on")
+	a.owner.From(a.url(tagsPath)).Delete(a.url(urgent)).AssertProp("errors.identity", "Confirm that it is you to go on")
+	a.owner.From(a.url(tagsPath)).Post(a.url(identityPath), url.Values{"code": {tests.RecoveryCode(t, a.domain, a.email("owner"))}}).AssertPropMissing("errors.code")
+	a.owner.From(a.url(tagsPath)).Post(a.url(urgent+"/join"), join).AssertPropMissing("errors.name")
 	a.assertTags("Black Friday #AA3377 0", "Rush #737373 2")
 	a.open(a.owner, both).AssertSee("Rush").AssertDontSee("URGENT")
 	a.open(bia, tasksPath).AssertPropCount("saved.0.values.tag", 1).AssertProp("saved.0.values.tag.0", ids["Rush"])

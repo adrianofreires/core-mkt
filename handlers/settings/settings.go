@@ -154,9 +154,18 @@ func StoreTag(r *web.Request) *web.Response {
 	})
 }
 
-// UpdateTag renames or paints a tag, or joins it with another one.
+// UpdateTag renames or paints a tag.
 func UpdateTag(r *web.Request) *web.Response {
 	return saveTag(r, "core.tags.changed", func(store *tags.Store, p *auth.Principal, change tags.Change) error {
+		return store.Update(r, p, r.PathValue("tag"), change, r.IP())
+	})
+}
+
+// JoinTag makes a tag part of the one that already has the name.
+func JoinTag(r *web.Request) *web.Response {
+	return saveTag(r, "core.tags.changed", func(store *tags.Store, p *auth.Principal, change tags.Change) error {
+		change.Join = true
+
 		return store.Update(r, p, r.PathValue("tag"), change, r.IP())
 	})
 }
@@ -165,14 +174,13 @@ func saveTag(r *web.Request, done string, fn func(*tags.Store, *auth.Principal, 
 	var fields struct {
 		Name  string `json:"name"`
 		Color string `json:"color"`
-		Join  bool   `json:"join"`
 	}
 	if err := r.ValidateInto(&fields, rule.Field(&fields.Name, rule.Required, rule.Max(sdk.MaxTagName))); err != nil {
 		return web.Fail(err)
 	}
 
 	return change(r, page.TagsPath, done, nil, func(p *auth.Principal) error {
-		return fn(tags.NewStore(db.From(r).Pool()), p, tags.Change(fields))
+		return fn(tags.NewStore(db.From(r).Pool()), p, tags.Change{Name: fields.Name, Color: fields.Color})
 	})
 }
 

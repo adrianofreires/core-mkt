@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { router } from '@inertiajs/react';
 import { Button, Dialog, IconButton, IconPencil, IconTrash, Tag, TextField, isColor, t } from '../../../web/ui-kit';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { useIdentityCheck } from '../components/IdentityCheck';
 import { CARD, INPUT, MUTED } from '../records/look';
 import { SettingsLayout } from '../settings/SectionLayout';
 import { ColorField } from '../settings/fields';
@@ -25,6 +26,7 @@ interface SettingsTagsProps {
 const plain = (text: string) => text.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 
 export default function SettingsTags({ tags, suggested, maxNameLength }: SettingsTagsProps) {
+  const { attempt, dialog } = useIdentityCheck();
   const [search, setSearch] = useState('');
   // Null while there is nothing to edit, and without an ID for a new one.
   const [editing, setEditing] = useState<Partial<UsedTag> | null>(null);
@@ -70,6 +72,7 @@ export default function SettingsTags({ tags, suggested, maxNameLength }: Setting
       ) : (
         <p className={`text-sm ${MUTED}`}>{tags.length ? t('core.tags.none_found') : t('core.tags.none')}</p>
       )}
+      {dialog}
       {editing && (
         <TagDialog
           tag={editing}
@@ -77,13 +80,16 @@ export default function SettingsTags({ tags, suggested, maxNameLength }: Setting
           suggested={suggested}
           maxNameLength={maxNameLength}
           onClose={() => setEditing(null)}
+          attempt={attempt}
         />
       )}
       {removing && (
         <ConfirmDialog
           title={t('core.tags.delete_question', { name: removing.name })}
           confirmLabel={t('core.tags.delete')}
-          onConfirm={() => router.delete(`${PATH}/${removing.id}`, { preserveScroll: true })}
+          onConfirm={() =>
+            attempt((onError) => router.delete(`${PATH}/${removing.id}`, { preserveScroll: true, onError }))
+          }
           onClose={() => setRemoving(null)}
         >
           <p className="text-sm">{t('core.tags.delete_help', { count: removing.records })}</p>
@@ -99,9 +105,10 @@ interface TagDialogProps {
   suggested: string[];
   maxNameLength: number;
   onClose: () => void;
+  attempt: ReturnType<typeof useIdentityCheck>['attempt'];
 }
 
-function TagDialog({ tag, others, suggested, maxNameLength, onClose }: TagDialogProps) {
+function TagDialog({ tag, others, suggested, maxNameLength, onClose, attempt }: TagDialogProps) {
   const [name, setName] = useState(tag.name ?? '');
   const [color, setColor] = useState(tag.color ?? suggested[0]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -120,7 +127,16 @@ function TagDialog({ tag, others, suggested, maxNameLength, onClose }: TagDialog
       onError: setErrors,
       onFinish: () => setBusy(false),
     };
-    if (tag.id) router.put(`${PATH}/${tag.id}`, { name, color, join: !!joins }, options);
+    if (joins) {
+      // This dialog stays open below the question of who the person is.
+      attempt((onError) =>
+        router.post(
+          `${PATH}/${tag.id}/join`,
+          { name, color },
+          { ...options, onError: (all) => (setErrors(all), onError(all)) },
+        ),
+      );
+    } else if (tag.id) router.put(`${PATH}/${tag.id}`, { name, color }, options);
     else router.post(PATH, { name, color }, options);
   };
 
