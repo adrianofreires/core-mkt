@@ -113,7 +113,7 @@ func (a *agencyTeam) joinAndSignIn(name, role string) *laraveltest.Client {
 }
 
 func (a *agencyTeam) giveAccess(browser *laraveltest.Client, member, role, scope string) *webtest.Response {
-	return browser.From(a.url(teamPath+"/"+member)).Put(a.url(teamPath+"/"+member), url.Values{"role": {role}, "dataScope": {scope}})
+	return browser.From(a.url(teamPath+"/"+member+"/access")).Put(a.url(teamPath+"/"+member), url.Values{"role": {role}, "dataScope": {scope}})
 }
 
 func TestTheTeamPageShowsWhoHasAccess(t *testing.T) {
@@ -171,7 +171,7 @@ func TestNobodyGivesAPowerThatTheyDoNotHave(t *testing.T) {
 	ownerRole, adminRole, memberRole := a.role("Owner"), a.role("Administrator"), a.role("Team member")
 
 	// An administrator does not make owners, by any way.
-	a.open(admin, teamPath+"/"+caio).AssertInertia("TeamMember").AssertPropCount("roles", 2)
+	a.open(admin, teamPath+"/"+caio+"/access").AssertInertia("TeamMember").AssertPropCount("roles", 2)
 	a.giveAccess(admin, caio, ownerRole, "all").AssertProp("errors.role", "You cannot give this role")
 	submit(admin, a.domain, invitationsPath, url.Values{"email": {a.email("eva")}, "role": {ownerRole}}).
 		AssertProp("errors.role", "You cannot give this role")
@@ -213,7 +213,7 @@ func TestOnlyOwnersReachOwners(t *testing.T) {
 		SELECT r.tenant_id, r.id, p.key, 'agency' FROM core.roles r, core.permissions p
 		WHERE r.slug = 'admin' AND p.actor_scope = 'agency' ON CONFLICT DO NOTHING`)
 	admin, ana := a.joinAndSignIn("bia", "Administrator"), a.member("owner")
-	a.open(admin, teamPath+"/"+ana).AssertProp("member.manageable", false).AssertPropCount("roles", 2)
+	a.open(admin, teamPath+"/"+ana+"/access").AssertProp("member.manageable", false).AssertPropCount("roles", 2)
 	admin.From(a.url(teamPath+"/"+ana)).Delete(a.url(teamPath+"/"+ana)).AssertProp("errors.form", outOfReach)
 }
 
