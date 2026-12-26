@@ -151,7 +151,7 @@ export function Load({ load }: { load: LoadOf }) {
           />
           <p className={`text-xs ${MUTED}`}>{t(team ? 'core.hours.load_change' : 'core.hours.load_change_own')}</p>
           <Button variant="ghost" onClick={() => setCell(undefined)}>
-            {t('core.board.close')}
+            {t('core.records.close')}
           </Button>
         </Dialog>
       )}

@@ -183,14 +183,20 @@ func (s *Store) Load(ctx context.Context, who modules.Who, at string, weeks bool
 		var terms map[string]timesheet.Terms
 		people := []Person{}
 		if err := d.system(ctx, func() error {
+			team, err := auth.Members(ctx, d.tx, d.tenant())
+			if err != nil {
+				return err
+			}
 			for _, res := range d.reg.Timed(who.Principal) {
 				open, err := res.Timed.Open(ctx, d.reg.Inside(d.tx, who, res))
 				if err != nil {
 					return err
 				}
 				ids := []string{}
-				for _, work := range open {
+				for i, work := range open {
 					ids, dues[work.ID] = append(ids, work.ID), work.Due
+					// The work of whoever left, or may not do it any more, waits for somebody else.
+					open[i].People = slices.DeleteFunc(work.People, func(id string) bool { return team[id] == nil || !res.Allows(team[id]) })
 				}
 				spent, err := timesheet.Sums(ctx, d.tx, d.tenant(), res.ListKey(), ids...)
 				if err != nil {
@@ -199,17 +205,9 @@ func (s *Store) Load(ctx context.Context, who modules.Who, at string, weeks bool
 				all.ids[res.ListKey()] = ids
 				planOf(res.ListKey(), open, spent, today, all)
 			}
-			members := []string{d.me()}
-			if load.Team {
-				members = nil
-			}
-			team, err := auth.Members(ctx, d.tx, d.tenant(), members...)
-			if err != nil {
-				return err
-			}
 			ids := []string{}
 			for id, one := range team {
-				if id == d.me() || Tracks(d.reg, one) {
+				if id == d.me() || load.Team && Tracks(d.reg, one) {
 					people, ids = append(people, Person{id, one.FullName}), append(ids, id)
 				}
 			}

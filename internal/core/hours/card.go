@@ -344,8 +344,7 @@ func (d *desk) byPerson(ctx context.Context, entries []entry) ([]Total, error) {
 }
 
 // Marks says how much of its estimate each of these records took, with the hours of its parts. The person sees
-// them. tx is of the request that
-// reads the list.
+// them. tx is of the request that reads the list.
 func Marks(ctx context.Context, tx sdk.Tx, key string, ids ...string) (map[string]sdk.TimeMark, error) {
 	raw, reg, who := modules.Inside(tx)
 	d := newDesk(raw, reg, who)

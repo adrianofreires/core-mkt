@@ -89,7 +89,11 @@ export const shortDay = (day: string, locale?: string) =>
 export const halfHours = (minutes: number) => Math.round(minutes / 30) / 2;
 
 /** The name of a currency after an amount, such as "reais". */
-export const currencyWords = (currency: string, locale = currentLocale()) =>
-  new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'name' })
-    .formatToParts(2)
-    .find(({ type }) => type === 'currency')?.value ?? currency;
+export function currencyWords(currency: string, locale = currentLocale()) {
+  const words =
+    new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'name' })
+      .formatToParts(2)
+      .find(({ type }) => type === 'currency')?.value ?? currency;
+  // Only Portuguese gets a capital that it would not have in the middle of a sentence.
+  return locale.startsWith('pt') ? words.toLocaleLowerCase(locale) : words;
+}

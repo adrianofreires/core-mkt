@@ -188,11 +188,11 @@ func (r report) list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List
 	page := &sdk.List{Rows: []sdk.Row{}, Total: len(f.entries), Empty: "core.hours.empty_week"}
 	if r.team {
 		page.Empty = "core.hours.empty"
-		page.Columns = []sdk.Column{{Label: "core.hours.person", Wide: true}, {Label: "core.hours.day"}}
+		page.Columns = []sdk.Column{{Label: "core.hours.person"}, {Label: "core.hours.day"}}
 	}
 	page.Columns = append(page.Columns, sdk.Column{Label: "core.hours.time"})
 	if rich {
-		page.Columns = append(page.Columns, sdk.Column{Label: "core.hours.value", Wide: true})
+		page.Columns = append(page.Columns, sdk.Column{Label: "core.hours.value"})
 	}
 	if q.Search != "" || len(q.Filters) > 0 {
 		page.Empty = "core.hours.no_match"
