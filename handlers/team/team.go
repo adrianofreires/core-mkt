@@ -32,6 +32,9 @@ type member struct {
 	HasSecondFactor bool   `json:"hasSecondFactor"`
 	Self            bool   `json:"self"`
 	Manageable      bool   `json:"manageable"`
+	// Week are the minutes that they work, and Rate what the agency charges for an hour, for whoever sees it.
+	Week int64  `json:"week"`
+	Rate *int64 `json:"rate,omitempty"`
 }
 
 type role struct {
@@ -57,6 +60,9 @@ func Index(r *web.Request) *web.Response {
 		if members[i], err = present(r, &people[i]); err != nil {
 			return web.Fail(err)
 		}
+	}
+	if err := addTerms(r, principal, members); err != nil {
+		return web.Fail(err)
 	}
 
 	invited, err := invitations.Listed(r, principal)

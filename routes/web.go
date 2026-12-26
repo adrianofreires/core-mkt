@@ -11,6 +11,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/clients"
 	"github.com/adrianofreires/core-mkt/handlers/comments"
 	"github.com/adrianofreires/core-mkt/handlers/home"
+	"github.com/adrianofreires/core-mkt/handlers/hours"
 	"github.com/adrianofreires/core-mkt/handlers/invitations"
 	"github.com/adrianofreires/core-mkt/handlers/live"
 	moduleshandler "github.com/adrianofreires/core-mkt/handlers/modules"
@@ -108,6 +109,18 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Post(comments.Path+"/{comment}/restore", comments.Restore)
 		route.Put(comments.Path+"/{comment}/aware", comments.Mark)
 
+		// Each one checks what the person may do with the hours. The lists are records of the Core.
+		route.Get(hours.Path, hours.Index)
+		route.Get(hours.Path+"/records", hours.Records)
+		route.Get(hours.Path+"/offer", hours.Offer)
+		route.Put(hours.Path+"/values", hours.Value)
+		route.Post(hours.TimerPath, hours.Start)
+		route.Post(hours.TimerPath+"/stop", hours.Stop)
+		route.Post(hours.EntriesPath, hours.Store)
+		route.Put(hours.EntriesPath+"/{entry}", hours.Update)
+		route.Delete(hours.EntriesPath+"/{entry}", hours.Destroy)
+		route.Post(hours.EntriesPath+"/{entry}/restore", hours.Restore)
+
 		// Also for whoever sees only the projects of a client. Its checksum gives access.
 		route.Get(clients.LogosPath+"/{client}/{checksum}", clients.Logo)
 		records.Routes(route, registry)
@@ -146,7 +159,9 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Delete(invitations.Path+"/{invitation}", invitations.Destroy)
 
 			route.Get(team.Path, team.Index)
-			route.Get(team.Path+"/{member}", team.Show)
+			route.Get(team.Path+"/{member}", team.Profile)
+			route.Put(team.Path+"/{member}/hours", team.SaveHours)
+			route.Get(team.Path+"/{member}/access", team.Show)
 			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
 				route.Put(team.Path+"/{member}", team.Update)
 				route.Delete(team.Path+"/{member}", team.Destroy)

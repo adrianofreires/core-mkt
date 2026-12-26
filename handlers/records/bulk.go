@@ -229,7 +229,7 @@ func (p pages) exportMany(r *web.Request) *web.Response {
 		if day, err = tx.Date(today); err != nil {
 			return "", err
 		}
-		name = p.Path + "-" + today
+		name = strings.ReplaceAll(p.Path, "/", "-") + "-" + today
 		if out, err = p.ExportMany(ctx, tx, ids, sent.Format == "pdf"); err != nil {
 			return "", err
 		}

@@ -12,19 +12,11 @@ func (p pages) countComments(ctx context.Context, tx sdk.Tx, rows ...*sdk.Row) e
 	if p.Talk == nil {
 		return nil
 	}
-	for _, row := range rows {
-		for i := range row.Parts {
-			rows = append(rows, &row.Parts[i].Row)
-		}
-	}
+	rows = withParts(rows)
 	if len(rows) == 0 {
 		return nil
 	}
-	ids := make([]string, len(rows))
-	for i, row := range rows {
-		ids[i] = row.ID
-	}
-	counts, err := comments.Counts(ctx, tx, p.ListKey(), ids...)
+	counts, err := comments.Counts(ctx, tx, p.ListKey(), idsOf(rows)...)
 	for _, row := range rows {
 		row.Comments = counts[row.ID]
 	}
@@ -38,15 +30,7 @@ func (p pages) countInRecord(ctx context.Context, tx sdk.Tx, id string, record *
 		return nil
 	}
 	self := &sdk.Row{ID: id}
-	rows := []*sdk.Row{self}
-	for _, panel := range record.Panels {
-		if panel.Parts != nil {
-			for i := range panel.Parts.List {
-				rows = append(rows, &panel.Parts.List[i].Row)
-			}
-		}
-	}
-	if err := p.countComments(ctx, tx, rows...); err != nil {
+	if err := p.countComments(ctx, tx, append(partsOf(record), self)...); err != nil {
 		return err
 	}
 	for i := range record.Tabs {

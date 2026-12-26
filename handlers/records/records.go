@@ -198,9 +198,12 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 	if list {
 		query := queryOf(r)
 		query.With, query.View = with, p.viewOf(r.URL.Query().Get("view"))
-		page, err := p.List(ctx, tx, query)
+		page, summary, err := p.list(ctx, tx, query)
 		if err != nil {
 			return nil, err
+		}
+		if summary != nil {
+			props["summary"] = summary
 		}
 		props["list"], props["search"], props["laterPage"], props["with"] = page, query.Search, query.After != "", with
 		if err := p.saved(ctx, tx, props); err != nil {
@@ -210,7 +213,7 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 		for i := range page.Rows {
 			rows = append(rows, &page.Rows[i])
 		}
-		if err := p.countComments(ctx, tx, rows...); err != nil {
+		if err := errors.Join(p.countComments(ctx, tx, rows...), p.countTime(ctx, tx, rows...)); err != nil {
 			return nil, err
 		}
 		if err := p.boardOf(ctx, tx, r, &query, props); err != nil {
@@ -228,6 +231,16 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 	return props, nil
 }
 
+// list returns a page of records, and what the Core shows beside its own.
+func (p pages) list(ctx context.Context, tx sdk.Tx, query sdk.ListQuery) (*sdk.List, any, error) {
+	if p.Listed != nil {
+		return p.Listed(ctx, tx, query)
+	}
+	page, err := p.List(ctx, tx, query)
+
+	return page, nil, err
+}
+
 func (p pages) index(r *web.Request) *web.Response {
 	var props inertia.Props
 	return p.read(r, func(ctx context.Context, tx sdk.Tx) (err error) {
@@ -235,15 +248,8 @@ func (p pages) index(r *web.Request) *web.Response {
 
 		return err
 	}, func(who modules.Who) *web.Response {
-		if p.Module == modules.CoreID {
-			// The lists of the Core share a page of the menu.
-			siblings := []MenuItem{}
-			for _, resource := range services.From(r.Context()).Modules.Resources() {
-				if resource.Module == p.Module {
-					siblings = append(siblings, item(resource))
-				}
-			}
-			props["pages"] = siblings
+		if p.Pages != nil {
+			props["pages"], props["heading"] = p.Pages(who.Principal), p.Heading
 		}
 
 		return p.render(r, who, "RecordList", props)
@@ -272,7 +278,7 @@ func (p pages) show(r *web.Request) *web.Response {
 			return err
 		}
 		purify(record)
-		if err := p.countInRecord(ctx, tx, id, record); err != nil {
+		if err := errors.Join(p.countInRecord(ctx, tx, id, record), p.timeInRecord(ctx, tx, id, record)); err != nil {
 			return err
 		}
 		if record.Parent != nil {
@@ -300,10 +306,14 @@ func (p pages) show(r *web.Request) *web.Response {
 			}
 			props["about"] = about
 		}
-		if record, ok := props["record"].(*sdk.Record); ok && p.Talk != nil && p.Talk.Tab == record.Tab {
+		record := props["record"].(*sdk.Record) // The function above left it.
+		if p.Talk != nil && p.Talk.Tab == record.Tab {
 			if props["talk"], err = comments.Of(r, who, p.ListKey(), id); err != nil {
 				return failure(r, err)
 			}
+		}
+		if err := p.hoursOf(r, who, id, record.Tab, props); err != nil {
+			return failure(r, err)
 		}
 
 		return p.render(r, who, "Record", props)
