@@ -166,6 +166,7 @@ try {
   await reader.getByRole('button', { name: 'Save', exact: true }).click();
   await reader.getByText('The role was saved').waitFor();
   await openSection(reader, 'Settings', 'Team');
+  await reader.getByRole('link', { name: 'Open the profile of Guest' }).click();
   await reader.getByRole('link', { name: 'Change the access of Guest' }).click();
   await reader.getByLabel('Role').selectOption({ label: 'Coordinator' });
   await reader.getByRole('button', { name: 'Save the access' }).click();
@@ -174,10 +175,13 @@ try {
   await setUpTwoFactor(newcomer);
   await openSection(newcomer, 'Settings', 'Team');
   await newcomer.getByText(guest).first().waitFor();
+  await newcomer.getByRole('link', { name: /^Open the profile of (?!Guest)/ }).first().click();
+  await newcomer.getByText('What the person sees and may do.').waitFor();
   assert.equal(await newcomer.getByRole('link', { name: 'Change the access of' }).count(), 0, 'a coordinator can change an owner');
   console.log('OK: a new role works at once, and nobody reaches an owner');
 
   await openSection(reader, 'Settings', 'Team');
+  await reader.getByRole('link', { name: 'Open the profile of Guest' }).click();
   await reader.getByRole('link', { name: 'Change the access of Guest' }).click();
   await reader.getByRole('button', { name: 'Remove from the team' }).click();
   await reader.getByRole('dialog').getByRole('button', { name: 'Remove from the team' }).click();
