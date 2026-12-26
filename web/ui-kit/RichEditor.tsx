@@ -24,7 +24,7 @@ import { FONTS, SIZES, WEB, fontOf, inkOf, linkOf, sizeOf } from './rich';
 import type { RichFieldProps } from './RichField';
 import { useDismiss } from './useDismiss';
 
-interface Look {
+export interface Look {
   font?: string | null;
   size?: string | null;
   ink?: string | null;
@@ -76,7 +76,7 @@ export const EXTENSIONS = [
   Style,
   Looks,
 ];
-const PRESETS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((number) => `--ink-${number}`);
+export const PRESETS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((number) => `--ink-${number}`);
 const MUTED = 'text-[var(--text-secondary)]';
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]';
 const SELECT = `h-9 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-base)] px-2 text-[13px] ${FOCUS} max-md:h-11`;
@@ -274,7 +274,7 @@ function Toolbar({ editor }: { editor: Editor }) {
             <button
               key={name}
               type="button"
-              aria-label={t('core.editor.color_number', { number: index + 1 })}
+              aria-label={t(`core.editor.ink_${index + 1}` as MessageKey)}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 dress({ ink: preset(name) });
@@ -347,7 +347,8 @@ function Toolbar({ editor }: { editor: Editor }) {
   );
 }
 
-const preset = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim().toLowerCase();
+export const preset = (name: string) =>
+  getComputedStyle(document.documentElement).getPropertyValue(name).trim().toLowerCase();
 
 interface ToolProps {
   label: string;
@@ -358,7 +359,7 @@ interface ToolProps {
   children: ReactNode;
 }
 
-function Tool({ label, active, expanded, disabled, onClick, children }: ToolProps) {
+export function Tool({ label, active, expanded, disabled, onClick, children }: ToolProps) {
   return (
     <button
       type="button"

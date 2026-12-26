@@ -24,7 +24,7 @@ import { Conflict } from './Conflict';
 import { useHold } from './fresh';
 import { CARD, H2, INPUT, MUTED } from './look';
 import { inTurn } from './queue';
-import { MarkText, People, RecordCell, StatusIcon, TONES } from './RecordCell';
+import { CommentsSign, MarkText, People, RecordCell, StatusIcon, TONES } from './RecordCell';
 import { useSorting } from './sorting';
 import { optionText, type Kind, type Panel, type Option, type Part, type Parts } from './types';
 import type { RecordActions } from './useRecordActions';
@@ -211,7 +211,7 @@ export function PartsPanel({ panel, kind, actions, own }: PartsPanelProps) {
                 >
                   <bdi>{part.title}</bdi>
                 </Link>
-                {(part.mark || !!part.items) && (
+                {(part.mark || !!part.items || !!part.comments) && (
                   <span className={`mt-0.5 flex flex-wrap items-center gap-x-3 text-xs ${MUTED}`}>
                     {part.mark && <MarkText mark={part.mark} />}
                     {!!part.items && (
@@ -221,6 +221,7 @@ export function PartsPanel({ panel, kind, actions, own }: PartsPanelProps) {
                         {t('core.records.progress', { done: part.done ?? 0, total: part.items })}
                       </span>
                     )}
+                    <CommentsSign count={part.comments} />
                   </span>
                 )}
               </span>

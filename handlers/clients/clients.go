@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"github.com/adrianofreires/core-mkt/handlers/comments"
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
@@ -84,6 +85,9 @@ func Show(r *web.Request) *web.Response {
 		props := inertia.Props{"client": present(found), "contacts": contacts, "canEdit": p.CanEditClients()}
 		who := modules.Who{Principal: p, Locale: middleware.CurrentLocale(r.Context())}
 		if props["about"], err = notices.Of(r.Context(), db.From(r).Pool(), services.From(r.Context()).Modules, who, clients.ClientTags, id); err != nil {
+			return web.Fail(err)
+		}
+		if props["talk"], err = comments.Of(r, who, clients.ClientTags, id); err != nil {
 			return web.Fail(err)
 		}
 		if p.CanAssignClients() {

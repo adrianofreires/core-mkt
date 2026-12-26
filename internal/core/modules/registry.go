@@ -68,7 +68,7 @@ func New(entries []Entry, own ...*Resource) (*Registry, error) {
 		}
 	}
 	for _, resource := range own {
-		if err := errors.Join(resource.checkBulk(), r.checkKeys(resource)); err != nil {
+		if err := errors.Join(resource.checkBulk(), resource.checkTalk(), r.checkKeys(resource)); err != nil {
 			return nil, err
 		}
 		r.resources = append(r.resources, resource)

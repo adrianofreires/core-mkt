@@ -1,6 +1,18 @@
 // The types of internal/core/notices/view.go, as the server sends them.
 
-export type NoticeKind = 'assigned' | 'repeat' | 'status' | 'due' | 'done' | 'deadline' | 'morning' | 'reminder';
+export type NoticeKind =
+  | 'assigned'
+  | 'repeat'
+  | 'status'
+  | 'due'
+  | 'done'
+  | 'deadline'
+  | 'morning'
+  | 'reminder'
+  | 'mention'
+  | 'everyone'
+  | 'reply'
+  | 'comment';
 
 /** What someone did: sdk.Change. */
 export interface Said {
@@ -40,6 +52,8 @@ export interface Told {
   changes?: number;
   records?: number;
   text?: string;
+  /** The start of the comment that it is about. */
+  quote?: string;
   days: number;
   due?: string;
   work?: Pile[];

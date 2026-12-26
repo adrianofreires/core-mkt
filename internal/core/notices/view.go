@@ -34,6 +34,8 @@ type Notice struct {
 	Changes int    `json:"changes,omitempty"`
 	Records int    `json:"records,omitempty"`
 	Text    string `json:"text,omitempty"`
+	// Quote is the start of the comment that it is about.
+	Quote string `json:"quote,omitempty"`
 	// Days are left until Due, for a deadline.
 	Days int    `json:"days"`
 	Due  string `json:"due,omitempty"`
@@ -133,12 +135,23 @@ func List(ctx context.Context, db *sql.DB, reg *modules.Registry, person modules
 				return err
 			}
 		}
-		names, err := namesOf(ctx, tx, p.TenantID, people)
+		comments := []string{} // Only of records that the person sees.
+		for _, n := range all {
+			if _, sees := briefs[n.key][n.record]; sees && len(n.details.Comments) > 0 {
+				comments = append(comments, n.details.last())
+			}
+		}
+		quotes, err := quotesOf(ctx, tx, reg, person, comments)
+		if err != nil {
+			return err
+		}
+		names, err := NamesOf(ctx, tx, p.TenantID, people)
 		if err != nil {
 			return err
 		}
 		for _, n := range all {
 			n.fill(reg, n.details, briefs, names)
+			n.Quote = quotes[n.details.last()]
 			found = append(found, n.Notice)
 		}
 
@@ -151,7 +164,7 @@ func List(ctx context.Context, db *sql.DB, reg *modules.Registry, person modules
 func (n *Notice) fill(reg *modules.Registry, details Details, briefs map[string]map[string]sdk.Brief, names map[string]string) {
 	n.Texts, n.Who, n.Lines = textsOf(reg, n.key), []string{}, []Said{}
 	if brief, sees := briefs[n.key][n.record]; sees {
-		n.Title, n.Place, n.Path = brief.Title, brief.Place, pathOf(reg, n.key, n.record)
+		n.Title, n.Place, n.Path = brief.Title, brief.Place, pathOf(reg, n.key, n.record)+commentIn(reg, n.key, details)
 		n.Mutes = n.Kind != Reminder && n.Kind != string(sdk.NoticeAssigned) && n.Kind != string(sdk.NoticeDeadline)
 	}
 	for _, actor := range details.Actors {
@@ -162,7 +175,7 @@ func (n *Notice) fill(reg *modules.Registry, details Details, briefs map[string]
 	for _, line := range details.Lines {
 		n.Lines = append(n.Lines, Said{names[line.Actor], line.Change})
 	}
-	n.Changes, n.Records, n.Text, n.Due = details.Changes, details.Records, details.Text, details.Due
+	n.Changes, n.Records, n.Text, n.Due = max(details.Changes, len(details.Comments)), details.Records, details.Text, details.Due
 	n.Days = daysBetween(details.On, details.Due)
 	for _, work := range details.Work {
 		pile := Pile{Texts: textsOf(reg, work.Key), Late: work.Late, Today: work.Today, Tomorrow: work.Tomorrow, On: details.On, Items: []Thing{}}
@@ -195,8 +208,8 @@ func textsOf(reg *modules.Registry, key string) string {
 	return ""
 }
 
-// namesOf also names who left the team, whom the policies hide.
-func namesOf(ctx context.Context, tx *sql.Tx, tenant string, ids []string) (names map[string]string, err error) {
+// NamesOf returns the names of memberships. It also names who left the team, whom the policies hide.
+func NamesOf(ctx context.Context, tx *sql.Tx, tenant string, ids []string) (names map[string]string, err error) {
 	names = map[string]string{}
 	some := []string{}
 	for _, id := range ids {
@@ -232,7 +245,7 @@ func Open(ctx context.Context, db *sql.DB, reg *modules.Registry, person modules
 		}
 		found, err := reg.Briefs(ctx, tx, person, notice.Key, []string{notice.ID})
 		if _, sees := found[notice.ID]; sees {
-			path = pathOf(reg, notice.Key, notice.ID)
+			path = pathOf(reg, notice.Key, notice.ID) + commentIn(reg, notice.Key, notice.Details)
 		}
 
 		return err

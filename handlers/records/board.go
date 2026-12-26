@@ -52,9 +52,16 @@ func (p pages) boardOf(ctx context.Context, tx sdk.Tx, r *web.Request, query *sd
 		query.From, query.To = at.AddDate(0, 0, -6).Format(time.DateOnly), at.AddDate(0, 0, days).Format(time.DateOnly)
 	}
 	board, err := p.Board(ctx, tx, *query)
+	if err != nil {
+		return err
+	}
+	rows := []*sdk.Row{}
+	for i := range board.Cards {
+		rows = append(rows, &board.Cards[i].Row)
+	}
 	props["view"], props["board"], props["period"] = query.View, board, shown
 
-	return err
+	return p.countComments(ctx, tx, rows...)
 }
 
 // move changes a few fields of a record from a board, whose cards may be out of date. It answers 412 with a

@@ -101,7 +101,7 @@ func (r *request) Offer(offer sdk.Offer) { r.Outcome.Offer = &offer }
 
 func (r *request) Tell(event sdk.Event) {
 	if len(event.To) > 0 {
-		*r.told = append(*r.told, Event{r.module, event})
+		*r.told = append(*r.told, Event{Module: r.module, Event: event})
 	}
 }
 
@@ -313,6 +313,10 @@ func (r *request) SetTags(ctx context.Context, kind, id string, names []string) 
 
 func (r *request) AddTags(ctx context.Context, kind string, names map[string][]string) error {
 	return explain(r.tagged(kind).Add(ctx, r.tx, r.who.Principal.UserID, names))
+}
+
+func (r *request) Commented(ctx context.Context, kind string, ids ...string) ([]string, error) {
+	return entity.Commented(ctx, r.tx, r.tenant(), r.entity(kind), ids...)
 }
 
 func (r *request) Forget(ctx context.Context, kind string, ids ...string) error {

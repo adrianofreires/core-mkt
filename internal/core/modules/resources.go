@@ -64,7 +64,7 @@ type Who struct {
 }
 
 // corePaths are the pages of the Core below /app, which no module may take.
-var corePaths = []string{"clients", "contacts", "filters", "invitations", "live", "logos", "modules", "notices", "reminders", "roles", "sessions", "team", "two-factor"}
+var corePaths = []string{"clients", "comments", "contacts", "filters", "invitations", "live", "logos", "modules", "notices", "reminders", "roles", "sessions", "team", "two-factor"}
 
 var (
 	kindRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -159,7 +159,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
 		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
-	if err := r.checkBulk(); err != nil {
+	if err := errors.Join(r.checkBulk(), r.checkTalk()); err != nil {
 		return err
 	}
 	icons := []sdk.Icon{r.Icon}
@@ -195,6 +195,14 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		if !slices.Contains(manifest.Permissions.Agency, permission) {
 			return fmt.Errorf("the manifest does not declare the permission %q", permission)
 		}
+	}
+
+	return nil
+}
+
+func (r *Resource) checkTalk() error {
+	if r.Talk != nil && (r.Talk.Crowd == nil || r.Briefs == nil) {
+		return errors.New("Talk needs Crowd and Briefs")
 	}
 
 	return nil

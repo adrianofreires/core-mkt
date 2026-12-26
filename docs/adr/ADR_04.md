@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Frontend (`React`, `TypeScript`, `Inertia`, `Vite`), `@erp/ui-kit`, i18n/l10n, RTL
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`
 
 ## Context
 
@@ -42,6 +42,7 @@ Invariantes comuns: barra fixa inviolável de *Portal Preview* quando `is_previe
 ### 4. Design Tokens, Menções e White-Label Seguro
 - **Três camadas de tokens:** Primitivos (privados), **Semânticos** (contrato público obrigatório: `--surface-*`, `--border-subtle`, `--text-*`, `--accent-*`, `--status-*`) e de Componente (internos do `@erp/ui-kit`).
 - **Menções estruturadas (`EM-12`):** comentários e notas gravam `@usuario` como token estruturado (referência ao `membership`), resolvido na renderização para o nome real (agência) ou rótulo neutro como *"Equipe da Agência"* (portal com `show_assignees = false`).
+  - **Em uso (`EM-64`):** o texto guarda `<span data-mention="<vínculo>">`, ou `all` para "Todos", e o servidor escreve o nome atual cada vez que mostra. `sdk.RichTalk` aceita menções; `sdk.Rich`, dos outros textos, as troca pelo nome.
 - **White-label curado:** agências configuram logo claro/escuro, favicon, cor primária, preset de arredondamento/densidade e estilo de neutro em `core.tenants.branding` (sem CSS livre), com cálculo automático de contraste mínimo **WCAG AA**.
 - **Zero FOUC:** a *Root View* (`app.html`) injeta `lang`, `dir`, tema e variáveis CSS de white-label no servidor antes da hidratação do React.
 

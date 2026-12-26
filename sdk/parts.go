@@ -39,7 +39,7 @@ type Parts struct {
 
 // The names of the actions of a record that has parts. [Panel.Add] turns the first three on.
 const (
-	// PartAdd creates a part for each value of "titles", and PartMove puts "part" before "before", or at the
+	// PartAdd creates a part for each value of "titles", with the rich text "text" when there is one title, and PartMove puts "part" before "before", or at the
 	// end.
 	PartAdd  = "part_add"
 	PartMove = "part_move"

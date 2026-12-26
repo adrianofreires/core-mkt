@@ -37,6 +37,8 @@ const OFF: Partial<Record<NoticeKind, MessageKey>> = {
   done: 'core.notices.off_done',
   repeat: 'core.notices.off_repeat',
   morning: 'core.notices.off_morning',
+  reply: 'core.notices.off_reply',
+  comment: 'core.notices.off_comment',
 };
 const LINES = 3;
 
@@ -137,6 +139,11 @@ function Row({ one, when, run, onLeave }: { one: Told; when: string; run: Run; o
           </span>
           {one.title && (
             <bdi className={`mt-0.5 block break-words ${one.read ? MUTED : 'font-medium'}`}>{one.title}</bdi>
+          )}
+          {one.quote && (
+            <span dir="auto" className={`mt-0.5 line-clamp-2 break-words ${MUTED}`}>
+              {one.quote}
+            </span>
           )}
         </button>
         {one.lines.length > 1 && (

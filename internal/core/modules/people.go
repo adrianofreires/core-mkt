@@ -26,6 +26,11 @@ func (r *Registry) Briefs(ctx context.Context, tx *sql.Tx, who Who, key string, 
 	return res.Briefs(ctx, r.inside(tx, who, res.Module), ids)
 }
 
+// Crowd says who takes part in a record that the person sees, for its comments.
+func (r *Registry) Crowd(ctx context.Context, tx *sql.Tx, who Who, res *Resource, id string) (sdk.Crowd, error) {
+	return res.Talk.Crowd(ctx, r.inside(tx, who, res.Module), id)
+}
+
 // DayWork is what waits for a person in one kind of record.
 type DayWork struct {
 	Key string

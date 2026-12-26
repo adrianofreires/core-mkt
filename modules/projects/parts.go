@@ -134,10 +134,19 @@ func addParts(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 	if err := room(ctx, tx, id, len(titles)); err != nil {
 		return err
 	}
+	made := task{}
 	for _, title := range titles {
-		if err := insertPart(ctx, tx, whole, &task{Title: title}); err != nil {
+		made = task{Title: title}
+		if len(titles) == 1 {
+			made.Description = sdk.Rich(values.Get("text"))
+		}
+		if err := insertPart(ctx, tx, whole, &made); err != nil {
 			return err
 		}
+	}
+	if made.Description != "" { // It came from somewhere else than the list of parts, such as a comment.
+		tx.Say("projects.task.part_from_text", nil)
+		tx.Offer(sdk.Offer{Label: "projects.task.part_open", ID: made.ID})
 	}
 	if len(titles) == 1 {
 		return log(ctx, tx, ofTask(id), "part_added", map[string]string{"title": titles[0]})

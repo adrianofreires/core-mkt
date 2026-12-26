@@ -44,6 +44,9 @@ export type { RichFieldProps } from './RichField';
 
 export { RichText } from './RichText';
 
+export { TalkField, draftOf } from './TalkField';
+export type { TalkCircle, TalkFieldProps, TalkPerson } from './TalkField';
+
 export { QRCode } from './QRCode';
 export type { QRCodeProps } from './QRCode';
 

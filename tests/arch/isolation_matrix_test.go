@@ -361,6 +361,24 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), ownMember(f, tc)}
 		},
 	},
+	// Only the Core reads them, after it asked the module whether the person sees the record.
+	"comments": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `edited_at = NOW()`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, body) VALUES ($1, $2, $3, 'projects.task', $4, 'Hi')`,
+				[]any{f.fresh(), f.tenant(), ownMember(f, tc), f.resource()}
+		},
+	},
+	"comment_marks": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, []any{f.tenant(), f.id(84), f.memberStaff()}
+		},
+	},
 	// Each person sees only what they brought.
 	"imports": {
 		rows: map[string]int{
@@ -736,6 +754,8 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			for i, member := range []string{f.memberAdmin(), f.memberStaff()} {
 				exec(tx, `INSERT INTO core.notifications (id, tenant_id, membership_id, kind) VALUES ($1, $2, $3, 'morning')`, f.id(82+i), tid, member)
 			}
+			exec(tx, `INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, body) VALUES ($1, $2, $3, 'projects.task', $4, 'Hi')`, f.id(84), tid, f.memberAdmin(), f.resource())
+			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
 			for i, c := range []struct{ party, user, member, link string }{
 				{f.party1(), f.userClient1(), f.memberClient1(), f.link1()},
 				{f.party2(), f.userClient2(), f.memberClient2(), f.id(53)},

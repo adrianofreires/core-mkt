@@ -283,6 +283,9 @@ func tidy(ctx context.Context, tx *sql.Tx, tenant, member string, now time.Time)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM core.reminders WHERE tenant_id = $1 AND membership_id = $2 AND sent_at < $3 AND mail_at IS NULL`, tenant, member, old); err != nil {
 		return err
 	}
+	if err := tidyComments(ctx, tx, tenant, now.AddDate(0, 0, -1)); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `
 		DELETE FROM core.outbox_events WHERE tenant_id = $1 AND event_name = $2 AND status = 'dispatched' AND created_at < $3`,
 		tenant, modules.EventName, now.AddDate(0, 0, -7))

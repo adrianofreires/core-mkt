@@ -11,13 +11,15 @@ interface Chosen {
   due: boolean;
   done: boolean;
   morning: boolean;
+  reply: boolean;
+  comment: boolean;
   hour: number;
   every_day: boolean;
   tomorrow: boolean;
   days: number;
 }
 
-type Switch = 'repeat' | 'status' | 'due' | 'done' | 'morning' | 'tomorrow';
+type Switch = 'repeat' | 'status' | 'due' | 'done' | 'morning' | 'tomorrow' | 'reply' | 'comment';
 
 interface PreferencesProps {
   chosen: Chosen;
@@ -77,6 +79,17 @@ export default function NoticePreferences({ chosen: stored, hours, days }: Prefe
               readOnly
             />
             {check('repeat', 'core.notices.repeat')}
+          </Group>
+          <Group title={t('core.notices.group_comments')} help={t('core.notices.group_comments_help')}>
+            <CheckboxField
+              label={t('core.notices.mention')}
+              hint={t('core.notices.mention_help')}
+              checked
+              disabled
+              readOnly
+            />
+            {check('reply', 'core.notices.reply')}
+            {check('comment', 'core.notices.comment', 'core.notices.comment_help')}
           </Group>
           <Group title={t('core.notices.group_changes')} help={t('core.notices.group_changes_help')}>
             {check('status', 'core.notices.status')}

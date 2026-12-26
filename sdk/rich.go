@@ -41,10 +41,12 @@ var (
 //
 // The Core cleans what it receives in a FieldRich and what it shows. A module cleans the rich text that
 // one of its actions receives.
-func Rich(text string) string {
+func Rich(text string) string { return cleanRich(text, nil) }
+
+func cleanRich(text string, names map[string]string) string {
 	out := &strings.Builder{}
 	for _, node := range parseRich(text) {
-		writeRich(out, node, 0)
+		writeRich(out, node, names, 0)
 	}
 	if strings.TrimSpace(PlainText(out.String())) == "" {
 		return ""
@@ -96,7 +98,7 @@ func parseRich(text string) []*html.Node {
 // maxDepth stops what no editor writes.
 const maxDepth = 40
 
-func writeRich(out *strings.Builder, node *html.Node, depth int) {
+func writeRich(out *strings.Builder, node *html.Node, names map[string]string, depth int) {
 	switch node.Type {
 	case html.TextNode:
 		out.WriteString(html.EscapeString(node.Data))
@@ -112,6 +114,10 @@ func writeRich(out *strings.Builder, node *html.Node, depth int) {
 		out.WriteString("<br>")
 		return
 	}
+	if id := mentionOf(node); names[id] != "" {
+		writeMention(out, id, names[id])
+		return
+	}
 
 	tag := richTags[node.DataAtom]
 	attributes := richAttributes(tag, node)
@@ -122,7 +128,7 @@ func writeRich(out *strings.Builder, node *html.Node, depth int) {
 		out.WriteString("<" + tag + attributes + ">")
 	}
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		writeRich(out, child, depth+1)
+		writeRich(out, child, names, depth+1)
 	}
 	if tag != "" {
 		out.WriteString("</" + tag + ">")

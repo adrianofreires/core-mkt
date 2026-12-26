@@ -47,6 +47,19 @@
   color: var(--ink-readable);
 }
 
+/* Who a comment calls. A person finds their own name at once. */
+.rich [data-mention] {
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  padding: 1px 4px;
+  font-weight: 500;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.rich [data-mention][data-me] {
+  background: var(--accent-soft);
+}
+
 /* The fonts and the sizes of sdk.RichFonts and sdk.RichSizes. A large text keeps its lines apart. */
 .rich [data-font='arial'] {
   font-family: Arial, sans-serif;
@@ -109,4 +122,7 @@
   max-width: none;
   outline: none;
   white-space: pre-wrap;
+}
+.rich.talk.ProseMirror {
+  min-height: 2.65rem;
 }

@@ -17,6 +17,9 @@ type Preferences struct {
 	Status bool `json:"status"`
 	Due    bool `json:"due"`
 	Done   bool `json:"done"`
+	// Reply and Comment are about comments. Nobody turns off one that calls them.
+	Reply   bool `json:"reply"`
+	Comment bool `json:"comment"`
 	// Morning also covers the end of projects.
 	Morning  bool `json:"morning"`
 	Hour     int  `json:"hour"`
@@ -32,7 +35,7 @@ var (
 	Days  = []int{0, 3, 7, 15, 30}
 )
 
-var usual = Preferences{Repeat: true, Status: true, Due: true, Done: true, Morning: true, Hour: 8, Days: 7}
+var usual = Preferences{Repeat: true, Status: true, Due: true, Done: true, Reply: true, Comment: true, Morning: true, Hour: 8, Days: 7}
 
 func (p Preferences) wants(kind sdk.NoticeKind) bool {
 	switch kind {
@@ -44,6 +47,10 @@ func (p Preferences) wants(kind sdk.NoticeKind) bool {
 		return p.Due
 	case sdk.NoticeDone:
 		return p.Done
+	case Reply:
+		return p.Reply
+	case Comment:
+		return p.Comment
 	default:
 		return true
 	}
@@ -51,9 +58,9 @@ func (p Preferences) wants(kind sdk.NoticeKind) bool {
 
 func preferences(ctx context.Context, tx *sql.Tx, p *auth.Principal) (found Preferences, err error) {
 	err = tx.QueryRowContext(ctx, `
-		SELECT on_repeat, on_status, on_due, on_done, morning, morning_hour, every_day, with_tomorrow, deadline_days
+		SELECT on_repeat, on_status, on_due, on_done, on_reply, on_comment, morning, morning_hour, every_day, with_tomorrow, deadline_days
 		FROM core.notification_preferences WHERE tenant_id = $1 AND membership_id = $2`, p.TenantID, p.MembershipID).
-		Scan(&found.Repeat, &found.Status, &found.Due, &found.Done, &found.Morning, &found.Hour, &found.EveryDay, &found.Tomorrow, &found.Days)
+		Scan(&found.Repeat, &found.Status, &found.Due, &found.Done, &found.Reply, &found.Comment, &found.Morning, &found.Hour, &found.EveryDay, &found.Tomorrow, &found.Days)
 	if errors.Is(err, sql.ErrNoRows) {
 		return usual, nil
 	}
@@ -83,11 +90,11 @@ func SavePreferences(ctx context.Context, db *sql.DB, p *auth.Principal, chosen 
 
 func savePreferences(ctx context.Context, tx *sql.Tx, p *auth.Principal, chosen Preferences) error {
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO core.notification_preferences (tenant_id, membership_id, on_repeat, on_status, on_due, on_done, morning, morning_hour, every_day, with_tomorrow, deadline_days)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO core.notification_preferences (tenant_id, membership_id, on_repeat, on_status, on_due, on_done, morning, morning_hour, every_day, with_tomorrow, deadline_days, on_reply, on_comment)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (tenant_id, membership_id) DO UPDATE SET on_repeat = $3, on_status = $4, on_due = $5, on_done = $6, morning = $7,
-			morning_hour = $8, every_day = $9, with_tomorrow = $10, deadline_days = $11`,
-		p.TenantID, p.MembershipID, chosen.Repeat, chosen.Status, chosen.Due, chosen.Done, chosen.Morning, chosen.Hour, chosen.EveryDay, chosen.Tomorrow, chosen.Days)
+			morning_hour = $8, every_day = $9, with_tomorrow = $10, deadline_days = $11, on_reply = $12, on_comment = $13`,
+		p.TenantID, p.MembershipID, chosen.Repeat, chosen.Status, chosen.Due, chosen.Done, chosen.Morning, chosen.Hour, chosen.EveryDay, chosen.Tomorrow, chosen.Days, chosen.Reply, chosen.Comment)
 
 	return err
 }
@@ -108,6 +115,10 @@ func TurnOff(ctx context.Context, db *sql.DB, p *auth.Principal, kind string) er
 			chosen.Due = false
 		case string(sdk.NoticeDone):
 			chosen.Done = false
+		case Reply:
+			chosen.Reply = false
+		case Comment:
+			chosen.Comment = false
 		case Morning, string(sdk.NoticeDeadline):
 			chosen.Morning = false
 		default:

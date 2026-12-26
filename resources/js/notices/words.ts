@@ -14,6 +14,16 @@ export function noticeText(one: Told): string {
   if (one.kind === 'morning') return formatList((one.work ?? []).flatMap(pileTexts));
   if (one.kind === 'reminder') return one.text ?? '';
   if (one.kind === 'deadline') return moduleText(`${one.texts}notice_deadline`, { days: one.days });
+  if (one.kind === 'mention') return t('core.notices.said_mention');
+  if (one.kind === 'everyone') return t('core.notices.said_everyone');
+  if (one.kind === 'reply') return t('core.notices.said_reply');
+  if (one.kind === 'comment') {
+    const count = one.changes || 1;
+
+    return t(one.who.length > 1 && count > 1 ? 'core.notices.said_comments_many' : 'core.notices.said_comment', {
+      count,
+    });
+  }
   if ((one.changes ?? 0) > 1) {
     return t(one.who.length > 1 ? 'core.notices.changes_many' : 'core.notices.changes', { count: one.changes ?? 0 });
   }

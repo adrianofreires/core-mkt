@@ -59,12 +59,21 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			record.Tab = tab
 		}
 	}
+	// The team cannot hide the comments: someone may be called in one, and then would not find it.
+	at := 1
+	if p.has("tasks") {
+		at = 2
+	}
+	record.Tabs = slices.Insert(record.Tabs, at, sdk.Tab{Name: talkTab, Label: "projects.tabs.comments"})
+	if tab == talkTab {
+		record.Tab = tab
+	}
 	if p.has("tasks") {
 		record.Children = &sdk.Children{Kind: taskKind, Tab: "tasks", With: map[string]string{"project": id}, Quick: "task_add"}
 	}
 	var panel sdk.Panel
 	switch record.Tab {
-	case "tasks": // The Core lists the children.
+	case "tasks", talkTab: // The Core shows them.
 	case "checklist":
 		panel, err = checklistsPanel(ctx, tx, ofProject(id), p.runs(tx))
 	case "notes":

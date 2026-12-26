@@ -291,20 +291,24 @@ type brought struct {
 }
 
 // noted returns those of the records that have a note, of anyone. Nobody learns whose it is.
-func noted(ctx context.Context, tx sdk.Tx, column string, ids []string) (found []string, err error) {
+func noted(ctx context.Context, tx sdk.Tx, kind, column string, ids []string) (found []string, err error) {
 	err = tx.WholeAgency(ctx, func() error {
 		rows, err := tx.Query(ctx, `SELECT DISTINCT `+column+`::text FROM mod_projects.notes WHERE `+column+` = ANY($1::uuid[])`, ids)
 		found, err = sdk.Collect(rows, err, func(row sdk.Scanner, id *string) error { return row.Scan(id) })
 
 		return err
 	})
+	if err != nil {
+		return nil, err
+	}
+	talked, err := tx.Commented(ctx, kind, ids...)
 
-	return found, err
+	return append(found, talked...), err
 }
 
 // undoTasks takes tasks away. A task and its subtasks go or stay together.
 func undoTasks(ctx context.Context, tx sdk.Tx, ids []string) (left []sdk.Left, err error) {
-	notes, err := noted(ctx, tx, "task_id", ids)
+	notes, err := noted(ctx, tx, taskKind, "task_id", ids)
 	if err != nil {
 		return nil, err
 	}
@@ -467,7 +471,7 @@ func saveProjects(ctx context.Context, tx sdk.Tx, rows []sdk.ImportRow) ([]strin
 // undoProjects takes projects away, after their tasks. What this same transaction did to them is not a
 // change.
 func undoProjects(ctx context.Context, tx sdk.Tx, ids []string) (left []sdk.Left, err error) {
-	notes, err := noted(ctx, tx, "project_id", ids)
+	notes, err := noted(ctx, tx, kind, "project_id", ids)
 	if err != nil {
 		return nil, err
 	}

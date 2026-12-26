@@ -3,7 +3,7 @@ import { Button, IconMore, Menu, Tag, moduleText, t } from '../../../../web/ui-k
 import { useHold } from '../fresh';
 import { CARD, MUTED } from '../look';
 import { PartOf, Share } from '../PartOf';
-import { MarkText, People, RepeatSign, StatusIcon } from '../RecordCell';
+import { CommentsSign, MarkText, People, RepeatSign, StatusIcon } from '../RecordCell';
 import { optionText, type Card } from '../types';
 import { useCarry } from './carry';
 import { Client, DueText, clientName, shortCount, type BoardProps } from './card';
@@ -194,6 +194,7 @@ export function Kanban({ cards, statuses, texts, today, counts, shows, onShow, c
                           {card.repeats && <RepeatSign />}
                           {card.mark && <MarkText mark={card.mark} />}
                           <Share record={card} statuses={statuses} texts={texts} short />
+                          <CommentsSign count={card.comments} />
                         </span>
                         {!!card.people?.length && <People names={card.people} compact />}
                       </div>
