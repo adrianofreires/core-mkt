@@ -1,0 +1,12 @@
+[
+  {"why": "a green that changes only on the dark theme", "color": "#0F6B5C", "solid": "#0F6B5C", "onSolid": "#FFFFFF", "text": "#0F6B5C", "solidDark": "#4F9F8E", "onSolidDark": "#111111", "textDark": "#3D8E7E"},
+  {"why": "a green that turns darker, for white text", "color": "#059669", "solid": "#00875B", "onSolid": "#FFFFFF", "text": "#00875B", "solidDark": "#00875B", "onSolidDark": "#FFFFFF", "textDark": "#059669"},
+  {"why": "a light one, with dark text", "color": "#19EFC7", "solid": "#19EFC7", "onSolid": "#111111", "text": "#008665", "solidDark": "#19EFC7", "onSolidDark": "#111111", "textDark": "#19EFC7"},
+  {"why": "yellow, whose text turns darker", "color": "#FACC15", "solid": "#FACC15", "onSolid": "#111111", "text": "#9A6E00", "solidDark": "#FACC15", "onSolidDark": "#111111", "textDark": "#FACC15"},
+  {"why": "blue", "color": "#2563EB", "solid": "#2563EB", "onSolid": "#FFFFFF", "text": "#2563EB", "solidDark": "#2563EB", "onSolidDark": "#FFFFFF", "textDark": "#397AFF"},
+  {"why": "orange", "color": "#EA580C", "solid": "#D44300", "onSolid": "#FFFFFF", "text": "#D44300", "solidDark": "#D44300", "onSolidDark": "#FFFFFF", "textDark": "#EA580C"},
+  {"why": "almost black, which disappears on the dark theme", "color": "#111111", "solid": "#111111", "onSolid": "#FFFFFF", "text": "#111111", "solidDark": "#919191", "onSolidDark": "#111111", "textDark": "#818181"},
+  {"why": "dark blue, which disappears too", "color": "#1E1B4B", "solid": "#1E1B4B", "onSolid": "#FFFFFF", "text": "#1E1B4B", "solidDark": "#898DC7", "onSolidDark": "#111111", "textDark": "#797CB5"},
+  {"why": "white", "color": "#FFFFFF", "solid": "#FFFFFF", "onSolid": "#111111", "text": "#767676", "solidDark": "#FFFFFF", "onSolidDark": "#111111", "textDark": "#FFFFFF"},
+  {"why": "black", "color": "#000000", "solid": "#000000", "onSolid": "#FFFFFF", "text": "#000000", "solidDark": "#919191", "onSolidDark": "#111111", "textDark": "#818181"}
+]

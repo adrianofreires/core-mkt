@@ -64,7 +64,10 @@ type Who struct {
 }
 
 // corePaths are the pages of the Core below /app, which no module may take.
-var corePaths = []string{"clients", "comments", "contacts", "filters", "invitations", "live", "logos", "modules", "notices", "reminders", "roles", "sessions", "team", "two-factor"}
+var corePaths = []string{
+	"account", "clients", "comments", "contacts", "filters", "invitations", "live", "logos", "modules", "notices", "reminders", "roles", "sessions",
+	"settings", "team", "two-factor",
+}
 
 var (
 	kindRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)

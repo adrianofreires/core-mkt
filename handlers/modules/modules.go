@@ -4,6 +4,7 @@ package modules
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"go.laravel.com/db"
@@ -18,7 +19,7 @@ import (
 )
 
 // Path is the list of modules.
-const Path = "/app/modules"
+const Path = page.ModulesPath
 
 type entry struct {
 	ID          string `json:"id"`
@@ -26,6 +27,8 @@ type entry struct {
 	Description string `json:"description"`
 	Version     string `json:"version"`
 	Enabled     bool   `json:"enabled"`
+	// Settings is the page with its options for the person, or empty.
+	Settings string `json:"settings"`
 }
 
 // Index lists the modules of this installation.
@@ -42,6 +45,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	sections := page.Sections(registry, principal)
 	entries := make([]entry, len(states))
 	for i, state := range states {
 		name, err := form.Text(r, state.Manifest.NameKey(), nil)
@@ -52,10 +56,13 @@ func Index(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		entries[i] = entry{state.Manifest.ID, name, description, state.Manifest.Version, state.Enabled}
+		entries[i] = entry{state.Manifest.ID, name, description, state.Manifest.Version, state.Enabled, ""}
+		if at := slices.IndexFunc(sections, func(s page.Section) bool { return s.Module == state.Manifest.ID }); at >= 0 {
+			entries[i].Settings = sections[at].Path
+		}
 	}
 
-	return page.Render(r, "Modules", "core.nav.modules", inertia.Props{"modules": entries})
+	return page.Settings(r, "Modules", "core.settings.modules", inertia.Props{"modules": entries})
 }
 
 // Enable turns a module on.

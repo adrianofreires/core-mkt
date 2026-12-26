@@ -1,18 +1,14 @@
 import { useState, useSyncExternalStore, type ElementType, type ReactNode } from 'react';
 import {
-  IconBlocks,
   IconBuilding,
   IconDashboard,
-  IconKey,
-  IconLock,
-  IconMail,
   IconSearch,
-  IconShield,
-  IconUsers,
+  IconSettings,
   MODULE_ICONS,
   ModuleIcon,
   type ModuleIconName,
 } from '../icons';
+import { AgencyMark } from '../AgencyMark';
 import { t } from '../i18n';
 
 export interface AgencyNavItem {
@@ -21,12 +17,14 @@ export interface AgencyNavItem {
   href?: string;
   active?: boolean;
   count?: number;
-  icon?: 'dashboard' | 'clients' | 'team' | 'roles' | 'modules' | 'security' | 'mail' | 'lock' | ModuleIconName;
+  icon?: 'dashboard' | 'clients' | 'settings' | ModuleIconName;
   onClick?: () => void;
 }
 
 export interface AgencyShellProps {
   agencyName: string;
+  /** The address of its symbol, if it has one. */
+  agencyLogo?: string;
   workspaceDomain: string;
   pageTitle: string;
   pageSubtitle?: string;
@@ -50,18 +48,8 @@ function renderNavIcon(icon?: AgencyNavItem['icon']) {
   switch (icon) {
     case 'clients':
       return <IconBuilding />;
-    case 'team':
-      return <IconUsers />;
-    case 'roles':
-      return <IconKey />;
-    case 'modules':
-      return <IconBlocks />;
-    case 'security':
-      return <IconShield />;
-    case 'lock':
-      return <IconLock />;
-    case 'mail':
-      return <IconMail />;
+    case 'settings':
+      return <IconSettings />;
     default:
       return <IconDashboard />;
   }
@@ -83,6 +71,7 @@ const onResize = (tell: () => void) => {
  */
 export function AgencyShell({
   agencyName,
+  agencyLogo,
   workspaceDomain,
   pageTitle,
   pageSubtitle,
@@ -108,12 +97,7 @@ export function AgencyShell({
       <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-e border-[var(--border-subtle)] bg-[var(--surface-base)] flex flex-col">
         <div className="px-4 py-4 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2.5">
-            <span
-              className="h-7 w-7 rounded-md bg-[var(--accent-solid)] text-[var(--accent-on-solid)] inline-flex items-center justify-center text-xs font-semibold"
-              aria-hidden="true"
-            >
-              {agencyName.slice(0, 2).toUpperCase()}
-            </span>
+            <AgencyMark name={agencyName} image={agencyLogo} />
             <div className="min-w-0">
               <p className="text-sm font-semibold truncate">{agencyName}</p>
               <p className="text-xs text-[var(--text-tertiary)] font-mono truncate">{workspaceDomain}</p>

@@ -1,0 +1,62 @@
+package page
+
+import (
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+// The pages of the settings. Those that existed before keep their addresses, which people saved.
+const (
+	SettingsPath = "/app/settings"
+	AgencyPath   = SettingsPath + "/agency"
+	BrandPath    = SettingsPath + "/brand"
+	TagsPath     = SettingsPath + "/tags"
+	TeamPath     = "/app/team"
+	RolesPath    = "/app/roles"
+	ModulesPath  = "/app/modules"
+)
+
+// Section is a page of the settings that a person may open.
+type Section struct {
+	Path string `json:"path"`
+	// Label and About are keys of texts.
+	Label string   `json:"label"`
+	About string   `json:"about"`
+	Icon  sdk.Icon `json:"icon"`
+	// Group is the key of the title above it.
+	Group string `json:"group"`
+	// Module is the one that brings it, or empty.
+	Module string `json:"module"`
+}
+
+// Sections lists the settings that a person may change: those of the Core, and those of each module that the
+// agency uses. Each page checks the permission again.
+func Sections(registry *modules.Registry, p *auth.Principal) []Section {
+	const agency, people, options = "core.settings.group_agency", "core.settings.group_people", "core.settings.group_modules"
+	all := []Section{}
+	add := func(allowed bool, path, name string, icon sdk.Icon, group string) {
+		if allowed {
+			all = append(all, Section{path, "core.settings." + name, "core.settings." + name + "_about", icon, group, ""})
+		}
+	}
+	add(p.CanManageAgency(), AgencyPath, "agency", "building", agency)
+	add(p.CanManageAgency(), BrandPath, "brand", "palette", agency)
+	add(p.CanManageAgency(), TagsPath, "tags", "tag", agency)
+	add(p.CanManageTeam(), TeamPath, "team", "users", people)
+	add(p.CanManageRoles(), RolesPath, "roles", "key", people)
+	// Nobody needs an empty page when the binary has no modules.
+	add(p.CanManageAgency() && !registry.Empty(), ModulesPath, "modules", "blocks", options)
+	for _, resource := range registry.Resources() {
+		if resource.StatusEditor != nil && resource.Allows(p) && p.HasPermission(resource.StatusEditor.Permission) {
+			all = append(all, Section{
+				StatusesPath(resource), resource.Key(resource.Module, "statuses"), resource.Key(resource.Module, "statuses_about"), "list-checks", options, resource.Module,
+			})
+		}
+	}
+
+	return all
+}
+
+// StatusesPath is where the agency chooses the statuses of a kind of record.
+func StatusesPath(resource *modules.Resource) string { return "/app/" + resource.Path + "/statuses" }

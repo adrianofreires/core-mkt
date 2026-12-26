@@ -61,7 +61,12 @@ func openLink(client *laraveltest.Client, domain, path, token string) *webtest.R
 }
 
 func submit(client *laraveltest.Client, domain, path string, fields url.Values) *webtest.Response {
-	return client.From("http://"+domain+path).Post("http://"+domain+path, fields)
+	from := path
+	if path == invitationsPath {
+		from = teamPath // The invitations are there.
+	}
+
+	return client.From("http://"+domain+from).Post("http://"+domain+path, fields)
 }
 
 func TestAForgottenPasswordIsReplacedOnce(t *testing.T) {
@@ -164,8 +169,8 @@ func TestLinksAreLimitedPerAddress(t *testing.T) {
 // inviteTo invites email as an owner and returns the token of the link.
 func inviteTo(t *testing.T, owner *laraveltest.Client, emails *mailtest.Fake, domain, email string) string {
 	t.Helper()
-	role := owner.Do(tests.Request(domain, invitationsPath)).AssertInertia("Invitations").Prop[string]("roles.0.id")
-	submit(owner, domain, invitationsPath, url.Values{"email": {email}, "role": {role}}).AssertInertia("Invitations").
+	role := owner.Do(tests.Request(domain, teamPath)).AssertInertia("Team").Prop[string]("roles.0.id")
+	submit(owner, domain, invitationsPath, url.Values{"email": {email}, "role": {role}}).AssertInertia("Team").
 		AssertProp("invitations.0.email", strings.ToLower(email)).AssertProp("invitations.0.sent", true)
 	_, token := lastEmail(t, emails, strings.ToLower(email))
 
@@ -187,7 +192,7 @@ func TestSomeoneNewJoinsTheTeam(t *testing.T) {
 
 	tests.SignInAs(t, client, domain, "bia@"+domain, newPassword).Do(tests.Request(domain, "/app")).AssertProp("user.name", "Bia")
 	openLink(client.NewBrowser(), domain, invitationPath, token).AssertProp("invitation", nil)
-	owner.Do(tests.Request(domain, invitationsPath)).AssertPropCount("invitations", 0)
+	owner.Do(tests.Request(domain, teamPath)).AssertPropCount("invitations", 0)
 	submit(owner, domain, invitationsPath, url.Values{"email": {"bia@" + domain}, "role": {"any"}}).
 		AssertProp("errors.email", "This person is already on the team")
 	assertAudited(t, domain, "core.auth.invitation_created")
@@ -218,14 +223,14 @@ func TestAnInvitationStopsWorking(t *testing.T) {
 	domain := tests.NewAgency(t, client)
 	owner := tests.SignIn(t, client, domain, tests.NewPassword(t, client, domain))
 	invitationID := func() string {
-		return owner.Do(tests.Request(domain, invitationsPath)).Prop[string]("invitations.0.id")
+		return owner.Do(tests.Request(domain, teamPath)).Prop[string]("invitations.0.id")
 	}
 	opens := func(token string) bool {
 		return openLink(client.NewBrowser(), domain, invitationPath, token).Prop[any]("invitation") != nil
 	}
 
 	token := inviteTo(t, owner, emails, domain, "caio@"+domain)
-	role := owner.Do(tests.Request(domain, invitationsPath)).Prop[string]("roles.0.id")
+	role := owner.Do(tests.Request(domain, teamPath)).Prop[string]("roles.0.id")
 	submit(owner, domain, invitationsPath, url.Values{"email": {"caio@" + domain}, "role": {role}}).
 		AssertProp("errors.email", "This person already has an open invitation. Send it again from the list")
 
@@ -233,7 +238,7 @@ func TestAnInvitationStopsWorking(t *testing.T) {
 	if opens(token) {
 		t.Error("an expired invitation works")
 	}
-	owner.Do(tests.Request(domain, invitationsPath)).AssertProp("invitations.0.expired", true)
+	owner.Do(tests.Request(domain, teamPath)).AssertProp("invitations.0.expired", true)
 
 	owner.Post("http://"+domain+invitationsPath+"/"+invitationID()+"/resend", nil).AssertProp("invitations.0.expired", false)
 	_, renewed := lastEmail(t, emails, "caio@"+domain)
@@ -262,7 +267,7 @@ func TestOnlyWhoManagesTheTeamInvites(t *testing.T) {
 	emails := mailtest.New(client)
 	domain := tests.NewAgency(t, client)
 	owner := tests.SignIn(t, client, domain, tests.NewPassword(t, client, domain))
-	ownerRole := owner.Do(tests.Request(domain, invitationsPath)).Prop[string]("roles.0.id")
+	ownerRole := owner.Do(tests.Request(domain, teamPath)).Prop[string]("roles.0.id")
 
 	// Someone who manages the team, but holds fewer permissions than the owner.
 	managerRole, err := auth.NewUUIDv7()
@@ -273,7 +278,7 @@ func TestOnlyWhoManagesTheTeamInvites(t *testing.T) {
 	asSystem(t, domain, `INSERT INTO core.role_permissions (tenant_id, role_id, permission_key, actor_scope) VALUES ($1, $2, 'core.memberships.manage', 'agency')`, tenantOf(t, domain), managerRole)
 	asSystem(t, domain, `UPDATE core.memberships SET role_id = $1`, managerRole)
 
-	owner.Do(tests.Request(domain, invitationsPath)).AssertPropCount("roles", 1).AssertProp("roles.0.name", "Manager")
+	owner.Do(tests.Request(domain, teamPath)).AssertPropCount("roles", 1).AssertProp("roles.0.name", "Manager")
 	submit(owner, domain, invitationsPath, url.Values{"email": {"eva@" + domain}, "role": {ownerRole}}).
 		AssertProp("errors.role", "You cannot give this role")
 
@@ -282,8 +287,8 @@ func TestOnlyWhoManagesTheTeamInvites(t *testing.T) {
 		`DELETE FROM core.role_permissions WHERE permission_key = 'core.memberships.manage' AND role_id IN (SELECT role_id FROM core.memberships)`,
 	} {
 		asSystem(t, domain, statement)
-		owner.Do(tests.Request(domain, "/app")).AssertProp("user.canManageTeam", false)
-		owner.Do(tests.Request(domain, invitationsPath)).AssertForbidden()
+		owner.Do(tests.Request(domain, "/app")).AssertProp("user.hasSettings", false)
+		owner.Do(tests.Request(domain, teamPath)).AssertForbidden()
 		submit(owner, domain, invitationsPath, url.Values{"email": {"eva@" + domain}, "role": {managerRole}}).AssertForbidden()
 	}
 	emails.AssertNothingSent()
@@ -324,7 +329,7 @@ func TestWithoutAnEmailServiceTheScreensSaySo(t *testing.T) {
 
 	client.Do(tests.Request(domain, forgotPath)).AssertProp("available", false)
 	askReset(client, domain, "owner@"+domain).AssertProp("errors.form", message)
-	owner.Do(tests.Request(domain, invitationsPath)).AssertProp("available", false)
+	owner.Do(tests.Request(domain, teamPath)).AssertProp("available", false)
 	submit(owner, domain, invitationsPath, url.Values{"email": {"bia@" + domain}, "role": {"any"}}).AssertProp("errors.form", message)
 
 	client.CommandArgs([]string{"mail:test", "--to", "ana@example.test"}).AssertFailed()

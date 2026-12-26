@@ -1,0 +1,8 @@
+/* A tag has the color that someone chose, so its tones come from a calculation and not from tokens (EM-65). */
+.tag {
+  background: color-mix(in srgb, var(--tag-color) 14%, var(--surface-base));
+  color: var(--tag-ink-day);
+}
+[data-theme='dark'] .tag {
+  color: var(--tag-ink-night);
+}

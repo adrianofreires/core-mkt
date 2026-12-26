@@ -42,7 +42,7 @@ func Index(r *web.Request) *web.Response {
 		entries[i] = entry{s.ID, browser, system, s.IPAddress, s.CreatedAt, s.LastActiveAt, s.ID == principal.SessionID}
 	}
 
-	return page.Render(r, "Sessions", "core.nav.sessions", inertia.Props{"sessions": entries})
+	return page.Render(r, "Sessions", "core.account.sessions", inertia.Props{"sessions": entries})
 }
 
 // Destroy ends one of the person's sessions.

@@ -82,7 +82,11 @@ func Show(r *web.Request) *web.Response {
 		for i := range people {
 			contacts[i] = presentContact(&people[i])
 		}
-		props := inertia.Props{"client": present(found), "contacts": contacts, "canEdit": p.CanEditClients()}
+		tags, err := tagChoices(r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		props := inertia.Props{"client": present(found), "contacts": contacts, "tags": tags, "canEdit": p.CanEditClients()}
 		who := modules.Who{Principal: p, Locale: middleware.CurrentLocale(r.Context())}
 		if props["about"], err = notices.Of(r.Context(), db.From(r).Pool(), services.From(r.Context()).Modules, who, clients.ClientTags, id); err != nil {
 			return web.Fail(err)
@@ -297,7 +301,7 @@ func tagChoices(r *web.Request) ([]sdk.Option, error) {
 	tags, err := store(r).Tags(r, principal)
 	options := []sdk.Option{}
 	for _, tag := range tags {
-		options = append(options, sdk.Option{Value: tag.Name, Text: tag.Name})
+		options = append(options, sdk.Option{Value: tag.Name, Text: tag.Name, Color: tag.Color})
 	}
 
 	return options, err

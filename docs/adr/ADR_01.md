@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Core (`tenancy`, `identity`, `portal`, `rbac`, `guest_links`)
 - **Related ADRs:** ADR-02, ADR-03, ADR-04, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`
 
 ## Context
 

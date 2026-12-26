@@ -8,19 +8,26 @@ import (
 )
 
 // PerceptualLightnessThreshold is the OKLCH lightness threshold locked in docs/design-system.md (v1.0).
-// - Colors with L >= 0.72 (genuinely light/neon, e.g. #19EFC7) keep their brand tone and use dark text (#111111).
-// - Colors with L < 0.72 (medium/dark, e.g. #059669) lock white text (#FFFFFF) and gently calibrate L down
-//   until WCAG 2.1 AA (>= 4.5:1) is reached, preventing the classic "dark text on emerald green" legibility bug.
+//   - Colors with L >= 0.72 (genuinely light/neon, e.g. #19EFC7) keep their brand tone and use dark text (#111111).
+//   - Colors with L < 0.72 (medium/dark, e.g. #059669) lock white text (#FFFFFF) and gently calibrate L down
+//     until WCAG 2.1 AA (>= 4.5:1) is reached, preventing the classic "dark text on emerald green" legibility bug.
 const (
 	PerceptualLightnessThreshold = 0.72
 	TargetContrastRatio          = 4.55 // Slight margin over 4.50 to survive 8-bit hex quantization.
+
+	minimumOnSurface = 3.0 // WCAG 2.1, 1.4.11: what surrounds a button must not swallow it.
+	lighterOnDark    = 6.0 // Against its dark text, for a button that would disappear.
 )
 
 // AccentPalette contains the server-derived white-label CSS token values injected into app.html (zero FOUC).
 type AccentPalette struct {
-	InputHex       string
-	SolidHex       string
-	OnSolidHex     string
+	InputHex   string
+	SolidHex   string
+	OnSolidHex string
+	// SolidDarkHex differs from SolidHex when that one would disappear on the dark theme: there the button
+	// takes a lighter version, with dark text.
+	SolidDarkHex   string
+	OnSolidDarkHex string
 	TextLightHex   string
 	TextDarkHex    string
 	SoftLightCSS   string
@@ -38,34 +45,6 @@ var (
 	lightBaseRGB = rgb{1, 1, 1}                                  // #FFFFFF (--surface-base light)
 	darkBaseRGB  = rgb{24.0 / 255.0, 24.0 / 255.0, 24.0 / 255.0} // #181818 (--surface-base dark)
 )
-
-// DefaultPalette returns the achromatic default accent when a tenant has not configured a brand color.
-func DefaultPalette(darkMode bool) AccentPalette {
-	if darkMode {
-		return AccentPalette{
-			InputHex:      "#F2F2F2",
-			SolidHex:      "#F2F2F2",
-			OnSolidHex:    "#111111",
-			TextLightHex:  "#171717",
-			TextDarkHex:   "#F2F2F2",
-			SoftLightCSS:  "rgba(23, 23, 23, 0.08)",
-			SoftDarkCSS:   "rgba(242, 242, 242, 0.14)",
-			ContrastRatio: 16.9,
-			Calibrated:    false,
-		}
-	}
-	return AccentPalette{
-		InputHex:      "#171717",
-		SolidHex:      "#171717",
-		OnSolidHex:    "#FFFFFF",
-		TextLightHex:  "#171717",
-		TextDarkHex:   "#F2F2F2",
-		SoftLightCSS:  "rgba(23, 23, 23, 0.08)",
-		SoftDarkCSS:   "rgba(242, 242, 242, 0.14)",
-		ContrastRatio: 17.93,
-		Calibrated:    false,
-	}
-}
 
 // DeriveAccent computes WCAG AA compliant white-label accent tokens from a 6-digit hex color.
 func DeriveAccent(hexColor string) (AccentPalette, error) {
@@ -109,40 +88,41 @@ func DeriveAccent(hexColor string) (AccentPalette, error) {
 		textDark = calibrateUp(L, C, H, darkBaseRGB, TargetContrastRatio)
 	}
 
+	solidDark, onSolidDarkHex := solid, onSolidHex
+	if ContrastRatio(solid, darkBaseRGB) < minimumOnSurface {
+		solidDark, onSolidDarkHex = calibrateUp(L, C, H, darkTextRGB, lighterOnDark), "#111111"
+	}
+
 	// Quantize to 8-bit hex before computing final contrast ratio so callers get exact rendered contrast.
 	solidHex := formatHex(solid)
 	solidQuant, _, _ := parseHex(solidHex)
-
-	r8 := int(math.Round(solidQuant.r * 255))
-	g8 := int(math.Round(solidQuant.g * 255))
-	b8 := int(math.Round(solidQuant.b * 255))
 
 	return AccentPalette{
 		InputHex:       normalized,
 		SolidHex:       solidHex,
 		OnSolidHex:     onSolidHex,
+		SolidDarkHex:   formatHex(solidDark),
+		OnSolidDarkHex: onSolidDarkHex,
 		TextLightHex:   formatHex(textLight),
 		TextDarkHex:    formatHex(textDark),
-		SoftLightCSS:   fmt.Sprintf("rgba(%d, %d, %d, 0.10)", r8, g8, b8),
-		SoftDarkCSS:    fmt.Sprintf("rgba(%d, %d, %d, 0.15)", r8, g8, b8),
+		SoftLightCSS:   soft(solid, 0.10),
+		SoftDarkCSS:    soft(solidDark, 0.15),
 		ContrastRatio:  math.Round(ContrastRatio(solidQuant, onSolidRGB)*100) / 100,
 		Calibrated:     calibrated,
 		OKLCHLightness: math.Round(L*10000) / 10000,
 	}, nil
 }
 
-// CSSVariables returns inline CSS custom property declarations for SSR injection in app.html.
-func (p AccentPalette) CSSVariables(darkMode bool) string {
-	accentText := p.TextLightHex
-	accentSoft := p.SoftLightCSS
-	if darkMode {
-		accentText = p.TextDarkHex
-		accentSoft = p.SoftDarkCSS
-	}
-	return fmt.Sprintf(
-		"--accent-solid:%s;--accent-on-solid:%s;--accent-soft:%s;--accent-text:%s;",
-		p.SolidHex, p.OnSolidHex, accentSoft, accentText,
-	)
+// CSS returns the accent tokens of both themes, for the style of the page. The selectors weigh more than
+// those of tokens.css, whatever the order in which the browser gets them. Every value comes from a
+// calculation, so nothing that a person typed reaches the page.
+func (p AccentPalette) CSS() string {
+	return ":root:root{" + variables(p.SolidHex, p.OnSolidHex, p.SoftLightCSS, p.TextLightHex) +
+		"}:root:root[data-theme=\"dark\"]{" + variables(p.SolidDarkHex, p.OnSolidDarkHex, p.SoftDarkCSS, p.TextDarkHex) + "}"
+}
+
+func variables(solid, on, soft, text string) string {
+	return fmt.Sprintf("--accent-solid:%s;--accent-on-solid:%s;--accent-soft:%s;--accent-text:%s;", solid, on, soft, text)
 }
 
 func calibrateDown(L, C, H float64, against rgb, target float64) rgb {
@@ -189,18 +169,14 @@ func parseHex(raw string) (rgb, string, error) {
 	return rgb{r, g, b}, "#" + strings.ToUpper(s), nil
 }
 
+func soft(c rgb, alpha float64) string {
+	return fmt.Sprintf("rgba(%d, %d, %d, %.2f)", channel(c.r), channel(c.g), channel(c.b), alpha)
+}
+
+func channel(v float64) int { return min(255, max(0, int(math.Round(v*255)))) }
+
 func formatHex(c rgb) string {
-	clamp := func(v float64) int {
-		n := int(math.Round(v * 255.0))
-		if n < 0 {
-			return 0
-		}
-		if n > 255 {
-			return 255
-		}
-		return n
-	}
-	return fmt.Sprintf("#%02X%02X%02X", clamp(c.r), clamp(c.g), clamp(c.b))
+	return fmt.Sprintf("#%02X%02X%02X", channel(c.r), channel(c.g), channel(c.b))
 }
 
 func srgbToLinear(c float64) float64 {

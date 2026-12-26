@@ -4,6 +4,8 @@ package roles
 import (
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -13,11 +15,12 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/services"
 )
 
 // Path is the list of roles. Each role has a page below it.
-const Path = "/app/roles"
+const Path = page.RolesPath
 
 const maxNameLength = 60
 
@@ -26,6 +29,13 @@ type entry struct {
 	Name     string `json:"name"`
 	Members  int    `json:"members"`
 	Editable bool   `json:"editable"`
+	// Allows counts the permissions that it has, of those that the screen shows.
+	Allows int `json:"allows"`
+	// Owner is the role that always allows everything.
+	Owner bool `json:"owner"`
+	// Holders and Invited have to get another role before this one goes away.
+	Holders []string `json:"holders"`
+	Invited []string `json:"invited"`
 }
 
 type details struct {
@@ -35,8 +45,10 @@ type details struct {
 }
 
 type permission struct {
-	Key       string `json:"key"`
-	Label     string `json:"label"`
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	// Group is the name of what it is about.
+	Group     string `json:"group"`
 	Dangerous bool   `json:"dangerous"`
 	// Held reports that the person who is looking has it, and so may give it.
 	Held bool `json:"held"`
@@ -52,14 +64,18 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	permissions, err := permissionsOf(r, principal)
+	if err != nil {
+		return web.Fail(err)
+	}
 	entries := make([]entry, len(roles))
 	for i := range roles {
-		if entries[i], err = present(r, &roles[i]); err != nil {
+		if entries[i], err = present(r, &roles[i], permissions); err != nil {
 			return web.Fail(err)
 		}
 	}
 
-	return page.Render(r, "Roles", "core.nav.roles", inertia.Props{"roles": entries})
+	return page.Settings(r, "Roles", "core.settings.roles", inertia.Props{"roles": entries, "permissions": len(permissions)})
 }
 
 // Create has the form for a new role.
@@ -71,39 +87,76 @@ func Show(r *web.Request) *web.Response {
 	if refusal != nil {
 		return refusal
 	}
-	shown, err := present(r, role)
-	if err != nil {
-		return web.Fail(err)
-	}
 
-	return edit(r, &details{shown, string(role.DataScope), append([]string{}, role.Permissions...)})
+	return edit(r, role)
 }
 
-func edit(r *web.Request, role *details) *web.Response {
+func edit(r *web.Request, role *auth.RoleDetails) *web.Response {
 	principal, err := auth.MustPrincipalFromContext(r.Context())
 	if err != nil {
 		return web.Fail(err)
 	}
-	all, err := store(r).Permissions(r, principal)
+	permissions, err := permissionsOf(r, principal)
 	if err != nil {
 		return web.Fail(err)
 	}
-	permissions := make([]permission, 0, len(all))
+	var shown *details
+	if role != nil {
+		about, err := present(r, role, permissions)
+		if err != nil {
+			return web.Fail(err)
+		}
+		// The form sends back also those that it does not show, so that saving it does not take them away.
+		shown = &details{about, string(role.DataScope), append([]string{}, role.Permissions...)}
+	}
+
+	return page.Settings(r, "Role", "core.settings.roles", inertia.Props{
+		"role": shown, "permissions": permissions, "dataScopes": auth.DataScopes, "maxNameLength": maxNameLength,
+	})
+}
+
+// permissionsOf lists what a role can allow, by what it is about: clients, each module, and the agency.
+func permissionsOf(r *web.Request, principal *auth.Principal) ([]permission, error) {
+	all, err := store(r).Permissions(r, principal)
+	if err != nil {
+		return nil, err
+	}
+	const clients, agency = "core.roles.group_clients", "core.roles.group_agency"
+	groups := map[string][]permission{}
+	order := []string{clients}
 	for _, p := range all {
 		// A module that left the installation took its texts along.
 		if !services.Texts(r.Context()).Has(p.DescriptionKey) {
 			continue
 		}
+		group := agency
+		if p.Module != modules.CoreID {
+			group = p.Module + ".module.name"
+		} else if strings.HasPrefix(p.Key, "core.parties.") {
+			group = clients
+		}
+		if group != agency && !slices.Contains(order, group) {
+			order = append(order, group)
+		}
 		label, err := form.Text(r, p.DescriptionKey, nil)
 		if err != nil {
-			return web.Fail(err)
+			return nil, err
 		}
-		permissions = append(permissions, permission{p.Key, label, p.Dangerous, principal.HasPermission(p.Key)})
+		name, err := form.Text(r, group, nil)
+		if err != nil {
+			return nil, err
+		}
+		groups[group] = append(groups[group], permission{p.Key, label, name, p.Dangerous, principal.HasPermission(p.Key)})
+	}
+	permissions := []permission{}
+	// Seeing comes first, because the others need it.
+	rank := func(p permission) int { return slices.Index([]string{"delete", "write", "read"}, p.Key[strings.LastIndex(p.Key, ".")+1:]) }
+	for _, group := range append(order, agency) {
+		slices.SortStableFunc(groups[group], func(a, b permission) int { return rank(b) - rank(a) })
+		permissions = append(permissions, groups[group]...)
 	}
 
-	return page.Render(r, "Role", "core.nav.roles", inertia.Props{
-		"role": role, "permissions": permissions, "dataScopes": auth.DataScopes, "maxNameLength": maxNameLength,
-	})
+	return permissions, nil
 }
 
 // Store creates a role.
@@ -204,10 +257,16 @@ func answer(r *web.Request, done string, fn func(*auth.Principal) error) *web.Re
 	return form.Done(r, Path, done, nil)
 }
 
-func present(r *web.Request, role *auth.RoleDetails) (entry, error) {
+func present(r *web.Request, role *auth.RoleDetails, shown []permission) (entry, error) {
 	name, err := form.RoleName(r, role.Role)
+	allows := 0
+	for _, p := range shown {
+		if slices.Contains(role.Permissions, p.Key) {
+			allows++
+		}
+	}
 
-	return entry{role.ID, name, role.Members, role.Editable}, err
+	return entry{role.ID, name, role.Members, role.Editable, allows, role.System, role.Holders, role.Invited}, err
 }
 
 func store(r *web.Request) *auth.SessionStore { return auth.NewSessionStore(db.From(r).Pool()) }

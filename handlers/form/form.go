@@ -2,6 +2,7 @@
 package form
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -44,6 +45,12 @@ func Done(r *web.Request, path, key string, values map[string]any) *web.Response
 	}
 
 	return web.Redirect(path).With("status", message)
+}
+
+// Image serves a PNG whose address has its checksum: another image has another address.
+func Image(drawn []byte) *web.Response {
+	return web.Attachment("logo.png", bytes.NewReader(drawn)).WithHeader("Content-Disposition", "inline").
+		WithHeader("Content-Type", "image/png").WithHeader("Cache-Control", "private, max-age=31536000, immutable")
 }
 
 // Limit is how often something may happen for a key.

@@ -165,14 +165,14 @@ func TestSensitiveActionsAskWhoIsThere(t *testing.T) {
 	domain := tests.NewAgency(t, client)
 	owner := tests.SignIn(t, client, domain, tests.NewPassword(t, client, domain))
 	inviteTo(t, owner, emails, domain, "bia@"+domain)
-	invitation := owner.Do(tests.Request(domain, invitationsPath)).Prop[string]("invitations.0.id")
+	invitation := owner.Do(tests.Request(domain, teamPath)).Prop[string]("invitations.0.id")
 	sent := len(emails.Emails())
 	asSystem(t, domain, forgetIdentity)
 
 	const needed = "Confirm that it is you to go on"
-	page := owner.From("http://" + domain + invitationsPath)
+	page := owner.From("http://" + domain + teamPath)
 	for _, path := range []string{invitationsPath, invitationsPath + "/" + invitation + "/resend", twoFactorPath, twoFactorPath + "/recovery-codes"} {
-		page.Post("http://"+domain+path, nil).AssertInertia("Invitations").AssertProp("errors.identity", needed)
+		page.Post("http://"+domain+path, nil).AssertInertia("Team").AssertProp("errors.identity", needed)
 	}
 	page.Delete("http://"+domain+twoFactorPath).AssertProp("errors.identity", needed)
 	if len(emails.Emails()) != sent {
@@ -180,7 +180,7 @@ func TestSensitiveActionsAskWhoIsThere(t *testing.T) {
 	}
 
 	confirm := func(code string) *webtest.Response {
-		return page.Post("http://"+domain+identityPath, url.Values{"code": {code}}).AssertInertia("Invitations")
+		return page.Post("http://"+domain+identityPath, url.Values{"code": {code}}).AssertInertia("Team")
 	}
 	confirm("000000").AssertProp("errors.code", wrongCode)
 	page.Post("http://"+domain+identityPath, url.Values{"password": {"anything"}}).AssertPropMissing("errors.password")

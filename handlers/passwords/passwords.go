@@ -43,20 +43,25 @@ func Request(r *web.Request) *web.Response {
 
 // Send asks the worker for the e-mail. The answer is always the same.
 func Send(r *web.Request) *web.Response {
-	if !mails.Configured(config.From(r)) {
-		return form.Refuse(r, "core.auth.mail_unavailable", nil)
-	}
 	var fields struct {
 		Email string `json:"email"`
 	}
 	if err := r.ValidateInto(&fields, rule.Field(&fields.Email, rule.Required, rule.Email, rule.Max(254))); err != nil {
 		return web.Fail(err)
 	}
+
+	return SendTo(r, strings.ToLower(strings.TrimSpace(fields.Email)), ForgotPath, "core.auth.reset_requested")
+}
+
+// SendTo asks the worker for the e-mail to an address, and goes to a page with the message done.
+func SendTo(r *web.Request, email, path, done string) *web.Response {
+	if !mails.Configured(config.From(r)) {
+		return form.Refuse(r, "core.auth.mail_unavailable", nil)
+	}
 	tenant, err := tenancy.MustFromContext(r.Context())
 	if err != nil {
 		return web.Fail(err)
 	}
-	email := strings.ToLower(strings.TrimSpace(fields.Email))
 	if refusal := form.Throttle(r,
 		form.Limit{Key: form.Key("password-reset", tenant.TenantID, r.IPNetwork()), Per: perNetwork},
 		form.Limit{Key: form.Key("password-reset", tenant.TenantID, email), Per: perAddress},
@@ -68,7 +73,7 @@ func Send(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return form.Done(r, ForgotPath, "core.auth.reset_requested", map[string]any{
+	return form.Done(r, path, done, map[string]any{
 		"email": email, "minutes": int(auth.PasswordResetTTL.Minutes()),
 	})
 }

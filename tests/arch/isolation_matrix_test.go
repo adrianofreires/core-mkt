@@ -278,6 +278,15 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.party_logos (tenant_id, party_id, image, checksum) VALUES ($1, $2, 'png', repeat('0', 64))`, []any{f.tenant(), f.contact1()}
 		},
 	},
+	"tenant_logos": {
+		// The sign-in page shows it, so the system reads it. Only who sees the whole agency changes it.
+		rows:   map[string]int{"admin": 1, "preview_agency": 1, "system": 1},
+		writes: map[string]string{"admin": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.tenant_logos (tenant_id, image, checksum) VALUES ($1, 'png', repeat('0', 64))`, []any{f.tenant()}
+		},
+	},
 	"sequences": {
 		rows: map[string]int{
 			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1,
@@ -416,9 +425,10 @@ var isolationMatrix = map[string]tableRule{
 	// One of the admin and one of the staff member: each person reads only their own.
 	"saved_filters": {
 		rows: map[string]int{
-			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "preview_agency": 1,
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "preview_agency": 1, "system": 2,
 		},
-		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "staff_own": "IUD", "staff_no_scope": "IUD"},
+		// A tag that goes away leaves every filter, which the system does.
+		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "staff_own": "IUD", "staff_no_scope": "IUD", "system": "IUD"},
 		update: `updated_at = NOW()`,
 		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
 			member := tc.MembershipID
@@ -725,6 +735,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				($2, $4, 'core.guest_links.enabled', $5, TRUE),
 				($3, $4, 'core.guest_links.enabled', $6, TRUE)`, f.id(61), f.id(62), f.id(63), tid, f.party1(), f.party2())
 			exec(tx, `INSERT INTO core.party_logos (tenant_id, party_id, image, checksum) VALUES ($1, $2, 'png', repeat('1', 64)), ($1, $3, 'png', repeat('2', 64))`, tid, f.party1(), f.party2())
+			exec(tx, `INSERT INTO core.tenant_logos (tenant_id, image, checksum) VALUES ($1, 'png', repeat('3', 64))`, tid)
 			exec(tx, `INSERT INTO core.sequences (tenant_id, scope_key, period_key, prefix_template) VALUES ($1, 'projects.project', '2026', 'PRJ-')`, tid)
 			exec(tx, `INSERT INTO core.tags (id, tenant_id, name) VALUES ($1, $2, 'Web')`, f.id(71), tid)
 			exec(tx, `INSERT INTO core.tag_links (tenant_id, tag_id, entity_type, entity_id) VALUES ($1, $2, 'projects.project', $3)`, tid, f.id(71), f.resource())

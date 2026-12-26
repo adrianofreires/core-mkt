@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/form"
+	"github.com/adrianofreires/core-mkt/handlers/invitations"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/twofactor"
@@ -18,7 +19,7 @@ import (
 )
 
 // Path is the list of the team. Each person has a page below it.
-const Path = "/app/team"
+const Path = page.TeamPath
 
 type member struct {
 	ID              string `json:"id"`
@@ -41,7 +42,7 @@ type role struct {
 	Owner bool `json:"owner"`
 }
 
-// Index lists the team.
+// Index lists the team and who was invited to it.
 func Index(r *web.Request) *web.Response {
 	principal, err := auth.MustPrincipalFromContext(r.Context())
 	if err != nil {
@@ -58,7 +59,12 @@ func Index(r *web.Request) *web.Response {
 		}
 	}
 
-	return page.Render(r, "Team", "core.nav.team", inertia.Props{"members": members})
+	invited, err := invitations.Listed(r, principal)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return page.Settings(r, "Team", "core.settings.team", inertia.Props{"members": members}, invited)
 }
 
 // Show has the forms that change someone's access.
@@ -91,7 +97,7 @@ func Show(r *web.Request) *web.Response {
 		roles[i] = role{a.ID, name, string(a.DataScope), a.System}
 	}
 
-	return page.Render(r, "TeamMember", "core.team.access", inertia.Props{"member": shown, "roles": roles, "dataScopes": auth.DataScopes})
+	return page.Settings(r, "TeamMember", "core.team.access", inertia.Props{"member": shown, "roles": roles, "dataScopes": auth.DataScopes})
 }
 
 // Update changes someone's role and data scope.

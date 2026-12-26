@@ -8,6 +8,7 @@
         <link rel="preload" href="{{translationURL}}" as="fetch" crossorigin>
         {{viteReactRefresh}}
         {{vite "resources/js/app.tsx" (print "resources/js/pages/" .Component ".tsx")}}
+        <style id="brand" nonce="{{cspNonce}}">{{brandStyle}}</style>
         {{.Head}}
     </head>
     <body class="antialiased">

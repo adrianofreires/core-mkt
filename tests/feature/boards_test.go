@@ -153,8 +153,7 @@ func TestMovingACardKeepsThePermissions(t *testing.T) {
 	b := newProjectTeam(t)
 	b.move(b.owner, task, doing, nil).AssertNotFound()
 	b.assertCards(b.owner, tasksPath+"?tab=all&view=board")
-	a.open(follower, tasksPath+"?tab=following&view=board").AssertProp("board.cards.0.title", "Banner").AssertPropMissing("board.cards.0.own").
-		AssertPropMissing("statusEditor")
+	a.open(follower, tasksPath+"?tab=following&view=board").AssertProp("board.cards.0.title", "Banner").AssertPropMissing("board.cards.0.own")
 	a.assertCards(other, tasksPath+"?tab=all&view=timeline")
 
 	// The rules of the form are the same.
@@ -220,7 +219,7 @@ func TestTheStatusesOfTasks(t *testing.T) {
 	// Only who has the permission, which nobody but owners has at first.
 	a.open(bia, statusesPath).AssertNotFound()
 	a.saveStatuses(bia, seen, nil, first, last).AssertNotFound()
-	a.open(bia, tasksPath).AssertPropMissing("statusEditor")
+	a.open(bia, settingsPath).AssertNotFound()
 	a.open(a.owner, projectsPath+"/statuses").AssertNotFound()
 
 	refused("The first and the last status cannot be deleted or change places.", nil, doing, last)

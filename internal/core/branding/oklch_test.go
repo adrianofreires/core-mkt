@@ -1,6 +1,10 @@
 package branding
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
 
 func TestDeriveAccentMediumGreenCalibratesForWhiteText(t *testing.T) {
 	p, err := DeriveAccent("#059669")
@@ -55,5 +59,40 @@ func TestDeriveAccentAllDifficultColorsMeetWCAGAA(t *testing.T) {
 		if cr := ContrastRatio(td, darkBaseRGB); cr < 4.5 {
 			t.Errorf("%s -> TextDarkHex=%s contrast=%.2f < 4.50", hex, p.TextDarkHex, cr)
 		}
+	}
+}
+
+// The browser previews a brand with its own code, which reads the same cases.
+func TestTheBrowserAndTheServerAgree(t *testing.T) {
+	text, err := os.ReadFile("../../../web/ui-kit/testdata/brand.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type accent struct{ Why, Color, Solid, OnSolid, Text, SolidDark, OnSolidDark, TextDark string }
+	var cases []accent
+	if err := json.Unmarshal(text, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("%d cases, %v", len(cases), err)
+	}
+	for _, want := range cases {
+		p, err := DeriveAccent(want.Color)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := accent{want.Why, p.InputHex, p.SolidHex, p.OnSolidHex, p.TextLightHex, p.SolidDarkHex, p.OnSolidDarkHex, p.TextDarkHex}
+		if got != want {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+	}
+}
+
+func TestTheStyleOfABrand(t *testing.T) {
+	for _, stored := range []string{``, `{}`, `{"color":""}`, `{"color":"red;}body{display:none"}`, `[]`} {
+		if css := Parse([]byte(stored)).CSS(); css != "" {
+			t.Errorf("%q gives %q", stored, css)
+		}
+	}
+	const want = `:root:root{--accent-solid:#0F6B5C;`
+	if css := Parse([]byte(`{"color":"#0F6B5C"}`)).CSS(); len(css) < len(want) || css[:len(want)] != want {
+		t.Errorf("got %q", css)
 	}
 }

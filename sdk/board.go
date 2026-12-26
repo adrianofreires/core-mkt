@@ -65,7 +65,8 @@ type Changed Notice
 
 func (c *Changed) Error() string { return "sdk: changed meanwhile: " + c.Key }
 
-// StatusEditor lets the agency choose the statuses of a kind of record.
+// StatusEditor lets the agency choose the statuses of a kind of record, in a section that the module gets in
+// the settings.
 type StatusEditor struct {
 	Permission string
 	// Kinds are what a status may mean, whatever its name: the values of [Status.Kind].

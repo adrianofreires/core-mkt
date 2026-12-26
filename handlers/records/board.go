@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/form"
+	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -110,8 +111,6 @@ func (p pages) move(r *web.Request) *web.Response {
 	return web.JSON(answer)
 }
 
-func (p pages) statusesPath() string { return p.path() + "/statuses" }
-
 // statuses is the screen where the agency chooses the statuses of these records.
 func (p pages) statuses(r *web.Request) *web.Response {
 	type status struct {
@@ -145,8 +144,8 @@ func (p pages) statuses(r *web.Request) *web.Response {
 
 		return nil
 	}, func(who modules.Who) *web.Response {
-		return p.render(r, who, "RecordStatuses", inertia.Props{
-			"list": list, "kinds": p.StatusEditor.Kinds, "most": p.StatusEditor.Max,
+		return page.Settings(r, "RecordStatuses", p.key("statuses"), p.about(who), inertia.Props{
+			"list": list, "kinds": p.StatusEditor.Kinds, "most": p.StatusEditor.Max, "address": page.StatusesPath(p.Resource),
 		})
 	})
 }
@@ -180,7 +179,7 @@ func (p pages) saveStatuses(r *web.Request) *web.Response {
 	outcome.Details = map[string]any{"statuses": change.Statuses, "moves": change.Moves}
 	return p.change(r, p.StatusEditor.Permission, "statuses_changed", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
 		return "", p.StatusEditor.Save(ctx, tx, change)
-	}, func() *web.Response { return form.Done(r, p.path(), "core.statuses.saved", nil) })
+	}, func() *web.Response { return form.Done(r, page.StatusesPath(p.Resource), "core.statuses.saved", nil) })
 }
 
 // viewOf returns the view that the address names, if these records have it.

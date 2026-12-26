@@ -210,7 +210,7 @@ func StatusOption(s Status) Option {
 	return Option{Value: s.Value, Label: s.Label, Text: s.Text, Icon: s.Icon, Tone: s.Tone}
 }
 
-// Tag is a label that the whole agency shares. Color is a token of the design system.
+// Tag is a label that the whole agency shares. Color is a code such as #0F6B5C.
 type Tag struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
@@ -881,7 +881,7 @@ func (r *Resource) TextKeys(moduleID string) []string {
 		names = append(names, "status")
 	}
 	if r.StatusEditor != nil {
-		names = append(names, "statuses", "statuses_help", "statuses_used")
+		names = append(names, "statuses", "statuses_about", "statuses_help", "statuses_used")
 	}
 	if r.Board != nil {
 		names = append(names, "one", "none", "open_one", "read_only", "undated")

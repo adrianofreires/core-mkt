@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"github.com/adrianofreires/core-mkt/handlers/account"
 	"github.com/adrianofreires/core-mkt/handlers/clients"
 	"github.com/adrianofreires/core-mkt/handlers/comments"
 	"github.com/adrianofreires/core-mkt/handlers/home"
@@ -14,15 +15,18 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/live"
 	moduleshandler "github.com/adrianofreires/core-mkt/handlers/modules"
 	"github.com/adrianofreires/core-mkt/handlers/notices"
+	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/roles"
 	"github.com/adrianofreires/core-mkt/handlers/secondfactor"
 	"github.com/adrianofreires/core-mkt/handlers/sessions"
+	"github.com/adrianofreires/core-mkt/handlers/settings"
 	"github.com/adrianofreires/core-mkt/handlers/signin"
 	"github.com/adrianofreires/core-mkt/handlers/team"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/branding"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/middleware"
@@ -41,6 +45,9 @@ func pages(route *routing.Router, registry *modules.Registry) {
 
 	route.Post("/auth/agency/logout", signin.Destroy)
 
+	// On the sign-in page too.
+	route.Get(branding.LogoPath+"/{checksum}", settings.Logo)
+
 	route.Get(middleware.SecondFactorPath, secondfactor.Show)
 	route.Post(middleware.SecondFactorPath, secondfactor.Store)
 	route.Get(secondfactor.SetupPath, secondfactor.Setup)
@@ -58,6 +65,11 @@ func pages(route *routing.Router, registry *modules.Registry) {
 
 	route.Middleware(middleware.RequireSignIn{}).Group(func(route *routing.Router) {
 		route.Get("/app", home.Show)
+		route.Get(page.SettingsPath, settings.Index)
+		route.Get(account.Path, account.Index)
+		route.Get(account.ProfilePath, account.Show)
+		route.Put(account.ProfilePath, account.Update)
+		route.Post(account.Path+"/password", account.SendPassword)
 		route.Get("/app/sessions", sessions.Index)
 		route.Delete("/app/sessions", sessions.DestroyOthers)
 		route.Delete("/app/sessions/{session}", sessions.Destroy)
@@ -145,6 +157,19 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		})
 
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageAgency}).Group(func(route *routing.Router) {
+			route.Get(page.AgencyPath, settings.Agency)
+			route.Put(page.AgencyPath, settings.SaveAgency)
+			route.Get(page.BrandPath, settings.Brand)
+			route.Post(page.BrandPath, settings.SaveBrand)
+			route.Get(page.TagsPath, settings.Tags)
+			route.Post(page.TagsPath, settings.StoreTag)
+			route.Put(page.TagsPath+"/{tag}", settings.UpdateTag)
+			// Nobody can take these back.
+			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+				route.Post(page.TagsPath+"/{tag}/join", settings.JoinTag)
+				route.Delete(page.TagsPath+"/{tag}", settings.DestroyTag)
+			})
+
 			route.Get(moduleshandler.Path, moduleshandler.Index)
 			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
 				route.Post(moduleshandler.Path+"/{module}/activation", moduleshandler.Enable)

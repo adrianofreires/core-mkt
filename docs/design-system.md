@@ -73,7 +73,7 @@ Para evitar o problema clássico do WCAG 2.1 em verdes e laranjas médios (onde 
 - **`--status-warning`** (âmbar quente): ajustes solicitados, prazos próximos, estado `paused_missing_secrets`.
 - **`--status-danger`** (vermelho carmim sóbrio): SLA vencido, falha de webhook, e-mail `bounced`, ações destrutivas.
 - **`--status-info`** (azul neutro): avisos neutros do sistema e processamento ativo.
-- **`--status-portal`** (índigo/violeta calmo — **exclusivo**): reservado estritamente à fronteira *Agência ↔ Cliente* (selo `client_visible`, compositor de comentário visível ao portal e barra fixa de *Portal Preview*). A família índigo/violeta é proibida em `core.tags` para eliminar confusão visual.
+- **`--status-portal`** (índigo/violeta calmo — **exclusivo**): reservado estritamente à fronteira *Agência ↔ Cliente* (selo `client_visible`, compositor de comentário visível ao portal e barra fixa de *Portal Preview*). A interface nunca usa índigo/violeta para outra coisa. A única exceção é a tag que alguém pintou assim (`EM-65`).
 
 ### 3.4 Tipografia (Self-Hosted) e Alinhamento
 - **UI Principal:** **Inter** *self-hosted* (`.woff2` local sob CSP `font-src 'self'`), com recursos estilísticos para distinguir `1`, `I` e `l`, e *fallback* geométrico compatível em RTL (ex.: *IBM Plex Sans Arabic*).
@@ -138,8 +138,10 @@ Todos os Shells adotam posicionamento lógico (`inline-start` / `inline-end`), p
 - **Biblioteca oficial:** **Lucide** (`stroke-width: 1.5`, licença ISC/MIT compatível com AGPL-3.0). Escala fixa: `14px` (inline), `16px` (UI padrão), `20px` (topbar), `24px` (estados vazios), herdando `currentColor`.
 - **Avatares:** círculo (`9999px`) para pessoas; quadrado arredondado (`6px–8px`) para empresas (`core.parties`). Fallback neutro em `--surface-subtle` + `--text-secondary` (pilhas limitadas a 3 + `+N`).
 
-### 6.2 Paleta Fechada de `color_token` (`core.tags` e Gráficos)
-Oito tokens semânticos dessaturados (proibido hex livre; índigo/violeta reservado a `--status-portal`):
+### 6.2 Tags e Paleta de Gráficos
+**Tags têm cor livre**, em hexadecimal (`EM-65`). O primitivo `Tag` recebe a cor e calcula o resto: fundo com 14% dela e texto escurecido ou clareado até `4.5:1`, no tema claro e no escuro. É a única cor de conteúdo fora dos tokens, junto com o texto do editor (`EM-58`).
+
+**Gráficos usam uma paleta fechada** de oito tokens semânticos dessaturados (proibido hex livre; índigo/violeta reservado a `--status-portal`):
 
 | Token | Claro (Fundo / Texto ref.) | Escuro (Fundo / Texto ref.) | Papel em Gráficos |
 | --- | --- | --- | --- |

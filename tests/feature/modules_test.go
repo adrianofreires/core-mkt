@@ -60,7 +60,6 @@ func TestAnUpdateBringsAModuleToAnAgencyThatExists(t *testing.T) {
 	domain := tests.NewAgency(t, before)
 	password := tests.NewPassword(t, before, domain)
 	owner := tests.SignIn(t, before, domain, password)
-	owner.Do(tests.Request(domain, "/app")).AssertProp("user.canManageModules", false)
 	owner.Do(tests.Request(domain, modulesPath)).AssertNotFound()
 
 	after := newWithModules(t, database, fixture.Notes())
@@ -70,7 +69,6 @@ func TestAnUpdateBringsAModuleToAnAgencyThatExists(t *testing.T) {
 	after.Command("erp:migrate").AssertSuccessful().AssertErrorOutputContains("already up to date")
 
 	owner = tests.SignIn(t, after, domain, password)
-	owner.Do(tests.Request(domain, "/app")).AssertProp("user.canManageModules", true)
 	owner.Do(tests.Request(domain, "/app/notes")).AssertNotFound()
 	owner.Do(tests.Request(domain, modulesPath)).AssertInertia("Modules").AssertPropCount("modules", 1).
 		AssertProp("modules.0.name", "Notes").AssertProp("modules.0.enabled", false)
@@ -231,7 +229,6 @@ func TestOnlyWhoManagesTheAgencyChangesModules(t *testing.T) {
 	a := newTeamOn(t, client)
 	admin := a.joinAndSignIn("bia", "Administrator")
 
-	a.open(admin, "/app").AssertProp("user.canManageModules", false)
 	a.open(admin, modulesPath).AssertForbidden()
 	activation(admin, a.domain, "notes", true).AssertForbidden()
 	a.open(a.owner, modulesPath).AssertProp("modules.0.enabled", false)

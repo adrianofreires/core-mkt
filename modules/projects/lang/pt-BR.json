@@ -449,6 +449,7 @@
     "projects.task.selected": "{count, plural, one {# selecionada} other {# selecionadas}}",
     "projects.task.status": "Status",
     "projects.task.statuses": "Status das tarefas",
+    "projects.task.statuses_about": "Nomes, significado e ordem",
     "projects.task.statuses_help": "Valem para toda a agência. A ordem é a das colunas do Kanban. A opção ao lado do nome diz o que o status significa, para que avisos e relatórios continuem certos com qualquer nome.",
     "projects.task.statuses_used": "{count, plural, one {# tarefa usa este status. Mover para} other {# tarefas usam este status. Mover para}}",
     "projects.task.tab_all": "Todas",
