@@ -8,5 +8,5 @@ import (
 )
 
 var declared = []modules.Entry{
-	{ID: "projects", Version: "0.1.0", Module: module1.New()},
+	{ID: "projects", Version: "0.1.0", Module: module1.New(), Fixed: true},
 }

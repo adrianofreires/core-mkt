@@ -61,7 +61,7 @@ type Chore struct {
 
 // Chores returns what is due in the modules that the agency uses. tx is of the system.
 func (r *Registry) Chores(ctx context.Context, tx *sql.Tx, who Who, today string) (chores []Chore, err error) {
-	enabled, err := enabledModules(ctx, tx, who.Principal.TenantID)
+	enabled, err := r.enabled(ctx, tx, who.Principal.TenantID)
 	if err != nil {
 		return nil, err
 	}

@@ -13,7 +13,7 @@ import (
 func register(added ...*fixture.Module) (*modules.Registry, error) {
 	entries := make([]modules.Entry, len(added))
 	for i, m := range added {
-		entries[i] = modules.Entry{ID: "notes", Version: "0.1.0", Module: m}
+		entries[i] = modules.Entry{ID: "notes", Version: "0.1.0", Module: m, Fixed: m.Fixed}
 		if m.Declared.ID == "reminders" {
 			entries[i].ID = "reminders"
 		}
@@ -78,5 +78,21 @@ func TestSupportsComparesSDKVersions(t *testing.T) {
 		if got := sdk.Supports(version) == nil; got != want {
 			t.Errorf("%q: got %v, want %v", version, got, want)
 		}
+	}
+}
+
+func TestAFixedModuleRequiresOnlyFixedOnes(t *testing.T) {
+	notes, reminders := fixture.Notes(), fixture.Reminders()
+	reminders.Fixed = true
+	if _, err := register(notes, reminders); err == nil {
+		t.Error("a fixed module may lose what it requires")
+	}
+	notes.Fixed = true
+	registry, err := register(notes, reminders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if registry.Optional() {
+		t.Error("there is nothing to turn on or off")
 	}
 }

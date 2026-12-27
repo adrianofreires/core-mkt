@@ -449,6 +449,19 @@ func countRows(t *testing.T, domain, query string) (n int) {
 	return n
 }
 
+// countSeen is countRows for what the system does not read: it counts as who sees the whole agency.
+func countSeen(t *testing.T, domain, query string) (n int) {
+	t.Helper()
+	ctx := sdk.WithTenantContext(t.Context(), sdk.TenantContext{TenantID: tenantOf(t, domain), ActorType: sdk.ActorAgencyMember, DataScope: sdk.DataScopeAll})
+	if err := rls.WithTenantTx(ctx, openAs(t, tests.Shared(t).AppURL), nil, func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, query).Scan(&n)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	return n
+}
+
 // auditDiff returns what the first entry of an action says that changed.
 func auditDiff(t *testing.T, domain, action string) (diff string) {
 	t.Helper()

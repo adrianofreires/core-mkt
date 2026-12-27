@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/migrator"
@@ -19,6 +20,8 @@ type Entry struct {
 	ID      string
 	Version string
 	Module  sdk.Module
+	// Fixed is a part of the system: on in every agency, which cannot turn it off.
+	Fixed bool
 }
 
 // Registry holds the modules of this binary, each one after those it requires.
@@ -33,6 +36,7 @@ type Registry struct {
 type module struct {
 	sdk.Module
 	manifest sdk.Manifest
+	fixed    bool
 }
 
 // New checks the modules. An error means that the application must not start. own are the records of the
@@ -41,7 +45,7 @@ func New(entries []Entry, own ...*Resource) (*Registry, error) {
 	r := &Registry{texts: i18n.Core()}
 	byID := make(map[string]module, len(entries))
 	for _, entry := range entries {
-		m := module{entry.Module, entry.Module.Manifest()}
+		m := module{entry.Module, entry.Module.Manifest(), entry.Fixed}
 		if err := m.check(entry); err != nil {
 			return nil, err
 		}
@@ -62,6 +66,11 @@ func New(entries []Entry, own ...*Resource) (*Registry, error) {
 		return nil, err
 	}
 	for _, id := range order {
+		for _, other := range byID[id].manifest.Requires {
+			if byID[id].fixed && !byID[other].fixed {
+				return nil, fmt.Errorf("modules: %s is fixed, so %s, which it requires, must be fixed too", id, other)
+			}
+		}
 		r.modules = append(r.modules, byID[id])
 		if err := r.addResources(byID[id]); err != nil {
 			return nil, err
@@ -121,6 +130,11 @@ func (m module) checkTexts(texts *i18n.Catalogs) error {
 // Empty reports that the binary has no modules.
 func (r *Registry) Empty() bool { return len(r.modules) == 0 }
 
+// Optional reports that an agency has a module to turn on or off.
+func (r *Registry) Optional() bool {
+	return slices.ContainsFunc(r.modules, func(m module) bool { return !m.fixed })
+}
+
 // Texts returns the catalogs of the Core and of every module.
 func (r *Registry) Texts() *i18n.Catalogs { return r.texts }
 
@@ -164,8 +178,9 @@ func (r *Registry) Pending(ctx context.Context, db *sql.DB) (int, error) {
 	c := r.catalog()
 	err = db.QueryRowContext(ctx, `
 		SELECT (SELECT count(*) FROM UNNEST($1::text[]) k (key) WHERE NOT EXISTS (SELECT 1 FROM core.permissions p WHERE p.key = k.key))
+		     + (SELECT count(*) FROM core.permissions p WHERE p.always_on <> (p.module_id = ANY(COALESCE($3::text[], '{}'))))
 		     + (SELECT count(*) FROM UNNEST($2::text[]) k (key) WHERE NOT EXISTS (SELECT 1 FROM core.portal_policy_definitions d WHERE d.policy_key = k.key))`,
-		c.permissions.keys, c.policies.keys).Scan(&unregistered)
+		c.permissions.keys, c.policies.keys, r.fixed()).Scan(&unregistered)
 	if err != nil {
 		return 0, fmt.Errorf("modules: read the permissions: %w", err)
 	}
@@ -200,6 +215,17 @@ func (r *Registry) catalog() (c catalog) {
 	return c
 }
 
+// fixed lists the modules that are always on.
+func (r *Registry) fixed() (ids []string) {
+	for _, m := range r.modules {
+		if m.fixed {
+			ids = append(ids, m.manifest.ID)
+		}
+	}
+
+	return ids
+}
+
 // register adds the new permissions to the catalog and gives those of the agency to the owners of
 // every agency, who hold them all. Other roles change only when someone changes them.
 func (r *Registry) register(ctx context.Context, db *sql.DB) (err error) {
@@ -221,6 +247,11 @@ func (r *Registry) register(ctx context.Context, db *sql.DB) (err error) {
 		SELECT key, module_id, scope, text, FALSE FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[]) p (key, module_id, scope, text)
 		ON CONFLICT (key) DO NOTHING`, c.permissions.keys, c.permissions.modules, c.permissions.scopes, c.permissions.texts)
 	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE core.permissions SET always_on = NOT always_on
+		WHERE always_on <> (module_id = ANY(COALESCE($1::text[], '{}')))`, r.fixed()); err != nil {
 		return err
 	}
 	if n, err := added.RowsAffected(); err != nil {

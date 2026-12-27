@@ -9,8 +9,10 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -212,7 +214,7 @@ func (s *Store) Update(ctx context.Context, p *auth.Principal, id string, params
 			return err
 		}
 
-		return auth.AuditChange(ctx, tx, p, "core.clients.changed", "party", id, ip, map[string]any{"fields": changed})
+		return changed.record(ctx, tx, p, "core.clients.changed", id, "", ip)
 	})
 }
 
@@ -241,14 +243,15 @@ func SetArchived(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, 
 
 // SetTags gives a client these tags. The caller checks CanEditClients.
 func SetTags(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, names []string, ip string) error {
-	if _, err := lock(ctx, tx, p, id); err != nil {
+	before, err := lock(ctx, tx, p, id)
+	if err != nil {
 		return err
 	}
 	if err := tagged(p, ClientTags).Set(ctx, tx, p.UserID, id, names); err != nil {
 		return err
 	}
 
-	return auth.AuditChange(ctx, tx, p, "core.clients.changed", "party", id, ip, map[string]any{"fields": []string{"tags"}})
+	return changes{"tags": {From: before.Tags, To: cleanTags(names)}}.record(ctx, tx, p, "core.clients.changed", id, "", ip)
 }
 
 // change runs fn on a client that nobody else changes meanwhile.
@@ -314,9 +317,32 @@ func sameTags(a, b []string) bool {
 	})
 }
 
-// changes names the fields that differ. The audit trail gets the names only: it keeps no personal data.
-func (params Params) changes(to Params) []string {
-	var changed []string
+// changes are the fields that differ, by their names.
+type changes map[string]auth.Change
+
+// record keeps what a client or a contact had before. The audit trail gets only the names of the fields,
+// because it outlives them and nobody can erase it: the values leave with whom they are about. clientID is
+// the client of a contact, or empty.
+func (c changes) record(ctx context.Context, tx *sql.Tx, p *auth.Principal, action, id, clientID, ip string) error {
+	values, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO core.party_changes (id, tenant_id, party_id, client_id, changes, created_by)
+		VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, $6)`, sdk.NewID(), p.TenantID, id, clientID, string(values), p.UserID); err != nil {
+		return err
+	}
+	details := map[string]any{"fields": slices.Sorted(maps.Keys(c))}
+	if clientID != "" {
+		details["client_id"] = clientID
+	}
+
+	return auth.AuditChange(ctx, tx, p, action, "party", id, ip, details)
+}
+
+func (params Params) changes(to Params) changes {
+	changed := changes{}
 	for _, field := range []struct {
 		name     string
 		from, to string
@@ -330,11 +356,11 @@ func (params Params) changes(to Params) []string {
 		{"phone", params.Phone, to.Phone},
 	} {
 		if field.from != field.to {
-			changed = append(changed, field.name)
+			changed[field.name] = auth.Change{From: field.from, To: field.to}
 		}
 	}
 	if !sameTags(params.Tags, to.Tags) {
-		changed = append(changed, "tags")
+		changed["tags"] = auth.Change{From: params.Tags, To: to.Tags}
 	}
 
 	return changed

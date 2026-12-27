@@ -31,10 +31,10 @@ type entry struct {
 	Settings string `json:"settings"`
 }
 
-// Index lists the modules of this installation.
+// Index lists the modules that the agency may turn on or off.
 func Index(r *web.Request) *web.Response {
 	registry := services.From(r.Context()).Modules
-	if registry.Empty() {
+	if !registry.Optional() {
 		return web.Abort(http.StatusNotFound)
 	}
 	principal, err := auth.MustPrincipalFromContext(r.Context())

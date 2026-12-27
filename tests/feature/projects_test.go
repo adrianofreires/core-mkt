@@ -23,11 +23,10 @@ import (
 
 const projectsPath = "/app/projects"
 
-// newProjectTeam is an agency that uses the module of projects, whose team members read and write them.
+// newProjectTeam is an agency whose team members read and write projects, which are always on.
 func newProjectTeam(t *testing.T) *agencyTeam {
 	t.Helper()
 	a := newTeam(t)
-	activation(a.owner, a.domain, "projects", true).AssertProp("status", "Projects is on. Choose in Roles who can use it.")
 	a.allowMembers("core.parties.read", "projects.read", "projects.write")
 
 	return a
@@ -322,9 +321,9 @@ func TestProjectsNeedPermission(t *testing.T) {
 	a.open(reader, projectsPath).AssertNotFound()
 	a.open(reader, "/app").AssertPropCount("menu", 0)
 
-	activation(a.owner, a.domain, "projects", false)
-	a.open(a.owner, project).AssertNotFound()
-	activation(a.owner, a.domain, "projects", true)
+	// Projects are a part of the system, so nobody turns them off, and there is no other module to choose.
+	activation(a.owner, a.domain, "projects", false).AssertNotFound()
+	a.open(a.owner, modulesPath).AssertNotFound()
 	a.open(a.owner, project).AssertOK()
 }
 

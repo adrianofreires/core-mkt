@@ -135,21 +135,16 @@ func (e *PostgresPortalEvaluator) CheckPortalExposure(ctx context.Context, p *Pr
 	)
 
 	err := rls.WithSystemTx(ctx, e.db, p.TenantID, &sql.TxOptions{ReadOnly: true}, func(innerCtx context.Context, tx *sql.Tx) error {
-		// 1. Core is always active; external modules require enabled=TRUE AND status='active'.
+		// 1. The Core and fixed modules are always active; the others require enabled=TRUE AND status='active'.
 		if req.ModuleID == "" || req.ModuleID == "core" {
 			moduleActive = true
 		} else {
-			var enabled bool
-			var status string
-			scanErr := tx.QueryRowContext(innerCtx, `
-				SELECT enabled, status
-				FROM core.tenant_modules
-				WHERE tenant_id = $1 AND module_id = $2
-			`, p.TenantID, req.ModuleID).Scan(&enabled, &status)
-			if scanErr != nil && !errors.Is(scanErr, sql.ErrNoRows) {
+			if scanErr := tx.QueryRowContext(innerCtx, `
+				SELECT EXISTS (SELECT 1 FROM core.permissions WHERE module_id = $2 AND always_on)
+				    OR EXISTS (SELECT 1 FROM core.tenant_modules WHERE tenant_id = $1 AND module_id = $2 AND enabled AND status = 'active')
+			`, p.TenantID, req.ModuleID).Scan(&moduleActive); scanErr != nil {
 				return fmt.Errorf("auth: query tenant_modules: %w", scanErr)
 			}
-			moduleActive = scanErr == nil && enabled && status == "active"
 		}
 
 		// 2. Resolve policy value: party-specific override beats tenant-wide row; missing row defaults to FALSE.

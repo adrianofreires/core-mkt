@@ -3,6 +3,7 @@
 # through the public ERP Module SDK (`github.com/adrianofreires/core-mkt/sdk`).
 # After a change here, run `go generate ./bootstrap` and commit bootstrap/modules_gen.go: CI rejects a
 # file that does not match. The package at `source` has a function New that returns the sdk.Module.
+# A module with `fixed: true` is a part of the system: it is on in every agency, which cannot turn it off.
 # External proprietary apps connect via `/api/v1/*`, Webhooks, and Level 2B iframe widgets.
 
 schema_version: 1
@@ -12,3 +13,4 @@ modules:
     - id: projects
       source: ./modules/projects
       version: 0.1.0
+      fixed: true

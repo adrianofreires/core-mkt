@@ -175,9 +175,10 @@ func (r *RoleDetails) find(ctx context.Context, tx *sql.Tx, p *Principal, mine, 
 	return err
 }
 
-// moduleOn, about core.permissions pm, leaves out those of modules that the agency $1 has turned off.
+// moduleOn, about core.permissions pm, leaves out those of modules that the agency $1 has turned off, unless the
+// module is a fixed part of the system.
 // Roles keep them for when the module comes back.
-const moduleOn = `(pm.module_id = 'core' OR EXISTS (
+const moduleOn = `(pm.module_id = 'core' OR pm.always_on OR EXISTS (
 	SELECT 1 FROM core.tenant_modules tm
 	WHERE tm.tenant_id = $1 AND tm.module_id = pm.module_id AND tm.enabled AND tm.status = 'active'))`
 

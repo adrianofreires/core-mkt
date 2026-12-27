@@ -203,7 +203,7 @@ func Works(ctx context.Context, tx sdk.Tx, whole bool) ([]Work, error) {
 	if works, ok := r.works[whole]; ok {
 		return works, nil
 	}
-	enabled, err := enabledModules(ctx, r.tx, r.tenant())
+	enabled, err := r.reg.enabled(ctx, r.tx, r.tenant())
 	if err != nil {
 		return nil, err
 	}
