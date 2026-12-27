@@ -20,6 +20,8 @@ type Part struct {
 	// Members are the IDs behind People.
 	Members []string `json:"members"`
 	Minutes int64    `json:"minutes"`
+	// Step is about its place in the workflow of [Parts.Flow], or nil.
+	Step *Step `json:"step,omitempty"`
 }
 
 // Parts is what a [PanelParts] shows.
@@ -35,6 +37,10 @@ type Parts struct {
 	// People nil for whoever does not choose them.
 	People     []Option `json:"people,omitempty"`
 	PeopleHint string   `json:"people_hint,omitempty"`
+	// Flow is the workflow that they follow, or nil. Flows are those that the person may use while there are no
+	// parts.
+	Flow  *PartsFlow   `json:"flow,omitempty"`
+	Flows []FlowOption `json:"flows,omitempty"`
 }
 
 // The names of the actions of a record that has parts. [Panel.Add] turns the first three on.
@@ -78,4 +84,6 @@ type Offer struct {
 	// Action is empty for a button that only opens the record.
 	Action string
 	Values Values
+	// Moves shows new dates before the person accepts them, for the action [DatesMove].
+	Moves *Moves
 }

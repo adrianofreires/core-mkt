@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -65,11 +66,17 @@ func check(all, some []sdk.Field, sent map[string][]string) (sdk.Values, []Inval
 // chosenIn returns what a field has with what a person sent, or what it had if they did not send it.
 func chosenIn(all []sdk.Field, sent map[string][]string, name string) string {
 	values, ok := sent[name]
-	if at := slices.IndexFunc(all, func(field sdk.Field) bool { return field.Name == name }); !ok && at >= 0 {
+	at := slices.IndexFunc(all, func(field sdk.Field) bool { return field.Name == name })
+	if !ok && at >= 0 {
 		values = all[at].Value
 	}
 	if len(values) == 0 {
 		return ""
+	}
+	if at >= 0 && all[at].Kind == sdk.FieldFlow {
+		flow, _ := sdk.Values(map[string][]string{name: values}).Flow(name) // Its own check refuses a wrong one.
+
+		return flow.From
 	}
 
 	return strings.TrimSpace(values[0])
@@ -144,6 +151,8 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 		return checkRich(values)
 	case sdk.FieldPlan:
 		return checkPlan(field, values, allowed)
+	case sdk.FieldFlow:
+		return checkFlow(field, values, allowed)
 	case sdk.FieldChecklists:
 		if _, err := (sdk.Values{field.Name: values}).Checklists(field.Name); err != nil {
 			return nil, sdk.ErrChecklist.Key, nil
@@ -280,6 +289,28 @@ func checkPlan(field sdk.Field, values []string, allowed func(string) bool) (pla
 	}
 
 	return []string{sdk.EncodePlan(p)}, "", nil
+}
+
+func checkFlow(field sdk.Field, values []string, allowed func(string) bool) (flow []string, problem string, details map[string]any) {
+	if len(values) == 0 && len(field.Flows) > 0 {
+		return nil, "", nil
+	}
+	f, err := (sdk.Values{field.Name: append(values, "{}")}).Flow(field.Name)
+	if refused, ok := errors.AsType[*sdk.FieldError](err); ok {
+		return nil, refused.Key, nil
+	}
+	at := slices.IndexFunc(field.Flows, func(one sdk.FlowOption) bool { return one.ID == f.From })
+	if (at < 0) != (f.From == "") || f.From == "" && len(field.Flows) > 0 {
+		return nil, "core.form.choose", nil
+	}
+	if at >= 0 {
+		f.Dated = field.Flows[at].Dated
+	}
+	if slices.ContainsFunc(f.Steps, func(s sdk.FlowStep) bool { return s.Person != "" && !allowed(s.Person) }) {
+		return nil, "core.form.choose", nil
+	}
+
+	return []string{sdk.EncodeFlow(f)}, "", nil
 }
 
 func checkTags(names []string) (tags []string, problem string, details map[string]any) {

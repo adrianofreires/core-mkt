@@ -800,7 +800,7 @@ func (p pages) offer(r *web.Request, offer *sdk.Offer) (map[string]any, error) {
 		return map[string]any{"label": label, "opens": address}, err
 	}
 
-	return map[string]any{"label": label, "address": address + "/actions/" + offer.Action, "values": offer.Values}, err
+	return map[string]any{"label": label, "address": address + "/actions/" + offer.Action, "values": offer.Values, "moves": offer.Moves}, err
 }
 
 // back returns to the page where the person was and says what the module chose, or the usual text of
