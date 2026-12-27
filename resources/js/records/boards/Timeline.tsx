@@ -75,7 +75,10 @@ export function Timeline({ cards, statuses, texts, today, groups, undated, more,
   const floor = addDays(today, -PAST);
   const dated = cards.filter((card) => to(card) >= floor);
   const low = dated.reduce((date, card) => (from(card) < date ? from(card) : date), addDays(today, -BEFORE));
-  const high = dated.reduce((date, card) => (to(card) > date ? to(card) : date), addDays(today, AFTER));
+  const high = [...dated.map(to), ...groups.map(({ color, due }) => (color && due) || '')].reduce(
+    (date, one) => (one > date ? one : date),
+    addDays(today, AFTER),
+  );
   const around = low < floor ? floor : addDays(low, -7);
   const begin = addDays(around, -daysIntoWeek(around));
   const total = Math.ceil((daysBetween(begin, high) + BEFORE) / 7) * 7;
@@ -260,7 +263,8 @@ export function Timeline({ cards, statuses, texts, today, groups, undated, more,
         .filter((card) => (card.group ?? '') === group.name)
         .sort((a, b) => from(a).localeCompare(from(b)) || to(a).localeCompare(to(b))),
     }))
-    .filter(({ list }) => list.length > 0);
+    // A stage with dates is on the timeline before it has anything inside.
+    .filter(({ group, list }) => list.length > 0 || (group.color && group.start && group.due));
 
   return (
     <div className="space-y-3 text-start">
@@ -335,6 +339,13 @@ export function Timeline({ cards, statuses, texts, today, groups, undated, more,
                       <IconChevronDown className={`size-3.5 shrink-0 ${MUTED}`} />
                     )}
                     {group.for && <Client cell={group.for} />}
+                    {group.color && (
+                      <span
+                        aria-hidden="true"
+                        className="size-2.5 shrink-0 rounded-full"
+                        style={{ background: group.color }}
+                      />
+                    )}
                     <bdi className="min-w-0 flex-1 truncate">{name}</bdi>
                     <span className={`font-normal tabular-nums max-md:hidden ${MUTED}`}>{list.length}</span>
                   </button>
@@ -344,7 +355,7 @@ export function Timeline({ cards, statuses, texts, today, groups, undated, more,
                       <span
                         aria-hidden="true"
                         className="absolute top-[17px] h-1.5 rounded-full bg-[var(--border-strong)]"
-                        style={{ left: start * width + 2, width: (end - start) * width - 4 }}
+                        style={{ left: start * width + 2, width: (end - start) * width - 4, background: group.color }}
                       />
                     )}
                   </div>

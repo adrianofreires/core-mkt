@@ -136,6 +136,8 @@ export interface Row {
   /** In place of within, for a part of another record of the same kind. */
   part_of?: Whole;
   parts?: Card[];
+  /** The step that it is in: sdk.Stages. */
+  stage?: RecordTag;
   /** The client that the record itself is. */
   picture?: Cell;
   code?: string;
@@ -180,6 +182,8 @@ export interface BoardGroup {
   for?: Cell;
   start?: string;
   due?: string;
+  /** That of a stage. */
+  color?: string;
 }
 
 /** What a view shows: sdk.Board. */
@@ -358,6 +362,38 @@ export interface Panel {
   /** Actions of the record, absent for whoever may not run them. */
   add?: string;
   remove?: string;
+}
+
+/** One step of a record: sdk.Stage. */
+export interface Stage {
+  id: string;
+  name: string;
+  about?: string;
+  color: string;
+  start?: string;
+  due?: string;
+  done: number;
+  total: number;
+  /** For how many days it has been over, with something open in it. */
+  late?: number;
+  /** What is due after it. */
+  over?: number;
+  /** In minutes. */
+  planned: number;
+  spent?: number;
+}
+
+/** The records inside another one, by stage: sdk.Stages. */
+export interface Stages {
+  list: Stage[];
+  cards: Card[];
+  more: number;
+  today: string;
+  start?: string;
+  due?: string;
+  max: number;
+  can: boolean;
+  quick?: string;
 }
 
 /** The name of a choice or of a status. */

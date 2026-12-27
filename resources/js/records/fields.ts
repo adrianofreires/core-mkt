@@ -37,6 +37,10 @@ export function settle(fields: Field[], values: Values): Values {
     if (field.kind === 'people' && (field.within || field.except)) {
       settled[field.name] = (settled[field.name] ?? []).filter((value) => offers(field, value));
     }
+    // Without one that it offers, a choice goes back to none, such as the stage of another project.
+    if (field.kind === 'select' && field.within && !offers(field, settled[field.name]?.[0] ?? '')) {
+      settled[field.name] = [];
+    }
     if (field.kind === 'rows' && field.columns?.some((column) => column.within)) {
       settled[field.name] = (settled[field.name] ?? []).map((row) =>
         encodeRow(

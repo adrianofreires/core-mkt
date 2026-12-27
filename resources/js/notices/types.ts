@@ -7,6 +7,7 @@ export type NoticeKind =
   | 'due'
   | 'done'
   | 'deadline'
+  | 'stage'
   | 'morning'
   | 'reminder'
   | 'timer'
@@ -25,6 +26,7 @@ export interface Said {
   to_label?: string;
   /** From and to are civil dates. */
   dates?: boolean;
+  count?: number;
 }
 
 /** What waits for the person, of one kind of record. */

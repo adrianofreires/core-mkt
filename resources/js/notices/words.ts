@@ -6,7 +6,7 @@ export function saidText(one: Said): string {
   const value = (text?: string, label?: string) =>
     label ? moduleText(label) : one.dates && text ? formatDate(text) : (text ?? '');
 
-  return moduleText(one.label, { from: value(one.from, one.from_label), to: value(one.to, one.to_label) });
+  return moduleText(one.label, { from: value(one.from, one.from_label), to: value(one.to, one.to_label), count: one.count ?? 0 });
 }
 
 /** What a notice says after the names of who did it, or on its own when nobody did. */
