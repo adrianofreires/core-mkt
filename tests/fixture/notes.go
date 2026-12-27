@@ -14,6 +14,7 @@ type Module struct {
 	Declared sdk.Manifest
 	SQL      []sdk.Migration
 	Texts    map[string]string // Contents by locale.
+	Fixed    bool
 	OnEnable func(ctx context.Context, tenantID string) error
 }
 

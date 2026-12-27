@@ -25,12 +25,15 @@ func (e *DependencyError) Error() string {
 	return fmt.Sprintf("modules: %d other modules must change first", len(e.Modules))
 }
 
-// List returns every module of the binary. The caller checks CanManageAgency.
+// List returns the modules that an agency may turn on or off. The caller checks CanManageAgency.
 func (r *Registry) List(ctx context.Context, db *sql.DB, p *auth.Principal) ([]State, error) {
 	var states []State
 	err := asMember(ctx, db, p, func(ctx context.Context, tx *sql.Tx) error {
-		enabled, err := enabledModules(ctx, tx, p.TenantID)
+		enabled, err := r.enabled(ctx, tx, p.TenantID)
 		for _, m := range r.modules {
+			if m.fixed {
+				continue
+			}
 			states = append(states, State{m.manifest, slices.Contains(enabled, m.manifest.ID)})
 		}
 
@@ -44,7 +47,7 @@ func (r *Registry) List(ctx context.Context, db *sql.DB, p *auth.Principal) ([]S
 }
 
 // Enable turns a module on for p's agency. It returns auth.ErrNotFound for a module that the binary
-// does not have, auth.ErrForbidden, or a *DependencyError with the modules it requires that are off.
+// does not have or that is fixed, auth.ErrForbidden, or a *DependencyError with the modules it requires that are off.
 func (r *Registry) Enable(ctx context.Context, db *sql.DB, p *auth.Principal, id, ip string) error {
 	return r.change(ctx, db, p, id, func(ctx context.Context, tx *sql.Tx, m module, enabled []string) error {
 		if slices.Contains(enabled, id) {
@@ -96,7 +99,7 @@ func (r *Registry) Disable(ctx context.Context, db *sql.DB, p *auth.Principal, i
 
 func (r *Registry) change(ctx context.Context, db *sql.DB, p *auth.Principal, id string, fn func(context.Context, *sql.Tx, module, []string) error) error {
 	m, ok := r.find(id)
-	if !ok {
+	if !ok || m.fixed {
 		return auth.ErrNotFound
 	}
 
@@ -104,7 +107,7 @@ func (r *Registry) change(ctx context.Context, db *sql.DB, p *auth.Principal, id
 		if err := auth.LockSettings(ctx, tx, p); err != nil {
 			return err
 		}
-		enabled, err := enabledModules(ctx, tx, p.TenantID)
+		enabled, err := r.enabled(ctx, tx, p.TenantID)
 		if err != nil {
 			return err
 		}
@@ -127,13 +130,14 @@ func (r *Registry) blockedBy(blocks func(sdk.Manifest) bool) error {
 	return nil
 }
 
-func enabledModules(ctx context.Context, tx *sql.Tx, tenantID string) ([]string, error) {
+// enabled lists the modules that an agency uses: those that it turned on, and the fixed ones.
+func (r *Registry) enabled(ctx context.Context, tx *sql.Tx, tenantID string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT module_id FROM core.tenant_modules WHERE tenant_id = $1 AND enabled`, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var ids []string
+	ids := r.fixed()
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {

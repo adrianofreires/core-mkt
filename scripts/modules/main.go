@@ -29,6 +29,7 @@ type composition struct {
 		ID      string `yaml:"id"`
 		Source  string `yaml:"source"`
 		Version string `yaml:"version"`
+		Fixed   bool   `yaml:"fixed"`
 	} `yaml:"modules"`
 }
 
@@ -74,7 +75,11 @@ func generate(raw []byte) ([]byte, error) {
 			path = repository + "/" + local
 		}
 		fmt.Fprintf(&imports, "\tmodule%d %q\n", i+1, path)
-		fmt.Fprintf(&entries, "\t{ID: %q, Version: %q, Module: module%d.New()},\n", m.ID, m.Version, i+1)
+		fixed := ""
+		if m.Fixed {
+			fixed = ", Fixed: true"
+		}
+		fmt.Fprintf(&entries, "\t{ID: %q, Version: %q, Module: module%d.New()%s},\n", m.ID, m.Version, i+1, fixed)
 	}
 
 	return format.Source([]byte(`// Code generated from modules.yaml by scripts/modules; DO NOT EDIT.

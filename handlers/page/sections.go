@@ -31,9 +31,9 @@ type Section struct {
 }
 
 // Sections lists the settings that a person may change: those of the Core, and those of each module that the
-// agency uses. Each page checks the permission again.
+// agency uses, under its name. Each page checks the permission again.
 func Sections(registry *modules.Registry, p *auth.Principal) []Section {
-	const agency, people, options = "core.settings.group_agency", "core.settings.group_people", "core.settings.group_modules"
+	const agency, people = "core.settings.group_agency", "core.settings.group_people"
 	all := []Section{}
 	add := func(allowed bool, path, name string, icon sdk.Icon, group string) {
 		if allowed {
@@ -43,14 +43,14 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageAgency(), AgencyPath, "agency", "building", agency)
 	add(p.CanManageAgency(), BrandPath, "brand", "palette", agency)
 	add(p.CanManageAgency(), TagsPath, "tags", "tag", agency)
+	// Nobody needs an empty page when there is nothing to turn on or off.
+	add(p.CanManageAgency() && registry.Optional(), ModulesPath, "modules", "blocks", agency)
 	add(p.CanManageTeam(), TeamPath, "team", "users", people)
 	add(p.CanManageRoles(), RolesPath, "roles", "key", people)
-	// Nobody needs an empty page when the binary has no modules.
-	add(p.CanManageAgency() && !registry.Empty(), ModulesPath, "modules", "blocks", options)
 	for _, resource := range registry.Resources() {
 		if resource.StatusEditor != nil && resource.Allows(p) && p.HasPermission(resource.StatusEditor.Permission) {
 			all = append(all, Section{
-				StatusesPath(resource), resource.Key(resource.Module, "statuses"), resource.Key(resource.Module, "statuses_about"), "list-checks", options, resource.Module,
+				StatusesPath(resource), resource.Key(resource.Module, "statuses"), resource.Key(resource.Module, "statuses_about"), "list-checks", resource.Module + ".module.name", resource.Module,
 			})
 		}
 	}

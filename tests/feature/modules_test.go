@@ -30,7 +30,7 @@ func newWithModules(t *testing.T, database tests.Database, added ...*fixture.Mod
 	t.Helper()
 	entries := make([]modules.Entry, len(added))
 	for i, m := range added {
-		entries[i] = modules.Entry{ID: m.Declared.ID, Version: m.Declared.Version, Module: m}
+		entries[i] = modules.Entry{ID: m.Declared.ID, Version: m.Declared.Version, Module: m, Fixed: m.Fixed}
 	}
 	options := bootstrap.OptionsWith(entries)
 	declared := options.Routes.Web
@@ -304,4 +304,39 @@ func TestAWrongPolicyOfAModuleDoesNotMixAgencies(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A module that is a part of the system is on in agencies old and new, whoever turned it off before.
+func TestAFixedModuleIsAlwaysOn(t *testing.T) {
+	database := tests.EmptyDatabase(t)
+	before := newWithModules(t, database, fixture.Notes())
+	before.Command("erp:migrate").AssertSuccessful()
+	domain := tests.NewAgency(t, before)
+	password := tests.NewPassword(t, before, domain)
+	owner := tests.SignIn(t, before, domain, password)
+	activation(owner, domain, "notes", true)
+	activation(owner, domain, "notes", false)
+
+	fixed := fixture.Notes()
+	fixed.Fixed = true
+	after := newWithModules(t, database, fixed, fixture.Reminders())
+	after.Do(tests.Request(domain, "/ready")).AssertStatus(http.StatusServiceUnavailable)
+	after.Command("erp:migrate").AssertSuccessful()
+	after.Do(tests.Request(domain, "/ready")).AssertOK()
+	for _, one := range []string{domain, tests.NewAgency(t, after)} {
+		if one != domain {
+			password = tests.NewPassword(t, after, one)
+		}
+		owner := tests.SignIn(t, after, one, password)
+		owner.Do(tests.Request(one, "/app/notes")).AssertOK()
+		owner.Do(tests.Request(one, modulesPath)).AssertPropCount("modules", 1).AssertProp("modules.0.id", "reminders")
+		activation(owner, one, "notes", false).AssertNotFound()
+		activation(owner, one, "reminders", true).AssertProp("modules.0.enabled", true)
+	}
+
+	// A later version lets each agency choose again.
+	again := newWithModules(t, database, fixture.Notes(), fixture.Reminders())
+	again.Command("erp:migrate").AssertSuccessful()
+	owner = tests.SignIn(t, again, domain, tests.NewPassword(t, again, domain))
+	owner.Do(tests.Request(domain, "/app/notes")).AssertNotFound()
 }

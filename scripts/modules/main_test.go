@@ -29,7 +29,7 @@ func TestGenerateImportsEachModule(t *testing.T) {
 schema_version: 1
 core_sdk_version: "0.1.0"
 modules:
-  - {id: projects, source: ./modules/projects, version: 0.2.0}
+  - {id: projects, source: ./modules/projects, version: 0.2.0, fixed: true}
   - {id: seo, source: example.com/seo, version: 1.0.0}
 `))
 	if err != nil {
@@ -37,7 +37,7 @@ modules:
 	}
 	for _, want := range []string{
 		`module1 "github.com/adrianofreires/core-mkt/modules/projects"`, `module2 "example.com/seo"`,
-		`{ID: "projects", Version: "0.2.0", Module: module1.New()}`, `{ID: "seo", Version: "1.0.0", Module: module2.New()}`,
+		`{ID: "projects", Version: "0.2.0", Module: module1.New(), Fixed: true}`, `{ID: "seo", Version: "1.0.0", Module: module2.New()}`,
 	} {
 		if !strings.Contains(string(code), want) {
 			t.Errorf("the code lacks %s:\n%s", want, code)

@@ -33,12 +33,11 @@ func TestEachPersonSeesTheirSections(t *testing.T) {
 
 		return strings.Join(paths, " ")
 	}
-	const all = "settings/agency settings/brand settings/tags team roles modules"
+	const all = "settings/agency settings/brand settings/tags team roles"
 	if got := sections(a.open(a.owner, settingsPath).AssertInertia("Settings")); got != all+" projects-tasks/statuses" {
 		t.Errorf("the owner has %q", got)
 	}
 	a.open(a.owner, statusesPath).AssertInertia("RecordStatuses").AssertProp("address", statusesPath)
-	a.open(a.owner, modulesPath).AssertProp("modules.0.settings", statusesPath)
 
 	admin := a.joinAndSignIn("bia", "Administrator")
 	if got := sections(a.open(admin, settingsPath)); got != "team roles" {
@@ -56,12 +55,6 @@ func TestEachPersonSeesTheirSections(t *testing.T) {
 	a.open(caio, "/app").AssertProp("user.hasSettings", false)
 	a.open(caio, settingsPath).AssertNotFound()
 	a.open(caio, accountPath).AssertInertia("AccountMenu")
-
-	// The options of a module go away with it.
-	activation(a.owner, a.domain, "projects", false)
-	if got := sections(a.open(a.owner, settingsPath)); got != all {
-		t.Errorf("without projects, the owner has %q", got)
-	}
 }
 
 func TestTheDetailsOfTheAgency(t *testing.T) {
