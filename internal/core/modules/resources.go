@@ -175,7 +175,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
 		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
-	if err := errors.Join(r.checkBulk(), r.checkTalk(), r.checkTimed()); err != nil {
+	if err := errors.Join(r.checkList(), r.checkBulk(), r.checkTalk(), r.checkTimed()); err != nil {
 		return err
 	}
 	icons := []sdk.Icon{r.Icon}
@@ -194,6 +194,9 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	if r.StatusEditor != nil {
 		permissions = append(permissions, r.StatusEditor.Permission)
 	}
+	if r.ListEditor != nil {
+		permissions = append(permissions, r.ListEditor.Permission)
+	}
 	for _, action := range r.Actions {
 		if action.Run == nil || !kindRe.MatchString(action.Name) {
 			return fmt.Errorf("the action %q needs a lowercase name and Run", action.Name)
@@ -211,6 +214,19 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		if !slices.Contains(manifest.Permissions.Agency, permission) {
 			return fmt.Errorf("the manifest does not declare the permission %q", permission)
 		}
+	}
+
+	return nil
+}
+
+func (r *Resource) checkList() error {
+	switch list := r.ListEditor; {
+	case list == nil:
+		return nil
+	case !kindRe.MatchString(list.Name) || slices.Contains([]string{"statuses", "ids", "import"}, list.Name) || list.Items == nil || list.Save == nil:
+		return errors.New("ListEditor needs a lowercase name of its own, Items, and Save")
+	case !slices.Contains(sdk.Icons, list.Icon):
+		return fmt.Errorf("the Core has no icon %q", list.Icon)
 	}
 
 	return nil

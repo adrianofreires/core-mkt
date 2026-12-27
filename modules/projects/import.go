@@ -27,7 +27,7 @@ var (
 	}
 	tagsColumn = sdk.ImportField{
 		Field: sdk.Field{Name: "tags", Kind: sdk.FieldTags, Label: "projects.project.tags"}, Many: true, Example: "projects.import.example_tag",
-		Words: []string{"tags", "tag", "labels", "label", "etiquetas", "etiqueta", "marcadores", "rotulos", "rotulo", "canal", "categorias"},
+		Words: []string{"tags", "tag", "labels", "label", "etiquetas", "etiqueta", "marcadores", "rotulos", "rotulo", "categorias"},
 	}
 	noteColumn = sdk.ImportField{
 		Field: sdk.Field{Name: "description", Kind: sdk.FieldRich, Label: "projects.project.about"}, Role: sdk.ImportNote, Many: true,
@@ -56,6 +56,10 @@ func importTasks() *sdk.Import {
 
 func taskColumnsOfFile(ctx context.Context, tx sdk.Tx) ([]sdk.ImportField, error) {
 	statuses, err := statusesOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	channels, err := channelsOf(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +96,12 @@ func taskColumnsOfFile(ctx context.Context, tx sdk.Tx) ([]sdk.ImportField, error
 			Field: sdk.Field{Name: "priority", Kind: sdk.FieldSelect, Label: "projects.task.priority", Options: ranks}, Role: sdk.ImportRank,
 			Words: []string{"prioridade", "priority"},
 		},
-		hoursColumn, tagsColumn,
+		hoursColumn,
+		{
+			Field: sdk.Field{Name: "pieces", Kind: sdk.FieldAmounts, Label: "projects.task.channel", Options: channels.options(nil), Max: maxPieces}, Many: true,
+			Words: []string{"canal", "canais", "channel", "channels", "rede social", "redes sociais", "plataforma", "plataformas", "midia"},
+		},
+		tagsColumn,
 		{
 			Field: sdk.Field{Name: "checklist", Kind: sdk.FieldChecklists, Label: "projects.tabs.checklist"}, Many: true, Example: "projects.import.example_checklist",
 			Words: []string{"checklist", "checklists", "checklist items", "itens da lista de verificacao", "itens da lista de verificacao concluidos",
@@ -150,12 +159,25 @@ func saveTasks(ctx context.Context, tx sdk.Tx, rows []sdk.ImportRow) ([]string, 
 	if err := holdStatuses(ctx, tx, false); err != nil {
 		return nil, err
 	}
+	if err := holdChannels(ctx, tx, false); err != nil {
+		return nil, err
+	}
+	// Someone may have taken one away since the Core checked the rows.
+	statuses, err := statusesOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	channels, err := channelsOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	all, people, added := make([]task, len(rows)), map[string][]string{}, map[string]int{}
 	for i, row := range rows {
 		t := task{
 			Title: row.Values.Get("title"), Description: row.Values.Get("description"), ProjectID: row.Into, Status: cmp.Or(row.Values.Get("status"), todo),
 			Priority: cmp.Or(row.Values.Get("priority"), "normal"), StartsOn: row.Values.Get("start"), DueOn: row.Values.Get("due"),
 			Minutes: number(row.Values.Get("hours")), People: row.Values["people"], DoneOn: row.Values.Get("finished"),
+			Pieces: piecesOf(row.Values, "pieces"),
 		}
 		if t.ProjectID == "" {
 			t.ClientID = row.Client
@@ -165,6 +187,12 @@ func saveTasks(ctx context.Context, tx sdk.Tx, rows []sdk.ImportRow) ([]string, 
 		}
 		if err := ordered(i, t.StartsOn, t.DueOn); err != nil {
 			return nil, err
+		}
+		if _, ok := statuses.find(t.Status); !ok {
+			return nil, &sdk.RowError{Row: i, FieldError: sdk.FieldError{Field: "status", Key: "projects.errors.status_gone"}}
+		}
+		if slices.ContainsFunc(t.Pieces, func(p piece) bool { at := channels.at(p.Channel); return at < 0 || channels[at].off }) {
+			return nil, &sdk.RowError{Row: i, FieldError: sdk.FieldError{Field: "pieces", Key: "projects.errors.channel_gone"}}
 		}
 		if row.Part > 0 { // It is in the project of its whole.
 			t.ProjectID = all[row.Part-1].ProjectID

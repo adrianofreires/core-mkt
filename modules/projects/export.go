@@ -153,7 +153,7 @@ func (l lookup) projectTable(tx sdk.Tx, name string, projects ...project) (sdk.T
 // table has one line for each task. Those of one project do not repeat it.
 func (l taskLookup) table(tx sdk.Tx, tasks []task, alone bool) (sdk.Table, error) {
 	table := sdk.Table{Name: "tasks", Rows: [][]string{}, Columns: []string{
-		"name", "part_of", "stage", "status", "priority", "people", "followers", "start", "due", "estimated_hours", "subtasks_hours", "tags", "description",
+		"name", "part_of", "stage", "status", "priority", "people", "followers", "start", "due", "estimated_hours", "subtasks_hours", "channels", "airs_at", "tags", "description",
 	}}
 	if alone {
 		table.Columns = append([]string{"client", "project"}, table.Columns...)
@@ -172,9 +172,13 @@ func (l taskLookup) table(tx sdk.Tx, tasks []task, alone bool) (sdk.Table, error
 		if parts := l.inside[t.ID]; len(parts) > 0 {
 			own, inside = "", plainHours(sumOf(parts))
 		}
+		channels, err := l.channels.spoken(tx, t.Pieces)
+		if err != nil {
+			return table, err
+		}
 		row := []string{
 			t.Title, t.ParentTitle, l.stages[cmp.Or(t.StageID, t.ParentStage)].Name, status, priority, strings.Join(namesOf(l.people, t.People), ", "), strings.Join(namesOf(l.people, t.Followers), ", "),
-			t.StartsOn, t.DueOn, own, inside, strings.Join(tagNames(l.tags[t.ID]), ", "), sdk.PlainText(t.Description),
+			t.StartsOn, t.DueOn, own, inside, channels, t.AirsAt, strings.Join(tagNames(l.tags[t.ID]), ", "), sdk.PlainText(t.Description),
 		}
 		if alone {
 			row = append([]string{l.forWhom(t).Text, l.projects[t.ProjectID].Name}, row...)
@@ -238,6 +242,8 @@ func cellText(tx sdk.Tx, cell *sdk.Cell) (string, error) {
 		return tx.Text("projects.status."+cell.Text, nil)
 	case cell.Kind == "hours":
 		return plainHours(cell.Number), nil
+	case cell.Kind == "moment":
+		return momentText(tx, cell.Text)
 	case cell.Kind == "people":
 		return strings.Join(cell.People, ", "), nil
 	case cell.Label != "":
@@ -245,6 +251,14 @@ func cellText(tx sdk.Tx, cell *sdk.Cell) (string, error) {
 	}
 
 	return cell.Text, nil
+}
+
+// momentText is a date with its time, for a text that people read.
+func momentText(tx sdk.Tx, at string) (string, error) {
+	day, clock, _ := strings.Cut(at, "T")
+	date, err := tx.Date(day)
+
+	return date + " " + clock, err
 }
 
 func plainHours(minutes int64) string { return strconv.FormatFloat(float64(minutes)/60, 'f', -1, 64) }
@@ -331,11 +345,21 @@ func (l taskLookup) onPaper(write *writer, t task) string {
 		status = write.textOf("projects.task.part_of", map[string]any{"name": t.ParentTitle}) + " · " + status
 	}
 
-	return strings.Join([]string{
+	details := []string{
 		status,
 		write.or(strings.Join(namesOf(l.people, t.People), ", "), "projects.export.nobody"),
 		write.date(t.DueOn, "projects.project.no_due"),
-	}, " · ")
+	}
+	if len(t.Pieces) > 0 {
+		channels, err := l.channels.spoken(write.tx, t.Pieces)
+		details = append(details, write.keep(channels, err))
+	}
+	if t.AirsAt != "" {
+		at, err := momentText(write.tx, t.AirsAt)
+		details = append(details, write.textOf("projects.task.airs_at", map[string]any{"at": write.keep(at, err)}))
+	}
+
+	return strings.Join(details, " · ")
 }
 
 func (l lookup) factsOnPaper(write *writer, p project) []sdk.DocumentFact {

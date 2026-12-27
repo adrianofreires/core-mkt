@@ -1,6 +1,8 @@
-import { t } from '../../../../web/ui-kit';
+import { moduleText, t } from '../../../../web/ui-kit';
 import { WEB } from '../../../../web/ui-kit/rich';
-import { byKind, byRole, type Draft, type Kind, type Wrong } from './convert';
+import { encodeRow } from '../fields';
+import { optionText } from '../types';
+import { MAX_TAG, MAX_TAGS, byKind, byRole, type Draft, type Kind, type Wrong } from './convert';
 import { plain, type Table } from './read';
 
 // Joins the rows of a file with what the person answered, and writes what the server receives.
@@ -123,6 +125,7 @@ export function prepare(drafts: Draft[], table: Table, kind: Kind, answers: Answ
     return [
       {
         ...draft,
+        ...amountsOf(draft, kind, whole >= 0),
         client,
         wrong,
         whole,
@@ -135,6 +138,40 @@ export function prepare(drafts: Draft[], table: Table, kind: Kind, answers: Answ
   });
 
   return { rows, finished, archived };
+}
+
+/**
+ * What each field of amounts receives. An option that the agency does not have, and those of a part, which has
+ * none, become tags, or go to the description when they do not fit there: nothing of the file is lost.
+ */
+function amountsOf(draft: Draft, kind: Kind, isPart: boolean): Pick<Ready, 'values' | 'notes'> {
+  const { values, notes } = draft;
+  const nameOf = (one: Draft['amounts'][number]) => {
+    const option = kind.fields
+      .find((field) => field.name === one.field)
+      ?.options?.find((other) => other.value === one.option);
+
+    return option ? optionText(option) : '';
+  };
+  const loose = [...draft.unknown, ...(isPart ? draft.amounts.map(nameOf) : [])];
+  const next = { ...values };
+  if (!isPart)
+    for (const { field, option, count } of draft.amounts)
+      next[field] = [...(next[field] ?? []), encodeRow([option, String(count)])];
+  if (!loose.length) return { values: next, notes };
+
+  const field = byKind(kind, 'tags');
+  const tags = [...((field && values[field.name]) || [])];
+  const rest: string[] = [];
+  for (const name of loose) {
+    if (tags.some((tag) => plain(tag) === plain(name))) continue;
+    if (field && tags.length < MAX_TAGS && [...name].length <= MAX_TAG) tags.push(name);
+    else rest.push(name);
+  }
+  if (field && tags.length) next[field.name] = tags;
+  const label = moduleText(byKind(kind, 'amounts')?.label ?? '');
+
+  return { values: next, notes: rest.length ? [...notes, [label, rest.join(', ')]] : notes };
 }
 
 const escape = (text: string) =>

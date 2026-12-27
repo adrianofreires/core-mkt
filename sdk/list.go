@@ -1,0 +1,39 @@
+package sdk
+
+import "context"
+
+// ListEditor lets the agency choose the names that a field of a kind of record offers, such as the channels of
+// tasks, in a section that the module gets in the settings.
+type ListEditor struct {
+	// Name is that of the section in the address and in the texts, such as channels.
+	Name       string
+	Icon       Icon
+	Permission string
+	// Max is how many names an agency may have.
+	Max int
+	// Items has them in order, each one with how many records use it, also those that the person does not see.
+	Items func(ctx context.Context, tx Tx) ([]ListItem, error)
+	Save  func(ctx context.Context, tx Tx, change ListChange) error
+}
+
+// ListItem is a name of a [ListEditor].
+type ListItem struct {
+	Value string `json:"value"`
+	Name  string `json:"name"`
+	// Off keeps it in the records that have it, and no longer offers it.
+	Off  bool `json:"off"`
+	Used int  `json:"used"`
+}
+
+// Same reports that a person sees the same in both, whatever the records that use them.
+func (i ListItem) Same(other ListItem) bool {
+	return i.Value == other.Value && i.Name == other.Name && i.Off == other.Off
+}
+
+// ListChange is what a person saved in a [ListEditor].
+type ListChange struct {
+	// Seen are those that the person started from.
+	Seen []ListItem
+	// Items are the new ones, in order. One that did not exist has a Value that is not in Seen.
+	Items []ListItem
+}

@@ -49,6 +49,9 @@ var createRepeats string
 //go:embed migrations/0007_stages.sql
 var createStages string
 
+//go:embed migrations/0008_channels.sql
+var createChannels string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -72,6 +75,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "projects", Version: "0005", Name: "imports", UpSQL: allowImports},
 		{ModuleID: "projects", Version: "0006", Name: "repeats", UpSQL: createRepeats},
 		{ModuleID: "projects", Version: "0007", Name: "stages", UpSQL: createStages},
+		{ModuleID: "projects", Version: "0008", Name: "channels", UpSQL: createChannels},
 	}
 }
 

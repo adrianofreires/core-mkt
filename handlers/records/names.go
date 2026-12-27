@@ -1,0 +1,71 @@
+package records
+
+import (
+	"context"
+	"net/http"
+
+	"go.laravel.com/inertia"
+	"go.laravel.com/web"
+
+	"github.com/adrianofreires/core-mkt/handlers/form"
+	"github.com/adrianofreires/core-mkt/handlers/page"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+// maxNames is more than any module allows, so that nobody sends thousands.
+const maxNames = 200
+
+// names is the screen where the agency chooses the names that a field offers: see sdk.ListEditor.
+func (p pages) names(r *web.Request) *web.Response {
+	var list []sdk.ListItem
+	return p.read(r, func(ctx context.Context, tx sdk.Tx) (err error) {
+		if !tx.Can(p.ListEditor.Permission) {
+			return sdk.ErrNotFound
+		}
+		list, err = p.ListEditor.Items(ctx, tx)
+
+		return err
+	}, func(who modules.Who) *web.Response {
+		return page.Settings(r, "RecordNames", p.key(p.ListEditor.Name), p.about(who), inertia.Props{
+			"list": list, "most": p.ListEditor.Max, "address": page.ListPath(p.Resource), "about": p.key(p.ListEditor.Name),
+		})
+	})
+}
+
+func (p pages) saveNames(r *web.Request) *web.Response {
+	type item struct {
+		Value string  `json:"value"`
+		Name  *string `json:"name"`
+		Off   bool    `json:"off"`
+	}
+	var sent struct {
+		Seen  []item `json:"seen"`
+		Items []item `json:"items"`
+	}
+	if err := r.BindInto(&sent); err != nil {
+		return web.Fail(err)
+	}
+	if len(sent.Seen) > maxNames || len(sent.Items) > maxNames {
+		return web.Abort(http.StatusNotFound)
+	}
+	read := func(items []item) []sdk.ListItem {
+		all := []sdk.ListItem{}
+		for _, one := range items {
+			next := sdk.ListItem{Value: clean(one.Value), Off: one.Off}
+			if one.Name != nil { // The framework makes an empty text null.
+				next.Name = clean(*one.Name)
+			}
+			all = append(all, next)
+		}
+
+		return all
+	}
+	change := sdk.ListChange{Seen: read(sent.Seen), Items: read(sent.Items)}
+
+	var outcome modules.Outcome
+	outcome.Details = map[string]any{p.ListEditor.Name: change.Items}
+	return p.change(r, p.ListEditor.Permission, p.ListEditor.Name+"_changed", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
+		return "", p.ListEditor.Save(ctx, tx, change)
+	}, func() *web.Response { return form.Done(r, page.ListPath(p.Resource), "core.lists.saved", nil) })
+}

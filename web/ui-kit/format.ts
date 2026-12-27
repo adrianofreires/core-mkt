@@ -28,6 +28,18 @@ export function formatDateTime(instant: string | Date, timeZone: string, locale 
   );
 }
 
+/**
+ * A civil date with its time, such as 2026-03-01T09:00. It is the same in every time zone. The short one, for a
+ * line with little room, has no year.
+ */
+export function formatMoment(at: string, short = false, locale = currentLocale()): string {
+  const look: Intl.DateTimeFormatOptions = short
+    ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
+    : { dateStyle: 'medium', timeStyle: 'short' };
+
+  return new Intl.DateTimeFormat(locale, { ...look, timeZone: 'UTC' }).format(new Date(`${at}:00Z`));
+}
+
 /** A civil date, such as 2026-03-01. It has no time zone, so it is the same day everywhere. */
 export function formatDate(date: string, locale = currentLocale()): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(

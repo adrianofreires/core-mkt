@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 )
 
 // Resource is a kind of record of a module, such as a project, and its screens in the Agency Shell. The
@@ -28,6 +29,8 @@ type Resource struct {
 	// change them.
 	StatusesOf   func(ctx context.Context, tx Tx) ([]Status, error)
 	StatusEditor *StatusEditor
+	// ListEditor lets people change the names that one of the fields offers, or is nil.
+	ListEditor *ListEditor
 	// Exports are the parts that a person may choose to export, or none. The value of each one is the
 	// name of its [Table].
 	Exports []Option
@@ -147,12 +150,13 @@ const (
 	IconPart      Icon = "list-tree"
 	IconRepeat    Icon = "repeat"
 	IconMoney     Icon = "banknote"
+	IconShare     Icon = "share"
 )
 
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
 var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
 	IconHigh, IconUrgent, IconChecklist, IconLink, IconPeople, IconPerson, IconDate, IconTag, IconDelete, IconArchive, IconRestore,
-	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney}
+	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -245,17 +249,18 @@ type CellKind string
 
 // Cell is a value in a list or beside a record. Use the functions below to make one.
 type Cell struct {
-	Kind   CellKind       `json:"kind"`
-	Text   string         `json:"text,omitempty"`
-	Label  string         `json:"label,omitempty"`
-	Values map[string]any `json:"values,omitempty"`
-	Image  string         `json:"image,omitempty"`
-	Href   string         `json:"href,omitempty"`
-	Number int64          `json:"number,omitzero"`
-	Days   *int           `json:"days,omitzero"`
-	Total  int64          `json:"total,omitzero"`
-	Tags   []Tag          `json:"tags,omitempty"`
-	People []string       `json:"people,omitempty"`
+	Kind    CellKind       `json:"kind"`
+	Text    string         `json:"text,omitempty"`
+	Label   string         `json:"label,omitempty"`
+	Values  map[string]any `json:"values,omitempty"`
+	Image   string         `json:"image,omitempty"`
+	Href    string         `json:"href,omitempty"`
+	Number  int64          `json:"number,omitzero"`
+	Days    *int           `json:"days,omitzero"`
+	Total   int64          `json:"total,omitzero"`
+	Tags    []Tag          `json:"tags,omitempty"`
+	People  []string       `json:"people,omitempty"`
+	Amounts []Amount       `json:"amounts,omitempty"`
 	// Mark goes below the value, such as the priority below a date.
 	Mark *Mark `json:"mark,omitempty"`
 }
@@ -311,6 +316,20 @@ func PeopleCell(names []string) Cell { return Cell{Kind: "people", People: names
 
 // ProgressCell shows how many of something are done.
 func ProgressCell(done, total int64) Cell { return Cell{Kind: "progress", Number: done, Total: total} }
+
+// Amount is how many of something there are, such as 4 pieces for a channel. Label is the key of its name, and
+// Text a name that is data.
+type Amount struct {
+	Label string `json:"label,omitempty"`
+	Text  string `json:"text,omitempty"`
+	Count int    `json:"count"`
+}
+
+// AmountsCell shows amounts, and their total below when there are several.
+func AmountsCell(list []Amount) Cell { return Cell{Kind: "amounts", Amounts: list} }
+
+// MomentCell shows a civil date with its time: see [FieldMoment].
+func MomentCell(at string) Cell { return Cell{Kind: "moment", Text: at} }
 
 // PageSize is how many records a page of a list has.
 const PageSize = 50
@@ -443,6 +462,9 @@ type Mark struct {
 	Label string `json:"label,omitempty"`
 	Text  string `json:"text,omitempty"`
 	Tone  Tone   `json:"tone,omitempty"`
+	// Count and At fill in {count} and {at} of the text of Label. At is a civil date with its time.
+	Count int    `json:"count,omitzero"`
+	At    string `json:"at,omitempty"`
 }
 
 // Record is the page of one record.
@@ -660,6 +682,12 @@ const (
 	FieldChoices FieldKind = "choices"
 	// FieldNumber accepts a whole number from Min to Max.
 	FieldNumber FieldKind = "number"
+	// FieldAmounts accepts some of Options, each one once, with a whole number from 1 to Max. Its values are
+	// rows with both: see [Amounts]. Columns has the names of the two, and the Hint of the first one is on the
+	// list that adds another.
+	FieldAmounts FieldKind = "amounts"
+	// FieldMoment accepts a civil date with its time, such as 2026-03-01T09:00.
+	FieldMoment FieldKind = "moment"
 	// FieldShown has no input: the person reads Shown, with a text below it, and may run Button. Nothing that
 	// someone sends for it arrives.
 	FieldShown FieldKind = "shown"
@@ -695,9 +723,10 @@ type Field struct {
 	When    string   `json:"when,omitempty"`
 	Is      []string `json:"is,omitempty"`
 	Columns []Field  `json:"columns,omitempty"`
-	// Shown is the value of a FieldShown, and Below a line about it. Button is an action of the record.
+	// Shown is the value of a FieldShown, and Below a line about it, with Tone. Button is an action of the record.
 	Shown  *Cell   `json:"shown,omitempty"`
 	Below  *Notice `json:"below,omitempty"`
+	Tone   Tone    `json:"tone,omitempty"`
 	Button *Button `json:"button,omitempty"`
 }
 
@@ -739,7 +768,21 @@ func (v Values) Rows(name string) [][]string {
 	return rows
 }
 
-// EncodeRow makes a value of a FieldRows.
+// Amounts returns the values of a FieldAmounts, as pairs of an option and how many of it there are.
+func (v Values) Amounts(name string) (options []string, counts []int) {
+	for _, row := range v.Rows(name) {
+		if len(row) != 2 {
+			continue
+		}
+		if count, err := strconv.Atoi(row[1]); err == nil {
+			options, counts = append(options, row[0]), append(counts, count)
+		}
+	}
+
+	return options, counts
+}
+
+// EncodeRow makes a value of a FieldRows, or of a FieldAmounts.
 func EncodeRow(cells ...string) string {
 	row, _ := json.Marshal(cells) // Texts always become JSON.
 
@@ -911,6 +954,11 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.StatusEditor != nil {
 		names = append(names, "statuses", "statuses_about", "statuses_help", "statuses_used")
+	}
+	if r.ListEditor != nil {
+		for _, suffix := range []string{"", "_about", "_help", "_new", "_taken", "_used", "_stop"} {
+			names = append(names, r.ListEditor.Name+suffix)
+		}
 	}
 	if r.Board != nil {
 		names = append(names, "one", "none", "open_one", "read_only", "undated")

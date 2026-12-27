@@ -53,6 +53,11 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 				StatusesPath(resource), resource.Key(resource.Module, "statuses"), resource.Key(resource.Module, "statuses_about"), "list-checks", resource.Module + ".module.name", resource.Module,
 			})
 		}
+		if list := resource.ListEditor; list != nil && resource.Allows(p) && p.HasPermission(list.Permission) {
+			all = append(all, Section{
+				ListPath(resource), resource.Key(resource.Module, list.Name), resource.Key(resource.Module, list.Name+"_about"), list.Icon, resource.Module + ".module.name", resource.Module,
+			})
+		}
 	}
 
 	return all
@@ -60,3 +65,8 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 
 // StatusesPath is where the agency chooses the statuses of a kind of record.
 func StatusesPath(resource *modules.Resource) string { return "/app/" + resource.Path + "/statuses" }
+
+// ListPath is where the agency chooses the names of its [sdk.ListEditor].
+func ListPath(resource *modules.Resource) string {
+	return "/app/" + resource.Path + "/" + resource.ListEditor.Name
+}

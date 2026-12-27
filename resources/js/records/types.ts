@@ -23,6 +23,13 @@ export interface RecordTag {
   color: string;
 }
 
+/** How many of something there are, such as pieces for a channel. */
+export interface Amount {
+  label?: string;
+  text?: string;
+  count: number;
+}
+
 export interface Cell {
   kind:
     | 'none'
@@ -33,9 +40,13 @@ export interface Cell {
     | 'client'
     | 'status'
     | 'date'
+    | 'moment'
+    | 'amounts'
     | 'hours'
     | 'tags'
     | 'progress'
+    | 'amounts'
+    | 'moment'
     | 'clock'
     | 'spent'
     | 'money';
@@ -49,6 +60,7 @@ export interface Cell {
   total?: number;
   tags?: RecordTag[];
   people?: string[];
+  amounts?: Amount[];
   /** Below the value. */
   mark?: Mark;
 }
@@ -112,6 +124,9 @@ export interface Mark {
   label?: string;
   text?: string;
   tone?: Tone;
+  /** What {count} and {at} are in the label. */
+  count?: number;
+  at?: string;
 }
 
 /** How much of its estimate a record took. Can says that the person may spend hours on it. */
@@ -279,6 +294,8 @@ export interface Field {
     | 'rows'
     | 'choices'
     | 'number'
+    | 'amounts'
+    | 'moment'
     | 'hidden'
     | 'shown';
   label: string;
@@ -301,6 +318,8 @@ export interface Field {
   /** What a field without an input shows, and an action of the record that it offers. */
   shown?: Cell;
   below?: { key: string; values?: MessageValues };
+  /** That of below. */
+  tone?: Tone;
   button?: { label: string; action: string };
 }
 

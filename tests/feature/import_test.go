@@ -372,3 +372,46 @@ func TestTheLargestFile(t *testing.T) {
 	t.Logf("5000 tasks came in %s and left in %s", brought, time.Since(started)-brought)
 	a.assertList(a.owner, "")
 }
+
+func TestAnImportSeesTheChannelsThatWentAwayMeanwhile(t *testing.T) {
+	a := newProjectTeam(t)
+	settings, err := a.admin().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer settings.Rollback()
+	var tenant, user string
+	if err := settings.QueryRow(`SELECT tenant_id::text, user_id::text FROM core.memberships WHERE id = $1`, a.member("owner")).Scan(&tenant, &user); err != nil {
+		t.Fatal(err)
+	}
+	// Someone is saving the channels: Instagram stops, and the blog goes away.
+	if _, err := settings.Exec(`SELECT pg_advisory_xact_lock(hashtextextended('mod_projects.channels:' || $1, 0))`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.Exec(`INSERT INTO mod_projects.channels (tenant_id, id, position, off, updated_by) VALUES ($1, 'instagram', 1, true, $2), ($1, 'email', 2, false, $2)`, tenant, user); err != nil {
+		t.Fatal(err)
+	}
+
+	answers := make(chan *webtest.Response, 1)
+	go func() {
+		answers <- a.batch(a.owner, tasksPath+"/import", sdk.NewID(), nil,
+			importRow{Values: sdk.Values{"title": {"Fica"}, "pieces": pieces("email", "1")}},
+			importRow{Values: sdk.Values{"title": {"Parou"}, "pieces": pieces("instagram", "1")}})
+	}()
+	for waiting := false; !waiting; time.Sleep(10 * time.Millisecond) {
+		if err := a.admin().QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if t.Context().Err() != nil || len(answers) > 0 {
+			t.Fatalf("the import did not wait for the channels: %.600s", (<-answers).Body)
+		}
+	}
+	if err := settings.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	answer := importedIn(t, <-answers)
+	if len(answer.Errors) != 1 || answer.Errors[0].Row != 1 || answer.Errors[0].Field != "pieces" || answer.Errors[0].Message != "This channel no longer exists. Choose another one." {
+		t.Errorf("the import answered %+v", answer)
+	}
+}

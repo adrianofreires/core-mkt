@@ -85,6 +85,7 @@ export {
   formatDate,
   formatDateTime,
   formatList,
+  formatMoment,
   formatMoney,
   formatNumber,
   languageName,

@@ -206,6 +206,13 @@ func (l taskLookup) groups(tasks []task) []sdk.BoardGroup {
 // person is changing too. A task that already has what the person wants is no conflict. People and tags are
 // not here, because merge keeps the changes of both.
 func notSeen(ctx context.Context, tx sdk.Tx, now, next task, seen sdk.Values) error {
+	saw := func(name string) string {
+		if name == "pieces" {
+			return strings.Join(seen[name], "")
+		}
+
+		return seen.Get(name)
+	}
 	for _, field := range []struct {
 		name, history, label string
 		now, next            string
@@ -219,9 +226,11 @@ func notSeen(ctx context.Context, tx sdk.Tx, now, next task, seen sdk.Values) er
 		{sdk.StageField, "stage", "projects.task.stage", now.StageID, next.StageID},
 		{"priority", "priority", "projects.task.priority", now.Priority, next.Priority},
 		{"hours", "hours", "projects.project.hours", hours(now.Minutes), hours(next.Minutes)},
+		{"pieces", "pieces", "projects.task.pieces", strings.Join(piecesValue(now.Pieces), ""), strings.Join(piecesValue(next.Pieces), "")},
+		{"airs", "air", "projects.task.airs", now.AirsAt, next.AirsAt},
 		{"everyone", "everyone", "projects.task.everyone", oneIf(now.Everyone), oneIf(next.Everyone)},
 	} {
-		if !seen.Has(field.name) || seen.Get(field.name) == field.now || field.now == field.next {
+		if !seen.Has(field.name) || saw(field.name) == field.now || field.now == field.next {
 			continue
 		}
 		who, err := lastToChange(ctx, tx, ofTask(now.ID), field.history)

@@ -64,6 +64,10 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 				route.Get(page.StatusesPath(p.Resource), p.statuses) // Checks its own permission.
 				route.Put(page.StatusesPath(p.Resource), p.saveStatuses)
 			}
+			if resource.ListEditor != nil {
+				route.Get(page.ListPath(p.Resource), p.names) // Checks its own permission.
+				route.Put(page.ListPath(p.Resource), p.saveNames)
+			}
 			if resource.Board != nil {
 				route.Post(p.path()+"/{record}/move", p.move)
 			}

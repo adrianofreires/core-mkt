@@ -335,6 +335,11 @@ func (p pages) importModel(r *web.Request) *web.Response {
 				value = today
 			case field.Kind == sdk.FieldHours:
 				value = "4"
+			case field.Kind == sdk.FieldAmounts && len(field.Options) > 0:
+				if value = field.Options[0].Text; value == "" {
+					value, err = form.Text(r, field.Options[0].Label, nil)
+				}
+				value += ": 2"
 			case field.Kind == sdk.FieldSelect && len(field.Options) > 0:
 				if value = field.Options[0].Text; value == "" {
 					value, err = form.Text(r, field.Options[0].Label, nil)

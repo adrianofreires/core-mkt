@@ -30,7 +30,7 @@ import { CARD, H2, INPUT, MUTED } from '../look';
 import { isOpen } from '../parts';
 import { Share } from '../PartOf';
 import { inTurn } from '../queue';
-import { CommentsSign, People, RepeatSign, StatusIcon, TimeSign } from '../RecordCell';
+import { CommentsSign, MarkText, People, RepeatSign, StatusIcon, TimeSign } from '../RecordCell';
 import type { Card, Kind, Stage, Stages } from '../types';
 import { DeleteStageDialog, StageDialog, type StageDraft } from './StageDialogs';
 import { arranged, flat, moved, steps } from './stages';
@@ -413,6 +413,9 @@ export function StagesTab({ stages, kind, colors, address, texts }: StagesTabPro
                           <span className="flex min-w-0 flex-1 flex-wrap gap-x-2.5">
                             <DueText card={card} statuses={statuses} today={today} />
                             {card.repeats && <RepeatSign />}
+                            {card.marks?.map((mark, index) => (
+                              <MarkText key={index} mark={mark} />
+                            ))}
                             <Share record={card} statuses={statuses} texts={kind.texts} short />
                             <CommentsSign count={card.comments} />
                           </span>

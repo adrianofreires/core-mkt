@@ -281,6 +281,7 @@ func shiftTasks(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) er
 			}
 			next := one
 			next.StartsOn, next.DueOn = later(one.StartsOn, days), later(one.DueOn, days)
+			next.AirsAt = laterMoment(one.AirsAt, days)
 			if err := updateTask(ctx, tx, one, next, nil); err != nil {
 				return err
 			}
