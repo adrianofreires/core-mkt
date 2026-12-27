@@ -126,7 +126,7 @@ try {
   await reader.getByText('The change is already in effect').waitFor();
   await newcomer.getByRole('link', { name: 'Clients', exact: true }).click();
   await newcomer.getByRole('link', { name: 'Acme' }).click();
-  await newcomer.getByText('Contact of Acme').waitFor();
+  await newcomer.locator('ul').getByText('Contact of Acme').waitFor();
   await newcomer.getByRole('link', { name: 'Back to the clients' }).click();
   await newcomer.getByRole('link', { name: 'Acme' }).waitFor();
   assert.equal(await newcomer.getByRole('link', { name: 'Bakery' }).count(), 0, 'the list shows a client of someone else');
