@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"html"
@@ -93,6 +94,13 @@ func insertPart(ctx context.Context, tx sdk.Tx, whole task, part *task) error {
 		part.People = []string{tx.Person().MembershipID}
 	}
 
+	if isOpen(*part) && whole.FlowID != "" {
+		var err error
+		if part.WaitsOn, err = lastOpen(ctx, tx, whole.ID); err != nil {
+			return err
+		}
+	}
+
 	return insertTask(ctx, tx, part, nil)
 }
 
@@ -179,11 +187,13 @@ func movePart(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 	if at < 0 { // Someone may have taken the other one away meanwhile.
 		at = len(order)
 	}
-	_, err = tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `
 		UPDATE mod_projects.tasks t SET place = o.at FROM UNNEST($1::uuid[]) WITH ORDINALITY o (id, at) WHERE t.id = o.id AND t.place <> o.at`,
-		slices.Insert(order, at, moved))
+		slices.Insert(order, at, moved)); err != nil {
+		return err
+	}
 
-	return err
+	return settle(ctx, tx, id, "")
 }
 
 // partFrom makes a subtask of an item of a checklist, which leaves the checklist.
@@ -251,9 +261,13 @@ func partOut(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) error {
 	if err := tx.CopyRate(ctx, taskKind, t.ParentID, id); err != nil {
 		return err
 	}
+	if err := settle(ctx, tx, t.ParentID, id); err != nil {
+		return err
+	}
 	tx.Say("projects.task.part_out_done", map[string]any{"name": t.Title})
 	_, err = tx.Exec(ctx, `
-		UPDATE mod_projects.tasks SET parent_id = NULL, parent_title = NULL, place = 0, stage_id = NULLIF($3, '')::uuid, updated_at = NOW(), updated_by = $2 WHERE id = $1`,
+		UPDATE mod_projects.tasks SET parent_id = NULL, parent_title = NULL, place = 0, stage_id = NULLIF($3, '')::uuid,
+			waits_on = NULL, freed = false, back_by = NULL, back_why = NULL, updated_at = NOW(), updated_by = $2 WHERE id = $1`,
 		id, tx.Person().UserID, t.ParentStage)
 
 	return stayInTask(err)
@@ -304,9 +318,12 @@ func partInto(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 		return stayInTask(err)
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE mod_projects.tasks SET parent_id = $2, parent_title = $3,
+		UPDATE mod_projects.tasks SET parent_id = $2, parent_title = $3, flow_id = NULL, flow_name = NULL, flow_dated = false, slip_step = NULL, slip_day = NULL,
 			place = 1 + COALESCE((SELECT MAX(p.place) FROM mod_projects.tasks p WHERE p.parent_id = $2), 0) WHERE id = $1`,
 		id, into, whole.Title); err != nil {
+		return err
+	}
+	if err := settle(ctx, tx, into, ""); err != nil {
 		return err
 	}
 	tx.Say("projects.task.part_into_done", map[string]any{"name": t.Title, "whole": whole.Title})
@@ -395,6 +412,10 @@ func finish(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error 
 	}
 	count := 0
 	if values.Get("parts") != "" {
+		if _, err := tx.Exec(ctx, `
+			UPDATE mod_projects.tasks SET freed = true, waits_on = NULL WHERE parent_id = $1 AND waits_on IS NOT NULL`, id); err != nil {
+			return err
+		}
 		parts, err := lockParts(ctx, tx, id)
 		if err != nil {
 			return err
@@ -444,8 +465,12 @@ func reopenTask(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) error {
 		return err
 	}
 	tx.Say("core.records.status_saved", map[string]any{"name": t.Title, "status": name})
+	if err := updateTask(ctx, tx, before, t, nil); err != nil {
+		return err
+	}
+	_, _, err = measure(ctx, tx, before, t)
 
-	return updateTask(ctx, tx, before, t, nil)
+	return err
 }
 
 // offerWhole offers to finish the main task after its last subtask, or to open it again with one. Nobody
@@ -591,13 +616,30 @@ func copyParts(ctx context.Context, tx sdk.Tx, original string, whole task, days
 	if err != nil {
 		return 0, err
 	}
+	last, day := "", ""
 	for _, part := range parts[original] {
 		from := part.ID
 		part.join(whole)
-		part.Born = whole.Born
-		part.StartsOn, part.DueOn = later(part.StartsOn, days), later(part.DueOn, days)
-		if _, err := again(ctx, tx, from, part); err != nil {
+		part.Born, part.WaitsOn = whole.Born, last
+		start := later(part.StartsOn, days)
+		if whole.Dated && part.DueOn != "" { // Each step keeps its working days, wherever the weekends are now.
+			long := workdaysOf(cmp.Or(part.StartsOn, part.DueOn), part.DueOn)
+			first := max(day, workday(later(cmp.Or(part.StartsOn, part.DueOn), days)))
+			part.DueOn = workdaysLater(first, long-1)
+			day = workdaysLater(part.DueOn, 1)
+			if start != "" {
+				start = first
+			}
+		} else {
+			part.DueOn = later(part.DueOn, days)
+		}
+		part.StartsOn = start
+		made, err := again(ctx, tx, from, part)
+		if err != nil {
 			return 0, err
+		}
+		if whole.FlowID != "" {
+			last = made
 		}
 	}
 
@@ -614,11 +656,25 @@ func partsPanel(ctx context.Context, tx sdk.Tx, known taskLookup, t task) (sdk.P
 	inside := known.inside[t.ID]
 	parts := &sdk.Parts{List: []sdk.Part{}, Minutes: sumOf(inside), Due: t.DueOn, Max: maxParts}
 	cards := known.partsIn(tx, t, idsOf(inside))
+	if t.FlowID != "" && len(inside) > 0 {
+		parts.Flow = &sdk.PartsFlow{Name: t.Flow, Dated: t.Dated}
+		if t.isFor(tx) {
+			parts.Flow.Moves = movesOf(t, inside)
+		}
+	} else if len(inside) == 0 && isOpen(t) && tx.Can(write) {
+		var err error
+		if parts.Flows, err = offeredFlows(ctx, tx, t); err != nil {
+			return sdk.Panel{}, err
+		}
+	}
 	for i, part := range inside {
 		if t.DueOn != "" && part.DueOn > t.DueOn && isOpen(part) {
 			parts.Late++
 		}
 		parts.List = append(parts.List, sdk.Part{Card: cards[i], Members: list(part.People), Minutes: part.Minutes})
+		if parts.Flow != nil {
+			parts.List[i].Step = known.stepOf(tx, part, t.Dated, inside)
+		}
 	}
 	panel := sdk.Panel{Kind: sdk.PanelParts, Label: "projects.task.parts", Parts: parts}
 	if t.isFor(tx) {

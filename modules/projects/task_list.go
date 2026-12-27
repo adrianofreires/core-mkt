@@ -19,13 +19,14 @@ const (
 // taskTime puts a task in a group of the list of who does it. $1 is the civil date of today.
 const taskTime = `CASE
 		WHEN t.done_at IS NOT NULL THEN 'done'
+		WHEN t.waits_on IS NOT NULL THEN 'waiting'
 		WHEN t.due_on IS NULL THEN 'undated'
 		WHEN t.due_on < $1::date THEN 'late'
 		WHEN t.due_on = $1::date THEN 'today'
 		WHEN t.due_on <= $1::date + 7 THEN 'week'
 		ELSE 'later' END`
 
-const orderOfTasks = ` ORDER BY t.done_at IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id`
+const orderOfTasks = ` ORDER BY t.done_at IS NOT NULL, t.waits_on IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id`
 
 // clientOfTask is the client of a task, or that of its project as far as the person sees the project.
 const clientOfTask = `COALESCE(t.client_id, (SELECT p.client_id FROM mod_projects.projects p WHERE p.id = t.project_id))`
@@ -80,7 +81,7 @@ func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (
 	if chosen := q.Chosen("people"); len(chosen) > 0 && scopeOf(q) != mine {
 		where.And(`t.people::text[] && ?::text[] OR '`+nobody+`' = ANY(?::text[]) AND t.people = '{}'`, chosen, chosen)
 	}
-	where.Day("t.due_on", sdk.DayChoice(q.Filters["due"]), today, "t.done_at IS NULL")
+	where.Day("t.due_on", sdk.DayChoice(q.Filters["due"]), today, "t.done_at IS NULL AND t.waits_on IS NULL")
 	where.Day("t.starts_on", sdk.DayChoice(q.Filters["start"]), today, "false")
 	if chosen := q.Chosen("priority"); len(chosen) > 0 {
 		where.And(`t.priority = ANY(?::text[])`, chosen)
@@ -204,8 +205,8 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 		with, from = `WITH found AS (SELECT t.*`+from+`) `, topTasks
 	}
 	if q.After != "" {
-		from += ` AND (t.done_at IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id) > (
-			SELECT l.done_at IS NOT NULL, COALESCE(l.due_on, DATE 'infinity'), l.id FROM mod_projects.tasks l WHERE l.id = ` + where.Arg(q.After) + `::uuid)`
+		from += ` AND (t.done_at IS NOT NULL, t.waits_on IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id) > (
+			SELECT l.done_at IS NOT NULL, l.waits_on IS NOT NULL, COALESCE(l.due_on, DATE 'infinity'), l.id FROM mod_projects.tasks l WHERE l.id = ` + where.Arg(q.After) + `::uuid)`
 	}
 	rows, err := tx.Query(ctx, with+`SELECT `+taskColumns+`, `+taskTime+from+orderOfTasks+` LIMIT `+where.Arg(sdk.PageSize+1), where.Args...)
 	found, err := sdk.Collect(rows, err, func(s sdk.Scanner, r *row) error { return scanTask(withGroup{s, &r.group}, &r.task) })
@@ -279,7 +280,7 @@ func taskGroups(ctx context.Context, tx sdk.Tx, where *sdk.Where) ([]sdk.Group, 
 
 		return err
 	})
-	order := []string{"late", "today", "week", "later", "undated", "done"}
+	order := []string{"late", "today", "week", "later", "undated", "waiting", "done"}
 	slices.SortFunc(groups, func(a, b sdk.Group) int { return slices.Index(order, a.Name) - slices.Index(order, b.Name) })
 
 	return groups, err
@@ -402,6 +403,8 @@ type taskLookup struct {
 	repeats  map[string]bool
 	stages   map[string]stage
 	channels channelSet
+	after    map[string]string  // The step before each one, whatever its status.
+	before   map[string]waiting // The open step before some, by the ID of that one.
 }
 
 func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l taskLookup, err error) {
@@ -414,13 +417,27 @@ func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l
 	if l.inside, err = partsOf(ctx, tx, ids...); err != nil {
 		return l, err
 	}
+	l.after = map[string]string{}
+	for _, t := range tasks {
+		for i, part := range l.inside[t.ID] {
+			if t.FlowID != "" && i > 0 {
+				l.after[part.ID] = l.inside[t.ID][i-1].ID
+			}
+		}
+	}
 	for _, parts := range l.inside {
 		tasks = append(slices.Clip(tasks), parts...)
+	}
+	if l.before, err = waitedFor(ctx, tx, tasks); err != nil {
+		return l, err
+	}
+	for _, one := range l.before {
+		people = append(people, one.people...)
 	}
 	ids = nil
 	for _, t := range tasks {
 		ids, projects = append(ids, t.ID), append(projects, t.ProjectID)
-		people = append(append(append(people, t.People...), t.Followers...), t.AuthorID)
+		people = append(append(append(people, t.People...), t.Followers...), append(split(t.BackBy), t.AuthorID)...)
 		clients = append(clients, split(t.ClientID)...)
 	}
 	l.today = today
@@ -478,7 +495,7 @@ func (l taskLookup) due(t task) sdk.Cell {
 	if t.DueOn == "" {
 		return sdk.NoValue("projects.project.no_due")
 	}
-	if t.Status == done {
+	if t.Status == done || t.WaitsOn != "" { // Nobody is late before their turn.
 		return sdk.DateCell(t.DueOn)
 	}
 	left := daysBetween(l.today, t.DueOn)
@@ -508,7 +525,7 @@ func (l taskLookup) row(tx sdk.Tx, t task, alone bool) sdk.Row {
 	row := sdk.Row{
 		ID: t.ID, Title: t.Title, Status: t.Status, Tags: l.tags[t.ID], Own: t.isFor(tx),
 		Pending: l.items[t.ID][1] - l.items[t.ID][0], Muted: t.Status == done, PartOf: t.wholeOf(), Repeats: l.repeats[t.ID],
-		Marks: published(t),
+		Marks: published(t), Waits: l.waits(t),
 	}
 	if alone {
 		client := l.forWhom(t)

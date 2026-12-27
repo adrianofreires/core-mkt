@@ -34,6 +34,9 @@ func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error)
 	}
 	if t.ParentID != "" {
 		record.Note = "projects.task.part_note"
+		if record.Step, err = placeOf(ctx, tx, known, t); err != nil {
+			return nil, err
+		}
 	}
 	if p, ok := known.projects[t.ProjectID]; ok {
 		record.Parent = &sdk.Parent{Kind: kind, ID: p.ID, Title: p.Name, Tab: "tasks"}
@@ -100,6 +103,16 @@ func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error)
 // facts has what nobody changes on the page. Whoever only reads the task gets the rest as facts too.
 func (l taskLookup) facts(t task, canChange, canMove bool) []sdk.Fact {
 	facts := []sdk.Fact{}
+	if t.FlowID != "" && isOpen(t) { // Whose turn it is.
+		if at := slices.IndexFunc(l.inside[t.ID], isOpen); at >= 0 {
+			now := l.inside[t.ID][at]
+			with := sdk.NoValue("projects.task.nobody")
+			if len(now.People) > 0 {
+				with = sdk.PeopleCell(namesOf(l.people, now.People))
+			}
+			facts = append(facts, sdk.Fact{Label: "projects.step.with", Cell: with})
+		}
+	}
 	people := func(ids []string) sdk.Cell {
 		if len(ids) == 0 {
 			return sdk.NoValue("projects.task.nobody")

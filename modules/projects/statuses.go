@@ -329,6 +329,17 @@ func moveTasks(ctx context.Context, tx sdk.Tx, from, to string) error {
 		_, err = tx.Exec(ctx, `
 			UPDATE mod_projects.tasks SET status = $2, done_at = CASE WHEN $2 = 'done' THEN NOW() END, updated_at = NOW(), updated_by = $3
 			WHERE id = ANY($1::uuid[])`, ids, to, tx.Person().UserID)
+		if err != nil || to != done {
+			return err
+		}
+		wholes, err := idsIn(ctx, tx, `
+			SELECT DISTINCT p.parent_id::text FROM mod_projects.tasks p JOIN mod_projects.tasks m ON m.id = p.parent_id AND m.flow_id IS NOT NULL
+			WHERE p.id = ANY($1::uuid[]) ORDER BY 1`, ids)
+		for _, whole := range wholes {
+			if err := settle(ctx, tx, whole, ""); err != nil {
+				return err
+			}
+		}
 
 		return err
 	})

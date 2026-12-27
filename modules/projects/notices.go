@@ -13,7 +13,7 @@ func tellTask(ctx context.Context, tx sdk.Tx, before, t task) error {
 	event := func(notice sdk.NoticeKind, to []string, change *sdk.Change) {
 		tx.Tell(sdk.Event{Notice: notice, Kind: taskKind, ID: t.ID, To: to, Change: change})
 	}
-	if added := without(t.People, before.People); len(added) > 0 && !t.Born {
+	if added := without(t.People, before.People); len(added) > 0 && !t.Born && t.WaitsOn == "" { // Whoever waits hears of it when the turn comes.
 		event(sdk.NoticeAssigned, added, nil)
 	}
 	if before.ID == "" { // A new one.
@@ -129,7 +129,7 @@ func place(names ...string) string {
 func taskDay(ctx context.Context, tx sdk.Tx, q sdk.DayQuery) (work sdk.DayWork, err error) {
 	rows, err := tx.Query(ctx, `
 		SELECT t.id::text, t.due_on::text FROM mod_projects.tasks t LEFT JOIN mod_projects.projects p ON p.id = t.project_id
-		WHERE t.tenant_id = core.rls_tenant_id() AND t.people @> ARRAY[core.rls_membership_id()] AND t.done_at IS NULL AND t.due_on <= $1::date + 1
+		WHERE t.tenant_id = core.rls_tenant_id() AND t.people @> ARRAY[core.rls_membership_id()] AND t.done_at IS NULL AND t.waits_on IS NULL AND t.due_on <= $1::date + 1
 		  AND (p.id IS NULL OR p.status NOT IN ('done', 'cancelled'))
 		ORDER BY t.due_on, t.id`, q.Today)
 	work.Items, err = sdk.Collect(rows, err, scanDay)

@@ -14,6 +14,7 @@ import (
 
 const (
 	checklistKind    = "checklist"
+	flowKind         = "flow"
 	maxTemplates     = 500
 	maxTemplateName  = 80
 	maxTemplateItems = 200
@@ -45,16 +46,30 @@ type content struct {
 	Weekend bool            `json:"weekend,omitempty"`
 	Stages  []sdk.PlanStage `json:"stages,omitempty"`
 	Tasks   []line          `json:"tasks,omitempty"`
+	// Of a workflow.
+	Dated bool           `json:"dated,omitempty"`
+	Steps []sdk.FlowStep `json:"steps,omitempty"`
 }
 
 // work is what a task needs besides its name, its person, and its time.
 type work struct {
-	Description string          `json:"description,omitempty"`
-	Priority    string          `json:"priority,omitempty"`
-	Pieces      []piece         `json:"pieces,omitempty"`
-	Airs        *airing         `json:"airs,omitempty"`
-	Parts       []step          `json:"parts,omitempty"`
-	Lists       []sdk.Checklist `json:"lists,omitempty"`
+	Description string  `json:"description,omitempty"`
+	Priority    string  `json:"priority,omitempty"`
+	Pieces      []piece `json:"pieces,omitempty"`
+	Airs        *airing `json:"airs,omitempty"`
+	// Parts are the subtasks, for a task without a workflow.
+	Parts []step          `json:"parts,omitempty"`
+	Lists []sdk.Checklist `json:"lists,omitempty"`
+	Flow  *flowChoice     `json:"flow,omitempty"`
+	// flow is what Flow is today: only [library.workOf] fills it in.
+	flow *workflow
+}
+
+// flowChoice is the workflow of a task. Steps are there only when the template changed them, and then it no longer
+// follows the original.
+type flowChoice struct {
+	ID    string         `json:"id"`
+	Steps []sdk.FlowStep `json:"steps,omitempty"`
 }
 
 // airing is when the work goes live, counted from the due date.
@@ -129,21 +144,33 @@ func (l library) lists(ids []string) (lists []sdk.Checklist) {
 func (l library) workOf(one line) (w work, days int) {
 	if t := l.find(taskKind, one.Template); t != nil {
 		w = t.work
-		w.Description, w.Lists = t.About, l.lists(t.Checks)
+		w.Description, w.Lists, w.flow = t.About, l.lists(t.Checks), l.follow(t.Flow)
 
-		return w, t.Days
+		return w, w.lasts(t.Days)
 	}
 	if one.Work != nil {
 		w = *one.Work
+		w.flow = l.follow(w.Flow)
 	}
 
-	return w, 0
+	return w, w.lasts(0)
+}
+
+// lasts is how many days a task with this work takes. A workflow counts its own, with the weekends between them.
+func (w work) lasts(days int) int {
+	if w.flow != nil && w.flow.Dated {
+		return (w.flow.days()*7 + 4) / 5
+	}
+
+	return days
 }
 
 // users are the names of the templates that have another one inside.
 func (l library) users(id string) (names []string) {
 	for _, t := range l {
-		if slices.Contains(t.Checks, id) || slices.ContainsFunc(t.Tasks, func(one line) bool { return one.Template == id }) {
+		if slices.Contains(t.Checks, id) || t.Flow != nil && t.Flow.ID == id || slices.ContainsFunc(t.Tasks, func(one line) bool {
+			return one.Template == id || one.Work != nil && one.Work.Flow != nil && one.Work.Flow.ID == id
+		}) {
 			names = append(names, t.Name)
 		}
 	}
@@ -167,7 +194,13 @@ func some(notices ...sdk.Notice) (all []sdk.Notice) {
 }
 
 func (w work) details() []sdk.Notice {
-	return some(counted("pieces", totalOf(w.Pieces)), counted("parts", len(w.Parts)), counted("checklists", len(w.Lists)))
+	steps := counted("steps", 0)
+	if w.flow != nil {
+		steps = counted("steps", len(w.flow.Steps))
+		steps.Values["name"] = w.flow.Name
+	}
+
+	return some(counted("pieces", totalOf(w.Pieces)), counted("parts", len(w.Parts)), steps, counted("checklists", len(w.Lists)))
 }
 
 func (l library) details(t template) []sdk.Notice {
@@ -176,16 +209,57 @@ func (l library) details(t template) []sdk.Notice {
 		return some(counted("stages", len(t.Stages)), counted("tasks", len(t.Tasks)), counted("days", t.length()))
 	case taskKind:
 		w := t.work
-		w.Lists = l.lists(t.Checks)
-		all := some(counted("due", t.Days))
-		if t.Minutes > 0 {
-			all = slices.Insert(all, 0, sdk.Notice{Key: "projects.template.hours", Values: map[string]any{"hours": asHours(t.Minutes)}})
+		w.Lists, w.flow = l.lists(t.Checks), l.follow(t.Flow)
+		all := some(counted("due", t.daysOf(w.flow)))
+		if minutes := t.minutesOf(w.flow); minutes > 0 {
+			all = slices.Insert(all, 0, hoursNotice(minutes))
+		}
+		all = append(all, w.details()...)
+		if w.flow != nil && len(t.Flow.Steps) > 0 {
+			all = append(all, sdk.Notice{Key: "projects.template.flow_changed"})
 		}
 
-		return append(all, w.details()...)
+		return all
+	case flowKind:
+		w := workflow{Dated: t.Dated, Steps: t.Steps}
+		all := []sdk.Notice{counted("steps_count", len(t.Steps)), hoursNotice(w.minutes())}
+		if !t.Dated {
+			return append(all, sdk.Notice{Key: "projects.template.undated"})
+		}
+
+		return append(all, counted("workdays", w.days()))
 	}
 
 	return some(counted("items", len(t.Items)))
+}
+
+func hoursNotice(minutes int64) sdk.Notice {
+	return sdk.Notice{Key: "projects.template.hours", Values: map[string]any{"hours": asHours(minutes)}}
+}
+
+func (w workflow) days() (sum int) {
+	for _, s := range w.Steps {
+		sum += s.Days
+	}
+
+	return sum
+}
+
+// daysOf is how many days the task takes, or 0 when its workflow counts them.
+func (t template) daysOf(w *workflow) int {
+	if w != nil && w.Dated {
+		return 0
+	}
+
+	return t.Days
+}
+
+func (t template) minutesOf(w *workflow) int64 {
+	if w != nil {
+		return w.minutes()
+	}
+
+	return t.Minutes
 }
 
 // length is how many days the project takes.
@@ -206,6 +280,7 @@ func templates() *sdk.Library {
 		Shelves: []sdk.Shelf{
 			{Name: "projects", Icon: sdk.IconFolder, Kind: kind},
 			{Name: "tasks", Icon: sdk.IconTasks, Kind: taskKind},
+			{Name: "flows", Icon: sdk.IconFlow},
 			{Name: "checklists", Icon: sdk.IconChecklist},
 		},
 		List: listTemplates, Form: templateForm, Save: saveTemplate, Copy: copyTemplate, Delete: deleteTemplate,
@@ -325,7 +400,7 @@ func templateForm(ctx context.Context, tx sdk.Tx, shelf, id string) (string, []s
 	if err != nil {
 		return "", nil, err
 	}
-	t := template{Kind: kindOf(shelf), content: content{On: []string{taskKind}, Days: 3, work: work{Priority: "normal"}, Weekend: true}}
+	t := template{Kind: kindOf(shelf), content: content{On: []string{taskKind}, Days: 3, Dated: true, work: work{Priority: "normal"}, Weekend: true}}
 	if id != "" {
 		known := all.find(t.Kind, id)
 		if known == nil {
@@ -348,6 +423,8 @@ func templateForm(ctx context.Context, tx sdk.Tx, shelf, id string) (string, []s
 	switch t.Kind {
 	case checklistKind:
 		more = checklistFields(t)
+	case flowKind:
+		more, err = flowFields(ctx, tx, t)
 	case taskKind:
 		more, err = taskFields(ctx, tx, all, t)
 	default:
@@ -445,8 +522,9 @@ func taskFields(ctx context.Context, tx sdk.Tx, all library, t template) ([]sdk.
 	pieces := piecesField(set.options(t.Pieces), t.Pieces)
 	pieces.Section = published
 	when := []string{"1"}
+	flow := all.flowField(t.Flow, people, "projects.flow.one")
 
-	return []sdk.Field{
+	fields := []sdk.Field{
 		{Name: "person", Kind: sdk.FieldSelect, Label: "projects.task.person", Options: people, Value: []string{offered(people, t.Person)}, Section: about, Half: true},
 		{Name: "priority", Kind: sdk.FieldSelect, Label: "projects.task.priority", Options: ranks, Value: []string{t.Priority}, Section: about, Half: true},
 		{Name: "hours", Kind: sdk.FieldHours, Label: "projects.project.hours", Value: []string{hours(t.Minutes)}, Section: about, Half: true},
@@ -465,7 +543,26 @@ func taskFields(ctx context.Context, tx sdk.Tx, all library, t template) ([]sdk.
 			},
 		},
 		all.checksField(taskKind, t.Checks, "projects.export.checklists"),
-	}, nil
+	}
+	if flow == nil {
+		return fields, nil
+	}
+	undated := []string{""}
+	for _, one := range flow.Flows {
+		if !one.Dated {
+			undated = append(undated, one.ID)
+		}
+	}
+	for i := range fields { // The steps take the place of the hours and the parts, and their dates that of the days.
+		switch fields[i].Name {
+		case "hours", "parts":
+			fields[i].When, fields[i].Is = "flow", []string{""}
+		case "days":
+			fields[i].When, fields[i].Is = "flow", undated
+		}
+	}
+
+	return slices.Insert(fields, slices.IndexFunc(fields, func(one sdk.Field) bool { return one.Name == "parts" }), *flow), nil
 }
 
 func projectFields(ctx context.Context, tx sdk.Tx, all library, t template) ([]sdk.Field, error) {
@@ -491,7 +588,7 @@ func projectFields(ctx context.Context, tx sdk.Tx, all library, t template) ([]s
 	for _, one := range all.of(taskKind) {
 		w, _ := all.workOf(line{PlanTask: sdk.PlanTask{Template: one.ID}})
 		field.Templates = append(field.Templates, sdk.PlanTask{
-			Template: one.ID, Title: one.Name, Person: offered(people, one.Person), Minutes: one.Minutes, Details: w.details(),
+			Template: one.ID, Title: one.Name, Person: offered(people, one.Person), Minutes: one.minutesOf(w.flow), Details: w.details(),
 		})
 	}
 
@@ -533,11 +630,20 @@ func saveTemplate(ctx context.Context, tx sdk.Tx, shelf, id string, values sdk.V
 			return "", &sdk.FieldError{Field: "items", Key: "projects.errors.template_empty"}
 		}
 		t.On = values["on"]
+	case flowKind:
+		w, err := values.Flow("steps")
+		if err != nil {
+			return "", err
+		}
+		t.Dated, t.Steps = w.Dated, w.Steps
 	case taskKind:
 		t.Person, t.Priority, t.Minutes, t.Days = values.Get("person"), values.Get("priority"), number(values.Get("hours")), int(number(values.Get("days")))
 		t.Pieces = piecesOf(values, "pieces")
 		if values.Get("airs") != "" {
 			t.Airs = &airing{int(number(values.Get("airs_days"))), cmp.Or(values.Get("airs_time"), "09:00")}
+		}
+		if t.Flow, err = all.chosenFlow(values); err != nil {
+			return "", err
 		}
 		for _, row := range values.Rows("parts") {
 			if row[0] != "" {
