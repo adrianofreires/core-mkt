@@ -4,6 +4,7 @@ package clients
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -58,6 +59,28 @@ type contact struct {
 	Tags     []string `json:"tags"`
 }
 
+// past is a change to the client, or to one of its contacts.
+type past struct {
+	ID     string       `json:"id"`
+	At     time.Time    `json:"at"`
+	Person string       `json:"person"`
+	Deed   clients.Deed `json:"deed"`
+	Names  []string     `json:"names,omitempty"`
+	Fields []pastField  `json:"fields,omitempty"`
+}
+
+type pastField struct {
+	Field string   `json:"field"`
+	From  []string `json:"from"`
+	To    []string `json:"to"`
+}
+
+// history has the newest changes. Older says that there are others, which it leaves out.
+type history struct {
+	Changes []past `json:"changes"`
+	Older   bool   `json:"older"`
+}
+
 type colleague struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -66,7 +89,7 @@ type colleague struct {
 	Assigned  bool   `json:"assigned"`
 }
 
-// Show has a client, its contacts, and who works with it.
+// Show has a client, its contacts, who works with it, and its history.
 func Show(r *web.Request) *web.Response {
 	return with(r, func(p *auth.Principal) *web.Response {
 		id := r.PathValue("client")
@@ -94,6 +117,11 @@ func Show(r *web.Request) *web.Response {
 		if props["talk"], err = comments.Of(r, who, clients.ClientTags, id); err != nil {
 			return web.Fail(err)
 		}
+		changes, older, err := store(r).History(r, p, id)
+		if err != nil {
+			return failure(err)
+		}
+		props["history"] = presentHistory(changes, older)
 		if p.CanAssignClients() {
 			team, err := store(r).Colleagues(r, p, id)
 			if err != nil {
@@ -288,6 +316,19 @@ func present(c *clients.Client) client {
 
 func presentContact(c *clients.Contact) contact {
 	return contact{c.ID, c.Name, c.JobTitle, c.Email, c.Phone, c.Tags}
+}
+
+func presentHistory(changes []clients.Past, older bool) history {
+	shown := history{make([]past, len(changes)), older}
+	for i, change := range changes {
+		fields := make([]pastField, len(change.Fields))
+		for j, field := range change.Fields {
+			fields[j] = pastField(field)
+		}
+		shown.Changes[i] = past{change.ID, change.At, change.Person, change.Deed, change.Names, fields}
+	}
+
+	return shown
 }
 
 func store(r *web.Request) *clients.Store { return clients.NewStore(db.From(r).Pool()) }

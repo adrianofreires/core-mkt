@@ -2,6 +2,7 @@ import type { FormEvent } from 'react';
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { Avatar, Button, CheckboxField, Notice, Tag, countryName, t } from '../../../web/ui-kit';
 import type { DataScope } from '../components/DataScopeField';
+import { ClientHistory, type History } from '../components/ClientHistory';
 import { LogoField } from '../components/LogoField';
 import { Reminders } from '../records/extras/Reminders';
 import type { About } from '../records/extras/reminders';
@@ -56,16 +57,17 @@ interface ClientProps {
   /** What the person keeps about the client. */
   about: About;
   talk: Talk;
+  history: History;
 }
 
 const SECTION = 'space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-5 text-start';
 const ACTION =
   'rounded-md border border-[var(--border-strong)] px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)]';
 
-export default function ClientPage({ client, contacts, tags, canEdit, team, about, talk }: ClientProps) {
+export default function ClientPage({ client, contacts, tags, canEdit, team, about, talk, history }: ClientProps) {
   const { errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
   const { notice, bar } = useSaid();
-  useFresh(['client', 'contacts', 'about', 'talk'], 'core');
+  useFresh(['client', 'contacts', 'about', 'talk', 'history'], 'core');
   const path = `/app/clients/${client.id}`;
   const details = [
     [t('core.clients.kind'), t(`core.clients.kind_${client.kind}`)],
@@ -163,6 +165,8 @@ export default function ClientPage({ client, contacts, tags, canEdit, team, abou
         <Comments talk={talk} titled />
 
         {team && <Team path={path} team={team} />}
+
+        <ClientHistory history={history} />
 
         {canEdit && (
           <section className={SECTION}>
