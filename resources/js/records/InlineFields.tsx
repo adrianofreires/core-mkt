@@ -12,7 +12,7 @@ import {
   type MessageValues,
 } from '../../../web/ui-kit';
 import { FieldInput } from './FieldInput';
-import { settle, valuesOf, type Values } from './fields';
+import { settle, shown, valuesOf, type Values } from './fields';
 import { CARD, H2, MUTED } from './look';
 import { inTurn } from './queue';
 import { RecordCell } from './RecordCell';
@@ -134,6 +134,8 @@ const asText = (values: MessageValues = {}): MessageValues =>
 /** Fields that save as soon as the person finishes with each one. */
 export function InlineFields({ inline, fields }: { inline: Inline; fields: Field[] }) {
   const isShort = (field?: Field) => !!field?.half && field.kind !== 'people';
+  const exist = shown(inline.fields, inline.values);
+  fields = fields.filter((field) => exist.includes(field));
   let pairs = false; // The field before this one is waiting for a neighbor.
 
   return (

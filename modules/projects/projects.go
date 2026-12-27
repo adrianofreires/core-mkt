@@ -46,6 +46,9 @@ var allowImports string
 //go:embed migrations/0006_repeats.sql
 var createRepeats string
 
+//go:embed migrations/0007_stages.sql
+var createStages string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -68,6 +71,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "projects", Version: "0004", Name: "subtasks", UpSQL: createSubtasks},
 		{ModuleID: "projects", Version: "0005", Name: "imports", UpSQL: allowImports},
 		{ModuleID: "projects", Version: "0006", Name: "repeats", UpSQL: createRepeats},
+		{ModuleID: "projects", Version: "0007", Name: "stages", UpSQL: createStages},
 	}
 }
 
@@ -92,6 +96,7 @@ func (module) Resources() []sdk.Resource {
 		Exports: []sdk.Option{
 			{Value: "project", Label: "projects.export.project"},
 			{Value: "description", Label: "projects.project.about"},
+			{Value: "stages", Label: "projects.tabs.stages"},
 			{Value: "tasks", Label: "projects.tabs.tasks"},
 			{Value: "checklists", Label: "projects.export.checklists"},
 			{Value: "activity", Label: "projects.tabs.activity"},
@@ -112,6 +117,10 @@ func (module) Resources() []sdk.Resource {
 			}},
 			{Name: "checklist", Quiet: true, Run: projectChecklist},
 			{Name: "task_add", Permission: write, Quiet: true, Run: addQuickly},
+			{Name: sdk.StageSave, Permission: write, Quiet: true, Run: saveStage},
+			{Name: sdk.StageMove, Permission: write, Quiet: true, Run: moveStage},
+			{Name: sdk.StageDelete, Permission: write, Quiet: true, Run: deleteStage},
+			{Name: shiftStage, Permission: write, Quiet: true, Run: shiftTasks},
 		}, repeatActions(projectAction)...),
 		Delete: &sdk.Deletion{Permission: erase, Typed: true, Run: deleteProject, Skip: func(ctx context.Context, tx sdk.Tx, id string) error {
 			if _, err := lock(ctx, tx, id); err != nil {
@@ -121,7 +130,7 @@ func (module) Resources() []sdk.Resource {
 			return bearNow(ctx, tx, ofProject(id), false)
 		}},
 		Talk:   &sdk.Talk{Tab: talkTab, Crowd: projectCrowd},
-		Briefs: projectBriefs, Day: projectDay, Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeDeadline},
+		Briefs: projectBriefs, Day: projectDay, Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeDeadline, sdk.NoticeStage},
 		List: listProjects, Show: show, Form: form, Save: save, SetStatus: setStatus, Export: export, Document: document,
 		Matching: matchingProjects, Bulk: projectBulk(), ExportMany: exportProjects,
 		Import: importProjects(),

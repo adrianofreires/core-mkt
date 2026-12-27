@@ -31,7 +31,7 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 		}
 	}
 
-	relations, err := relationOptions(ctx, tx, t)
+	relations, stages, err := relationOptions(ctx, tx, t)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +87,10 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 	// Whoever only does the task does not move it to another project, and a subtask is where its task is.
 	if tx.Can(write) && t.ParentID == "" {
 		fields = append(fields, sdk.Field{Name: "relation", Kind: sdk.FieldSelect, Label: "projects.task.relation", Options: relations, Value: []string{t.relation()}})
+		if stages != nil {
+			stages.Value = []string{t.StageID}
+			fields = append(fields, *stages)
+		}
 	}
 	fields = append(fields,
 		sdk.Field{Name: "status", Kind: sdk.FieldSelect, Label: "projects.task.status", Options: statuses.options(), Value: []string{t.Status}, Half: true},
@@ -111,25 +115,45 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 }
 
 // relationOptions has the open projects and the clients that the person sees, and what the task belongs
-// to now.
-func relationOptions(ctx context.Context, tx sdk.Tx, t task) ([]sdk.Option, error) {
+// to now. The field of the stage exists for the projects that have stages, or is nil.
+func relationOptions(ctx context.Context, tx sdk.Tx, t task) ([]sdk.Option, *sdk.Field, error) {
 	rows, err := tx.Query(ctx, selectProjects+`
 		WHERE p.tenant_id = core.rls_tenant_id() AND (p.id = NULLIF($1, '')::uuid OR p.status IN ('planned', 'active', 'paused') AND 'tasks' = ANY(p.tabs))
 		ORDER BY LOWER(p.name), p.id`, t.ProjectID)
 	open, err := sdk.Collect(rows, err, scan)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	ids := []string{}
+	for _, p := range open {
+		ids = append(ids, p.ID)
+	}
+	stages, err := stagesOf(ctx, tx, ids...)
+	if err != nil {
+		return nil, nil, err
+	}
+	var field *sdk.Field
+	if len(stages) > 0 {
+		field = &sdk.Field{Name: sdk.StageField, Kind: sdk.FieldSelect, Label: "projects.task.stage", When: "relation", Within: "relation", Options: []sdk.Option{{Label: "projects.task.no_stage"}}}
 	}
 	options := []sdk.Option{{Label: "projects.task.internal"}}
 	if t.ProjectID != "" && !slices.ContainsFunc(open, func(p project) bool { return p.ID == t.ProjectID }) {
 		options = append(options, sdk.Option{Value: t.relation(), Label: "projects.task.other_project"})
 	}
 	for _, p := range open {
-		options = append(options, sdk.Option{Value: "project:" + p.ID, Text: p.Name, Group: "projects.project.title", Members: p.Team})
+		option := sdk.Option{Value: "project:" + p.ID, Text: p.Name, Group: "projects.project.title", Members: slices.Clone(p.Team)}
+		for _, s := range stages[p.ID] { // The choice limits the people and the stages.
+			option.Members = append(option.Members, s.ID)
+			field.Options = append(field.Options, sdk.Option{Value: s.ID, Text: s.Name})
+		}
+		if len(stages[p.ID]) > 0 {
+			field.Is = append(field.Is, option.Value)
+		}
+		options = append(options, option)
 	}
 	known, err := tx.ClientsByID(ctx, split(t.ClientID)...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	clients, err := clientOptions(ctx, tx, known[t.ClientID])
 	for _, client := range clients {
@@ -138,7 +162,7 @@ func relationOptions(ctx context.Context, tx sdk.Tx, t task) ([]sdk.Option, erro
 		}
 	}
 
-	return options, err
+	return options, field, err
 }
 
 // workerOptions has who may take part in a task: the team of its project, or of the agency. While
@@ -197,6 +221,9 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 	}
 	if values.Has("relation") {
 		t.relate(values.Get("relation"))
+	}
+	if values.Has(sdk.StageField) {
+		t.StageID = values.Get(sdk.StageField)
 	}
 	if values.Has("hours") {
 		t.Minutes = number(values.Get("hours"))
@@ -263,7 +290,7 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 	return t.ID, addChecklists(ctx, tx, ofTask(t.ID), lists)
 }
 
-// addQuickly creates a task of a project from a name.
+// addQuickly creates a task of a project from a name, in the stage that the person sees it in.
 func addQuickly(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
 	p, err := find(ctx, tx, id)
 	if err != nil {
@@ -282,6 +309,20 @@ func addQuickly(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) er
 		filled[field.Name] = field.Value
 	}
 	filled["title"], filled["hours"] = []string{string(name)}, nil
+	if id := values.Get(sdk.StageField); id != "" {
+		stages, err := stagesOf(ctx, tx, p.ID)
+		if err != nil {
+			return err
+		}
+		at := findStage(stages[p.ID], id)
+		if at < 0 {
+			return sdk.ErrNotFound
+		}
+		filled[sdk.StageField] = []string{id}
+		if due := stages[p.ID][at].DueOn; due >= sdk.Values(filled).Get("start") {
+			filled["due"] = []string{due}
+		}
+	}
 	_, err = saveTask(ctx, tx, sdk.Target{Operation: sdk.Create}, filled)
 
 	return err

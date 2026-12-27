@@ -48,7 +48,7 @@ func check(all, some []sdk.Field, sent map[string][]string) (sdk.Values, []Inval
 		if field.Kind == sdk.FieldShown {
 			continue
 		}
-		if field.When != "" && !slices.Contains(field.Is, strings.TrimSpace(sdk.Values(sent).Get(field.When))) {
+		if field.When != "" && !slices.Contains(field.Is, chosenIn(all, sent, field.When)) {
 			continue
 		}
 		field.Options = within(all, field, sent)
@@ -60,6 +60,19 @@ func check(all, some []sdk.Field, sent map[string][]string) (sdk.Values, []Inval
 	}
 
 	return values, invalid
+}
+
+// chosenIn returns what a field has with what a person sent, or what it had if they did not send it.
+func chosenIn(all []sdk.Field, sent map[string][]string, name string) string {
+	values, ok := sent[name]
+	if at := slices.IndexFunc(all, func(field sdk.Field) bool { return field.Name == name }); !ok && at >= 0 {
+		values = all[at].Value
+	}
+	if len(values) == 0 {
+		return ""
+	}
+
+	return strings.TrimSpace(values[0])
 }
 
 // within returns the options that the field named in Within leaves.

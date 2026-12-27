@@ -37,6 +37,7 @@ import { PartOf } from '../records/PartOf';
 import { RecordPanel } from '../records/panels';
 import { RecordCell } from '../records/RecordCell';
 import { RecordListing } from '../records/RecordListing';
+import { StagesTab } from '../records/stages/StagesTab';
 import {
   optionText,
   type Around,
@@ -47,6 +48,7 @@ import {
   type Listing,
   type Option,
   type Panel,
+  type Stages,
   type Tab,
   type Whole,
 } from '../records/types';
@@ -80,6 +82,8 @@ interface RecordProps extends Kind {
   fields?: Field[];
   /** The records that belong to this one. The list comes only on its tab. */
   children?: (Listing & { quick?: string }) | null;
+  /** On the tab that has the records inside this one by stage. */
+  stages?: { stages: Stages; kind: Kind; colors: string[] } | null;
   /** What the person keeps about the record. */
   about?: About;
   /** The time that it took, for a kind of record on which people spend hours. */
@@ -98,6 +102,7 @@ export default function RecordPage({
   paper,
   fields = [],
   children,
+  stages,
   about,
   talk,
   hours,
@@ -113,7 +118,7 @@ export default function RecordPage({
   const create = useCreate(children, 'children');
 
   useFresh(
-    ['record', 'statuses', 'fields', 'children', 'exports', 'about', 'talk', 'hours', 'groupHours'],
+    ['record', 'statuses', 'fields', 'children', 'stages', 'exports', 'about', 'talk', 'hours', 'groupHours'],
     kind.module,
   );
 
@@ -257,6 +262,7 @@ export default function RecordPage({
           quickAdd={children.quick && children.canWrite ? `${address}/actions/${children.quick}` : undefined}
         />
       )}
+      {stages && <StagesTab key={id} {...stages} address={address} texts={texts} />}
       {groupHours && <GroupHours group={groupHours} />}
       {talk && (
         <Comments key={id} talk={talk} titled={!talk.tab} partsAt={whole && `${path}/${whole}/actions/part_add`} />

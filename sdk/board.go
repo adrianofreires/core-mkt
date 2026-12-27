@@ -57,6 +57,8 @@ type BoardGroup struct {
 	For   *Cell  `json:"for,omitempty"`
 	Start string `json:"start,omitempty"`
 	Due   string `json:"due,omitempty"`
+	// Color is that of a stage: see [Stages].
+	Color string `json:"color,omitempty"`
 }
 
 // Changed reports that someone else changed a field after the person saw it: see [Target.Seen]. Key is the

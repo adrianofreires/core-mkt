@@ -337,11 +337,11 @@ func TestNotesArePrivateToTheirAuthor(t *testing.T) {
 
 	note(bia, "note_save", url.Values{"title": {" "}}).AssertProp("errors.title", "Give the note a title.")
 	note(bia, "note_save", url.Values{"title": {"Senha do wi-fi"}, "text": {"abc"}}).AssertProp("status", "The note was saved.")
-	id := a.open(bia, project+"?tab=notes").AssertProp("record.tabs.5.count", 1).
+	id := a.open(bia, project+"?tab=notes").AssertProp("record.tabs.6.count", 1).
 		AssertProp("record.panels.0.entries.0.title", "Senha do wi-fi").Prop[string]("record.panels.0.entries.0.id")
 
 	// Not even the owner of the agency.
-	a.open(a.owner, project+"?tab=notes").AssertProp("record.tabs.5.count", 0).AssertPropMissing("record.panels.0.entries")
+	a.open(a.owner, project+"?tab=notes").AssertProp("record.tabs.6.count", 0).AssertPropMissing("record.panels.0.entries")
 	note(a.owner, "note_save", url.Values{"id": {id}, "title": {"x"}}).AssertNotFound()
 	note(a.owner, "note_delete", url.Values{"id": {id}}).AssertNotFound()
 	note(bia, "note_delete", url.Values{"id": {"wrong"}}).AssertNotFound()
@@ -349,7 +349,7 @@ func TestNotesArePrivateToTheirAuthor(t *testing.T) {
 	note(bia, "note_save", url.Values{"id": {id}, "title": {"Wi-fi"}, "text": {"def"}}).AssertProp("status", "The note was saved.")
 	a.open(bia, project+"?tab=notes").AssertPropCount("record.panels.0.entries", 1).AssertProp("record.panels.0.entries.0.text", "def")
 	note(bia, "note_delete", url.Values{"id": {id}}).AssertProp("status", "The note was deleted.")
-	a.open(bia, project+"?tab=notes").AssertProp("record.tabs.5.count", 0)
+	a.open(bia, project+"?tab=notes").AssertProp("record.tabs.6.count", 0)
 
 	// The activity, which the whole team reads, says nothing about them.
 	a.open(a.owner, project+"?tab=activity").AssertPropCount("record.panels.0.entries", 1)
@@ -397,7 +397,7 @@ func TestCopyingAProject(t *testing.T) {
 		t.Fatal("the copy is the original")
 	}
 	year := time.Now().UTC().Year()
-	a.open(a.owner, projectsPath+"/"+copied+"?tab=activity").AssertProp("record.tabs.5.count", 0).
+	a.open(a.owner, projectsPath+"/"+copied+"?tab=activity").AssertProp("record.tabs.6.count", 0).
 		AssertPropCount("record.panels.0.entries", 1).AssertProp("record.panels.0.entries.0.values.code", fmt.Sprintf("PRJ-%d-0001", year))
 }
 

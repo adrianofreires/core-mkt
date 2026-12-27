@@ -19,10 +19,12 @@ const (
 	// NoticeDeadline is the end of something that the person answers for. It comes from [DayWork.Deadlines],
 	// and nobody tells it.
 	NoticeDeadline NoticeKind = "deadline"
+	// NoticeStage is a stage of a record that ended with something open: see [Stages].
+	NoticeStage NoticeKind = "stage"
 )
 
 // NoticeKinds are those that a kind of record may declare in [Resource.Notices].
-var NoticeKinds = []NoticeKind{NoticeAssigned, NoticeRepeat, NoticeStatus, NoticeDue, NoticeDone, NoticeDeadline}
+var NoticeKinds = []NoticeKind{NoticeAssigned, NoticeRepeat, NoticeStatus, NoticeDue, NoticeDone, NoticeDeadline, NoticeStage}
 
 // Event is something that happened to a record of the module, for whom it matters: see [Tx.Tell].
 type Event struct {
@@ -36,8 +38,8 @@ type Event struct {
 	Change *Change `json:"change,omitempty"`
 }
 
-// Change is what someone did, for a notice. The text of Label receives {from} and {to}, which are the values
-// as texts: a civil date when Dates, or data such as the name that a status has in the agency. FromLabel and
+// Change is what someone did, for a notice. The text of Label receives {count}, and {from} and {to}, which are the
+// values as texts: a civil date when Dates, or data such as the name that a status has in the agency. FromLabel and
 // ToLabel are keys of texts in place of From and To.
 type Change struct {
 	Label     string `json:"label"`
@@ -46,6 +48,7 @@ type Change struct {
 	FromLabel string `json:"from_label,omitempty"`
 	ToLabel   string `json:"to_label,omitempty"`
 	Dates     bool   `json:"dates,omitempty"`
+	Count     int    `json:"count,omitempty"`
 }
 
 // Brief is how the Core names a record outside of its own pages, such as in a notice or in a reminder.

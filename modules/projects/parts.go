@@ -100,6 +100,7 @@ func insertPart(ctx context.Context, tx sdk.Tx, whole task, part *task) error {
 func (t *task) join(whole task) {
 	t.ParentID, t.ParentTitle, t.Everyone = whole.ID, whole.Title, false
 	t.relate(whole.relation())
+	t.StageID = ""
 }
 
 func room(ctx context.Context, tx sdk.Tx, id string, more int) error {
@@ -252,8 +253,8 @@ func partOut(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) error {
 	}
 	tx.Say("projects.task.part_out_done", map[string]any{"name": t.Title})
 	_, err = tx.Exec(ctx, `
-		UPDATE mod_projects.tasks SET parent_id = NULL, parent_title = NULL, place = 0, updated_at = NOW(), updated_by = $2 WHERE id = $1`,
-		id, tx.Person().UserID)
+		UPDATE mod_projects.tasks SET parent_id = NULL, parent_title = NULL, place = 0, stage_id = NULLIF($3, '')::uuid, updated_at = NOW(), updated_by = $2 WHERE id = $1`,
+		id, tx.Person().UserID, t.ParentStage)
 
 	return stayInTask(err)
 }

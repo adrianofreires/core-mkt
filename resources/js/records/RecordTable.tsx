@@ -203,9 +203,10 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
                     >
                       <bdi>{row.title}</bdi>
                     </Link>
-                    {row.within && (
-                      <span className="mt-0.5 block text-xs break-words text-[var(--text-secondary)]">
-                        <bdi>{row.within}</bdi>
+                    {(row.within || row.stage) && (
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs break-words text-[var(--text-secondary)]">
+                        {row.within && <bdi>{row.within}</bdi>}
+                        {row.stage && <Tag name={row.stage.name} color={row.stage.color} />}
                       </span>
                     )}
                     {row.part_of && !inside && (
