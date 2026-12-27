@@ -173,6 +173,9 @@ func (s *Store) UpdateContact(ctx context.Context, p *auth.Principal, clientID, 
 
 // SetContactTags gives a contact these tags. The caller checks CanEditClients.
 func SetContactTags(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientID, id string, names []string, ip string) error {
+	if err := lockParty(ctx, tx, p, id); err != nil {
+		return err
+	}
 	var before Contact
 	if err := before.find(ctx, tx, p, clientID, id); err != nil {
 		return err

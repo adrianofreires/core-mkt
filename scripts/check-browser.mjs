@@ -135,9 +135,6 @@ try {
   assert.equal((await probe.goto(bakery)).status(), 404, 'the address of a client of someone else works');
   console.log('OK: someone with limited access sees only their clients, also by the address');
 
-  await openSection(reader, 'Settings', 'Turn on and off');
-  await reader.getByRole('button', { name: 'Turn on Projects' }).click();
-  await reader.getByText('Projects is on').waitFor();
   await reader.getByRole('link', { name: 'Projects', exact: true }).click();
   await reader.getByRole('link', { name: 'New project' }).first().click();
   await reader.getByLabel('Name', { exact: true }).fill('New website');
@@ -156,7 +153,7 @@ try {
   await reader.getByRole('link', { name: 'Projects', exact: true }).click();
   await reader.getByRole('link', { name: 'New website' }).waitFor();
   assert.equal((await probe.goto(project)).status(), 404, 'someone whose role lacks projects opens one');
-  console.log('OK: a module is turned on, and its first project keeps what was typed');
+  console.log('OK: projects are there from the start, and the first one keeps what was typed');
 
   await openSection(reader, 'Settings', 'Roles');
   await reader.getByRole('link', { name: 'New role' }).click();
