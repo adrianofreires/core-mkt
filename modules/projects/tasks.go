@@ -74,10 +74,12 @@ type task struct {
 	People, Followers      []string
 	Everyone               bool
 	AuthorID               string // A membership.
+	StageID                string // Always empty for a subtask, which is where its task is.
 	// Of the main task, for a subtask. Whoever does not see it knows only its title.
 	ParentID, ParentTitle string
 	ParentPeople          []string
 	SeesParent            bool
+	ParentStage           string
 	// DoneOn is only for a new task that comes from another tool: the civil date when it was done.
 	DoneOn string
 	// Born reports that a repetition creates it, for the author of the one before.
@@ -88,7 +90,8 @@ const taskColumns = `t.id::text, t.title, t.description, COALESCE(t.project_id::
 		COALESCE(t.starts_on::text, ''), COALESCE(t.due_on::text, ''), t.estimated_minutes,
 		ARRAY_TO_STRING(t.people, ','), ARRAY_TO_STRING(t.followers, ','), t.everyone, t.author_id::text,
 		COALESCE(t.parent_id::text, ''), COALESCE(t.parent_title, ''),
-		(SELECT ARRAY_TO_STRING(m.people, ',') FROM mod_projects.tasks m WHERE m.id = t.parent_id)`
+		COALESCE(t.stage_id::text, ''),
+		(SELECT ARRAY_TO_STRING(m.people, ',') || '|' || COALESCE(m.stage_id::text, '') FROM mod_projects.tasks m WHERE m.id = t.parent_id)`
 
 const selectTasks = `SELECT ` + taskColumns + ` FROM mod_projects.tasks t`
 
@@ -96,8 +99,9 @@ func scanTask(row sdk.Scanner, t *task) error {
 	var people, followers string
 	var above sql.NullString // Without a main task that the person sees, it is NULL.
 	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.ProjectID, &t.ClientID, &t.Status, &t.Priority,
-		&t.StartsOn, &t.DueOn, &t.Minutes, &people, &followers, &t.Everyone, &t.AuthorID, &t.ParentID, &t.ParentTitle, &above)
-	t.ParentPeople, t.SeesParent = split(above.String), above.Valid
+		&t.StartsOn, &t.DueOn, &t.Minutes, &people, &followers, &t.Everyone, &t.AuthorID, &t.ParentID, &t.ParentTitle, &t.StageID, &above)
+	doers, phase, _ := strings.Cut(above.String, "|")
+	t.ParentPeople, t.ParentStage, t.SeesParent = split(doers), phase, above.Valid
 	t.People, t.Followers = split(people), split(followers)
 
 	return err
@@ -140,6 +144,9 @@ func (t task) relation() string {
 }
 
 func (t *task) relate(value string) {
+	if value != t.relation() { // A stage is of one project.
+		t.StageID = ""
+	}
 	t.ProjectID, t.ClientID = "", ""
 	if id, ok := strings.CutPrefix(value, "project:"); ok {
 		t.ProjectID = id
@@ -217,19 +224,19 @@ func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO mod_projects.tasks (id, tenant_id, project_id, client_id, title, description, status, priority, starts_on, due_on,
-			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, place)
+			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, stage_id, place)
 		SELECT n."ID", $1, NULLIF(n."ProjectID", '')::uuid, NULLIF(n."ClientID", '')::uuid, n."Title", n."Description", n."Status", n."Priority",
 			NULLIF(n."StartsOn", '')::date, NULLIF(n."DueOn", '')::date, n."Minutes", n."People", n."Followers", n."Everyone",
 			CASE WHEN n."Status" = 'done' THEN LEAST(NOW(), (NULLIF(n."DoneOn", '')::date + TIME '12:00') AT TIME ZONE 'UTC') END, n."AuthorID",
 			CASE WHEN n."AuthorID" = $2 THEN $3 ELSE (SELECT m.user_id FROM core.memberships m WHERE m.tenant_id = $1 AND m.id = n."AuthorID") END, $3,
-			NULLIF(n."ParentID", '')::uuid, CASE WHEN n."ParentID" <> '' THEN n."ParentTitle" END,
+			NULLIF(n."ParentID", '')::uuid, CASE WHEN n."ParentID" <> '' THEN n."ParentTitle" END, NULLIF(n."StageID", '')::uuid,
 			CASE WHEN n."ParentID" = '' THEN 0 ELSE ROW_NUMBER() OVER (PARTITION BY n."ParentID" ORDER BY n.at)
 				+ COALESCE((SELECT MAX(p.place) FROM mod_projects.tasks p WHERE p.parent_id = NULLIF(n."ParentID", '')::uuid), 0) END
 		FROM ROWS FROM (jsonb_to_recordset($4::jsonb) AS ("ID" uuid, "ProjectID" text, "ClientID" text, "Title" text, "Description" text,
 			"Status" text, "Priority" text, "StartsOn" text, "DueOn" text, "Minutes" bigint, "People" uuid[], "Followers" uuid[],
-			"Everyone" boolean, "ParentID" text, "ParentTitle" text, "DoneOn" text, "AuthorID" uuid)) WITH ORDINALITY
+			"Everyone" boolean, "ParentID" text, "ParentTitle" text, "DoneOn" text, "AuthorID" uuid, "StageID" text)) WITH ORDINALITY
 			n ("ID", "ProjectID", "ClientID", "Title", "Description", "Status", "Priority", "StartsOn", "DueOn", "Minutes", "People", "Followers",
-			"Everyone", "ParentID", "ParentTitle", "DoneOn", "AuthorID", at)`,
+			"Everyone", "ParentID", "ParentTitle", "DoneOn", "AuthorID", "StageID", at)`,
 		who.TenantID, who.MembershipID, who.UserID, string(rows)); err != nil {
 		return err
 	}
@@ -251,6 +258,13 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 	all.add("title", before.Title, t.Title)
 	all.add("description", before.Description, t.Description)
 	all.add("relation", before.relation(), t.relation())
+	if t.StageID != before.StageID {
+		known, err := stagesByID(ctx, tx, before.StageID, t.StageID)
+		if err != nil {
+			return err
+		}
+		all.add("stage", known[before.StageID].Name, known[t.StageID].Name)
+	}
 	all.add("task_status", before.Status, t.Status)
 	all.add("priority", before.Priority, t.Priority)
 	all.add("start", before.StartsOn, t.StartsOn)
@@ -269,7 +283,7 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 			return err
 		}
 	}
-	if len(all) == 0 {
+	if len(all) == 0 && t.StageID == before.StageID { // Two stages may have the same name.
 		return nil
 	}
 	if t.Status != before.Status {
@@ -301,10 +315,10 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 		UPDATE mod_projects.tasks SET project_id = NULLIF($2, '')::uuid, client_id = NULLIF($3, '')::uuid, title = $4, description = $5,
 			status = $6, priority = $7, starts_on = NULLIF($8, '')::date, due_on = NULLIF($9, '')::date, estimated_minutes = $10,
 			people = $11::uuid[], followers = $12::uuid[], everyone = $13,
-			done_at = CASE WHEN $6 = 'done' THEN COALESCE(done_at, NOW()) END, updated_at = NOW(), updated_by = $14
+			done_at = CASE WHEN $6 = 'done' THEN COALESCE(done_at, NOW()) END, stage_id = NULLIF($15, '')::uuid, updated_at = NOW(), updated_by = $14
 		WHERE id = $1`,
 		t.ID, t.ProjectID, t.ClientID, t.Title, t.Description, t.Status, t.Priority, t.StartsOn, t.DueOn, t.Minutes,
-		list(t.People), list(t.Followers), t.Everyone, tx.Person().UserID)
+		list(t.People), list(t.Followers), t.Everyone, tx.Person().UserID, t.StageID)
 	if err != nil {
 		return err
 	}

@@ -321,6 +321,9 @@ func bearTask(ctx context.Context, tx sdk.Tx, s series, today string) (born task
 		}
 		if n.Due >= into.StartsOn {
 			born.relate("project:" + into.ID)
+			if born.StageID, err = sameStage(ctx, tx, old.StageID, into.ID); err != nil {
+				return born, err
+			}
 			after.IntoProject = ""
 		}
 	}
@@ -403,6 +406,11 @@ func bearProject(ctx context.Context, tx sdk.Tx, s series, today string) (born p
 		return born, err
 	}
 
+	stages, err := copyStages(ctx, tx, old.ID, born.ID, days)
+	if err != nil {
+		return born, err
+	}
+
 	// A task that repeats on its own is not copied, or it would be born twice. Its next turns are born here.
 	if _, err := tx.Exec(ctx, `
 		UPDATE mod_projects.repeats r SET into_project = $2 FROM mod_projects.tasks t WHERE t.id = r.task_id AND t.project_id = $1`, old.ID, born.ID); err != nil {
@@ -415,9 +423,10 @@ func bearProject(ctx context.Context, tx sdk.Tx, s series, today string) (born p
 		return born, err
 	}
 	for _, t := range all {
-		from := t.ID
+		from, in := t.ID, stages[t.StageID]
 		t.Born, t.StartsOn, t.DueOn = true, later(t.StartsOn, days), later(t.DueOn, days)
 		t.relate("project:" + born.ID)
+		t.StageID = in
 		if t.ID, err = again(ctx, tx, from, t); err != nil {
 			return born, err
 		}
@@ -486,10 +495,16 @@ func (module) Chores(ctx context.Context, tx sdk.Tx, today string) ([]sdk.Chore,
 		WHERE r.tenant_id = core.rls_tenant_id() AND r.born_on <= $1::date AND (p.id IS NULL OR p.status NOT IN ('done', 'cancelled'))
 		ORDER BY r.born_on, r.id LIMIT 200`, today)
 
-	return sdk.Collect(rows, err, func(row sdk.Scanner, c *sdk.Chore) error { return row.Scan(&c.ID, &c.By) })
+	born, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *sdk.Chore) error { return row.Scan(&c.ID, &c.By) })
+	if err != nil {
+		return nil, err
+	}
+	late, err := lateStages(ctx, tx, today)
+
+	return append(born, late...), err
 }
 
-// RunChore creates the next one of a series. It locks the project, the task, and the series in this order, as
+// RunChore tells of a late stage, or creates the next one of a series. For a series it locks the project, the task, and the series in this order, as
 // people's changes do, and leaves what someone else holds for the next time.
 func (module) RunChore(ctx context.Context, tx sdk.Tx, today, id string) error {
 	busy := func(err error) error {
@@ -498,6 +513,9 @@ func (module) RunChore(ctx context.Context, tx sdk.Tx, today, id string) error {
 		}
 
 		return err
+	}
+	if id, late := strings.CutPrefix(id, lateStage); late {
+		return busy(tellLate(ctx, tx, today, id))
 	}
 	var s series
 	if err := scanSeries(tx.QueryRow(ctx, selectSeries+` WHERE r.id = $1`, id), &s); err != nil {

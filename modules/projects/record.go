@@ -69,6 +69,23 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 		record.Tab = tab
 	}
 	record.Tabs = slices.Insert(record.Tabs, at, sdk.Tab{Name: hoursTab, Label: "projects.tabs.hours"})
+	stages, err := stagesOf(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if p.has("tasks") {
+		one := sdk.Tab{Name: stagesTab, Label: "projects.tabs.stages"}
+		if size := len(stages[id]); size > 0 {
+			one.Count = &size
+		}
+		record.Tabs = slices.Insert(record.Tabs, at, one)
+		if tab == stagesTab {
+			record.Tab = tab
+		}
+	}
+	if len(stages[id]) == 0 || !p.has("tasks") {
+		record.Withheld = append(record.Withheld, "stages")
+	}
 	if tab == hoursTab {
 		record.Tab = tab
 	}
@@ -78,6 +95,8 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	var panel sdk.Panel
 	switch record.Tab {
 	case "tasks", talkTab, hoursTab: // The Core shows them.
+	case stagesTab:
+		record.Stages, err = showStages(ctx, tx, p, stages[id])
 	case "checklist":
 		panel, err = checklistsPanel(ctx, tx, ofProject(id), p.runs(tx))
 	case "notes":

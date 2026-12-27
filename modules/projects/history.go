@@ -63,14 +63,23 @@ func log(ctx context.Context, tx sdk.Tx, of owner, action string, details map[st
 
 // logTasks is log for the same thing in many tasks.
 func logTasks(ctx context.Context, tx sdk.Tx, tasks []string, action string) error {
+	return logTasksWith(ctx, tx, tasks, action, map[string]string{})
+}
+
+// logTasksWith is logTasks with the same details for all of them.
+func logTasksWith(ctx context.Context, tx sdk.Tx, tasks []string, action string, details map[string]string) error {
 	ids := make([]string, len(tasks))
 	for i := range ids {
 		ids[i] = sdk.NewID()
 	}
-	_, err := tx.Exec(ctx, `
+	raw, err := json.Marshal(details)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
 		INSERT INTO mod_projects.activity (id, tenant_id, task_id, actor_id, action, details)
-		SELECT n.id, $1, n.task, $2, $3, '{}' FROM UNNEST($4::uuid[], $5::uuid[]) n (id, task)`,
-		tx.Person().TenantID, tx.Person().MembershipID, action, ids, tasks)
+		SELECT n.id, $1, n.task, $2, $3, $4::jsonb FROM UNNEST($5::uuid[], $6::uuid[]) n (id, task)`,
+		tx.Person().TenantID, tx.Person().MembershipID, action, string(raw), ids, tasks)
 
 	return err
 }
@@ -146,7 +155,9 @@ func activity(ctx context.Context, tx sdk.Tx, of owner, limit int) ([]sdk.Entry,
 		if field, ok := strings.CutPrefix(e.Label, "projects.activity.changed_"); ok {
 			from, _ := e.Values["from"].(string)
 			to, _ := e.Values["to"].(string)
-			e.From, e.To, e.Values = names.cell(field, from), names.cell(field, to), nil
+			e.From, e.To = names.cell(field, from), names.cell(field, to)
+			delete(e.Values, "from")
+			delete(e.Values, "to")
 		}
 	}
 
@@ -206,8 +217,12 @@ func (n eventNames) cell(field, value string) *sdk.Cell {
 		cell = sdk.NoValue("projects.activity.nothing")
 	}
 	switch field {
-	case "description", "settings", "everyone":
+	case "description", "settings", "everyone", "stage_about", "stage_color":
 		return nil
+	case "stage":
+		if value == "" {
+			cell = sdk.NoValue("projects.task.no_stage")
+		}
 	case "status":
 		cell = sdk.StatusCell(value)
 	case "task_status":
@@ -217,7 +232,7 @@ func (n eventNames) cell(field, value string) *sdk.Cell {
 		}
 	case "priority":
 		cell = sdk.LabelCell("projects.priority." + value)
-	case "start", "due":
+	case "start", "due", "stage_start", "stage_due":
 		if value != "" {
 			cell = sdk.DateCell(value)
 		}

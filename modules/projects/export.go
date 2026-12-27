@@ -13,7 +13,7 @@ import (
 // withheld are the parts of an export that the settings of the project hide from its page.
 func (p project) withheld() (parts []string) {
 	if !p.has("tasks") {
-		parts = append(parts, "tasks")
+		parts = append(parts, "tasks", "stages")
 	}
 	if !p.has("tasks") && !p.has("checklist") {
 		parts = append(parts, "checklists")
@@ -30,6 +30,7 @@ type contents struct {
 	project
 	parts      []string // Those chosen that the project shows.
 	known      lookup
+	stages     *sdk.Stages
 	tasks      []task
 	show       taskLookup
 	checklists []sdk.Checklist            // Of the project.
@@ -77,6 +78,15 @@ func gather(ctx context.Context, tx sdk.Tx, id string, parts []string) (c conten
 		}
 		c.checklists = own[id]
 	}
+	if slices.Contains(parts, "stages") {
+		known, err := stagesOf(ctx, tx, id)
+		if err != nil {
+			return c, err
+		}
+		if c.stages, err = showStages(ctx, tx, c.project, known[id]); err != nil {
+			return c, err
+		}
+	}
 	if slices.Contains(parts, "activity") {
 		c.events, err = activity(ctx, tx, ofProject(id), 0)
 	}
@@ -97,6 +107,8 @@ func export(ctx context.Context, tx sdk.Tx, id string, parts []string) (string, 
 			table, err = c.known.projectTable(tx, "project", c.project)
 		case "description":
 			table = sdk.Table{Name: "description", Columns: []string{"code", "name", "description"}, Rows: [][]string{{c.Code, c.Name, sdk.PlainText(c.Description)}}}
+		case "stages":
+			table = c.stageTable()
 		case "tasks":
 			table, err = c.show.table(tx, c.tasks, false)
 		case "checklists":
@@ -111,6 +123,15 @@ func export(ctx context.Context, tx sdk.Tx, id string, parts []string) (string, 
 	}
 
 	return c.Code, tables, nil
+}
+
+func (c contents) stageTable() sdk.Table {
+	table := sdk.Table{Name: "stages", Columns: []string{"name", "start", "due", "tasks", "done", "estimated_hours", "description"}, Rows: [][]string{}}
+	for _, s := range c.stages.List {
+		table.Rows = append(table.Rows, []string{s.Name, s.Start, s.Due, strconv.Itoa(s.Total), strconv.Itoa(s.Done), plainHours(s.Planned), s.About})
+	}
+
+	return table
 }
 
 func (l lookup) projectTable(tx sdk.Tx, name string, projects ...project) (sdk.Table, error) {
@@ -132,7 +153,7 @@ func (l lookup) projectTable(tx sdk.Tx, name string, projects ...project) (sdk.T
 // table has one line for each task. Those of one project do not repeat it.
 func (l taskLookup) table(tx sdk.Tx, tasks []task, alone bool) (sdk.Table, error) {
 	table := sdk.Table{Name: "tasks", Rows: [][]string{}, Columns: []string{
-		"name", "part_of", "status", "priority", "people", "followers", "start", "due", "estimated_hours", "subtasks_hours", "tags", "description",
+		"name", "part_of", "stage", "status", "priority", "people", "followers", "start", "due", "estimated_hours", "subtasks_hours", "tags", "description",
 	}}
 	if alone {
 		table.Columns = append([]string{"client", "project"}, table.Columns...)
@@ -152,7 +173,7 @@ func (l taskLookup) table(tx sdk.Tx, tasks []task, alone bool) (sdk.Table, error
 			own, inside = "", plainHours(sumOf(parts))
 		}
 		row := []string{
-			t.Title, t.ParentTitle, status, priority, strings.Join(namesOf(l.people, t.People), ", "), strings.Join(namesOf(l.people, t.Followers), ", "),
+			t.Title, t.ParentTitle, l.stages[cmp.Or(t.StageID, t.ParentStage)].Name, status, priority, strings.Join(namesOf(l.people, t.People), ", "), strings.Join(namesOf(l.people, t.Followers), ", "),
 			t.StartsOn, t.DueOn, own, inside, strings.Join(tagNames(l.tags[t.ID]), ", "), sdk.PlainText(t.Description),
 		}
 		if alone {
@@ -242,6 +263,16 @@ func document(ctx context.Context, tx sdk.Tx, id string, parts []string) (string
 	}
 	if slices.Contains(parts, "description") && c.Description != "" {
 		doc.Parts = append(doc.Parts, sdk.DocumentPart{Title: write.text("projects.project.about"), Rich: c.Description})
+	}
+	if slices.Contains(parts, "stages") && len(c.stages.List) > 0 {
+		part := sdk.DocumentPart{Title: write.text("projects.tabs.stages")}
+		for _, s := range c.stages.List {
+			part.Entries = append(part.Entries, sdk.DocumentEntry{Title: s.Name, Detail: strings.Join([]string{
+				write.date(s.Start, "projects.project.no_start") + " – " + write.date(s.Due, "projects.project.no_due"),
+				write.textOf("projects.stage.progress", map[string]any{"done": s.Done, "total": s.Total}),
+			}, " · ")})
+		}
+		doc.Parts = append(doc.Parts, part)
 	}
 	withLists := slices.Contains(parts, "checklists")
 	if withLists && len(c.checklists) > 0 {

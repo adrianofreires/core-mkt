@@ -428,6 +428,8 @@ type Row struct {
 	// a Nested list, those that pass the filters have cells, and the others only count.
 	PartOf *Whole `json:"part_of,omitempty"`
 	Parts  []Card `json:"parts,omitempty"`
+	// Stage is the name and the color of the one that it is in: see [Stages].
+	Stage *Tag `json:"stage,omitempty"`
 	// State is what [Bulk.Only] compares, and Muted shows a record that is out of use.
 	State string `json:"state,omitempty"`
 	Muted bool   `json:"muted,omitzero"`
@@ -472,6 +474,8 @@ type Record struct {
 	Parent *Parent `json:"parent,omitempty"`
 	// Children are records of another kind that belong to this one.
 	Children *Children `json:"-"`
+	// Stages divides the records inside this one, in the open tab, or is nil.
+	Stages *Stages `json:"-"`
 	// Repeating is about its repetition, or nil when it cannot have one.
 	Repeating *Repeating `json:"repeating,omitempty"`
 	// Following is about who receives its notices, or nil.

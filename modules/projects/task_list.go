@@ -388,6 +388,7 @@ type taskLookup struct {
 	statuses statusSet
 	inside   map[string][]task // The subtasks of each task.
 	repeats  map[string]bool
+	stages   map[string]stage
 }
 
 func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l taskLookup, err error) {
@@ -429,6 +430,13 @@ func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l
 		return l, err
 	}
 	if l.repeats, err = repeatingAmong(ctx, tx, "task_id", ids); err != nil {
+		return l, err
+	}
+	stages := []string{}
+	for _, t := range tasks {
+		stages = append(stages, t.StageID, t.ParentStage)
+	}
+	if l.stages, err = stagesByID(ctx, tx, stages...); err != nil {
 		return l, err
 	}
 	type count struct {
@@ -488,6 +496,9 @@ func (l taskLookup) row(tx sdk.Tx, t task, alone bool) sdk.Row {
 	if alone {
 		client := l.forWhom(t)
 		row.For, row.Within = &client, l.projects[t.ProjectID].Name
+	}
+	if s, ok := l.stages[t.StageID]; ok {
+		row.Stage = s.tag()
 	}
 	due := l.due(t)
 	due.Mark = markOf(t)

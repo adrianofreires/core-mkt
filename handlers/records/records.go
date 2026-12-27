@@ -294,7 +294,12 @@ func (p pages) show(r *web.Request) *web.Response {
 			}
 		}
 		if record.Children != nil {
-			props["children"], err = p.children(ctx, tx, r, who, record)
+			if props["children"], err = p.children(ctx, tx, r, who, record); err != nil {
+				return err
+			}
+		}
+		if record.Stages != nil {
+			props["stages"], err = p.stages(ctx, tx, r, who, record.Stages)
 		}
 
 		return err

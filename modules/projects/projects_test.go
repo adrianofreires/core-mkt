@@ -34,7 +34,8 @@ func TestEveryTextExistsInEveryLanguage(t *testing.T) {
 			item_check item_uncheck item_remove item_restore changed_name changed_title changed_description changed_client changed_status
 			changed_task_status changed_start changed_due changed_hours changed_lead changed_team changed_tags changed_settings
 			part_added parts_added part_from part_out part_left part_into
-			part_joined part_deleted changed_relation changed_priority changed_people changed_followers changed_everyone`,
+			part_joined part_deleted changed_relation changed_priority changed_people changed_followers changed_everyone
+			stage_added stage_deleted changed_stage changed_stage_name changed_stage_about changed_stage_color changed_stage_start changed_stage_due`,
 		"priority":  strings.Join(priorities, " "),
 		"tabs":      strings.Join(tabs, " "),
 		"task":      "about_mine about_following about_all",

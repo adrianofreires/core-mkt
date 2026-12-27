@@ -144,8 +144,9 @@ func firstTasks(ctx context.Context, tx sdk.Tx, p project, target sdk.Target, da
 	return field, err
 }
 
-// createFirstTasks saves the rows of firstTasks. days is how much later than the original a copy starts.
-func createFirstTasks(ctx context.Context, tx sdk.Tx, p project, original string, rows [][]string, days int) error {
+// createFirstTasks saves the rows of firstTasks. days is how much later than the original a copy starts, and
+// stages has those of the copy by those of the original.
+func createFirstTasks(ctx context.Context, tx sdk.Tx, p project, original string, rows [][]string, days int, stages map[string]string) error {
 	for _, row := range rows {
 		title, person, due, from := row[0], row[1], row[2], row[3]
 		if title == "" {
@@ -175,6 +176,7 @@ func createFirstTasks(ctx context.Context, tx sdk.Tx, p project, original string
 		if len(old.People) > 0 && (person == old.People[0] || person == "" && !slices.Contains(p.Team, old.People[0])) {
 			t.People = old.People
 		}
+		t.StageID = stages[old.StageID]
 		t.Description, t.Priority, t.Minutes, t.Followers, t.Everyone = old.Description, old.Priority, old.Minutes, old.Followers, old.Everyone
 		if t.StartsOn = later(old.StartsOn, days); t.DueOn != "" && t.StartsOn > t.DueOn {
 			t.StartsOn = t.DueOn
@@ -368,9 +370,16 @@ func insert(ctx context.Context, tx sdk.Tx, p project, target sdk.Target, values
 		return err
 	}
 
+	stages := map[string]string{}
+	if target.Operation == sdk.Copy {
+		if stages, err = copyStages(ctx, tx, target.ID, p.ID, days); err != nil {
+			return err
+		}
+	}
+
 	tellTeam(tx, p.ID, nil, p.Team)
 
-	return createFirstTasks(ctx, tx, p, target.ID, values.Rows("tasks"), days)
+	return createFirstTasks(ctx, tx, p, target.ID, values.Rows("tasks"), days, stages)
 }
 
 func update(ctx context.Context, tx sdk.Tx, p project, tags []string) error {

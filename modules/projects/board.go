@@ -52,9 +52,24 @@ func taskBoard(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Board, err
 		card.Parts = show.partsIn(tx, t, nil)
 		board.Cards = append(board.Cards, card)
 	}
-	if q.View == sdk.ViewTimeline {
-		board.Groups = show.groups(tasks)
+	if q.View != sdk.ViewTimeline {
+		return board, nil
 	}
+	if project := q.With["project"]; project != "" {
+		stages, err := stagesOf(ctx, tx, project)
+		if err != nil {
+			return nil, err
+		}
+		if len(stages[project]) > 0 {
+			board.Groups = groupsOf(stages[project])
+			for i, t := range tasks {
+				board.Cards[i].Group = cmp.Or(t.StageID, t.ParentStage)
+			}
+
+			return board, nil
+		}
+	}
+	board.Groups = show.groups(tasks)
 
 	return board, nil
 }
@@ -137,9 +152,19 @@ func (l taskLookup) card(tx sdk.Tx, t task, alone bool) sdk.Card {
 		Row: l.row(tx, t, alone), Start: t.StartsOn, Due: t.DueOn, People: namesOf(l.people, t.People),
 		Priority: "projects.priority." + t.Priority, Mark: markOf(t), Done: l.items[t.ID][0], Items: l.items[t.ID][1],
 	}
-	card.Cells, card.Group = []sdk.Cell{}, t.ProjectID
+	card.Cells, card.Group, card.Stage = []sdk.Cell{}, t.ProjectID, nil
 
 	return card
+}
+
+// groupsOf are the stages of a project, and what is in none.
+func groupsOf(stages []stage) []sdk.BoardGroup {
+	groups := []sdk.BoardGroup{}
+	for _, s := range stages {
+		groups = append(groups, sdk.BoardGroup{Name: s.ID, Title: s.Name, Color: s.Color, Start: s.StartsOn, Due: s.DueOn})
+	}
+
+	return append(groups, sdk.BoardGroup{Label: "projects.task.no_stage"})
 }
 
 // groups has the projects of some tasks. Those with nothing left to do come last, and then what has no
@@ -191,6 +216,7 @@ func notSeen(ctx context.Context, tx sdk.Tx, now, next task, seen sdk.Values) er
 		{"due", "due", "", now.DueOn, next.DueOn},
 		{"description", "description", "projects.project.about", now.Description, next.Description},
 		{"relation", "relation", "projects.task.relation", now.relation(), next.relation()},
+		{sdk.StageField, "stage", "projects.task.stage", now.StageID, next.StageID},
 		{"priority", "priority", "projects.task.priority", now.Priority, next.Priority},
 		{"hours", "hours", "projects.project.hours", hours(now.Minutes), hours(next.Minutes)},
 		{"everyone", "everyone", "projects.task.everyone", oneIf(now.Everyone), oneIf(next.Everyone)},

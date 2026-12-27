@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -43,7 +44,7 @@ func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error)
 			record.Hint = "projects.task.you_follow"
 		}
 	}
-	record.Facts = known.facts(t, record.Own)
+	record.Facts = known.facts(t, record.Own, tx.Can(write))
 	record.Following = followingOf(t, known, tx.Person().MembershipID)
 	if t.ParentID == "" && (record.Own || known.repeats[id]) {
 		s, err := seriesOf(ctx, tx, ofTask(id))
@@ -94,7 +95,7 @@ func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error)
 }
 
 // facts has what nobody changes on the page. Whoever only reads the task gets the rest as facts too.
-func (l taskLookup) facts(t task, canChange bool) []sdk.Fact {
+func (l taskLookup) facts(t task, canChange, canMove bool) []sdk.Fact {
 	facts := []sdk.Fact{}
 	people := func(ids []string) sdk.Cell {
 		if len(ids) == 0 {
@@ -136,6 +137,11 @@ func (l taskLookup) facts(t task, canChange bool) []sdk.Fact {
 
 	if p, ok := l.projects[t.ProjectID]; ok && t.ParentID != "" {
 		facts = append(facts, sdk.Fact{Label: "projects.project.one", Cell: sdk.TextCell(p.Name)})
+	}
+
+	// Whoever may put it in another one has a field for that.
+	if s, ok := l.stages[cmp.Or(t.StageID, t.ParentStage)]; ok && (t.ParentID != "" || !canMove) {
+		facts = append(facts, sdk.Fact{Label: "projects.task.stage", Cell: sdk.TextCell(s.Name)})
 	}
 
 	return append(facts, sdk.Fact{Label: "projects.task.author", Cell: sdk.PersonCell(l.people[t.AuthorID])})
