@@ -85,6 +85,9 @@ func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (
 	if chosen := q.Chosen("priority"); len(chosen) > 0 {
 		where.And(`t.priority = ANY(?::text[])`, chosen)
 	}
+	if chosen := q.Chosen("channel"); len(chosen) > 0 {
+		where.And(`EXISTS (SELECT 1 FROM jsonb_array_elements(t.pieces) x WHERE x->>'channel' = ANY(?::text[]))`, chosen)
+	}
 	if chosen := q.Chosen("author"); len(chosen) > 0 {
 		where.And(`t.author_id::text = ANY(?::text[])`, chosen)
 	}
@@ -349,6 +352,14 @@ func taskFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, scope string) 
 	if err != nil {
 		return nil, err
 	}
+	channels, err := channelsOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	places := channelSet(slices.Clone(channels))
+	for i := range places { // Tasks may still have those that no longer have a use.
+		places[i].off = false
+	}
 	writers, err := ids(`t.author_id::text`)
 	if err != nil {
 		return nil, err
@@ -359,6 +370,7 @@ func taskFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, scope string) 
 		dayFilter(q, "due", "projects.project.due", "projects.project.no_due", true),
 		dayFilter(q, "start", "projects.project.start", "projects.project.no_start", false),
 		sdk.Filter{Name: "priority", Label: "projects.task.priority", Options: priorityChoices(), Value: q.Chosen("priority")},
+		sdk.Filter{Name: "channel", Label: "projects.task.channel", Options: places.options(nil), Value: q.Chosen("channel")},
 		sdk.Filter{Name: "tag", Label: "projects.filters.tag", Options: tags, Value: q.Chosen("tag")},
 		sdk.Filter{Name: "hours", Label: "projects.tabs.hours", Value: q.Chosen("hours"), Options: []sdk.Option{
 			{Value: "over", Label: "projects.filters.hours_over", Icon: sdk.IconWaiting}, {Value: "none", Label: "projects.filters.hours_none"},
@@ -389,6 +401,7 @@ type taskLookup struct {
 	inside   map[string][]task // The subtasks of each task.
 	repeats  map[string]bool
 	stages   map[string]stage
+	channels channelSet
 }
 
 func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l taskLookup, err error) {
@@ -412,6 +425,9 @@ func lookUpTasks(ctx context.Context, tx sdk.Tx, today string, tasks ...task) (l
 	}
 	l.today = today
 	if l.statuses, err = statusesOf(ctx, tx); err != nil {
+		return l, err
+	}
+	if l.channels, err = channelsOf(ctx, tx); err != nil {
 		return l, err
 	}
 	if l.projects, err = projectsByID(ctx, tx, projects...); err != nil {
@@ -492,6 +508,7 @@ func (l taskLookup) row(tx sdk.Tx, t task, alone bool) sdk.Row {
 	row := sdk.Row{
 		ID: t.ID, Title: t.Title, Status: t.Status, Tags: l.tags[t.ID], Own: t.isFor(tx),
 		Pending: l.items[t.ID][1] - l.items[t.ID][0], Muted: t.Status == done, PartOf: t.wholeOf(), Repeats: l.repeats[t.ID],
+		Marks: published(t),
 	}
 	if alone {
 		client := l.forWhom(t)

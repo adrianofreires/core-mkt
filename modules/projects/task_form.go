@@ -92,6 +92,14 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 			fields = append(fields, *stages)
 		}
 	}
+	published := []sdk.Field{}
+	if t.ParentID == "" {
+		channels, err := channelsOf(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		published = append(published, piecesField(channels.options(t.Pieces), t.Pieces), airsField(t))
+	}
 	fields = append(fields,
 		sdk.Field{Name: "status", Kind: sdk.FieldSelect, Label: "projects.task.status", Options: statuses.options(), Value: []string{t.Status}, Half: true},
 		sdk.Field{Name: "priority", Kind: sdk.FieldSelect, Label: "projects.task.priority", Options: ranks, Value: []string{t.Priority}, Half: true},
@@ -99,7 +107,8 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 		sdk.Field{Name: "followers", Kind: sdk.FieldPeople, Label: "projects.task.followers", Hint: "projects.task.followers_help", Options: people, Value: list(t.Followers), Within: "relation", Except: "people", Half: true},
 		sdk.Field{Name: "start", Kind: sdk.FieldDate, Label: "projects.project.start", Value: []string{t.StartsOn}, Half: true},
 		sdk.Field{Name: "due", Kind: sdk.FieldDate, Label: "projects.project.due", Value: []string{t.DueOn}, Below: after, Half: true},
-		hoursField(t, inside[t.ID]),
+		hoursField(t, inside[t.ID]))
+	fields = append(append(fields, published...),
 		sdk.Field{Name: "tags", Kind: sdk.FieldTags, Label: "projects.project.tags", Options: tags, Value: named},
 		sdk.Field{Name: "description", Kind: sdk.FieldRich, Label: "projects.project.about", Value: []string{t.Description}},
 	)
@@ -214,6 +223,7 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 	before, seen := t, target.Seen
 	for name, value := range map[string]*string{
 		"title": &t.Title, "description": &t.Description, "status": &t.Status, "priority": &t.Priority, "start": &t.StartsOn, "due": &t.DueOn,
+		"airs": &t.AirsAt,
 	} {
 		if values.Has(name) {
 			*value = values.Get(name)
@@ -227,6 +237,9 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 	}
 	if values.Has("hours") {
 		t.Minutes = number(values.Get("hours"))
+	}
+	if values.Has("pieces") {
+		t.Pieces = piecesOf(values, "pieces")
 	}
 	if values.Has("people") {
 		t.People = values["people"]

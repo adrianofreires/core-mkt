@@ -178,6 +178,10 @@ func createFirstTasks(ctx context.Context, tx sdk.Tx, p project, original string
 		}
 		t.StageID = stages[old.StageID]
 		t.Description, t.Priority, t.Minutes, t.Followers, t.Everyone = old.Description, old.Priority, old.Minutes, old.Followers, old.Everyone
+		t.Pieces, t.AirsAt = old.Pieces, laterMoment(old.AirsAt, days)
+		if old.DueOn != "" && due != "" { // It keeps its distance from the date that the person chose.
+			t.AirsAt = laterMoment(old.AirsAt, daysBetween(old.DueOn, due))
+		}
 		if t.StartsOn = later(old.StartsOn, days); t.DueOn != "" && t.StartsOn > t.DueOn {
 			t.StartsOn = t.DueOn
 		}

@@ -18,7 +18,7 @@ var priorities = []string{"low", "normal", "high", "urgent"}
 func tasks() sdk.Resource {
 	return sdk.Resource{
 		Kind: taskKind, Path: "projects-tasks", Icon: sdk.IconTasks, Read: read, Write: write, Inline: true, Own: true,
-		Statuses: taskStatuses, StatusesOf: currentStatuses, StatusEditor: statusEditor(),
+		Statuses: taskStatuses, StatusesOf: currentStatuses, StatusEditor: statusEditor(), ListEditor: channelEditor(),
 		Actions: append([]sdk.Action{
 			// Each one checks that the person does the task, or may change any.
 			{Name: "checklist", Quiet: true, Run: taskChecklist},
@@ -75,6 +75,9 @@ type task struct {
 	Everyone               bool
 	AuthorID               string // A membership.
 	StageID                string // Always empty for a subtask, which is where its task is.
+	// Pieces and AirsAt, such as 2026-03-01T09:00, say where the work is published and when. A subtask has none.
+	Pieces []piece
+	AirsAt string
 	// Of the main task, for a subtask. Whoever does not see it knows only its title.
 	ParentID, ParentTitle string
 	ParentPeople          []string
@@ -90,19 +93,23 @@ const taskColumns = `t.id::text, t.title, t.description, COALESCE(t.project_id::
 		COALESCE(t.starts_on::text, ''), COALESCE(t.due_on::text, ''), t.estimated_minutes,
 		ARRAY_TO_STRING(t.people, ','), ARRAY_TO_STRING(t.followers, ','), t.everyone, t.author_id::text,
 		COALESCE(t.parent_id::text, ''), COALESCE(t.parent_title, ''),
-		COALESCE(t.stage_id::text, ''),
+		COALESCE(t.stage_id::text, ''), t.pieces::text, COALESCE(to_char(t.airs_at, 'YYYY-MM-DD"T"HH24:MI'), ''),
 		(SELECT ARRAY_TO_STRING(m.people, ',') || '|' || COALESCE(m.stage_id::text, '') FROM mod_projects.tasks m WHERE m.id = t.parent_id)`
 
 const selectTasks = `SELECT ` + taskColumns + ` FROM mod_projects.tasks t`
 
 func scanTask(row sdk.Scanner, t *task) error {
-	var people, followers string
+	var people, followers, pieces string
 	var above sql.NullString // Without a main task that the person sees, it is NULL.
 	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.ProjectID, &t.ClientID, &t.Status, &t.Priority,
-		&t.StartsOn, &t.DueOn, &t.Minutes, &people, &followers, &t.Everyone, &t.AuthorID, &t.ParentID, &t.ParentTitle, &t.StageID, &above)
+		&t.StartsOn, &t.DueOn, &t.Minutes, &people, &followers, &t.Everyone, &t.AuthorID, &t.ParentID, &t.ParentTitle, &t.StageID, &pieces, &t.AirsAt, &above)
+	if err != nil {
+		return err
+	}
 	doers, phase, _ := strings.Cut(above.String, "|")
 	t.ParentPeople, t.ParentStage, t.SeesParent = split(doers), phase, above.Valid
 	t.People, t.Followers = split(people), split(followers)
+	t.Pieces, err = scanPieces(pieces)
 
 	return err
 }
@@ -179,6 +186,9 @@ func insertTask(ctx context.Context, tx sdk.Tx, t *task, tags []string) error {
 	if err := takeStatus(ctx, tx, t.Status); err != nil {
 		return err
 	}
+	if err := takeChannels(ctx, tx, t.Pieces); err != nil {
+		return err
+	}
 	if err := putTask(ctx, tx, t, tags); err != nil {
 		return err
 	}
@@ -216,6 +226,9 @@ func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
 			t.AuthorID = who.MembershipID
 		}
 		t.People, t.Followers = list(t.People), list(t.Followers)
+		if t.Pieces == nil {
+			t.Pieces = []piece{}
+		}
 		ids[i] = t.ID
 	}
 	rows, err := json.Marshal(tasks)
@@ -224,19 +237,19 @@ func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO mod_projects.tasks (id, tenant_id, project_id, client_id, title, description, status, priority, starts_on, due_on,
-			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, stage_id, place)
+			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, stage_id, pieces, airs_at, place)
 		SELECT n."ID", $1, NULLIF(n."ProjectID", '')::uuid, NULLIF(n."ClientID", '')::uuid, n."Title", n."Description", n."Status", n."Priority",
 			NULLIF(n."StartsOn", '')::date, NULLIF(n."DueOn", '')::date, n."Minutes", n."People", n."Followers", n."Everyone",
 			CASE WHEN n."Status" = 'done' THEN LEAST(NOW(), (NULLIF(n."DoneOn", '')::date + TIME '12:00') AT TIME ZONE 'UTC') END, n."AuthorID",
 			CASE WHEN n."AuthorID" = $2 THEN $3 ELSE (SELECT m.user_id FROM core.memberships m WHERE m.tenant_id = $1 AND m.id = n."AuthorID") END, $3,
-			NULLIF(n."ParentID", '')::uuid, CASE WHEN n."ParentID" <> '' THEN n."ParentTitle" END, NULLIF(n."StageID", '')::uuid,
+			NULLIF(n."ParentID", '')::uuid, CASE WHEN n."ParentID" <> '' THEN n."ParentTitle" END, NULLIF(n."StageID", '')::uuid, n."Pieces", NULLIF(n."AirsAt", '')::timestamp,
 			CASE WHEN n."ParentID" = '' THEN 0 ELSE ROW_NUMBER() OVER (PARTITION BY n."ParentID" ORDER BY n.at)
 				+ COALESCE((SELECT MAX(p.place) FROM mod_projects.tasks p WHERE p.parent_id = NULLIF(n."ParentID", '')::uuid), 0) END
 		FROM ROWS FROM (jsonb_to_recordset($4::jsonb) AS ("ID" uuid, "ProjectID" text, "ClientID" text, "Title" text, "Description" text,
 			"Status" text, "Priority" text, "StartsOn" text, "DueOn" text, "Minutes" bigint, "People" uuid[], "Followers" uuid[],
-			"Everyone" boolean, "ParentID" text, "ParentTitle" text, "DoneOn" text, "AuthorID" uuid, "StageID" text)) WITH ORDINALITY
+			"Everyone" boolean, "ParentID" text, "ParentTitle" text, "DoneOn" text, "AuthorID" uuid, "StageID" text, "Pieces" jsonb, "AirsAt" text)) WITH ORDINALITY
 			n ("ID", "ProjectID", "ClientID", "Title", "Description", "Status", "Priority", "StartsOn", "DueOn", "Minutes", "People", "Followers",
-			"Everyone", "ParentID", "ParentTitle", "DoneOn", "AuthorID", "StageID", at)`,
+			"Everyone", "ParentID", "ParentTitle", "DoneOn", "AuthorID", "StageID", "Pieces", "AirsAt", at)`,
 		who.TenantID, who.MembershipID, who.UserID, string(rows)); err != nil {
 		return err
 	}
@@ -263,6 +276,25 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 	all.add("start", before.StartsOn, t.StartsOn)
 	all.add("due", before.DueOn, t.DueOn)
 	all.add("hours", strconv.FormatInt(before.Minutes, 10), strconv.FormatInt(t.Minutes, 10))
+	if !slices.Equal(before.Pieces, t.Pieces) {
+		if err := takeChannels(ctx, tx, t.Pieces); err != nil {
+			return err
+		}
+		set, err := channelsOf(ctx, tx)
+		if err != nil {
+			return err
+		}
+		from, err := set.spoken(tx, before.Pieces)
+		if err != nil {
+			return err
+		}
+		to, err := set.spoken(tx, t.Pieces)
+		if err != nil {
+			return err
+		}
+		all.add("pieces", from, to)
+	}
+	all.add("air", before.AirsAt, t.AirsAt)
 	all.addSet("people", before.People, t.People)
 	all.addSet("followers", before.Followers, t.Followers)
 	all.add("everyone", strconv.FormatBool(before.Everyone), strconv.FormatBool(t.Everyone))
@@ -313,14 +345,22 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `
+	if t.Pieces == nil {
+		t.Pieces = []piece{}
+	}
+	pieces, err := json.Marshal(t.Pieces)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
 		UPDATE mod_projects.tasks SET project_id = NULLIF($2, '')::uuid, client_id = NULLIF($3, '')::uuid, title = $4, description = $5,
 			status = $6, priority = $7, starts_on = NULLIF($8, '')::date, due_on = NULLIF($9, '')::date, estimated_minutes = $10,
 			people = $11::uuid[], followers = $12::uuid[], everyone = $13,
-			done_at = CASE WHEN $6 = 'done' THEN COALESCE(done_at, NOW()) END, stage_id = NULLIF($15, '')::uuid, updated_at = NOW(), updated_by = $14
+			done_at = CASE WHEN $6 = 'done' THEN COALESCE(done_at, NOW()) END, stage_id = NULLIF($15, '')::uuid,
+			pieces = $16::jsonb, airs_at = NULLIF($17, '')::timestamp, updated_at = NOW(), updated_by = $14
 		WHERE id = $1`,
 		t.ID, t.ProjectID, t.ClientID, t.Title, t.Description, t.Status, t.Priority, t.StartsOn, t.DueOn, t.Minutes,
-		list(t.People), list(t.Followers), t.Everyone, tx.Person().UserID, t.StageID)
+		list(t.People), list(t.Followers), t.Everyone, tx.Person().UserID, t.StageID, string(pieces), t.AirsAt)
 	if err != nil {
 		return err
 	}

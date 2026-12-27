@@ -246,6 +246,10 @@ func (n eventNames) cell(field, value string) *sdk.Cell {
 		if value != "" {
 			cell = sdk.DateCell(value)
 		}
+	case "air":
+		if value != "" {
+			cell = sdk.MomentCell(value)
+		}
 	case "hours":
 		if minutes := number(value); minutes > 0 {
 			cell = sdk.HoursCell(minutes)

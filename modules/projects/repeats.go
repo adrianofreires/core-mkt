@@ -311,6 +311,7 @@ func bearTask(ctx context.Context, tx sdk.Tx, s series, today string) (born task
 	}
 	born = old
 	born.Born, born.DueOn, born.StartsOn, born.DoneOn = true, n.Due, "", ""
+	born.AirsAt = laterMoment(old.AirsAt, daysBetween(s.Base, n.Due))
 	if old.StartsOn != "" {
 		born.StartsOn = n.Start
 	}
@@ -425,6 +426,7 @@ func bearProject(ctx context.Context, tx sdk.Tx, s series, today string) (born p
 	for _, t := range all {
 		from, in := t.ID, stages[t.StageID]
 		t.Born, t.StartsOn, t.DueOn = true, later(t.StartsOn, days), later(t.DueOn, days)
+		t.AirsAt = laterMoment(t.AirsAt, days)
 		t.relate("project:" + born.ID)
 		t.StageID = in
 		if t.ID, err = again(ctx, tx, from, t); err != nil {

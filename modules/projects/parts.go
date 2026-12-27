@@ -100,7 +100,7 @@ func insertPart(ctx context.Context, tx sdk.Tx, whole task, part *task) error {
 func (t *task) join(whole task) {
 	t.ParentID, t.ParentTitle, t.Everyone = whole.ID, whole.Title, false
 	t.relate(whole.relation())
-	t.StageID = ""
+	t.StageID, t.Pieces, t.AirsAt = "", nil, ""
 }
 
 func room(ctx context.Context, tx sdk.Tx, id string, more int) error {
@@ -283,6 +283,9 @@ func partInto(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 	}
 	if len(inside) > 0 || !isOpen(whole) {
 		return sdk.ErrNotFound
+	}
+	if len(t.Pieces) > 0 || t.AirsAt != "" { // Nobody loses them without knowing.
+		return &sdk.FieldError{Field: "whole", Key: "projects.errors.part_published"}
 	}
 	if err := room(ctx, tx, into, 1); err != nil {
 		return err

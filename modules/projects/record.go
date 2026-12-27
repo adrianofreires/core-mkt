@@ -156,6 +156,11 @@ func overview(ctx context.Context, tx sdk.Tx, p project) ([]sdk.Fact, []sdk.Pane
 
 	panels := []sdk.Panel{}
 	if p.has("tasks") {
+		pieces, err := piecesFact(ctx, tx, p.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		facts = append(facts, pieces)
 		numbers, err := taskNumbers(ctx, tx, p.ID, known.today)
 		if err != nil {
 			return nil, nil, err

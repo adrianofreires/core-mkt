@@ -138,6 +138,8 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 		return values, "", nil
 	case sdk.FieldRows:
 		return checkRows(field, values)
+	case sdk.FieldAmounts:
+		return checkAmounts(field, values, allowed)
 	case sdk.FieldRich:
 		return checkRich(values)
 	case sdk.FieldChecklists:
@@ -170,6 +172,10 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 	case sdk.FieldDate:
 		if day, err := time.Parse(time.DateOnly, value); err != nil || day.Year() < 1900 || day.Year() > 9999 {
 			return nil, "core.form.date", nil
+		}
+	case sdk.FieldMoment:
+		if at, err := time.Parse("2006-01-02T15:04", value); err != nil || at.Year() < 1900 || at.Year() > 9999 {
+			return nil, "core.form.moment", nil
 		}
 	case sdk.FieldHours:
 		hours, err := strconv.ParseFloat(value, 64)
@@ -226,6 +232,26 @@ func checkRows(field sdk.Field, values []string) (rows []string, problem string,
 			row[i] = sdk.Values{column.Name: value}.Get(column.Name)
 		}
 		rows = append(rows, sdk.EncodeRow(row...))
+	}
+
+	return rows, "", nil
+}
+
+func checkAmounts(field sdk.Field, values []string, allowed func(string) bool) (rows []string, problem string, details map[string]any) {
+	seen := map[string]bool{}
+	for _, row := range (sdk.Values{field.Name: values}).Rows(field.Name) {
+		if len(row) != 2 || !allowed(row[0]) || seen[row[0]] {
+			return nil, "core.form.choose", nil
+		}
+		seen[row[0]] = true
+		count, err := strconv.Atoi(row[1])
+		if err != nil || count < 1 || count > field.Max {
+			return nil, "core.form.number", map[string]any{"min": 1, "max": field.Max}
+		}
+		rows = append(rows, sdk.EncodeRow(row[0], strconv.Itoa(count)))
+	}
+	if len(rows) == 0 && field.Required {
+		return nil, "core.form.required", nil
 	}
 
 	return rows, "", nil
