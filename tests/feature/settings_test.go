@@ -34,7 +34,7 @@ func TestEachPersonSeesTheirSections(t *testing.T) {
 		return strings.Join(paths, " ")
 	}
 	const all = "settings/agency settings/brand settings/tags team roles"
-	if got := sections(a.open(a.owner, settingsPath).AssertInertia("Settings")); got != all+" projects-tasks/statuses" {
+	if got := sections(a.open(a.owner, settingsPath).AssertInertia("Settings")); got != all+" projects-tasks/statuses projects-tasks/channels" {
 		t.Errorf("the owner has %q", got)
 	}
 	a.open(a.owner, statusesPath).AssertInertia("RecordStatuses").AssertProp("address", statusesPath)

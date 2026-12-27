@@ -13,6 +13,7 @@ import {
   moduleText,
   t,
 } from '../../../web/ui-kit';
+import { AmountsField } from './AmountsField';
 import { Checklists } from './Checklists';
 import { Choices } from './Choices';
 import { apply, type Checklist } from './checklists';
@@ -96,6 +97,10 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
       return <TextAreaField {...shared} maxLength={field.max || undefined} />;
     case 'date':
       return <TextField {...shared} type="date" />;
+    case 'moment':
+      return <TextField {...shared} type="datetime-local" max="9999-12-31T23:59" />;
+    case 'amounts':
+      return <AmountsField field={field} value={value} error={error} onChange={onChange} onDone={onDone} />;
     case 'hours':
       return <TextField {...shared} type="number" min={0} step="any" inputMode="decimal" />;
     case 'number':

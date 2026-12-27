@@ -14,6 +14,7 @@ import {
   moduleText,
   t,
 } from '../../../../web/ui-kit';
+import { rowOf } from '../fields';
 import { MUTED } from '../look';
 import { StatusIcon } from '../RecordCell';
 import { optionText } from '../types';
@@ -238,6 +239,13 @@ function Line({ row, kind, parts, onOut }: LineProps) {
 
         return option && value !== 'normal' ? [`${moduleText(field.label)} ${optionText(option)}`] : [];
       }
+      case 'amounts':
+        return (row.values[field.name] ?? []).map((one) => {
+          const [option, count] = rowOf(one);
+          const found = field.options?.find((other) => other.value === option);
+
+          return `${found ? optionText(found) : ''}: ${formatNumber(Number(count))}`;
+        });
       case 'text':
         return [value];
       default:

@@ -31,6 +31,7 @@ beforeAll(() => {
 const field = (name: string, kind: string, words: string[], more: Partial<ImportField> = {}) =>
   ({ name, kind, label: `x.${name}`, words, ...more }) as ImportField;
 const option = (value: string) => ({ value, label: value });
+const named = (text: string) => ({ value: text.toLowerCase(), text });
 
 const tasks: Kind = {
   key: 'projects.task',
@@ -66,6 +67,11 @@ const tasks: Kind = {
       options: ['low', 'normal', 'high', 'urgent'].map(option),
     }),
     field('hours', 'hours', ['horas', 'time estimated']),
+    field('pieces', 'amounts', ['canal', 'channels'], {
+      many: true,
+      max: 999,
+      options: ['Instagram', 'Blog'].map(named),
+    }),
     field('tags', 'tags', ['tags', 'labels'], { many: true }),
     field('checklist', 'checklists', ['checklist', 'checklists', 'como (passos)'], { many: true }),
     field('parent', 'text', ['parent task', 'parent', 'parent id'], { role: 'part' }),
@@ -398,6 +404,35 @@ test('a person is certain by the e-mail or the whole name, and only a guess by t
   expect(personFor('ana souza', team, {})).toEqual({ id: 'm1', sure: true });
   expect(personFor('Ana Lima', team, {})).toEqual({ id: 'm1', sure: false });
   expect(personFor('Caio', team, {}).id).toBe('');
+});
+
+test('a channel of the file is one of the agency, or a tag, and a subtask has none', () => {
+  const table = {
+    headers: ['Nome', 'Canal', 'Tags', 'Parent task'],
+    lines: [2, 3, 4],
+    rows: [
+      ['Carrossel', 'instagram: 4, Blog', 'SEO', ''],
+      ['Post', 'Blog (2), Orkut, Um canal que tem um nome muito comprido', 'orkut', ''],
+      ['Arte', 'Instagram', '', 'Carrossel'],
+    ],
+  };
+  const map = guessMap(table as never, tasks);
+  expect(map[1]).toBe('pieces');
+  const read = drafts({ table: table as never, kind: tasks, map, order: 'dmy', zone: 'UTC', fixes: {} });
+  const answers: Answers = {
+    statusOf: () => 's1',
+    personOf: () => '',
+    intoOf: () => null,
+    client: '',
+    keepFinished: true,
+    keepArchived: true,
+    out: new Set(),
+  };
+  const { rows } = prepare(read, table as never, tasks, answers);
+  expect(rows[0].values).toMatchObject({ pieces: ['["instagram","4"]', '["blog","1"]'], tags: ['SEO'] });
+  expect(rows[1].values).toMatchObject({ pieces: ['["blog","2"]'], tags: ['orkut'] });
+  expect(rows[1].notes.at(-1)?.[1]).toBe('Um canal que tem um nome muito comprido');
+  expect(rows[2].values).toEqual({ title: ['Arte'], tags: ['Instagram'] });
 });
 
 test('a text of the file is never HTML', () => {

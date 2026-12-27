@@ -235,8 +235,8 @@ const MAX_ITEM = 200;
 const MAX_ABOUT = 2000;
 export const MAX_ITEMS = 200;
 export const MAX_NAME = 160;
-const MAX_TAGS = 10;
-const MAX_TAG = 30;
+export const MAX_TAGS = 10;
+export const MAX_TAG = 30;
 
 /** The items of a checklist, from lines, from "1. one 2. two", or from the JSON of ClickUp. */
 export function itemsOf(text: string): Item[] {
@@ -272,6 +272,17 @@ export function itemsOf(text: string): Item[] {
     });
 }
 
+/** An option and how many of it, from a text such as "Instagram: 3" or "Instagram". */
+export function amountOf(text: string, options: Option[]): [string, number] | undefined {
+  const find = (name: string) => options.find((one) => plain(optionText(one)) === plain(name))?.value;
+  const alone = find(text);
+  if (alone !== undefined) return [alone, 1];
+  const parts = /^(.+?)[\s:(x]+(\d+)\)?$/.exec(text.trim());
+  const option = parts ? find(parts[1]) : undefined;
+
+  return option === undefined ? undefined : [option, Number(parts![2])];
+}
+
 /** A value that the person has to fix. Column is -1 when no column of the file has it. */
 export interface Wrong {
   column: number;
@@ -296,6 +307,10 @@ export interface Draft {
   /** The texts that go to the description, each with the name of its column. */
   notes: [string, string][];
   lists: { name: string; items: Item[] }[];
+  /** How many of each option, such as pieces for a channel. A part of another record has none. */
+  amounts: { field: string; option: string; count: number }[];
+  /** The options of the file that the agency does not have. */
+  unknown: string[];
   /** The values of the other fields, by name. */
   values: Record<string, string[]>;
   wrong: Wrong[];
@@ -333,6 +348,8 @@ export function drafts({ table, kind, map, order, zone, fixes }: Reading): Draft
       finished: '',
       archived: false,
       notes: [],
+      amounts: [],
+      unknown: [],
       lists: [],
       values: {},
       wrong: [],
@@ -388,6 +405,18 @@ export function drafts({ table, kind, map, order, zone, fixes }: Reading): Draft
           if (tags.length > MAX_TAGS) refuse(t('core.form.too_many_tags', { max: MAX_TAGS }));
           if (tags.some((tag) => [...tag].length > MAX_TAG)) refuse(t('core.form.tag_too_long', { max: MAX_TAG }));
           if (tags.length) draft.values[field.name] = tags;
+          continue;
+        }
+        case 'amounts': {
+          const names = unique(filled.flatMap(([, value]) => split(value)));
+          const found = names.map((name) => amountOf(name, field.options ?? []));
+          const rows = new Map(found.flatMap((one) => (one ? [one] : [])));
+          for (const [option, count] of rows) {
+            if (count < 1 || count > (field.max ?? Infinity))
+              refuse(t('core.form.number', { min: 1, max: field.max ?? 0 }));
+            draft.amounts.push({ field: field.name, option, count });
+          }
+          draft.unknown.push(...names.filter((_, i) => !found[i]));
           continue;
         }
         case 'checklists':

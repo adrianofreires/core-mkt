@@ -9,13 +9,14 @@ import {
   Tag,
   Tooltip,
   formatDate,
+  formatMoment,
   formatMoney,
   formatNumber,
   moduleText,
   t,
 } from '../../../web/ui-kit';
 import { clock } from '../hours/time';
-import { optionText, type Cell, type Mark, type Status, type TimeMark } from './types';
+import { optionText, type Amount, type Cell, type Mark, type Status, type TimeMark } from './types';
 
 export const TONES = {
   '': 'text-[var(--text-secondary)]',
@@ -126,6 +127,19 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
         </span>
       );
     }
+    case 'moment':
+      return <span className="tabular-nums">{formatMoment(cell.text ?? '')}</span>;
+    case 'amounts':
+      return (
+        <span className="block tabular-nums">
+          <Amounts list={cell.amounts ?? []} />
+          {cell.mark && (
+            <span className="text-[var(--text-secondary)]">
+              <CellMark mark={cell.mark} />
+            </span>
+          )}
+        </span>
+      );
     case 'people':
       return <People names={cell.people ?? []} compact={compact} />;
     case 'progress':
@@ -174,6 +188,27 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
         </span>
       );
   }
+}
+
+function Amounts({ list }: { list: Amount[] }) {
+  const line = 'flex justify-between gap-3';
+
+  return (
+    <ul className="space-y-1">
+      {list.map((one, at) => (
+        <li key={at} className={line}>
+          <bdi className="min-w-0 break-words">{one.text || moduleText(one.label ?? '')}</bdi>
+          <span>{formatNumber(one.count)}</span>
+        </li>
+      ))}
+      {list.length > 1 && (
+        <li className={`${line} border-t border-[var(--border-subtle)] pt-1 font-medium`}>
+          <span>{t('core.records.total')}</span>
+          <span>{formatNumber(list.reduce((sum, one) => sum + one.count, 0))}</span>
+        </li>
+      )}
+    </ul>
+  );
 }
 
 const CellMark = ({ mark }: { mark: Mark }) => (
@@ -226,10 +261,14 @@ export function TimeSign({ time }: { time?: TimeMark }) {
 }
 
 export function MarkText({ mark }: { mark: Mark }) {
-  const label = mark.label ? moduleText(mark.label) : '';
+  const label = mark.label
+    ? moduleText(mark.label, { count: mark.count ?? 0, at: mark.at ? formatMoment(mark.at, true) : '' })
+    : '';
   // An icon with only a label is a warning, such as a high priority.
   const look =
-    !mark.icon || mark.text ? '' : `font-medium ${mark.tone ? TONES[mark.tone] : 'text-[var(--text-primary)]'}`;
+    !mark.icon || mark.text || mark.count
+      ? ''
+      : `font-medium ${mark.tone ? TONES[mark.tone] : 'text-[var(--text-primary)]'}`;
 
   return (
     <span title={mark.text && label} className={`inline-flex min-w-0 items-center gap-1 tabular-nums ${look}`}>

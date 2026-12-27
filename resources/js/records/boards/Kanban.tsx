@@ -193,6 +193,9 @@ export function Kanban({ cards, statuses, texts, today, counts, shows, onShow, c
                           <DueText card={card} statuses={statuses} today={today} />
                           {card.repeats && <RepeatSign />}
                           {card.mark && <MarkText mark={card.mark} />}
+                          {card.marks?.map((mark, index) => (
+                            <MarkText key={index} mark={mark} />
+                          ))}
                           <Share record={card} statuses={statuses} texts={texts} short />
                           <CommentsSign count={card.comments} />
                         </span>

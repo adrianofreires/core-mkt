@@ -15,7 +15,7 @@ import { FieldInput } from './FieldInput';
 import { settle, shown, valuesOf, type Values } from './fields';
 import { CARD, H2, MUTED } from './look';
 import { inTurn } from './queue';
-import { RecordCell } from './RecordCell';
+import { RecordCell, TONES } from './RecordCell';
 import type { Field } from './types';
 
 interface Saving {
@@ -141,7 +141,7 @@ export function InlineFields({ inline, fields }: { inline: Inline; fields: Field
   return (
     <div className="grid grid-cols-2 gap-4">
       {fields.map((field, at) => {
-        const written = ['text', 'textarea', 'date', 'hours', 'people'].includes(field.kind);
+        const written = ['text', 'textarea', 'date', 'moment', 'hours', 'people'].includes(field.kind);
         const short = isShort(field) && (pairs || isShort(fields[at + 1]));
         pairs = short && !pairs;
 
@@ -160,13 +160,16 @@ export function InlineFields({ inline, fields }: { inline: Inline; fields: Field
                   // Whoever picks a date on the calendar does not leave the field. A year that someone is
                   // still typing starts with zeros.
                   const picked = field.kind === 'date' && Number(value[0]?.slice(0, 4)) >= 1900;
-                  if (written && !picked) inline.change(field.name, value);
+                  // The number of an option waits until the person leaves it. Another option does not.
+                  const counting =
+                    field.kind === 'amounts' && value.length === (inline.values[field.name] ?? []).length;
+                  if ((written && !picked) || counting) inline.change(field.name, value);
                   else inline.save(field.name, value);
                 }}
               />
             )}
             {field.below && (
-              <p className={`mt-1.5 text-start text-xs ${MUTED}`}>
+              <p className={`mt-1.5 text-start text-xs ${TONES[field.tone ?? '']}`}>
                 {moduleText(field.below.key, asText(field.below.values))}{' '}
                 {field.button && (
                   <button
