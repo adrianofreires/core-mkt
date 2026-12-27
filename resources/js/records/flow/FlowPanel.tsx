@@ -303,8 +303,8 @@ export function FlowPanel({ panel, kind, actions, own, whole }: FlowPanelProps) 
       {ask?.what === 'moves' && flow?.moves && (
         <MovesDialog
           moves={flow.moves}
-          onMove={() => run(`${actions}/dates_move`)}
-          onKeep={() => run(`${actions}/dates_keep`)}
+          onMove={() => run(`${actions}/dates_move`, { seen: [flow.moves!.seen] })}
+          onKeep={() => run(`${actions}/dates_keep`, { seen: [flow.moves!.seen] })}
           onClose={() => setAsk(undefined)}
         />
       )}

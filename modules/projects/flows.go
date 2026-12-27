@@ -352,15 +352,44 @@ func movesOf(whole task, steps []task) *sdk.Moves {
 	}
 	at := slices.IndexFunc(steps, func(s task) bool { return s.ID == whole.SlipStep })
 	moves := &sdk.Moves{Step: steps[at].Title, Day: whole.SlipDay, Done: !isOpen(steps[at]), Due: whole.DueOn}
+	seen := []string{whole.SlipStep, whole.SlipDay, whole.DueOn}
 	for _, s := range next {
 		was := steps[slices.IndexFunc(steps, func(one task) bool { return one.ID == s.ID })]
 		moves.List = append(moves.List, sdk.DateMove{Title: s.Title, From: was.DueOn, To: s.DueOn})
 		if whole.DueOn != "" && s.DueOn > whole.DueOn {
 			moves.Ends = s.DueOn
 		}
+		seen = append(seen, s.ID, was.DueOn, s.DueOn)
 	}
+	moves.Seen = sdk.EncodeRow(seen...)
 
 	return moves
+}
+
+// offerMoves shows the new dates to the person, who answers with what they saw.
+func offerMoves(tx sdk.Tx, whole task, steps []task) {
+	if moves := movesOf(whole, steps); moves != nil {
+		tx.Offer(sdk.Offer{Label: "projects.step.move", ID: whole.ID, Action: sdk.DatesMove, Values: sdk.Values{"seen": {moves.Seen}}, Moves: moves})
+	}
+}
+
+// decideMoves locks the task and its steps for someone's answer about the new dates. When these are not the ones
+// that they saw, it shows those of now instead, and fresh is false.
+func decideMoves(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (whole task, steps []task, fresh bool, err error) {
+	if whole, err = lockWhole(ctx, tx, id); err != nil {
+		return whole, nil, false, err
+	}
+	if steps, err = lockParts(ctx, tx, id); err != nil {
+		return whole, nil, false, err
+	}
+	if moves := movesOf(whole, steps); moves == nil || moves.Seen != values.Get("seen") {
+		tx.Say("projects.step.moves_changed", nil)
+		offerMoves(tx, whole, steps)
+
+		return whole, steps, false, nil
+	}
+
+	return whole, steps, true, nil
 }
 
 // slip remembers that a step ends later than the next one starts, or forgets it. It needs WholeAgency.
@@ -421,7 +450,7 @@ func afterStep(ctx context.Context, tx sdk.Tx, before, t task) error {
 		}
 		tx.Say(said, map[string]any{"step": t.Title})
 		if t.SeesParent && whole.isFor(tx) {
-			tx.Offer(sdk.Offer{Label: "projects.step.move", ID: whole.ID, Action: sdk.DatesMove, Moves: movesOf(whole, steps)})
+			offerMoves(tx, whole, steps)
 		} else {
 			tx.Tell(sdk.Event{Notice: sdk.NoticeDue, Kind: taskKind, ID: whole.ID, To: whole.People, Change: &sdk.Change{Label: "projects.notice.step_late", From: t.Title}})
 		}
@@ -451,13 +480,9 @@ func afterStep(ctx context.Context, tx sdk.Tx, before, t task) error {
 }
 
 // moveDates is the action that accepts the new dates of the next steps.
-func moveDates(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) error {
-	whole, err := lockWhole(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	steps, err := lockParts(ctx, tx, id)
-	if err != nil {
+func moveDates(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
+	whole, steps, fresh, err := decideMoves(ctx, tx, id, values)
+	if err != nil || !fresh {
 		return err
 	}
 	next := replanned(steps, whole.SlipStep, whole.SlipDay)
@@ -481,9 +506,9 @@ func moveDates(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) error {
 	return slip(ctx, tx, &whole, nil, whole.SlipStep, "")
 }
 
-func keepDates(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) error {
-	whole, err := lockWhole(ctx, tx, id)
-	if err != nil {
+func keepDates(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
+	whole, _, fresh, err := decideMoves(ctx, tx, id, values)
+	if err != nil || !fresh {
 		return err
 	}
 
@@ -512,7 +537,8 @@ func freeStep(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) error {
 	return settle(ctx, tx, t.ParentID, "")
 }
 
-// sendBack gives the work back to a step that is done. The person does one step, and may not see the others.
+// sendBack gives the work back to a step that is done. The person does one step, and may not see the others: then it only goes back
+// to the one just before.
 func sendBack(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
 	t, err := lockTask(ctx, tx, id)
 	if err != nil {
@@ -537,7 +563,7 @@ func sendBack(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 		}
 		to := slices.IndexFunc(steps, func(s task) bool { return s.ID == values.Get("to") })
 		at := slices.IndexFunc(steps, func(s task) bool { return s.ID == id })
-		if to < 0 || to >= at || isOpen(steps[to]) {
+		if to < 0 || to >= at || isOpen(steps[to]) || !t.SeesParent && to != at-1 {
 			return sdk.ErrNotFound
 		}
 		if whole.Dated && (due == "" || !isDate(due) || due < today) {
@@ -584,7 +610,7 @@ func sendBack(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 			}
 		}
 		if whole.SlipStep == target.ID && t.SeesParent && whole.isFor(tx) {
-			tx.Offer(sdk.Offer{Label: "projects.step.move", ID: whole.ID, Action: sdk.DatesMove, Moves: movesOf(whole, steps)})
+			offerMoves(tx, whole, steps)
 		}
 
 		return nil
@@ -654,8 +680,9 @@ func (l taskLookup) stepOf(tx sdk.Tx, t task, dated bool, steps []task) *sdk.Ste
 	if !isOpen(t) || t.WaitsOn != "" || !t.isFor(tx) {
 		return step
 	}
-	for _, s := range slices.Backward(steps[:max(0, at)]) {
-		if isOpen(s) {
+	for i, s := range slices.Backward(steps[:max(0, at)]) {
+		// Whoever sees only their step knows of the one before it, and of no other.
+		if isOpen(s) || !t.SeesParent && i != at-1 {
 			continue
 		}
 		option := sdk.Option{Value: s.ID, Text: s.Title}

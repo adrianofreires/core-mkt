@@ -134,7 +134,7 @@ func TestAWorkflowGoesBackAndAhead(t *testing.T) {
 	}
 
 	// Nothing moves before someone says so.
-	a.act(a.owner, task, sdk.DatesKeep, nil)
+	a.act(a.owner, task, sdk.DatesKeep, url.Values{"seen": {steps.Flow.Moves.Seen}})
 	if steps = a.parts(a.owner, task); steps.Flow.Moves != nil || steps.List[1].Due != "2030-01-11" {
 		t.Errorf("got %+v", steps)
 	}
@@ -156,6 +156,31 @@ func TestAWorkflowGoesBackAndAhead(t *testing.T) {
 	a.assertSteps(task, "Texto "+a.parts(a.owner, task).List[0].Start+" 2030-01-10 done", "Arte 2030-01-09 2030-01-11 done", "Publicação 2030-01-14 2030-01-14 todo")
 }
 
+func TestWhoeverSeesOnlyTheirStepReturnsToTheOneBefore(t *testing.T) {
+	a, bia, caio, task := flowing(t, "2030-01-07")
+	text, art, last := a.part(a.owner, task, "Texto"), a.part(a.owner, task, "Arte"), a.part(a.owner, task, "Publicação")
+	a.form(a.owner, http.MethodPatch, text, url.Values{"people": {a.member("owner")}})
+	a.form(a.owner, http.MethodPatch, last, url.Values{"people": {a.member("bia")}})
+	a.setStatus(a.owner, text, "done")
+	a.setStatus(caio, art, "done")
+	before := func(browser *laraveltest.Client) (titles []string) {
+		for _, one := range a.open(browser, last).Prop[sdk.Step]("record.step").Before {
+			titles = append(titles, one.Text)
+		}
+
+		return titles
+	}
+	if got := before(bia); len(got) != 1 || got[0] != "Arte, caio" {
+		t.Errorf("whoever sees only the last step may return to %q", got)
+	}
+	if got := before(a.owner); len(got) != 2 {
+		t.Errorf("whoever sees the task may return to %q", got)
+	}
+	values := url.Values{"to": {idIn(text)}, "why": {"x"}, "due": {"2030-01-10"}}
+	a.act(bia, last, sdk.StepBack, values).AssertNotFound()
+	a.act(a.owner, last, sdk.StepBack, values).AssertProp("status", "“Texto” is open again. Whoever does it was told, with the reason.")
+}
+
 func TestALateStepMovesTheNextOnes(t *testing.T) {
 	a, bia, caio, task := flowing(t, "2030-01-07")
 	text, art := a.part(a.owner, task, "Texto"), a.part(a.owner, task, "Arte")
@@ -164,6 +189,17 @@ func TestALateStepMovesTheNextOnes(t *testing.T) {
 	if len(moves.List) != 2 || moves.List[0] != (sdk.DateMove{Title: "Arte", From: "2030-01-11", To: "2030-01-16"}) || moves.Due != "2030-01-14" || moves.Ends != "2030-01-17" {
 		t.Errorf("got the moves %+v", moves)
 	}
+
+	// What they accept is what they saw.
+	a.form(a.owner, http.MethodPatch, text, url.Values{"due": {"2030-01-14"}})
+	for _, action := range []string{sdk.DatesMove, sdk.DatesKeep} {
+		a.act(a.owner, task, action, url.Values{"seen": {moves.Seen}}).AssertProp("status", "The steps changed meanwhile, and no date moved.").
+			AssertProp("offer.moves.day", "2030-01-14")
+	}
+	if now := a.parts(a.owner, task).Flow.Moves; now == nil || now.Day != "2030-01-14" {
+		t.Errorf("got the moves %+v", now)
+	}
+	res = a.form(a.owner, http.MethodPatch, text, url.Values{"due": {"2030-01-11"}})
 	a.accept(a.owner, res).AssertProp("status", "2 due dates moved.")
 	a.assertSteps(task, "Texto 2030-01-07 2030-01-11 todo", "Arte 2030-01-14 2030-01-16 todo, waits for Texto", "Publicação 2030-01-17 2030-01-17 todo, waits for Arte")
 	a.assertValues(task, "due", "2030-01-17")

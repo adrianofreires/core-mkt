@@ -384,6 +384,7 @@
     "projects.step.due_changed": "O prazo de “{step}” mudou.",
     "projects.step.freed": "“{name}” foi liberado.",
     "projects.step.move": "Ver os próximos prazos",
+    "projects.step.moves_changed": "Os passos mudaram enquanto isso, e nenhum prazo foi movido.",
     "projects.step.moved": "{count, plural, one {# prazo mudou.} other {# prazos mudaram.}}",
     "projects.step.next": "“{step}” concluído. {count, plural, =0 {“{next}” está sem ninguém: escolha quem faz.} other {Agora é a vez de “{next}”, de {names}.}}",
     "projects.step.undo": "Desfazer",

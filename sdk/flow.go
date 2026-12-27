@@ -139,6 +139,9 @@ type Moves struct {
 	// Due is that of the whole record, and Ends the new one, when it has to change too.
 	Due  string `json:"due,omitempty"`
 	Ends string `json:"ends,omitempty"`
+	// Seen is what the browser sends back in the value "seen" of both actions, so that nobody decides about dates
+	// that changed after they saw them. It only has to be another text for other dates.
+	Seen string `json:"seen"`
 }
 
 // DateMove is a step that would have another due date.

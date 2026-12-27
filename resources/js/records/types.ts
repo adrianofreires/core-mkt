@@ -475,6 +475,8 @@ export interface Moves {
   list: { title: string; from: string; to: string }[];
   due?: string;
   ends?: string;
+  /** Goes back with the decision. */
+  seen: string;
 }
 
 export interface Panel {

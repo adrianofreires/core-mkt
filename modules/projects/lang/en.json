@@ -384,6 +384,7 @@
     "projects.step.due_changed": "The due date of “{step}” changed.",
     "projects.step.freed": "“{name}” may start now.",
     "projects.step.move": "See the next dates",
+    "projects.step.moves_changed": "The steps changed meanwhile, and no date moved.",
     "projects.step.moved": "{count, plural, one {# due date moved.} other {# due dates moved.}}",
     "projects.step.next": "“{step}” is done. {count, plural, =0 {“{next}” has nobody: choose who does it.} other {It is the turn of “{next}”, by {names}.}}",
     "projects.step.undo": "Undo",
