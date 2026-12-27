@@ -368,3 +368,24 @@ func TestATemplateKeepsItsChannel(t *testing.T) {
 		}
 	}
 }
+
+func TestDeletingATemplateWaitsForWhoIsSavingIt(t *testing.T) {
+	a := newProjectTeam(t)
+	post := a.newTemplate("tasks", "Post", nil)
+	saving, err := a.admin().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer saving.Rollback()
+	if _, err := saving.Exec(`SELECT pg_advisory_xact_lock(hashtextextended('mod_projects.templates:' || tenant_id::text, 0)) FROM core.memberships WHERE id = $1`, a.member("owner")); err != nil {
+		t.Fatal(err)
+	}
+	answers := make(chan *webtest.Response, 1)
+	go func() { answers <- a.templateChange(http.MethodDelete, "tasks", post, "") }()
+	a.waitsForLock(answers)
+	if err := saving.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	(<-answers).AssertProp("status", "The template “Post” was deleted.")
+	a.assertSummary("tasks")
+}

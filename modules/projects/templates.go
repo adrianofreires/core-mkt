@@ -311,6 +311,11 @@ func copyTemplate(ctx context.Context, tx sdk.Tx, shelf, id string) (string, err
 }
 
 func deleteTemplate(ctx context.Context, tx sdk.Tx, shelf, id string) (name string, err error) {
+	// Without the lock, someone who is saving it would bring it back.
+	if _, err := lockLibrary(ctx, tx); err != nil {
+		return "", err
+	}
+
 	return name, tx.QueryRow(ctx, `
 		DELETE FROM mod_projects.templates WHERE tenant_id = core.rls_tenant_id() AND kind = $1 AND id = $2 RETURNING name`, kindOf(shelf), id).Scan(&name)
 }
