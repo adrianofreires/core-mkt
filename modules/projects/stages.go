@@ -375,16 +375,25 @@ func copyStages(ctx context.Context, tx sdk.Tx, from, to string, days int) (map[
 	}
 	copies := map[string]string{}
 	for i, s := range known[from] {
-		copies[s.ID] = sdk.NewID()
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO mod_projects.stages (id, tenant_id, project_id, name, about, color, starts_on, due_on, position)
-			VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, '')::date, NULLIF($8, '')::date, $9)`,
-			copies[s.ID], tx.Person().TenantID, to, s.Name, s.About, s.Color, later(s.StartsOn, days), later(s.DueOn, days), i+1); err != nil {
+		old := s.ID
+		s.ID, s.ProjectID, s.StartsOn, s.DueOn = sdk.NewID(), to, later(s.StartsOn, days), later(s.DueOn, days)
+		if err := putStage(ctx, tx, s, i+1); err != nil {
 			return nil, err
 		}
+		copies[old] = s.ID
 	}
 
 	return copies, nil
+}
+
+// putStage creates a stage in a new project.
+func putStage(ctx context.Context, tx sdk.Tx, s stage, position int) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO mod_projects.stages (id, tenant_id, project_id, name, about, color, starts_on, due_on, position)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, '')::date, NULLIF($8, '')::date, $9)`,
+		s.ID, tx.Person().TenantID, s.ProjectID, s.Name, s.About, s.Color, s.StartsOn, s.DueOn, position)
+
+	return err
 }
 
 // sameStage finds in another project the stage that has the name of this one, or nothing.

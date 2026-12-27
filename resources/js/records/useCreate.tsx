@@ -33,6 +33,8 @@ export function useCreate(kind: Listing | null | undefined, within?: 'children')
         {moduleText(`${kind.texts}create`)}
       </Button>
     ),
-    drawer: kind && fields && <CreateDrawer kind={kind} fields={fields} onClose={() => setFields(undefined)} />,
+    drawer: kind && fields && (
+      <CreateDrawer kind={kind} fields={fields} within={within} onClose={() => setFields(undefined)} />
+    ),
   };
 }

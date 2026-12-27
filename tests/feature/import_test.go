@@ -398,20 +398,26 @@ func TestAnImportSeesTheChannelsThatWentAwayMeanwhile(t *testing.T) {
 			importRow{Values: sdk.Values{"title": {"Fica"}, "pieces": pieces("email", "1")}},
 			importRow{Values: sdk.Values{"title": {"Parou"}, "pieces": pieces("instagram", "1")}})
 	}()
-	for waiting := false; !waiting; time.Sleep(10 * time.Millisecond) {
-		if err := a.admin().QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
-			AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if t.Context().Err() != nil || len(answers) > 0 {
-			t.Fatalf("the import did not wait for the channels: %.600s", (<-answers).Body)
-		}
-	}
+	a.waitsForLock(answers)
 	if err := settings.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	answer := importedIn(t, <-answers)
 	if len(answer.Errors) != 1 || answer.Errors[0].Row != 1 || answer.Errors[0].Field != "pieces" || answer.Errors[0].Message != "This channel no longer exists. Choose another one." {
 		t.Errorf("the import answered %+v", answer)
+	}
+}
+
+// waitsForLock returns once a request waits for a lock that the test holds.
+func (a *agencyTeam) waitsForLock(answers chan *webtest.Response) {
+	a.t.Helper()
+	for waiting := false; !waiting; time.Sleep(10 * time.Millisecond) {
+		if err := a.admin().QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))`).Scan(&waiting); err != nil {
+			a.t.Fatal(err)
+		}
+		if a.t.Context().Err() != nil || len(answers) > 0 {
+			a.t.Fatalf("the request did not wait: %.600s", (<-answers).Body)
+		}
 	}
 }

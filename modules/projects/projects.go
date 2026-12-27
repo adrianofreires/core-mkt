@@ -52,6 +52,9 @@ var createStages string
 //go:embed migrations/0008_channels.sql
 var createChannels string
 
+//go:embed migrations/0009_templates.sql
+var createTemplates string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -76,6 +79,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "projects", Version: "0006", Name: "repeats", UpSQL: createRepeats},
 		{ModuleID: "projects", Version: "0007", Name: "stages", UpSQL: createStages},
 		{ModuleID: "projects", Version: "0008", Name: "channels", UpSQL: createChannels},
+		{ModuleID: "projects", Version: "0009", Name: "templates", UpSQL: createTemplates},
 	}
 }
 
@@ -96,7 +100,7 @@ var statuses = []sdk.Status{
 func (module) Resources() []sdk.Resource {
 	return []sdk.Resource{{
 		Kind: kind, Path: "projects", Icon: sdk.IconFolder, Read: read, Write: write,
-		Statuses: statuses,
+		Statuses: statuses, Library: templates(), Refills: []string{sdk.TemplateField, "start", "lead"},
 		Exports: []sdk.Option{
 			{Value: "project", Label: "projects.export.project"},
 			{Value: "description", Label: "projects.project.about"},
@@ -125,7 +129,11 @@ func (module) Resources() []sdk.Resource {
 			{Name: sdk.StageMove, Permission: write, Quiet: true, Run: moveStage},
 			{Name: sdk.StageDelete, Permission: write, Quiet: true, Run: deleteStage},
 			{Name: shiftStage, Permission: write, Quiet: true, Run: shiftTasks},
-		}, repeatActions(projectAction)...),
+		}, slices.Concat(repeatActions(projectAction), templateActions(kind, keepProject, func(ctx context.Context, tx sdk.Tx, id string) error {
+			_, err := find(ctx, tx, id)
+
+			return err
+		}, lockRunning))...),
 		Delete: &sdk.Deletion{Permission: erase, Typed: true, Run: deleteProject, Skip: func(ctx context.Context, tx sdk.Tx, id string) error {
 			if _, err := lock(ctx, tx, id); err != nil {
 				return err

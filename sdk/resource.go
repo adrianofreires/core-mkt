@@ -31,6 +31,12 @@ type Resource struct {
 	StatusEditor *StatusEditor
 	// ListEditor lets people change the names that one of the fields offers, or is nil.
 	ListEditor *ListEditor
+	// Library has the templates of the module, or is nil.
+	Library *Library
+	// Refills names the fields of the form of a new record that change the others, such as [TemplateField]. When
+	// a person changes one, the Core asks for the form again, with their values in [Target.With], and keeps what
+	// the person wrote in the other fields.
+	Refills []string
 	// Exports are the parts that a person may choose to export, or none. The value of each one is the
 	// name of its [Table].
 	Exports []Option
@@ -151,12 +157,13 @@ const (
 	IconRepeat    Icon = "repeat"
 	IconMoney     Icon = "banknote"
 	IconShare     Icon = "share"
+	IconTemplate  Icon = "template"
 )
 
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
 var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
 	IconHigh, IconUrgent, IconChecklist, IconLink, IconPeople, IconPerson, IconDate, IconTag, IconDelete, IconArchive, IconRestore,
-	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare}
+	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare, IconTemplate}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -500,6 +507,8 @@ type Record struct {
 	Stages *Stages `json:"-"`
 	// Repeating is about its repetition, or nil when it cannot have one.
 	Repeating *Repeating `json:"repeating,omitempty"`
+	// Keeping lets the person save it as a template, or is nil. It needs the action [TemplateKeep].
+	Keeping *Keeping `json:"keeping,omitempty"`
 	// Following is about who receives its notices, or nil.
 	Following *Following `json:"following,omitempty"`
 }
@@ -595,6 +604,10 @@ type Panel struct {
 	Parts      *Parts      `json:"parts,omitempty"`
 	// Splits lets the person make a part of an item of Checklists, with the action [PartFrom].
 	Splits bool `json:"splits,omitzero"`
+	// Templates are the checklists that the person may add with the action [ChecklistFrom], and Keeps lets them
+	// save one with [ChecklistKeep].
+	Templates []Template `json:"templates,omitempty"`
+	Keeps     bool       `json:"keeps,omitzero"`
 	// Add and Remove name actions of the resource. Leave them empty for whoever may not run them.
 	Add    string `json:"add,omitempty"`
 	Remove string `json:"remove,omitempty"`
@@ -645,7 +658,7 @@ const (
 type Target struct {
 	Operation Operation
 	ID        string
-	// With is that of the [Children] where the person creates the record.
+	// With is that of the [Children] where the person creates the record, and the values of [Resource.Refills].
 	With map[string]string
 	// Seen has what the person saw in the fields that they change, or is nil. Save locks the record,
 	// compares it with them, and returns [Changed] instead of undoing the change of someone else.
@@ -688,6 +701,10 @@ const (
 	FieldAmounts FieldKind = "amounts"
 	// FieldMoment accepts a civil date with its time, such as 2026-03-01T09:00.
 	FieldMoment FieldKind = "moment"
+	// FieldTime accepts a time of the day, such as 09:00.
+	FieldTime FieldKind = "time"
+	// FieldPlan accepts a [Plan]. Options are who may do a task, and Templates those that a task may start with.
+	FieldPlan FieldKind = "plan"
 	// FieldShown has no input: the person reads Shown, with a text below it, and may run Button. Nothing that
 	// someone sends for it arrives.
 	FieldShown FieldKind = "shown"
@@ -723,6 +740,10 @@ type Field struct {
 	When    string   `json:"when,omitempty"`
 	Is      []string `json:"is,omitempty"`
 	Columns []Field  `json:"columns,omitempty"`
+	// Templates are the tasks that a FieldPlan offers.
+	Templates []PlanTask `json:"templates,omitempty"`
+	// Stages show below the field, with their dates.
+	Stages []Stage `json:"stages,omitempty"`
 	// Shown is the value of a FieldShown, and Below a line about it, with Tone. Button is an action of the record.
 	Shown  *Cell   `json:"shown,omitempty"`
 	Below  *Notice `json:"below,omitempty"`
@@ -958,6 +979,15 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	if r.ListEditor != nil {
 		for _, suffix := range []string{"", "_about", "_help", "_new", "_taken", "_used", "_stop"} {
 			names = append(names, r.ListEditor.Name+suffix)
+		}
+	}
+	if r.Library != nil {
+		names = append(names, "templates", "templates_about", "templates_help")
+		for _, shelf := range r.Library.Shelves {
+			names = append(names, "shelf_"+shelf.Name, "shelf_"+shelf.Name+"_new", "shelf_"+shelf.Name+"_none")
+			if shelf.Kind != "" {
+				names = append(names, "shelf_"+shelf.Name+"_use")
+			}
 		}
 	}
 	if r.Board != nil {

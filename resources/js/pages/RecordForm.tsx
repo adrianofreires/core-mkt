@@ -6,6 +6,7 @@ import { FormFields } from '../records/FieldInput';
 import { settle, split, valuesOf } from '../records/fields';
 import { CARD, MUTED } from '../records/look';
 import type { Field, Kind } from '../records/types';
+import { useRefill } from '../records/useRefill';
 
 interface RecordFormProps extends Kind {
   operation: 'create' | 'edit' | 'copy';
@@ -16,8 +17,9 @@ interface RecordFormProps extends Kind {
 }
 
 /** The form of a record. The module chooses the fields, and the server checks them again. */
-export default function RecordForm({ path, texts, operation, id, title, fields }: RecordFormProps) {
-  const form = useForm(valuesOf(fields));
+export default function RecordForm({ path, texts, refills, operation, id, title, fields: first }: RecordFormProps) {
+  const form = useForm(valuesOf(first));
+  const { fields, change } = useRefill(first, operation === 'create' ? refills : null, form);
   const values = settle(fields, form.data);
   const sections = split(fields, 'section');
   const [section, setSection] = useState(0);
@@ -74,13 +76,7 @@ export default function RecordForm({ path, texts, operation, id, title, fields }
           {/* Every section stays in the page, so that nothing that someone wrote is lost. */}
           {sections.map((one, at) => (
             <div key={one.name} className={at === section ? 'grid gap-5 p-5 sm:grid-cols-2' : 'hidden'}>
-              <FormFields
-                form={fields}
-                fields={one.fields}
-                values={values}
-                errors={form.errors}
-                onChange={(name, value) => form.setData((data) => ({ ...data, [name]: value }))}
-              />
+              <FormFields form={fields} fields={one.fields} values={values} errors={form.errors} onChange={change} />
             </div>
           ))}
           <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-5 py-4">

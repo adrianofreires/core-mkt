@@ -31,6 +31,17 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 		}
 	}
 
+	var chooser *sdk.Field
+	var lists []string
+	if !editing && tx.Can(write) {
+		if start := target.With["start"]; start != "" && isDate(start) {
+			t.StartsOn = start // The template counts from it.
+		}
+		if chooser, lists, err = growTask(ctx, tx, &t, target.With[sdk.TemplateField]); err != nil {
+			return nil, err
+		}
+	}
+
 	relations, stages, err := relationOptions(ctx, tx, t)
 	if err != nil {
 		return nil, err
@@ -113,7 +124,10 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 		sdk.Field{Name: "description", Kind: sdk.FieldRich, Label: "projects.project.about", Value: []string{t.Description}},
 	)
 	if !editing {
-		fields = append(fields, sdk.Field{Name: "checklists", Kind: sdk.FieldChecklists, Label: "projects.tabs.checklist"})
+		fields = append(fields, sdk.Field{Name: "checklists", Kind: sdk.FieldChecklists, Label: "projects.tabs.checklist", Value: lists})
+		if chooser != nil {
+			fields = slices.Insert(fields, 0, *chooser)
+		}
 	}
 
 	if t.ParentID != "" { // Whoever sees its task sees it.
@@ -300,7 +314,11 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 		return "", err
 	}
 
-	return t.ID, addChecklists(ctx, tx, ofTask(t.ID), lists)
+	if err := addChecklists(ctx, tx, ofTask(t.ID), lists); err != nil {
+		return "", err
+	}
+
+	return t.ID, partsFrom(ctx, tx, t, values.Get(sdk.TemplateField))
 }
 
 // addQuickly creates a task of a project from a name, in the stage that the person sees it in.

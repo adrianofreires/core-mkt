@@ -58,10 +58,19 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 				ListPath(resource), resource.Key(resource.Module, list.Name), resource.Key(resource.Module, list.Name+"_about"), list.Icon, resource.Module + ".module.name", resource.Module,
 			})
 		}
+		if library := resource.Library; library != nil && resource.Allows(p) && p.HasPermission(library.Permission) {
+			all = append(all, Section{
+				LibraryPath(resource), resource.Key(resource.Module, "templates"), resource.Key(resource.Module, "templates_about"), library.Icon, resource.Module + ".module.name", resource.Module,
+			})
+		}
 	}
 
 	return all
 }
+
+// LibraryPath is where the agency keeps the templates of a module. It is no part of the path of the records,
+// because the address of a template would be like that of what one does to a record.
+func LibraryPath(resource *modules.Resource) string { return "/app/" + resource.Path + "-templates" }
 
 // StatusesPath is where the agency chooses the statuses of a kind of record.
 func StatusesPath(resource *modules.Resource) string { return "/app/" + resource.Path + "/statuses" }

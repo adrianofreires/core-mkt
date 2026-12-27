@@ -44,6 +44,9 @@ func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error)
 			record.Hint = "projects.task.you_follow"
 		}
 	}
+	if t.ParentID == "" && tx.Can(configure) {
+		record.Keeping = &sdk.Keeping{About: sdk.Notice{Key: "projects.template.keep_task"}}
+	}
 	record.Facts = known.facts(t, record.Own, tx.Can(write))
 	record.Following = followingOf(t, known, tx.Person().MembershipID)
 	if t.ParentID == "" && (record.Own || known.repeats[id]) {

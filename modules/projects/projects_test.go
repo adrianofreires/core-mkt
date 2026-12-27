@@ -41,6 +41,7 @@ func TestEveryTextExistsInEveryLanguage(t *testing.T) {
 		"task":      "about_mine about_following about_all",
 		"task_time": "late today week later undated done",
 		"channel":   "instagram facebook tiktok youtube linkedin google_ads meta_ads blog email whatsapp print",
+		"template":  "stages tasks days due hours pieces parts checklists items",
 	} {
 		for _, name := range strings.Fields(names) {
 			named["projects."+area+"."+name] = true
@@ -84,6 +85,26 @@ func TestACopyLastsAsLongAsTheOriginal(t *testing.T) {
 	} {
 		if start, due := moved(test.start, test.due, "2026-03-01"); start != "2026-03-01" || due != test.wantDue {
 			t.Errorf("%+v: got %s to %s", test, start, due)
+		}
+	}
+}
+
+func TestADayOfATemplate(t *testing.T) {
+	for _, test := range []struct {
+		weekend bool
+		start   string
+		day     int
+		want    string
+	}{
+		{true, "2030-01-07", 1, "2030-01-07"},
+		{true, "2030-01-07", 6, "2030-01-14"}, // A Saturday.
+		{true, "2030-01-07", 7, "2030-01-14"},
+		{false, "2030-01-07", 6, "2030-01-12"},
+		{true, "2030-01-07", 0, ""},
+		{true, "", 3, ""},
+	} {
+		if got := (template{content: content{Weekend: test.weekend}}).dayAt(test.start, test.day); got != test.want {
+			t.Errorf("%+v: got %s", test, got)
 		}
 	}
 }

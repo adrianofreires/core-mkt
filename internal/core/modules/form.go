@@ -142,6 +142,8 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 		return checkAmounts(field, values, allowed)
 	case sdk.FieldRich:
 		return checkRich(values)
+	case sdk.FieldPlan:
+		return checkPlan(field, values, allowed)
 	case sdk.FieldChecklists:
 		if _, err := (sdk.Values{field.Name: values}).Checklists(field.Name); err != nil {
 			return nil, sdk.ErrChecklist.Key, nil
@@ -176,6 +178,10 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 	case sdk.FieldMoment:
 		if at, err := time.Parse("2006-01-02T15:04", value); err != nil || at.Year() < 1900 || at.Year() > 9999 {
 			return nil, "core.form.moment", nil
+		}
+	case sdk.FieldTime:
+		if _, err := time.Parse("15:04", value); err != nil {
+			return nil, "core.form.time", nil
 		}
 	case sdk.FieldHours:
 		hours, err := strconv.ParseFloat(value, 64)
@@ -255,6 +261,25 @@ func checkAmounts(field sdk.Field, values []string, allowed func(string) bool) (
 	}
 
 	return rows, "", nil
+}
+
+func checkPlan(field sdk.Field, values []string, allowed func(string) bool) (plan []string, problem string, details map[string]any) {
+	p, err := (sdk.Values{field.Name: values}).Plan(field.Name)
+	if err != nil {
+		return nil, sdk.ErrPlan.Key, nil
+	}
+	for i := range p.Tasks {
+		t := &p.Tasks[i]
+		if t.Person != "" && !allowed(t.Person) {
+			return nil, "core.form.choose", nil
+		}
+		// Someone may have deleted it meanwhile.
+		if !slices.ContainsFunc(field.Templates, func(one sdk.PlanTask) bool { return one.Template == t.Template }) {
+			t.Template = ""
+		}
+	}
+
+	return []string{sdk.EncodePlan(p)}, "", nil
 }
 
 func checkTags(names []string) (tags []string, problem string, details map[string]any) {

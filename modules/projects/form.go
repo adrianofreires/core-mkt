@@ -24,6 +24,13 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 			return nil, err
 		}
 	}
+	var chooser *sdk.Field
+	var planned []string
+	if target.Operation == sdk.Create {
+		if chooser, planned, err = growProject(ctx, tx, &p, target.With); err != nil {
+			return nil, err
+		}
+	}
 	started := today
 	known, err := lookUp(ctx, tx, p)
 	if err != nil {
@@ -63,6 +70,9 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		{Name: "tags", Kind: sdk.FieldTags, Label: "projects.project.tags", Options: tags, Value: names, Half: true},
 		{Name: "description", Kind: sdk.FieldRich, Label: "projects.project.about", Value: []string{p.Description}},
 	}
+	if chooser != nil {
+		fields = slices.Insert(fields, 0, *chooser)
+	}
 	for i := range fields {
 		fields[i].Section = "projects.project.one"
 	}
@@ -71,6 +81,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		if err != nil {
 			return nil, err
 		}
+		first.Value = append(first.Value, planned...)
 		fields = append(fields, first)
 	}
 
@@ -382,6 +393,10 @@ func insert(ctx context.Context, tx sdk.Tx, p project, target sdk.Target, values
 	}
 
 	tellTeam(tx, p.ID, nil, p.Team)
+
+	if id := values.Get(sdk.TemplateField); id != "" && target.Operation == sdk.Create {
+		return plantProject(ctx, tx, p, id, values.Rows("tasks"))
+	}
 
 	return createFirstTasks(ctx, tx, p, target.ID, values.Rows("tasks"), days, stages)
 }
