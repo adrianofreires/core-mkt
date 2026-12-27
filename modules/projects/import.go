@@ -162,6 +162,15 @@ func saveTasks(ctx context.Context, tx sdk.Tx, rows []sdk.ImportRow) ([]string, 
 	if err := holdChannels(ctx, tx, false); err != nil {
 		return nil, err
 	}
+	// Someone may have taken one away since the Core checked the rows.
+	statuses, err := statusesOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	channels, err := channelsOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	all, people, added := make([]task, len(rows)), map[string][]string{}, map[string]int{}
 	for i, row := range rows {
 		t := task{
@@ -178,6 +187,12 @@ func saveTasks(ctx context.Context, tx sdk.Tx, rows []sdk.ImportRow) ([]string, 
 		}
 		if err := ordered(i, t.StartsOn, t.DueOn); err != nil {
 			return nil, err
+		}
+		if _, ok := statuses.find(t.Status); !ok {
+			return nil, &sdk.RowError{Row: i, FieldError: sdk.FieldError{Field: "status", Key: "projects.errors.status_gone"}}
+		}
+		if slices.ContainsFunc(t.Pieces, func(p piece) bool { at := channels.at(p.Channel); return at < 0 || channels[at].off }) {
+			return nil, &sdk.RowError{Row: i, FieldError: sdk.FieldError{Field: "pieces", Key: "projects.errors.channel_gone"}}
 		}
 		if row.Part > 0 { // It is in the project of its whole.
 			t.ProjectID = all[row.Part-1].ProjectID
