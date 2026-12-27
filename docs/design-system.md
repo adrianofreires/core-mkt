@@ -139,7 +139,7 @@ Todos os Shells adotam posicionamento lógico (`inline-start` / `inline-end`), p
 - **Avatares:** círculo (`9999px`) para pessoas; quadrado arredondado (`6px–8px`) para empresas (`core.parties`). Fallback neutro em `--surface-subtle` + `--text-secondary` (pilhas limitadas a 3 + `+N`).
 
 ### 6.2 Tags e Paleta de Gráficos
-**Tags têm cor livre**, em hexadecimal (`EM-65`). O primitivo `Tag` recebe a cor e calcula o resto: fundo com 14% dela e texto escurecido ou clareado até `4.5:1`, no tema claro e no escuro. É a única cor de conteúdo fora dos tokens, junto com o texto do editor (`EM-58`).
+**Tags têm cor livre**, em hexadecimal (`EM-65`). O primitivo `Tag` recebe a cor e calcula o resto: fundo com 14% dela e texto escurecido ou clareado até `4.5:1`, no tema claro e no escuro. **As etapas de um projeto também** (`EM-68`): fora do `Tag`, a cor delas aparece só como faixa, ponto ou barra, sem texto em cima. São as únicas cores de conteúdo fora dos tokens, junto com o texto do editor (`EM-58`).
 
 **Gráficos usam uma paleta fechada** de oito tokens semânticos dessaturados (proibido hex livre; índigo/violeta reservado a `--status-portal`):
 
