@@ -63,8 +63,15 @@ func checklistsPanel(ctx context.Context, tx sdk.Tx, of owner, canChange bool) (
 	if canChange {
 		panel.Add = "checklist"
 	}
+	if err != nil {
+		return panel, err
+	}
+	on := kind
+	if of.column == "task_id" {
+		on = taskKind
+	}
 
-	return panel, err
+	return panel, shelve(ctx, tx, on, &panel)
 }
 
 // addChecklists gives a new record its checklists, with nothing done yet.
@@ -245,15 +252,21 @@ func sweep(ctx context.Context, tx sdk.Tx, of owner) error {
 
 // projectChecklist is the action of a project: its team changes the checklists, even who only reads.
 func projectChecklist(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
-	p, err := lock(ctx, tx, id)
-	if err != nil {
+	if err := lockRunning(ctx, tx, id); err != nil {
 		return err
-	}
-	if !p.runs(tx) {
-		return sdk.ErrNotFound
 	}
 
 	return changeChecklists(ctx, tx, ofProject(id), values)
+}
+
+// lockRunning locks a project for whoever may change its checklists.
+func lockRunning(ctx context.Context, tx sdk.Tx, id string) error {
+	p, err := lock(ctx, tx, id)
+	if err == nil && !p.runs(tx) {
+		return sdk.ErrNotFound
+	}
+
+	return err
 }
 
 func taskChecklist(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {

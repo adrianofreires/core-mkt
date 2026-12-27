@@ -18,7 +18,7 @@ var priorities = []string{"low", "normal", "high", "urgent"}
 func tasks() sdk.Resource {
 	return sdk.Resource{
 		Kind: taskKind, Path: "projects-tasks", Icon: sdk.IconTasks, Read: read, Write: write, Inline: true, Own: true,
-		Statuses: taskStatuses, StatusesOf: currentStatuses, StatusEditor: statusEditor(), ListEditor: channelEditor(),
+		Statuses: taskStatuses, StatusesOf: currentStatuses, StatusEditor: statusEditor(), ListEditor: channelEditor(), Refills: []string{sdk.TemplateField, "start"},
 		Actions: append([]sdk.Action{
 			// Each one checks that the person does the task, or may change any.
 			{Name: "checklist", Quiet: true, Run: taskChecklist},
@@ -46,7 +46,15 @@ func tasks() sdk.Resource {
 			// For whoever sees the task.
 			{Name: sdk.Follow, Run: follow},
 			{Name: sdk.Unfollow, Run: unfollow},
-		}, repeatActions(taskAction)...),
+		}, slices.Concat(repeatActions(taskAction), templateActions(taskKind, keepTask, func(ctx context.Context, tx sdk.Tx, id string) error {
+			_, err := findTask(ctx, tx, id)
+
+			return err
+		}, func(ctx context.Context, tx sdk.Tx, id string) error {
+			_, err := lockTask(ctx, tx, id)
+
+			return err
+		}))...),
 		Delete: &sdk.Deletion{Permission: write, Run: deleteTask, Skip: func(ctx context.Context, tx sdk.Tx, id string) error {
 			if _, err := lockWhole(ctx, tx, id); err != nil {
 				return err

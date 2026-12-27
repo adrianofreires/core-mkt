@@ -86,6 +86,13 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	if len(stages[id]) == 0 || !p.has("tasks") {
 		record.Withheld = append(record.Withheld, "stages")
 	}
+	if tx.Can(configure) {
+		var count int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM mod_projects.tasks WHERE project_id = $1 AND parent_id IS NULL`, id).Scan(&count); err != nil {
+			return nil, err
+		}
+		record.Keeping = &sdk.Keeping{People: true, About: sdk.Notice{Key: "projects.template.keep_project", Values: map[string]any{"stages": len(stages[id]), "tasks": count}}}
+	}
 	if tab == hoursTab {
 		record.Tab = tab
 	}

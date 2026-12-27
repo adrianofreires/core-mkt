@@ -175,7 +175,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
 		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
-	if err := errors.Join(r.checkList(), r.checkBulk(), r.checkTalk(), r.checkTimed()); err != nil {
+	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkTimed()); err != nil {
 		return err
 	}
 	icons := []sdk.Icon{r.Icon}
@@ -196,6 +196,9 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	}
 	if r.ListEditor != nil {
 		permissions = append(permissions, r.ListEditor.Permission)
+	}
+	if r.Library != nil {
+		permissions = append(permissions, r.Library.Permission)
 	}
 	for _, action := range r.Actions {
 		if action.Run == nil || !kindRe.MatchString(action.Name) {
@@ -227,6 +230,30 @@ func (r *Resource) checkList() error {
 		return errors.New("ListEditor needs a lowercase name of its own, Items, and Save")
 	case !slices.Contains(sdk.Icons, list.Icon):
 		return fmt.Errorf("the Core has no icon %q", list.Icon)
+	}
+
+	return nil
+}
+
+func (r *Resource) checkLibrary() error {
+	library := r.Library
+	switch {
+	case library == nil:
+		return nil
+	case len(library.Shelves) == 0 || library.List == nil || library.Form == nil || library.Save == nil || library.Copy == nil || library.Delete == nil:
+		return errors.New("Library needs Shelves, List, Form, Save, Copy, and Delete")
+	}
+	icons := []sdk.Icon{library.Icon}
+	for _, shelf := range library.Shelves {
+		if !kindRe.MatchString(shelf.Name) {
+			return fmt.Errorf("the shelf %q needs a lowercase name", shelf.Name)
+		}
+		icons = append(icons, shelf.Icon)
+	}
+	for _, icon := range icons {
+		if !slices.Contains(sdk.Icons, icon) {
+			return fmt.Errorf("the Core has no icon %q", icon)
+		}
 	}
 
 	return nil

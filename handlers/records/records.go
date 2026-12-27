@@ -68,6 +68,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 				route.Get(page.ListPath(p.Resource), p.names) // Checks its own permission.
 				route.Put(page.ListPath(p.Resource), p.saveNames)
 			}
+			if resource.Library != nil {
+				p.libraryRoutes(route)
+			}
 			if resource.Board != nil {
 				route.Post(p.path()+"/{record}/move", p.move)
 			}
@@ -177,7 +180,7 @@ func queryOf(r *web.Request) sdk.ListQuery {
 		switch name {
 		case "tab":
 			query.Tab = first
-		case "new", "view", "at", "by", "talk", "comment": // Of the page, and not filters.
+		case sdk.TemplateField, "new", "view", "at", "by", "talk", "comment": // Of the page, and not filters.
 		case "search":
 			query.Search = strings.TrimSpace(first)
 		case "after":
@@ -225,7 +228,9 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 		}
 	}
 	if p.Inline && tx.Can(p.Write) && r.URL.Query().Get("new") == "1" {
-		fields, err := p.Form(ctx, tx, sdk.Target{Operation: sdk.Create, With: with})
+		target := sdk.Target{Operation: sdk.Create, With: maps.Clone(with)}
+		p.refill(&target, r.URL.Query())
+		fields, err := p.Form(ctx, tx, target)
 		if err != nil {
 			return nil, err
 		}
@@ -377,11 +382,29 @@ func (p pages) create(r *web.Request) *web.Response { return p.form(r, sdk.Creat
 func (p pages) edit(r *web.Request) *web.Response   { return p.form(r, sdk.Edit) }
 func (p pages) copy(r *web.Request) *web.Response   { return p.form(r, sdk.Copy) }
 
+// refill takes from what a person sent the fields that change the others: see sdk.Resource.
+func (p pages) refill(target *sdk.Target, sent map[string][]string) {
+	if target.Operation != sdk.Create {
+		return
+	}
+	for _, name := range p.Refills {
+		values, ok := sent[name]
+		if !ok || len(values) == 0 || len(values[0]) > maxQuery {
+			continue
+		}
+		if target.With == nil {
+			target.With = map[string]string{}
+		}
+		target.With[name] = clean(values[0])
+	}
+}
+
 func (p pages) form(r *web.Request, operation sdk.Operation) *web.Response {
 	target, ok := targetOf(r, operation)
 	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
+	p.refill(&target, r.URL.Query())
 
 	var fields []sdk.Field
 	var title string
@@ -416,6 +439,7 @@ func (p pages) save(r *web.Request, operation sdk.Operation) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	p.refill(&target, sent)
 
 	var id string
 	var outcome modules.Outcome
@@ -630,7 +654,7 @@ func (p pages) run(r *web.Request) *web.Response {
 // from "texts".
 func (p pages) about(who modules.Who) inertia.Props {
 	props := inertia.Props{
-		"path": p.path(), "texts": p.key(""), "statuses": p.Statuses, "canWrite": who.Principal.HasPermission(p.Write),
+		"refills": p.Refills, "path": p.path(), "texts": p.key(""), "statuses": p.Statuses, "canWrite": who.Principal.HasPermission(p.Write),
 		"inline": p.Inline, "copiesAtOnce": p.Copy != nil, "bulk": p.bulks(who), "module": p.Module,
 		"creates": !p.StartsElsewhere && who.Principal.HasPermission(p.Write),
 	}

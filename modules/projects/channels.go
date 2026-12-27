@@ -231,6 +231,13 @@ func listChannels(ctx context.Context, tx sdk.Tx) ([]sdk.ListItem, error) {
 	}); err != nil {
 		return nil, err
 	}
+	all, err := libraryOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	for id, count := range all.channels() {
+		used[id] += count
+	}
 	items := []sdk.ListItem{}
 	for _, c := range set {
 		name, err := c.called(tx)
@@ -241,6 +248,29 @@ func listChannels(ctx context.Context, tx sdk.Tx) ([]sdk.ListItem, error) {
 	}
 
 	return items, nil
+}
+
+// channels counts the templates that use each channel.
+func (l library) channels() map[string]int {
+	used := map[string]int{}
+	for _, t := range l {
+		mine := map[string]bool{}
+		for _, p := range t.Pieces {
+			mine[p.Channel] = true
+		}
+		for _, one := range t.Tasks {
+			if one.Work != nil {
+				for _, p := range one.Work.Pieces {
+					mine[p.Channel] = true
+				}
+			}
+		}
+		for id := range mine {
+			used[id]++
+		}
+	}
+
+	return used
 }
 
 func saveChannels(ctx context.Context, tx sdk.Tx, change sdk.ListChange) error {
