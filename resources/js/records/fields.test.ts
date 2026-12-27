@@ -1,5 +1,5 @@
-import { expect, test } from 'vite-plus/test';
-import { choicesOf, encodeRow, rowOf, settle, split, valuesOf } from './fields';
+import { describe, expect, test } from 'vite-plus/test';
+import { choicesOf, encodeRow, refill, rowOf, settle, split, valuesOf } from './fields';
 import type { Field } from './types';
 
 const people = [
@@ -63,4 +63,41 @@ test('fields split where the section changes', () => {
     ['', 1],
   ]);
   expect(valuesOf([field({ name: 'a' }), field({ name: 'b', value: ['1'] })])).toEqual({ a: [], b: ['1'] });
+});
+
+describe('a field that changes the others', () => {
+  const field = (name: string, kind: Field['kind'], value: string[]): Field => ({ name, kind, label: '', value });
+  const row = (title: string, due: string, id: string) => encodeRow([title, due, id]);
+
+  test('keeps what the person wrote', () => {
+    const before = [field('template', 'select', ['']), field('title', 'text', ['']), field('hours', 'hours', [''])];
+    const after = [
+      field('template', 'select', ['a']),
+      field('title', 'text', ['Post']),
+      field('hours', 'hours', ['4']),
+    ];
+    expect(refill(before, after, { template: ['a'], title: ['Mine'], hours: [] }, ['template'])).toEqual({
+      template: ['a'],
+      title: ['Mine'],
+      hours: ['4'],
+    });
+  });
+
+  test('moves the rows, but not the cells that changed', () => {
+    const before = [field('tasks', 'rows', [row('One', '01', 'a'), row('Two', '02', 'b'), row('Three', '03', 'c')])];
+    const after = [field('tasks', 'rows', [row('One', '11', 'a'), row('Two', '12', 'b'), row('Three', '13', 'c')])];
+    const now = { tasks: [row('Uno', '01', 'a'), row('Two', '09', 'b'), row('Own', '', '')] };
+    expect(refill(before, after, now, []).tasks).toEqual([
+      row('Uno', '11', 'a'),
+      row('Two', '09', 'b'),
+      row('Own', '', ''),
+    ]);
+  });
+
+  test('changes the rows with another template', () => {
+    const before = [field('tasks', 'rows', [row('One', '01', 'a')])];
+    const after = [field('tasks', 'rows', [row('Four', '04', 'd')])];
+    const now = { tasks: [row('Uno', '01', 'a'), row('Own', '', '')] };
+    expect(refill(before, after, now, []).tasks).toEqual([row('Own', '', ''), row('Four', '04', 'd')]);
+  });
 });

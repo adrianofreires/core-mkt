@@ -8,6 +8,7 @@ import {
   IconListTree,
   IconOut,
   IconPencil,
+  IconTemplate,
   IconTrash,
   Menu,
   Notice,
@@ -33,6 +34,7 @@ import { Fact, InlineFields, InlineText, RenameDialog, useInline } from '../reco
 import { CARD, H2, LINK, MUTED } from '../records/look';
 import { IntoDialog } from '../records/IntoDialog';
 import { useSaid } from '../records/Offered';
+import { KeepDialog } from '../records/Keeping';
 import { PartOf } from '../records/PartOf';
 import { RecordPanel } from '../records/panels';
 import { RecordCell } from '../records/RecordCell';
@@ -48,6 +50,7 @@ import {
   type Listing,
   type Option,
   type Panel,
+  type Said,
   type Stages,
   type Tab,
   type Whole,
@@ -70,6 +73,8 @@ interface RecordProps extends Kind {
     hint?: string;
     note?: string;
     parent?: { title: string; href: string };
+    /** The person may save it as a template. */
+    keeping?: { about: Said; people?: boolean };
     part_of?: Whole;
     parts?: Card[];
     /** Where the person may take it: part_out or part_into. */
@@ -114,6 +119,7 @@ export default function RecordPage({
   const [moving, setMoving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [keeping, setKeeping] = useState(false);
   const actions = useRecordActions(kind);
   const create = useCreate(children, 'children');
 
@@ -162,6 +168,16 @@ export default function RecordPage({
             label: moduleText(`${texts}copy`),
             icon: <IconCopy />,
             onSelect: () => actions.copy(subject),
+          },
+        ]
+      : []),
+    ...(record.keeping
+      ? [
+          {
+            id: 'keep',
+            label: t('core.templates.keep'),
+            icon: <IconTemplate />,
+            onSelect: () => setKeeping(true),
           },
         ]
       : []),
@@ -398,6 +414,15 @@ export default function RecordPage({
       {actions.dialog}
       {moving && <IntoDialog address={address} texts={texts} onClose={() => setMoving(false)} />}
       {create.drawer}
+      {keeping && record.keeping && (
+        <KeepDialog
+          address={`${address}/actions/template_keep`}
+          name={record.title}
+          about={moduleText(record.keeping.about.key, record.keeping.about.values)}
+          people={record.keeping.people}
+          onClose={() => setKeeping(false)}
+        />
+      )}
       {renaming && name && <RenameDialog inline={editor} field={name} onClose={() => setRenaming(false)} />}
       {exporting && (
         <ExportDrawer

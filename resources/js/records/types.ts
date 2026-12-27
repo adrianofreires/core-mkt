@@ -104,6 +104,49 @@ export interface Kind {
   imports?: string;
   /** Absent for whoever may not delete. Typed asks for the code of the record first. */
   deletion?: { typed: boolean };
+  /** The fields of a new record that change the others: sdk.Resource. */
+  refills?: string[] | null;
+}
+
+/** What someone may start with: sdk.Template. */
+export interface Template {
+  id: string;
+  name: string;
+  details?: Said[];
+  colors?: string[];
+  users?: string[];
+}
+
+/** A text of a module: sdk.Notice. */
+export interface Said {
+  key: string;
+  values?: MessageValues;
+}
+
+/** Stages and tasks with days in place of dates: sdk.Plan. */
+export interface Plan {
+  stages: PlanStage[];
+  tasks: PlanTask[];
+}
+
+export interface PlanStage {
+  id: string;
+  name: string;
+  about: string;
+  color: string;
+  from: number;
+  to: number;
+}
+
+export interface PlanTask {
+  id: string;
+  title: string;
+  stage: string;
+  person: string;
+  minutes: number;
+  due: number;
+  template: string;
+  details?: Said[];
 }
 
 /** A change to many records at once: sdk.Bulk. */
@@ -296,6 +339,8 @@ export interface Field {
     | 'number'
     | 'amounts'
     | 'moment'
+    | 'time'
+    | 'plan'
     | 'hidden'
     | 'shown';
   label: string;
@@ -315,6 +360,10 @@ export interface Field {
   when?: string;
   is?: string[];
   columns?: Field[];
+  /** The tasks that a plan offers. */
+  templates?: PlanTask[];
+  /** Stages that show below the field, with their dates. */
+  stages?: Stage[];
   /** What a field without an input shows, and an action of the record that it offers. */
   shown?: Cell;
   below?: { key: string; values?: MessageValues };
@@ -378,6 +427,10 @@ export interface Panel {
   parts?: Parts;
   /** An item of a checklist may become a part. */
   splits?: boolean;
+  /** The checklists that the person may add from a template. */
+  templates?: Template[];
+  /** The person may save a checklist as a template. */
+  keeps?: boolean;
   /** Actions of the record, absent for whoever may not run them. */
   add?: string;
   remove?: string;

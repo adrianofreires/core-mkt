@@ -20,10 +20,11 @@ import {
 } from '../../../web/ui-kit';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { Checklists } from './Checklists';
-import { apply, type Change } from './checklists';
+import { apply, type Change, type Checklist } from './checklists';
 import { FormDrawer } from './FormDrawer';
 import { CARD, H2, MUTED, WEB } from './look';
 import { PartsPanel } from './PartsPanel';
+import { ChecklistDialog, KeepDialog } from './Keeping';
 import { inTurn } from './queue';
 import { RecordCell, TONES } from './RecordCell';
 import type { Entry, Kind, Panel } from './types';
@@ -177,52 +178,71 @@ function ChecklistsPanel({ panel, actions, kind }: PanelProps) {
   const { user } = usePage<SharedProps>().props;
   const [ahead, setAhead] = useState<Change[]>([]);
   const [error, setError] = useState<string>();
+  const [choosing, setChoosing] = useState(false);
+  const [keeping, setKeeping] = useState<Checklist>();
+  const templates = panel.templates ?? [];
 
   return (
-    <Checklists
-      lists={ahead.reduce((lists, change) => apply(lists, change, user.name), panel.checklists ?? [])}
-      error={error}
-      canEdit={!!panel.add}
-      split={
-        panel.splits
-          ? {
-              label: moduleText(`${kind.texts}part_from`),
-              run: (item) =>
-                inTurn((done) =>
-                  router.post(
-                    `${actions}/part_from`,
-                    { values: { item: [item] } },
-                    {
-                      preserveScroll: true,
-                      preserveState: true,
-                      onError: (errors) => setError(Object.values(errors)[0]),
-                      onFinish: done,
-                    },
+    <>
+      <Checklists
+        shelf={{
+          add: panel.add && templates.length > 0 ? () => setChoosing(true) : undefined,
+          keep: panel.keeps ? setKeeping : undefined,
+        }}
+        lists={ahead.reduce((lists, change) => apply(lists, change, user.name), panel.checklists ?? [])}
+        error={error}
+        canEdit={!!panel.add}
+        split={
+          panel.splits
+            ? {
+                label: moduleText(`${kind.texts}part_from`),
+                run: (item) =>
+                  inTurn((done) =>
+                    router.post(
+                      `${actions}/part_from`,
+                      { values: { item: [item] } },
+                      {
+                        preserveScroll: true,
+                        preserveState: true,
+                        onError: (errors) => setError(Object.values(errors)[0]),
+                        onFinish: done,
+                      },
+                    ),
                   ),
-                ),
-            }
-          : undefined
-      }
-      onChange={(change) => {
-        setAhead((all) => [...all, change]);
-        setError(undefined);
-        inTurn((done) =>
-          router.post(
-            `${actions}/${panel.add}`,
-            { values: { change: [JSON.stringify({ ...change, was: undefined, at: undefined })] } },
-            {
-              preserveScroll: true,
-              preserveState: true,
-              onError: (errors) => setError(Object.values(errors)[0]),
-              onFinish: () => {
-                setAhead((all) => all.filter((one) => one !== change));
-                done();
+              }
+            : undefined
+        }
+        onChange={(change) => {
+          setAhead((all) => [...all, change]);
+          setError(undefined);
+          inTurn((done) =>
+            router.post(
+              `${actions}/${panel.add}`,
+              { values: { change: [JSON.stringify({ ...change, was: undefined, at: undefined })] } },
+              {
+                preserveScroll: true,
+                preserveState: true,
+                onError: (errors) => setError(Object.values(errors)[0]),
+                onFinish: () => {
+                  setAhead((all) => all.filter((one) => one !== change));
+                  done();
+                },
               },
-            },
-          ),
-        );
-      }}
-    />
+            ),
+          );
+        }}
+      />
+      {choosing && <ChecklistDialog templates={templates} actions={actions} onClose={() => setChoosing(false)} />}
+      {keeping && (
+        <KeepDialog
+          address={`${actions}/checklist_keep`}
+          name={keeping.name === t('core.checklist.title') ? '' : keeping.name}
+          about={t('core.templates.keep_checklist', { count: keeping.items?.length ?? 0 })}
+          values={{ list: [keeping.id] }}
+          onClose={() => setKeeping(undefined)}
+        />
+      )}
+    </>
   );
 }
 

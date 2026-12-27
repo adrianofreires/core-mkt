@@ -4,6 +4,7 @@ import { Button, Drawer, moduleText, t } from '../../../web/ui-kit';
 import { FormFields } from './FieldInput';
 import { settle, valuesOf } from './fields';
 import type { Field, Kind } from './types';
+import { useRefill } from './useRefill';
 
 interface FormDrawerProps {
   title: string;
@@ -69,9 +70,18 @@ export function FormDrawer(props: FormDrawerProps) {
   );
 }
 
+interface CreateDrawerProps {
+  kind: Kind;
+  fields: Field[];
+  /** The prop of the page that has the kind, when it is not the page itself. */
+  within?: 'children';
+  onClose: () => void;
+}
+
 /** Creates a record over the page where the person is. */
-export function CreateDrawer({ kind, fields, onClose }: { kind: Kind; fields: Field[]; onClose: () => void }) {
-  const form = useForm(valuesOf(fields));
+export function CreateDrawer({ kind, fields: first, within, onClose }: CreateDrawerProps) {
+  const form = useForm(valuesOf(first));
+  const { fields, change } = useRefill(first, kind.refills, form, within ?? 'form');
   const values = settle(fields, form.data);
 
   return (
@@ -87,13 +97,7 @@ export function CreateDrawer({ kind, fields, onClose }: { kind: Kind; fields: Fi
       }}
     >
       <div className="grid gap-5 sm:grid-cols-2">
-        <FormFields
-          form={fields}
-          fields={fields}
-          values={values}
-          errors={form.errors}
-          onChange={(name, value) => form.setData((data) => ({ ...data, [name]: value }))}
-        />
+        <FormFields form={fields} fields={fields} values={values} errors={form.errors} onChange={change} />
       </div>
     </FormDrawer>
   );

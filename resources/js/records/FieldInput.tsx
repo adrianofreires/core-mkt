@@ -10,16 +10,18 @@ import {
   Tag,
   TextAreaField,
   TextField,
+  formatDate,
   moduleText,
   t,
 } from '../../../web/ui-kit';
 import { AmountsField } from './AmountsField';
 import { Checklists } from './Checklists';
 import { Choices } from './Choices';
-import { apply, type Checklist } from './checklists';
-import { choicesOf, encodeRow, rowOf, split, type Values } from './fields';
+import { apply, linesOf, type Checklist } from './checklists';
+import { choicesOf, encodeRow, rowOf, shown, split, type Values } from './fields';
 import { H2, INPUT, MUTED } from './look';
 import { Options } from './Options';
+import { PlanField } from './PlanField';
 import { optionText, type Field, type Option } from './types';
 
 interface FieldsProps {
@@ -34,7 +36,12 @@ interface FieldsProps {
 
 /** Fields side by side, under the titles of their groups. */
 export function FormFields({ form, fields, values, errors, onChange }: FieldsProps) {
-  return split(fields, 'group').map((group) => {
+  const exist = shown(form, values);
+
+  return split(
+    fields.filter((field) => exist.includes(field)),
+    'group',
+  ).map((group) => {
     const inputs = group.fields.map((field) => (
       <div key={field.name} className={`min-w-0 ${field.half ? '' : 'sm:col-span-2'}`}>
         <FieldInput
@@ -44,6 +51,7 @@ export function FormFields({ form, fields, values, errors, onChange }: FieldsPro
           error={errors[field.name]}
           onChange={(value) => onChange(field.name, value)}
         />
+        <Below field={field} />
       </div>
     ));
 
@@ -59,6 +67,36 @@ export function FormFields({ form, fields, values, errors, onChange }: FieldsPro
       inputs
     );
   });
+}
+
+/** What the server says about the value: what a template brings, and its stages. */
+function Below({ field: { below, stages = [] } }: { field: Field }) {
+  if (!below) return null;
+
+  return (
+    <div className="mt-2 space-y-2 rounded-md bg-[var(--surface-subtle)] p-3 text-start text-sm">
+      <p>{moduleText(below.key, below.values)}</p>
+      {stages.length > 0 && (
+        <ul className="space-y-1 text-xs">
+          {stages.map((stage) => (
+            <li key={stage.id} className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="size-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: stage.color }}
+              />
+              <bdi className="min-w-0 flex-1 truncate">{stage.name}</bdi>
+              {stage.start && stage.due && (
+                <span className={`tabular-nums ${MUTED}`}>
+                  {t('core.templates.span', { from: formatDate(stage.start), to: formatDate(stage.due) })}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 export interface FieldInputProps {
@@ -99,6 +137,10 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
       return <TextField {...shared} type="date" />;
     case 'moment':
       return <TextField {...shared} type="datetime-local" max="9999-12-31T23:59" />;
+    case 'time':
+      return <TextField {...shared} type="time" />;
+    case 'plan':
+      return <PlanField field={field} value={value[0]} error={error} onChange={(plan) => onChange([plan])} />;
     case 'amounts':
       return <AmountsField field={field} value={value} error={error} onChange={onChange} onDone={onDone} />;
     case 'hours':
@@ -127,7 +169,14 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
       );
     case 'rich':
       return (
-        <RichField label={label} error={error} value={field.value?.[0] ?? ''} onChange={(html) => onChange([html])} />
+        <RichField
+          // Another template brings another text.
+          key={field.value?.[0]}
+          label={label}
+          error={error}
+          value={field.value?.[0] ?? ''}
+          onChange={(html) => onChange([html])}
+        />
       );
     case 'tags':
       return <TagsInput label={label} options={field.options ?? []} value={value} error={error} onChange={onChange} />;
@@ -183,9 +232,11 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
 }
 
 const widthOf = (column: Field) =>
-  ({ select: 'md:w-44 max-md:order-2 max-md:flex-1', date: 'md:w-40 max-md:order-2 max-md:flex-1' })[
-    column.kind as string
-  ] ?? 'md:flex-1 max-md:w-[calc(100%-3.5rem)]';
+  ({
+    select: 'md:w-44 max-md:order-2 max-md:flex-1',
+    date: 'md:w-40 max-md:order-2 max-md:flex-1',
+    hours: 'w-20 md:w-24',
+  })[column.kind as string] ?? 'md:flex-1 max-md:w-[calc(100%-3.5rem)]';
 
 /** Small records that the form creates together with its own, one per line. */
 function RowsInput({ form, field, values, error, onChange }: FieldInputProps) {
@@ -230,11 +281,20 @@ function RowsInput({ form, field, values, error, onChange }: FieldInputProps) {
                   <input
                     key={column.name}
                     {...shared}
-                    type={column.kind === 'date' ? 'date' : 'text'}
+                    type={column.kind === 'date' ? 'date' : column.kind === 'hours' ? 'number' : 'text'}
+                    {...(column.kind === 'hours' && { min: 0, step: 'any', inputMode: 'decimal' as const })}
                     autoComplete="off"
                     autoFocus={at === 0 && index === rows.length - 1 && row.every((cell) => cell === '')}
                     placeholder={moduleText(column.label)}
                     maxLength={column.max || undefined}
+                    // Pasting many lines makes a row of each.
+                    onPaste={(event) => {
+                      const lines = linesOf(event.clipboardData.getData('text'));
+                      if (at > 0 || column.kind !== 'text' || lines.length < 2) return;
+                      event.preventDefault();
+                      const more = lines.map((line) => columns.map((_, cell) => (cell ? '' : line)));
+                      set([...rows.slice(0, row[0] ? index + 1 : index), ...more, ...rows.slice(index + 1)]);
+                    }}
                     onKeyDown={(event) => {
                       if (event.key !== 'Enter') return;
                       event.preventDefault();

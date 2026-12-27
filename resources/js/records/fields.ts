@@ -57,6 +57,44 @@ export function settle(fields: Field[], values: Values): Values {
   return settled;
 }
 
+/**
+ * The values after one field changed the others, such as a template: what the person has not touched follows the
+ * new form, and what they wrote stays. A row is the same one while its last cell is, as in the first tasks of a
+ * project.
+ */
+export function refill(before: Field[], after: Field[], values: Values, chosen: string[]): Values {
+  const old = valuesOf(before);
+  const next = { ...values };
+  for (const { name, kind, value } of after) {
+    const fresh = value ?? [];
+    if (chosen.includes(name)) continue;
+    if (!(name in values) || same(values[name], old[name])) next[name] = fresh;
+    else if (kind === 'rows') next[name] = refillRows(old[name] ?? [], fresh, values[name]);
+  }
+
+  return next;
+}
+
+/** A field without a value may have an empty one. */
+const same = (a: string[] = [], b: string[] = []) =>
+  JSON.stringify(a.filter(Boolean)) === JSON.stringify(b.filter(Boolean));
+
+function refillRows(before: string[], after: string[], now: string[]): string[] {
+  const idOf = (row: string[]) => row.at(-1) ?? '';
+  const find = (rows: string[], id: string) => rows.map(rowOf).find((row) => id && idOf(row) === id);
+  const kept = now.map(rowOf).flatMap((row) => {
+    const old = find(before, idOf(row));
+    const fresh = find(after, idOf(row));
+    if (!old) return [row];
+
+    return fresh ? [row.map((cell, at) => (cell === old[at] ? fresh[at] : cell))] : [];
+  });
+  // Those that the person took away do not come back.
+  const added = after.map(rowOf).filter((row) => !find(before, idOf(row)) && !find(now, idOf(row)));
+
+  return [...kept, ...added].map(encodeRow);
+}
+
 // A row of a field of rows is a list of texts, as sdk.EncodeRow makes it.
 export const rowOf = (value: string): string[] => JSON.parse(value) as string[];
 export const encodeRow = (cells: string[]): string => JSON.stringify(cells);

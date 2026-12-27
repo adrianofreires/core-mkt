@@ -412,6 +412,11 @@ export const IconShare = lucide(
   'm8.59 13.51 6.83 3.98',
   'm15.41 6.51-6.82 3.98',
 );
+export const IconTemplate = lucide(
+  'M4 3h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1',
+  'M4 14h7a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1',
+  'M17 14h3a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1',
+);
 export const IconPlus = lucide('M5 12h14', 'M12 5v14');
 export const IconPlay = lucide('M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z');
 export const IconStop = lucide('M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2');
@@ -420,6 +425,7 @@ export const IconStop = lucide('M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0
 export const MODULE_ICONS = {
   folder: IconFolder,
   share: IconShare,
+  template: IconTemplate,
   'circle-dashed': IconCircleDashed,
   'circle-play': IconCirclePlay,
   'circle-pause': IconCirclePause,

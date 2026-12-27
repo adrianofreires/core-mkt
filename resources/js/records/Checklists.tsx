@@ -8,6 +8,7 @@ import {
   IconListTree,
   IconMore,
   IconPencil,
+  IconTemplate,
   IconText,
   IconTrash,
   Menu,
@@ -35,6 +36,13 @@ interface ChecklistsProps {
   onChange: (change: Change) => void;
   /** Makes something else of an item, which leaves the checklist. */
   split?: Split;
+  /** Adds a checklist from a template, and saves one as a template. */
+  shelf?: Shelf;
+}
+
+interface Shelf {
+  add?: () => void;
+  keep?: (list: Checklist) => void;
 }
 
 interface Split {
@@ -43,7 +51,7 @@ interface Split {
 }
 
 /** The checklists of a record. */
-export function Checklists({ lists, error, canEdit, canCheck = canEdit, onChange, split }: ChecklistsProps) {
+export function Checklists({ lists, error, canEdit, canCheck = canEdit, onChange, split, shelf }: ChecklistsProps) {
   const [naming, setNaming] = useState<string>();
   const [undo, setUndo] = useState<{ text: string; change: Change }>();
   const run = (change: Change, back?: { text: string; change: Change }) => {
@@ -61,7 +69,16 @@ export function Checklists({ lists, error, canEdit, canCheck = canEdit, onChange
         <section className={`${CARD} space-y-3 p-5`}>
           <h2 className={H2}>{t('core.checklist.title')}</h2>
           <p className={`text-sm ${MUTED}`}>{canEdit ? t('core.checklist.help') : t('core.checklist.empty')}</p>
-          {canEdit && <Button onClick={() => setNaming('')}>{t('core.checklist.create')}</Button>}
+          {canEdit && (
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => setNaming('')}>{t('core.checklist.create')}</Button>
+              {shelf?.add && (
+                <Button variant="ghost" onClick={shelf.add}>
+                  {t('core.templates.checklist_from')}
+                </Button>
+              )}
+            </div>
+          )}
         </section>
       )}
       {lists.map((list, at) => (
@@ -71,6 +88,7 @@ export function Checklists({ lists, error, canEdit, canCheck = canEdit, onChange
           canEdit={canEdit}
           canCheck={canCheck}
           split={split}
+          keep={shelf?.keep}
           run={run}
           remove={() =>
             run(
@@ -120,9 +138,16 @@ export function Checklists({ lists, error, canEdit, canCheck = canEdit, onChange
         </div>
       )}
       {canEdit && naming === undefined && lists.length > 0 && (
-        <Button variant="ghost" onClick={() => setNaming('')}>
-          {t('core.checklist.create_another')}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" onClick={() => setNaming('')}>
+            {t('core.checklist.create_another')}
+          </Button>
+          {shelf?.add && (
+            <Button variant="ghost" onClick={shelf.add}>
+              {t('core.templates.checklist_from')}
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -139,11 +164,12 @@ interface OneChecklistProps {
   canEdit: boolean;
   canCheck: boolean;
   split?: Split;
+  keep?: (list: Checklist) => void;
   run: (change: Change, undo?: { text: string; change: Change }) => void;
   remove: () => void;
 }
 
-function OneChecklist({ list, canEdit, canCheck, split, run, remove }: OneChecklistProps) {
+function OneChecklist({ list, canEdit, canCheck, split, keep, run, remove }: OneChecklistProps) {
   const [open, setOpen] = useState<string[]>([]);
   const [hidesDone, setHidesDone] = useState(false);
   const [editing, setEditing] = useState<{ id: string; what: 'text' | 'about' }>();
@@ -209,18 +235,34 @@ function OneChecklist({ list, canEdit, canCheck, split, run, remove }: OneCheckl
               {t('core.records.progress', { done, total: items.length })}
             </span>
           )}
-          {canEdit && (
+          {(canEdit || (keep && items.length > 0)) && (
             <Menu
               label={t('core.checklist.actions', { name: list.name })}
               icon={<IconMore />}
               choices={[
-                {
-                  id: 'rename',
-                  label: t('core.records.rename'),
-                  icon: <IconPencil />,
-                  onSelect: () => setRenaming(true),
-                },
-                { id: 'remove', label: t('core.checklist.remove'), icon: <IconTrash />, onSelect: remove },
+                ...(canEdit
+                  ? [
+                      {
+                        id: 'rename',
+                        label: t('core.records.rename'),
+                        icon: <IconPencil />,
+                        onSelect: () => setRenaming(true),
+                      },
+                    ]
+                  : []),
+                ...(keep && items.length > 0
+                  ? [
+                      {
+                        id: 'keep',
+                        label: t('core.templates.keep'),
+                        icon: <IconTemplate />,
+                        onSelect: () => keep(list),
+                      },
+                    ]
+                  : []),
+                ...(canEdit
+                  ? [{ id: 'remove', label: t('core.checklist.remove'), icon: <IconTrash />, onSelect: remove }]
+                  : []),
               ]}
             />
           )}
