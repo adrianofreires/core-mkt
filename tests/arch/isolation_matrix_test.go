@@ -278,6 +278,15 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.party_logos (tenant_id, party_id, image, checksum) VALUES ($1, $2, 'png', repeat('0', 64))`, []any{f.tenant(), f.contact1()}
 		},
 	},
+	"party_changes": {
+		// Clients 1 and 2 have a change, as visible as the client. Nobody rewrites the past.
+		rows:   map[string]int{"admin": 2, "staff_accounts": 1, "staff_records": 1, "api": 2, "preview_agency": 2},
+		writes: map[string]string{"admin": "I", "staff_accounts": "I", "staff_records": "I", "api": "I"},
+		update: `changes = '{}'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.party_changes (id, tenant_id, party_id, changes) VALUES (gen_random_uuid(), $1, $2, '{}')`, []any{f.tenant(), f.contact1()}
+		},
+	},
 	"tenant_logos": {
 		// The sign-in page shows it, so the system reads it. Only who sees the whole agency changes it.
 		rows:   map[string]int{"admin": 1, "preview_agency": 1, "system": 1},
@@ -772,6 +781,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				($2, $4, 'core.guest_links.enabled', $5, TRUE),
 				($3, $4, 'core.guest_links.enabled', $6, TRUE)`, f.id(61), f.id(62), f.id(63), tid, f.party1(), f.party2())
 			exec(tx, `INSERT INTO core.party_logos (tenant_id, party_id, image, checksum) VALUES ($1, $2, 'png', repeat('1', 64)), ($1, $3, 'png', repeat('2', 64))`, tid, f.party1(), f.party2())
+			exec(tx, `INSERT INTO core.party_changes (id, tenant_id, party_id, changes) VALUES ($1, $3, $4, '{}'), ($2, $3, $5, '{}')`, f.id(73), f.id(74), tid, f.party1(), f.party2())
 			exec(tx, `INSERT INTO core.tenant_logos (tenant_id, image, checksum) VALUES ($1, 'png', repeat('3', 64))`, tid)
 			exec(tx, `INSERT INTO core.sequences (tenant_id, scope_key, period_key, prefix_template) VALUES ($1, 'projects.project', '2026', 'PRJ-')`, tid)
 			exec(tx, `INSERT INTO core.tags (id, tenant_id, name) VALUES ($1, $2, 'Web')`, f.id(71), tid)

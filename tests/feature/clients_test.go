@@ -3,6 +3,7 @@ package feature_test
 import (
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
 	"testing"
 
@@ -124,6 +125,10 @@ func TestTheClientsOfTheAgency(t *testing.T) {
 
 	a.put(a.owner, contact, url.Values{"name": {"Zoé"}, "jobTitle": {"CEO"}, "phone": {"555"}}).AssertProp("status", "The contact was saved.").
 		AssertProp("contacts.0.name", "Zoé").AssertProp("contacts.0.jobTitle", "CEO").AssertProp("contacts.0.email", "").AssertProp("contacts.0.phone", "555")
+	if n := countSeen(t, a.domain, `SELECT count(*) FROM core.party_changes WHERE client_id = '`+path.Base(acme)+`'
+		AND changes->'job_title' = '{"from": "", "to": "CEO"}'`); n != 1 {
+		t.Errorf("the change of the contact is there %d times", n)
+	}
 	a.remove(a.owner, contact).AssertProp("status", "The contact was deleted.").AssertPropCount("contacts", 0)
 	a.open(a.owner, contact).AssertNotFound()
 	if n := countRows(t, a.domain, `SELECT count(*) FROM core.parties`); n != 2 {
@@ -139,6 +144,15 @@ func TestTheClientsOfTheAgency(t *testing.T) {
 	// The audit trail outlives a deleted contact, so it does not repeat personal data.
 	if diff := auditDiff(t, a.domain, "core.contacts.changed"); strings.Contains(diff, "Zoé") || !strings.Contains(diff, `"job_title"`) {
 		t.Errorf("the audit trail has %s", diff)
+	}
+	// The values are apart from it: those of the client are there, and those of the contact left with them.
+	if n := countSeen(t, a.domain, `SELECT count(*) FROM core.party_changes`); n != 2 {
+		t.Errorf("%d changes are left, want the two of the client", n)
+	}
+	if n := countSeen(t, a.domain, `SELECT count(*) FROM core.party_changes WHERE party_id = '`+path.Base(bakery)+`' AND created_by IS NOT NULL
+		AND changes->'name' = '{"from": "Padaria São João", "to": "Padaria"}' AND changes->'phone' = '{"from": "+55 11 5555-0100", "to": ""}'
+		AND NOT changes ? 'kind'`); n != 1 {
+		t.Errorf("the change of the client is there %d times", n)
 	}
 }
 

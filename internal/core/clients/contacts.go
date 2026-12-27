@@ -147,7 +147,7 @@ func (s *Store) UpdateContact(ctx context.Context, p *auth.Principal, clientID, 
 		}
 		changed := before.party().changes(params.party())
 		if before.JobTitle != params.JobTitle {
-			changed = append(changed, "job_title")
+			changed["job_title"] = auth.Change{From: before.JobTitle, To: params.JobTitle}
 		}
 		if len(changed) == 0 {
 			return nil
@@ -167,20 +167,21 @@ func (s *Store) UpdateContact(ctx context.Context, p *auth.Principal, clientID, 
 			return err
 		}
 
-		return auth.AuditChange(ctx, tx, p, "core.contacts.changed", "party", id, ip, map[string]any{"client_id": clientID, "fields": changed})
+		return changed.record(ctx, tx, p, "core.contacts.changed", id, clientID, ip)
 	})
 }
 
 // SetContactTags gives a contact these tags. The caller checks CanEditClients.
 func SetContactTags(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientID, id string, names []string, ip string) error {
-	if err := new(Contact).find(ctx, tx, p, clientID, id); err != nil {
+	var before Contact
+	if err := before.find(ctx, tx, p, clientID, id); err != nil {
 		return err
 	}
 	if err := tagged(p, ContactTags).Set(ctx, tx, p.UserID, id, names); err != nil {
 		return err
 	}
 
-	return auth.AuditChange(ctx, tx, p, "core.contacts.changed", "party", id, ip, map[string]any{"client_id": clientID, "fields": []string{"tags"}})
+	return changes{"tags": {From: before.Tags, To: cleanTags(names)}}.record(ctx, tx, p, "core.contacts.changed", id, clientID, ip)
 }
 
 // RemoveContact deletes a contact for good. A person who is still something else to the agency, such
