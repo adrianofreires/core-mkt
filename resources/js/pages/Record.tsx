@@ -29,6 +29,8 @@ import { Extras } from '../records/extras/Extras';
 import { JustNow } from '../records/extras/JustNow';
 import type { About } from '../records/extras/reminders';
 import { split } from '../records/fields';
+import { StepCard } from '../records/flow/StepCard';
+import { stateOf } from '../records/flow/flow';
 import { useFresh } from '../records/fresh';
 import { Fact, InlineFields, InlineText, RenameDialog, useInline } from '../records/InlineFields';
 import { CARD, H2, LINK, MUTED } from '../records/look';
@@ -52,6 +54,7 @@ import {
   type Panel,
   type Said,
   type Stages,
+  type Step,
   type Tab,
   type Whole,
 } from '../records/types';
@@ -77,6 +80,8 @@ interface RecordProps extends Kind {
     keeping?: { about: Said; people?: boolean };
     part_of?: Whole;
     parts?: Card[];
+    /** Its place in a workflow. */
+    step?: Step;
     /** Where the person may take it: part_out or part_into. */
     goes?: 'part_out' | 'part_into';
   };
@@ -215,7 +220,12 @@ export default function RecordPage({
 
   const panels = record.panels ?? [];
   const facts = record.facts ?? [];
-  const statusField = statuses && record.status && (
+  // Nobody works on a step before its turn, and the main button is that of the step whose turn it is.
+  const waits = !!record.step?.waits && !record.step.freed;
+  const flowing = panels.some(
+    ({ parts }) => parts?.flow && parts.list.some((part) => part.own && stateOf(part, statuses ?? []) === 'open'),
+  );
+  const statusField = !waits && statuses && record.status && (
     <SelectField
       label={moduleText(`${texts}status`)}
       value={record.status}
@@ -255,6 +265,7 @@ export default function RecordPage({
 
   const main = (
     <>
+      {record.step && !now?.final && <StepCard step={record.step} title={record.title} run={editor.run} />}
       {fields
         .filter((field) => field.kind === 'rich')
         .map((field) => (
@@ -371,8 +382,11 @@ export default function RecordPage({
           )}
           {more.length > 0 && <Menu label={t('core.records.more')} choices={more} />}
           {children?.list && children.canWrite && create.button}
-          {inline && changes && next && (
-            <Button variant={now?.final ? 'secondary' : 'primary'} onClick={() => actions.setStatus(subject, next)}>
+          {inline && changes && next && !waits && (
+            <Button
+              variant={now?.final || flowing ? 'secondary' : 'primary'}
+              onClick={() => actions.setStatus(subject, next)}
+            >
               {now?.final ? t('core.records.reopen') : t('core.records.finish')}
             </Button>
           )}

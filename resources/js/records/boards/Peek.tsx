@@ -11,6 +11,7 @@ import {
   t,
 } from '../../../../web/ui-kit';
 import { MUTED } from '../look';
+import { WaitsFor } from '../flow/Waiting';
 import { PartOf } from '../PartOf';
 import { shareOf } from '../parts';
 import { People } from '../RecordCell';
@@ -61,6 +62,7 @@ export function Peek({ card, statuses, texts, address, change, onClose }: PeekPr
           <PartOf whole={card.part_of} texts={texts} path={address.slice(0, address.lastIndexOf('/'))} />
         </p>
       )}
+      {card.waits && <WaitsFor waits={card.waits} icon />}
       <form
         noValidate
         className="space-y-4"

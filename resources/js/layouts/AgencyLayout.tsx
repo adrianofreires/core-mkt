@@ -14,6 +14,7 @@ import {
 import { HoursProvider } from '../hours/Hours';
 import type { Clocked, HourRights, Running } from '../hours/types';
 import { Bell } from '../notices/Bell';
+import type { Moves } from '../records/types';
 
 /** A button beside the message: sdk.Offer. */
 export interface Offer {
@@ -22,6 +23,8 @@ export interface Offer {
   address?: string;
   opens?: string;
   values: Record<string, string[]> | null;
+  /** The dates that the action changes, for the person to see before. */
+  moves?: Moves | null;
 }
 
 export interface SharedProps {

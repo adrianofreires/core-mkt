@@ -26,7 +26,12 @@ export function useRefill(
     if (!names.includes(name)) return;
     const url = new URL(window.location.href);
     if (prop !== 'fields') url.searchParams.set('new', '1');
-    for (const one of names) url.searchParams.set(one, now[one]?.[0] ?? '');
+    // One that follows this one starts again, so the server decides it.
+    const follows = (one: string) => known.said.some((field) => field.name === one && field.follows === name);
+    for (const one of names) {
+      if (one in now && !follows(one)) url.searchParams.set(one, now[one]?.[0] ?? '');
+      else url.searchParams.delete(one);
+    }
     router.visit(url, {
       only: [prop],
       preserveState: true,
@@ -36,7 +41,7 @@ export function useRefill(
         const said = (prop === 'children' ? (props.children as { form?: Field[] })?.form : props[prop]) as
           Field[] | undefined;
         if (!said) return;
-        const values = refill(known.said, said, latest.current, names);
+        const values = refill(known.said, said, latest.current, names, name);
         latest.current = values;
         form.setData(values);
         setKnown({ said, fields: said.map((field) => ({ ...field, value: values[field.name] })) });

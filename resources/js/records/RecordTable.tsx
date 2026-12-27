@@ -19,6 +19,7 @@ import {
   type MenuChoice,
 } from '../../../web/ui-kit';
 import { hourChoices, useHours } from '../hours/Hours';
+import { WaitsFor } from './flow/Waiting';
 import { PartOf, Share } from './PartOf';
 import { CommentsSign, MarkText, RecordCell, RepeatSign, StatusIcon, StatusName, TimeSign } from './RecordCell';
 import { optionText, type Cell, type Kind, type List, type Row } from './types';
@@ -212,6 +213,11 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
                     {row.part_of && !inside && (
                       <span className="mt-0.5 flex text-xs">
                         <PartOf whole={row.part_of} texts={texts} />
+                      </span>
+                    )}
+                    {row.waits && (
+                      <span className="mt-0.5 block">
+                        <WaitsFor waits={row.waits} icon />
                       </span>
                     )}
                     <Details row={row}>

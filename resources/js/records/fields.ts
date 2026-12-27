@@ -1,4 +1,4 @@
-import type { Field, Option } from './types';
+import type { Field, Flow, Option } from './types';
 
 export type Values = Record<string, string[]>;
 
@@ -18,7 +18,13 @@ export function choicesOf(fields: Field[], values: Values, field: Field): Option
 
 /** Those that exist with the other values: see When in sdk.Field. */
 export const shown = (fields: Field[], values: Values): Field[] =>
-  fields.filter((field) => !field.when || !!field.is?.includes(values[field.when]?.[0] ?? ''));
+  fields.filter((field) => {
+    if (!field.when) return true;
+    const value = values[field.when]?.[0] ?? '';
+    const flow = value && fields.find(({ name }) => name === field.when)?.kind === 'flow';
+
+    return !!field.is?.includes(flow ? ((JSON.parse(value) as Flow).from ?? '') : value);
+  });
 
 function membersOf(fields: Field[], values: Values, name?: string): string[] | undefined {
   const other = fields.find((field) => field.name === name);
@@ -60,13 +66,17 @@ export function settle(fields: Field[], values: Values): Values {
 /**
  * The values after one field changed the others, such as a template: what the person has not touched follows the
  * new form, and what they wrote stays. A row is the same one while its last cell is, as in the first tasks of a
- * project.
+ * project. changed is the field that did it: another one that follows it starts again.
  */
-export function refill(before: Field[], after: Field[], values: Values, chosen: string[]): Values {
+export function refill(before: Field[], after: Field[], values: Values, chosen: string[], changed?: string): Values {
   const old = valuesOf(before);
   const next = { ...values };
-  for (const { name, kind, value } of after) {
+  for (const { name, kind, value, follows } of after) {
     const fresh = value ?? [];
+    if (follows && follows === changed) {
+      next[name] = fresh;
+      continue;
+    }
     if (chosen.includes(name)) continue;
     if (!(name in values) || same(values[name], old[name])) next[name] = fresh;
     else if (kind === 'rows') next[name] = refillRows(old[name] ?? [], fresh, values[name]);

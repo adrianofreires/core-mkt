@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { Button, IconButton, IconX, Notice, t } from '../../../web/ui-kit';
 import type { Offer, SharedProps } from '../layouts/AgencyLayout';
+import { MovesDialog } from './flow/MovesDialog';
 import { FLOATING } from './look';
 import { inTurn } from './queue';
 
@@ -17,6 +18,28 @@ export function useSaid(): { notice: ReactNode; bar: ReactNode } {
   const { status, offer } = usePage<SharedProps>().props;
   const [closed, setClosed] = useState<Offer>();
   if (!status || !offer) return { notice: status && <Notice tone="positive">{status}</Notice>, bar: null };
+
+  if (offer.moves) {
+    const keep = () => {
+      setClosed(offer);
+      accept({ ...offer, address: offer.address?.replace(/dates_move$/, 'dates_keep') });
+    };
+
+    return {
+      notice: <Notice tone="positive">{status}</Notice>,
+      bar: offer !== closed && (
+        <MovesDialog
+          moves={offer.moves}
+          onMove={() => {
+            setClosed(offer);
+            accept(offer);
+          }}
+          onKeep={keep}
+          onClose={() => setClosed(offer)}
+        />
+      ),
+    };
+  }
 
   return {
     notice: null,

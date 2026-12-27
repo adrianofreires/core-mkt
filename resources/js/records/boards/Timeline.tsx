@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as Press } from 'react';
 import { Button, IconChevronDown, IconChevronRight, formatDate, moduleText, t } from '../../../../web/ui-kit';
 import { CARD, MUTED } from '../look';
+import { arrow } from '../flow/flow';
 import { nest, shareOf } from '../parts';
 import { People, StatusIcon } from '../RecordCell';
 import { optionText, type BoardGroup, type Card } from '../types';
@@ -51,10 +52,17 @@ const LOOKS = {
   late: { background: 'var(--tag-rose-bg)', ink: 'var(--tag-rose-fg)' },
   open: { background: 'var(--tag-blue-bg)', ink: 'var(--tag-blue-fg)' },
   final: { background: 'var(--tag-neutral-bg)', ink: 'var(--tag-neutral-fg)' },
+  // Nobody works on it yet.
+  waiting: { background: 'var(--surface-base)', ink: 'var(--tag-blue-fg)', dashed: true },
 };
-const fill = ({ background, ink }: { background: string; ink: string }) => ({
+interface Look {
+  background: string;
+  ink: string;
+  dashed?: boolean;
+}
+const fill = ({ background, ink, dashed }: Look) => ({
   background,
-  boxShadow: `inset 0 0 0 1px ${ink}`,
+  ...(dashed ? { outline: `1px dashed ${ink}`, outlineOffset: '-1px' } : { boxShadow: `inset 0 0 0 1px ${ink}` }),
 });
 
 const ASIDE =
@@ -157,11 +165,17 @@ export function Timeline({ cards, statuses, texts, today, groups, undated, more,
     </>
   );
 
-  const row = (real: Card, folds: boolean, inside: boolean) => {
+  const row = (real: Card, folds: boolean, inside: boolean, before?: { card: Card; lines: number }) => {
     const pulling = pull?.id === real.id ? pull : undefined;
     const card = pulling ? { ...real, ...pulled(real, pulling.edge, pulling.by) } : real;
     const status = statusOf(statuses, card);
-    const look = status.final ? LOOKS.final : isLate(card, statuses, today) ? LOOKS.late : LOOKS.open;
+    const look: Look = status.final
+      ? LOOKS.final
+      : card.waits
+        ? LOOKS.waiting
+        : isLate(card, statuses, today)
+          ? LOOKS.late
+          : LOOKS.open;
     const share = shareOf(card, statuses);
     const ready = status.final ? 1 : share ? share.done / share.total : card.items ? (card.done ?? 0) / card.items : 0;
     const x = Math.max(0, at(from(card)));
@@ -202,6 +216,17 @@ export function Timeline({ cards, statuses, texts, today, groups, undated, more,
         </span>
         <div className="relative" style={{ width: total * width }}>
           {grid}
+          {before && (
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[5] size-full overflow-visible"
+              fill="none"
+              stroke="var(--text-secondary)"
+              strokeWidth={1}
+            >
+              <path d={arrow((at(to(before.card)) + 1) * width - 1, x * width + 1, before.lines)} />
+            </svg>
+          )}
           <span
             className={`group/bar absolute top-2 h-6 rounded ${pulling ? 'z-10' : ''}`}
             style={{ left: x * width + 1, width: size * width - 2, ...fill(look) }}
@@ -361,13 +386,16 @@ export function Timeline({ cards, statuses, texts, today, groups, undated, more,
                   </div>
                 </div>
                 {!shut &&
-                  nest(list, folded).map((card) =>
-                    row(
+                  nest(list, folded).map((card, line, lines) => {
+                    const above = card.after ? lines.findIndex((one) => one.id === card.after) : -1;
+
+                    return row(
                       card,
                       !!card.parts?.some((part) => list.some((one) => one.id === part.id)),
                       !!card.part_of?.id && list.some((one) => one.id === card.part_of?.id),
-                    ),
-                  )}
+                      above >= 0 && above < line ? { card: lines[above], lines: line - above } : undefined,
+                    );
+                  })}
               </div>
             );
           })}
@@ -382,13 +410,15 @@ export function Timeline({ cards, statuses, texts, today, groups, undated, more,
           { look: LOOKS.open, name: t('core.board.on_time') },
           { look: LOOKS.late, name: t('core.board.overdue') },
           { look: LOOKS.final, name: t('core.board.finished') },
+          ...(dated.some((card) => card.waits) ? [{ look: LOOKS.waiting, name: t('core.flow.waiting') }] : []),
         ].map(({ look, name }) => (
-          <span key={look.ink} className="inline-flex items-center gap-1.5">
+          <span key={name} className="inline-flex items-center gap-1.5">
             <span className="h-3 w-5 rounded-sm" style={fill(look)} />
             {name}
           </span>
         ))}
         <span>{t('core.board.shade')}</span>
+        {dated.some((card) => card.after) && <span>{t('core.flow.arrows')}</span>}
         {undated > 0 && <span>{moduleText(`${texts}undated`, { count: undated })}</span>}
         {more > 0 && <span>{t('core.board.too_many', { count: more })}</span>}
       </p>
