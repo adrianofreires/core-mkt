@@ -258,13 +258,6 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 	all.add("title", before.Title, t.Title)
 	all.add("description", before.Description, t.Description)
 	all.add("relation", before.relation(), t.relation())
-	if t.StageID != before.StageID {
-		known, err := stagesByID(ctx, tx, before.StageID, t.StageID)
-		if err != nil {
-			return err
-		}
-		all.add("stage", known[before.StageID].Name, known[t.StageID].Name)
-	}
 	all.add("task_status", before.Status, t.Status)
 	all.add("priority", before.Priority, t.Priority)
 	all.add("start", before.StartsOn, t.StartsOn)
@@ -283,7 +276,7 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 			return err
 		}
 	}
-	if len(all) == 0 && t.StageID == before.StageID { // Two stages may have the same name.
+	if len(all) == 0 && t.StageID == before.StageID {
 		return nil
 	}
 	if t.Status != before.Status {
@@ -301,6 +294,15 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 	// The history goes first, because the person may leave the task with this change.
 	if err := all.log(ctx, tx, ofTask(t.ID)); err != nil {
 		return err
+	}
+	if t.StageID != before.StageID {
+		known, err := stagesByID(ctx, tx, before.StageID, t.StageID)
+		if err != nil {
+			return err
+		}
+		if err := logStage(ctx, tx, []string{t.ID}, known[before.StageID], known[t.StageID]); err != nil {
+			return err
+		}
 	}
 	if t.Status != before.Status && (t.Status == done || before.Status == done) {
 		action := "task_finished"

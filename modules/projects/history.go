@@ -158,6 +158,13 @@ func activity(ctx context.Context, tx sdk.Tx, of owner, limit int) ([]sdk.Entry,
 			e.From, e.To = names.cell(field, from), names.cell(field, to)
 			delete(e.Values, "from")
 			delete(e.Values, "to")
+			if field == "stage" {
+				inside, _ := e.Values["projects"].(string)
+				if slices.ContainsFunc(split(inside), func(id string) bool { _, seen := names.projects[id]; return !seen }) {
+					e.From, e.To = nil, nil
+				}
+				delete(e.Values, "projects")
+			}
 		}
 	}
 
@@ -183,6 +190,9 @@ func lookUpEvents(ctx context.Context, tx sdk.Tx, entries []sdk.Entry) (n eventN
 		for _, end := range []string{"from", "to"} {
 			value, _ := e.Values[end].(string)
 			switch field {
+			case "stage":
+				inside, _ := e.Values["projects"].(string)
+				projects = append(projects, split(inside)...)
 			case "people", "followers", "team", "lead":
 				people = append(people, split(value)...)
 			case "client":

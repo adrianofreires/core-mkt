@@ -317,6 +317,16 @@ func moveStage(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) err
 }
 
 // deleteStage leaves its tasks in another stage, or in none.
+// logStage tells the history of some tasks that they changed their stage. It keeps the projects of both, because
+// whoever sees a task without its project learns nothing of its stages.
+func logStage(ctx context.Context, tx sdk.Tx, tasks []string, from, to stage) error {
+	projects := slices.DeleteFunc([]string{from.ProjectID, to.ProjectID}, func(id string) bool { return id == "" })
+
+	return logTasksWith(ctx, tx, tasks, "changed_stage", map[string]string{
+		"from": from.Name, "to": to.Name, "projects": strings.Join(slices.Compact(projects), ","),
+	})
+}
+
 func deleteStage(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
 	_, stages, err := lockStages(ctx, tx, id)
 	if err != nil {
@@ -326,20 +336,20 @@ func deleteStage(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) e
 	if at < 0 || to == values.Get("id") {
 		return sdk.ErrNotFound
 	}
-	gone, into := stages[at], ""
+	gone, into := stages[at], stage{}
 	if to != "" {
 		next := findStage(stages, to)
 		if next < 0 {
 			return sdk.ErrNotFound
 		}
-		into = stages[next].Name
+		into = stages[next]
 	}
 	tasks, err := idsIn(ctx, tx, `SELECT id::text FROM mod_projects.tasks WHERE stage_id = $1 ORDER BY id FOR UPDATE`, gone.ID)
 	if err != nil {
 		return err
 	}
 	if len(tasks) > 0 {
-		if err := logTasksWith(ctx, tx, tasks, "changed_stage", map[string]string{"from": gone.Name, "to": into}); err != nil {
+		if err := logStage(ctx, tx, tasks, gone, into); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `

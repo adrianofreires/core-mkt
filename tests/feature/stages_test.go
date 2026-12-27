@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/webtest"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -199,6 +200,42 @@ func TestWhoSeesAndChangesStages(t *testing.T) {
 	}
 	a.act(bia, project, sdk.StageDelete, url.Values{"id": {plan}}).AssertNotFound()
 	a.assertStages(project, "Planejar: ")
+}
+
+func TestTheHistoryOfATaskKeepsTheStagesPrivate(t *testing.T) {
+	a := newProjectTeam(t)
+	caio := a.limited("caio", "assigned_accounts")
+	project := a.newProject(a.owner, "Site", nil)
+	plan, twin := a.newStage(project, "Sigilo", nil), a.newStage(project, "Sigilo", nil)
+	task := a.newTask(a.owner, "Mapa", url.Values{"relation": {"project:" + idIn(project)}, "stage": {plan}, "everyone": {"1"}})
+	a.patch(a.owner, task, url.Values{"stage": {twin}})
+
+	moves := func(page *webtest.Response) (found []sdk.Entry) {
+		for _, panel := range page.Prop[[]sdk.Panel]("record.panels") {
+			for _, entry := range panel.Entries {
+				if entry.Label == "projects.activity.changed_stage" {
+					found = append(found, entry)
+				}
+			}
+		}
+
+		return found
+	}
+	// Two stages may have the same name, and the task moved all the same.
+	if found := moves(a.open(a.owner, task)); len(found) != 1 || found[0].From == nil || found[0].From.Text != "Sigilo" || found[0].To == nil {
+		t.Errorf("the owner sees %+v", found)
+	}
+	a.act(a.owner, project, sdk.StageDelete, url.Values{"id": {twin}, "to": {plan}})
+
+	// Whoever sees the task without its project learns that it moved, and nothing else.
+	a.open(caio, project).AssertNotFound()
+	page := a.open(caio, task).AssertOK()
+	if found := moves(page); len(found) != 2 || found[0].From != nil || found[0].To != nil || found[1].From != nil || found[1].To != nil {
+		t.Errorf("someone without the project sees %+v", found)
+	}
+	if strings.Contains(page.Body, "Sigilo") {
+		t.Error("the page of the task has the name of a stage")
+	}
 }
 
 func TestCopiesAndRepetitionsKeepTheStages(t *testing.T) {
