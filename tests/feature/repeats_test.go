@@ -96,6 +96,12 @@ func TestATaskThatRepeats(t *testing.T) {
 	if next := page.Prop[sdk.Repeating]("record.repeating"); next.Turn != 2 || next.NextDue != "2030-03-31" { // Back on the 31st.
 		t.Errorf("got %+v", next)
 	}
+	// The text of the project has the title of the task, which the event of the task does not have.
+	for _, panel := range page.Prop[[]sdk.Panel]("record.panels") {
+		if panel.Kind == sdk.PanelEvents && panel.Entries[len(panel.Entries)-1].Label != "projects.activity.task_repeated" {
+			t.Errorf("its history starts with %+v", panel.Entries[len(panel.Entries)-1])
+		}
+	}
 	if a.repeating(a.owner, task).Rule != nil {
 		t.Error("the first still repeats")
 	}

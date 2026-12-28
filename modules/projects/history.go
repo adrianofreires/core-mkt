@@ -152,6 +152,10 @@ func activity(ctx context.Context, tx sdk.Tx, of owner, limit int) ([]sdk.Entry,
 		if strings.HasSuffix(e.Label, "born") { // Nobody did it.
 			e.Mine, e.Person = false, ""
 		}
+		// The task has the same event as its project, but without the title.
+		if _, titled := e.Values["title"]; e.Label == "projects.activity.task_born" && !titled {
+			e.Label = "projects.activity.task_repeated"
+		}
 		if person, ok := e.Values["person"].(string); ok {
 			e.Values["person"] = names.people[person].Name
 		}
