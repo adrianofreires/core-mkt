@@ -25,7 +25,7 @@ interface Colleague {
 
 /** Creates a reminder, about a record or about nothing. */
 export function ReminderDialog({ about, onClose }: { about?: Subject; onClose: () => void }) {
-  const { agency } = usePage<SharedProps>().props;
+  const { agency, mailsOff } = usePage<SharedProps>().props;
   const [people, setPeople] = useState<Colleague[]>([]);
   const [failed, setFailed] = useState(false);
   const [when, setWhen] = useState('tomorrow');
@@ -48,6 +48,7 @@ export function ReminderDialog({ about, onClose }: { about?: Subject; onClose: (
     };
   }, [about?.key, about?.id]);
 
+  const mailOff = mailsOff.includes(form.data.to ? 'reminder_from' : 'reminder');
   const today = todayIn(agency.timeZone);
   const tomorrow = addDays(today, 1);
   const monday = addDays(today, 7 - weekdayOf(today));
@@ -135,7 +136,9 @@ export function ReminderDialog({ about, onClose }: { about?: Subject; onClose: (
         {failed && <p className={`text-xs ${MUTED}`}>{t('core.reminders.people_failed')}</p>}
         <CheckboxField
           label={t('core.reminders.by_mail')}
-          checked={form.data.by_mail}
+          hint={mailOff ? t('core.notices.mail_off') : undefined}
+          disabled={mailOff}
+          checked={!mailOff && form.data.by_mail}
           onChange={(event) => form.setData('by_mail', event.target.checked)}
         />
         <div className="flex flex-wrap justify-end gap-2">

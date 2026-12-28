@@ -162,6 +162,9 @@ func share(r *web.Request) (inertia.Props, error) {
 			return nil, err
 		}
 		props["unread"] = unread
+		if tenant, ok := tenancy.FromContext(r.Context()); ok {
+			props["mailsOff"] = append([]string{}, tenant.MailsOff...)
+		}
 		registry := services.From(r.Context()).Modules
 		if hours.Tracks(registry, principal) {
 			store := &hours.Store{DB: db.From(r).Pool(), Reg: registry}

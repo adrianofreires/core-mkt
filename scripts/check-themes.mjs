@@ -105,6 +105,7 @@ try {
     '/app/settings/agency', '/app/settings/brand', '/app/settings/tags', '/app/settings/holidays', '/app/team', '/app/roles', '/app/projects-templates',
     '/app/projects-tasks/statuses', '/app/projects-tasks/channels',
     '/app/settings/automations', ...['projects.task.late', 'projects.task.bare', 'core.hours.timer'].map((rule) => `/app/settings/automations/${rule}`),
+    '/app/settings/messages', ...['reset', 'assigned'].map((template) => `/app/settings/messages/${template}`),
   ];
   for (const theme of ['light', 'dark']) {
     await page.setViewportSize(COMPUTER);

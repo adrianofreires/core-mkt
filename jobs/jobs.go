@@ -11,6 +11,7 @@ import (
 var All = []any{
 	SendInvitation{},
 	SendPasswordReset{},
+	SendSample{},
 }
 
 // WorkEveryQueue completes the command line of queue:work. Without --queue the framework works only

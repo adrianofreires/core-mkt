@@ -9,6 +9,7 @@ import {
   IconChevronRight,
   IconKey,
   IconLock,
+  IconMail,
   IconPalette,
   IconShield,
   IconTag,
@@ -44,6 +45,7 @@ const ICONS: Record<string, typeof IconUser> = {
   calendar: IconCalendar,
   key: IconKey,
   lock: IconLock,
+  mail: IconMail,
   palette: IconPalette,
   shield: IconShield,
   tag: IconTag,
@@ -81,6 +83,8 @@ interface SectionLayoutProps {
   action?: ReactNode;
   /** The name of the page, when it is not the section itself. */
   title?: string;
+  /** For a page with two columns. */
+  wide?: boolean;
   children?: ReactNode;
 }
 
@@ -103,7 +107,7 @@ interface FrameProps extends SectionLayoutProps {
 }
 
 /** The sections are beside the page, and on a phone they are a page of their own, the home. */
-function SectionLayout({ home, name, sections, title, help, action, children }: FrameProps) {
+function SectionLayout({ home, name, sections, title, help, action, wide, children }: FrameProps) {
   const { url, props } = usePage<SharedProps & { errors: { form?: string } }>();
   const path = url.split('?')[0];
   const atHome = path === home;
@@ -154,7 +158,7 @@ function SectionLayout({ home, name, sections, title, help, action, children }: 
           ))}
         </nav>
         {!atHome && (
-          <div className="min-w-0 max-w-3xl space-y-5">
+          <div className={`min-w-0 space-y-5 ${wide ? 'max-w-5xl' : 'max-w-3xl'}`}>
             <div className="space-y-1">
               <Link href={home} className={`-ms-1 inline-flex min-h-10 items-center gap-1 text-sm lg:hidden ${MUTED}`}>
                 <IconChevronLeft className="size-4 rtl:-scale-x-100" />

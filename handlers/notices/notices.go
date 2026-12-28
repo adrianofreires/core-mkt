@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation"
@@ -191,7 +192,7 @@ func Preferences(r *web.Request) *web.Response {
 			return nil, err
 		}
 
-		return page.Render(r, "NoticePreferences", "core.notices.preferences", inertia.Props{"chosen": chosen, "hours": notices.Hours, "days": notices.Days}), nil
+		return page.Render(r, "NoticePreferences", "core.notices.preferences", inertia.Props{"chosen": chosen, "hours": notices.Hours, "days": notices.Days, "mailAvailable": mails.Configured(config.From(r))}), nil
 	})
 }
 

@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/queue"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/mails"
 )
 
@@ -33,7 +34,8 @@ func (SendPasswordReset) JobName() string           { return "core.auth.send_pas
 func (SendPasswordReset) JobOptions() queue.Options { return linkOptions }
 
 func (j SendPasswordReset) Handle(ctx context.Context) error {
-	reset, err := auth.NewSessionStore(db.From(ctx).Pool()).IssuePasswordReset(ctx, j.TenantID, j.Email)
+	pool := db.From(ctx).Pool()
+	reset, err := auth.NewSessionStore(pool).IssuePasswordReset(ctx, j.TenantID, j.Email)
 	if errors.Is(err, auth.ErrNotFound) {
 		return nil
 	}
@@ -41,7 +43,7 @@ func (j SendPasswordReset) Handle(ctx context.Context) error {
 		return err
 	}
 
-	return send(ctx, reset.Email, mails.PasswordReset{Reset: reset, URL: j.URL})
+	return send(ctx, reset.Email, mails.PasswordReset{Reset: reset, URL: j.URL, Own: messages.ForLink(ctx, pool, j.TenantID, messages.Reset, reset.Locale)})
 }
 
 // SendInvitation e-mails the link of an invitation that is still open.
@@ -55,7 +57,8 @@ func (SendInvitation) JobName() string           { return "core.auth.send_invita
 func (SendInvitation) JobOptions() queue.Options { return linkOptions }
 
 func (j SendInvitation) Handle(ctx context.Context) error {
-	store := auth.NewSessionStore(db.From(ctx).Pool())
+	pool := db.From(ctx).Pool()
+	store := auth.NewSessionStore(pool)
 	issued, err := store.IssueInvitation(ctx, j.TenantID, j.InvitationID)
 	if errors.Is(err, auth.ErrNotFound) {
 		return nil
@@ -63,7 +66,8 @@ func (j SendInvitation) Handle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := send(ctx, issued.Email, mails.Invitation{Invitation: issued, URL: j.URL}); err != nil {
+	own := messages.ForLink(ctx, pool, j.TenantID, messages.Invitation, issued.Locale)
+	if err := send(ctx, issued.Email, mails.Invitation{Invitation: issued, URL: j.URL, Own: own}); err != nil {
 		return err
 	}
 

@@ -27,6 +27,10 @@ type Preferences struct {
 	Tomorrow bool `json:"tomorrow"`
 	// Days before the end of a project that the person answers for.
 	Days int `json:"days"`
+	// Those that also go by e-mail (EM-79).
+	MailAssigned bool `json:"mail_assigned"`
+	MailMention  bool `json:"mail_mention"`
+	MailMorning  bool `json:"mail_morning"`
 }
 
 // Hours and Days are the choices of the screen, which the database also checks.
@@ -56,11 +60,27 @@ func (p Preferences) wants(kind sdk.NoticeKind) bool {
 	}
 }
 
+// mails reports whether a notice also goes by e-mail.
+func (p Preferences) mails(kind string) bool {
+	switch kind {
+	case string(sdk.NoticeAssigned):
+		return p.MailAssigned
+	case Mention:
+		return p.MailMention
+	case Morning:
+		return p.MailMorning
+	default:
+		return false
+	}
+}
+
 func preferences(ctx context.Context, tx *sql.Tx, p *auth.Principal) (found Preferences, err error) {
 	err = tx.QueryRowContext(ctx, `
-		SELECT on_repeat, on_status, on_due, on_done, on_reply, on_comment, morning, morning_hour, every_day, with_tomorrow, deadline_days
+		SELECT on_repeat, on_status, on_due, on_done, on_reply, on_comment, morning, morning_hour, every_day, with_tomorrow, deadline_days,
+			mail_assigned, mail_mention, mail_morning
 		FROM core.notification_preferences WHERE tenant_id = $1 AND membership_id = $2`, p.TenantID, p.MembershipID).
-		Scan(&found.Repeat, &found.Status, &found.Due, &found.Done, &found.Reply, &found.Comment, &found.Morning, &found.Hour, &found.EveryDay, &found.Tomorrow, &found.Days)
+		Scan(&found.Repeat, &found.Status, &found.Due, &found.Done, &found.Reply, &found.Comment, &found.Morning, &found.Hour, &found.EveryDay, &found.Tomorrow, &found.Days,
+			&found.MailAssigned, &found.MailMention, &found.MailMorning)
 	if errors.Is(err, sql.ErrNoRows) {
 		return usual, nil
 	}
@@ -90,11 +110,14 @@ func SavePreferences(ctx context.Context, db *sql.DB, p *auth.Principal, chosen 
 
 func savePreferences(ctx context.Context, tx *sql.Tx, p *auth.Principal, chosen Preferences) error {
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO core.notification_preferences (tenant_id, membership_id, on_repeat, on_status, on_due, on_done, morning, morning_hour, every_day, with_tomorrow, deadline_days, on_reply, on_comment)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		INSERT INTO core.notification_preferences (tenant_id, membership_id, on_repeat, on_status, on_due, on_done, morning, morning_hour, every_day, with_tomorrow, deadline_days, on_reply, on_comment,
+			mail_assigned, mail_mention, mail_morning)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		ON CONFLICT (tenant_id, membership_id) DO UPDATE SET on_repeat = $3, on_status = $4, on_due = $5, on_done = $6, morning = $7,
-			morning_hour = $8, every_day = $9, with_tomorrow = $10, deadline_days = $11, on_reply = $12, on_comment = $13`,
-		p.TenantID, p.MembershipID, chosen.Repeat, chosen.Status, chosen.Due, chosen.Done, chosen.Morning, chosen.Hour, chosen.EveryDay, chosen.Tomorrow, chosen.Days, chosen.Reply, chosen.Comment)
+			morning_hour = $8, every_day = $9, with_tomorrow = $10, deadline_days = $11, on_reply = $12, on_comment = $13,
+			mail_assigned = $14, mail_mention = $15, mail_morning = $16`,
+		p.TenantID, p.MembershipID, chosen.Repeat, chosen.Status, chosen.Due, chosen.Done, chosen.Morning, chosen.Hour, chosen.EveryDay, chosen.Tomorrow, chosen.Days, chosen.Reply, chosen.Comment,
+		chosen.MailAssigned, chosen.MailMention, chosen.MailMorning)
 
 	return err
 }

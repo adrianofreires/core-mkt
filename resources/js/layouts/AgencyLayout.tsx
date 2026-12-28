@@ -56,6 +56,8 @@ export interface SharedProps {
   offer?: Offer | null;
   /** How many notices the person has not read, up to 100. */
   unread: number;
+  /** The e-mails that the agency turned off, by the ID of their template. */
+  mailsOff: string[];
   /** Absent for whoever has nothing to spend hours on. */
   hourRights?: HourRights;
   /** The timer of the person, while it runs. */

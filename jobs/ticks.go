@@ -20,7 +20,7 @@ import (
 const (
 	NoticesTick = "core.notices"
 	AgendaTick  = "core.agenda"
-	MailsTick   = "core.reminder_mails"
+	MailsTick   = "core.notice_mails"
 )
 
 // Ticks are what the worker does without a job of the queue: it delivers the events that the changes left in
@@ -39,13 +39,19 @@ func Ticks(registry *modules.Registry) []laravel.Tick {
 			return errors.Join(notices.Agenda(ctx, pool, registry, now), automations.Run(ctx, pool, registry, now))
 		}},
 		{Name: MailsTick, Every: 20 * time.Second, When: worker, Run: func(ctx context.Context) error {
-			return notices.Mails(ctx, db.From(ctx).Pool(), registry, time.Now(), sendReminder)
+			pool, now := db.From(ctx).Pool(), time.Now()
+
+			return errors.Join(notices.Mails(ctx, pool, registry, now, sendReminder), notices.Letters(ctx, pool, registry, now, sendLetter))
 		}},
 	}
 }
 
 func sendReminder(ctx context.Context, reminder notices.Mail) error {
 	return send(ctx, reminder.Email, mails.Reminder{Mail: reminder, URL: addressOf(config.From(ctx).App.URL, reminder.Domain)})
+}
+
+func sendLetter(ctx context.Context, letter notices.Letter) error {
+	return send(ctx, letter.Email, mails.Work{Letter: letter, URL: addressOf(config.From(ctx).App.URL, letter.Domain)})
 }
 
 // addressOf is the address of an agency, with the scheme and the port of this installation.
