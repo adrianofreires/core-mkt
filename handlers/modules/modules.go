@@ -29,6 +29,8 @@ type entry struct {
 	Enabled     bool   `json:"enabled"`
 	// Settings is the page with its options for the person, or empty.
 	Settings string `json:"settings"`
+	// DisableHelp is what the module says that turning it off does, or empty for what is true of any of them.
+	DisableHelp string `json:"disableHelp"`
 }
 
 // Index lists the modules that the agency may turn on or off.
@@ -56,9 +58,14 @@ func Index(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		entries[i] = entry{state.Manifest.ID, name, description, state.Manifest.Version, state.Enabled, ""}
+		entries[i] = entry{state.Manifest.ID, name, description, state.Manifest.Version, state.Enabled, "", ""}
 		if at := slices.IndexFunc(sections, func(s page.Section) bool { return s.Module == state.Manifest.ID }); at >= 0 {
 			entries[i].Settings = sections[at].Path
+		}
+		if help := state.Manifest.ID + ".module.disable_help"; registry.Texts().Has(help) {
+			if entries[i].DisableHelp, err = form.Text(r, help, nil); err != nil {
+				return web.Fail(err)
+			}
 		}
 	}
 
@@ -111,6 +118,11 @@ func change(r *web.Request, done, blocked string, fn func(p *auth.Principal, id 
 	name, err := form.Text(r, id+".module.name", nil)
 	if err != nil {
 		return web.Fail(err)
+	}
+
+	// A module may say better what its own switch did: core.modules.enabled is <id>.module.enabled there.
+	if own := id + ".module." + strings.TrimPrefix(done, "core.modules."); services.Texts(r.Context()).Has(own) {
+		done = own
 	}
 
 	return form.Done(r, Path, done, map[string]any{"name": name})

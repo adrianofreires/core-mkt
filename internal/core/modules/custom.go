@@ -30,6 +30,8 @@ const (
 	// filter of one reads.
 	recordsShown = 20
 	maxLinked    = 5000
+	// maxNumber is the longest number of a country.
+	maxNumber = 40
 )
 
 // base has the functions of a resource as its module wrote them.
@@ -505,6 +507,12 @@ func (c *customs) input(ctx context.Context, field custom.Field, value []string)
 		in.Kind = sdk.FieldPeriod
 	case custom.Color:
 		in.Kind = sdk.FieldColor
+	default:
+		// A number of a country, or a text while its module is off.
+		in.Kind, in.Max = sdk.FieldText, maxNumber
+		if format := c.reg.formatOf(c.who.Principal, field.Kind); format != nil {
+			in.Kind, in.Format = sdk.FieldFormat, format
+		}
 	case custom.Rating, custom.Check, custom.Country, custom.Choice, custom.Choices, custom.Person, custom.People:
 		in.Kind = sdk.FieldSelect
 		if field.Kind == custom.Choices || field.Kind == custom.People {

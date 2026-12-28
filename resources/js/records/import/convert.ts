@@ -1,4 +1,4 @@
-import { t, typedColor } from '../../../../web/ui-kit';
+import { moduleText, restoreNumber, t, typedColor, type Format } from '../../../../web/ui-kit';
 import { nameOf, optionText, type Field, type Option, type Status } from '../types';
 import { decimalOf } from '../numbers';
 import { plain, type Table } from './read';
@@ -11,6 +11,9 @@ export interface ImportField extends Field {
   /** The names that other tools give to the column, in their plain form and in order of preference. */
   words: string[] | null;
   many?: boolean;
+  /** Those of a number, by the country in the field By. The empty one is for a row without it. */
+  formats?: Record<string, Format[]>;
+  by?: string;
   /** A record without it is incomplete. */
   wanted?: boolean;
 }
@@ -468,6 +471,11 @@ export function drafts({ table, kind, map, order, zone, fixes, emails = {}, pick
 
         return of(share ? String(+(+number * 100).toFixed(4)) : number, t('core.fields.not_a_number'));
       }
+      case 'format': {
+        const written = restoreNumber(field.format!, text);
+
+        return of(written, moduleText(`${field.format!.label}_wrong`));
+      }
       case 'color':
         return of(typedColor(text), '');
       case 'link':
@@ -607,6 +615,14 @@ export function drafts({ table, kind, map, order, zone, fixes, emails = {}, pick
       if ([...text].length > (field.max ?? MAX_NAME)) refuse(t('core.form.too_long', { max: field.max ?? MAX_NAME }));
       if (field.role === 'email' && text && !/^[^\s@<>,;]+@[^\s@<>,;]+$/.test(text)) refuse(t('core.import.email'));
       if (text) draft.values[field.name] = [text];
+    }
+    for (const { name, formats, by = '' } of kind.fields) {
+      const text = draft.values[name]?.[0];
+      const known = formats?.[draft.values[by]?.[0] ?? ''];
+      if (!text || !known?.length) continue;
+      const written = known.map((format) => restoreNumber(format, text)).find((one) => one !== null);
+      if (written) draft.values[name] = [written];
+      else draft.wrong.push({ column: columns.get(name)?.[0] ?? -1, text: t('core.import.wrong_number') });
     }
     const { start, due } = draft.values;
     if (start && due && due[0] < start[0])

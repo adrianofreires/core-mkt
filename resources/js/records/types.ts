@@ -1,4 +1,4 @@
-import { countryName, moduleText, type ModuleIconName, type MessageValues } from '../../../web/ui-kit';
+import { countryName, moduleText, type Format, type ModuleIconName, type MessageValues } from '../../../web/ui-kit';
 import type { Checklist } from './checklists';
 import type { Following } from './extras/NoticesBox';
 import type { Repeating } from './repeat';
@@ -363,6 +363,7 @@ export interface Field {
     | 'period'
     | 'color'
     | 'record'
+    | 'format'
     | 'hidden'
     | 'shown';
   label: string;
@@ -372,6 +373,8 @@ export interface Field {
   about?: string;
   /** How many of the 12 columns of the form a custom field takes. */
   width?: number;
+  /** How a number of a country is written. */
+  format?: Format;
   decimals?: number;
   /** A currency, "%", or "h". */
   unit?: string;

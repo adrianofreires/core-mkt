@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
@@ -48,10 +47,11 @@ type Params struct {
 	LegalName string
 	Country   string // ISO 3166-1 alpha-2
 	// Document is the main tax document in Country. The Core does not check its format, which is up
-	// to the Country Packs.
-	Document string
-	Email    string
-	Phone    string
+	// to the Country Packs. DocumentKind is the name that one of them gives it, or empty.
+	Document     string
+	DocumentKind string
+	Email        string
+	Phone        string
 	// Website is an address such as https://example.com.
 	Website string
 	// Address is in Country.
@@ -161,6 +161,13 @@ func (s *Store) Find(ctx context.Context, p *auth.Principal, id string) (*Client
 	}
 
 	return &c, nil
+}
+
+// Get returns a client inside a transaction, or auth.ErrNotFound when the person does not see it.
+func Get(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string) (*Client, error) {
+	found := &Client{}
+
+	return found, found.find(ctx, tx, p, id)
 }
 
 // Tags lists the tags of the agency.
@@ -552,12 +559,12 @@ func saveDocument(ctx context.Context, tx *sql.Tx, p *auth.Principal, id, oldCou
 
 		return err
 	}
-	// The kind that a Country Pack gave is only right for its country.
+	// The kind that a Country Pack gave is only right for its country, and for this number.
 	res, err := tx.ExecContext(ctx, `
-		UPDATE core.legal_identifiers SET value = $5, country_code = $4, kind = CASE WHEN $7::boolean THEN kind ELSE 'tax_id' END,
+		UPDATE core.legal_identifiers SET value = $5, country_code = $4, kind = COALESCE(NULLIF($8, ''), CASE WHEN $7::boolean THEN kind ELSE 'tax_id' END),
 			updated_at = NOW(), updated_by = $6
 		WHERE tenant_id = $1 AND party_id = $2 AND is_primary AND country_code = $3`,
-		p.TenantID, id, from, to, params.Document, p.UserID, from == to)
+		p.TenantID, id, from, to, params.Document, p.UserID, from == to, params.DocumentKind)
 	if err != nil {
 		return err
 	}
@@ -570,20 +577,12 @@ func saveDocument(ctx context.Context, tx *sql.Tx, p *auth.Principal, id, oldCou
 	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO core.legal_identifiers (id, tenant_id, party_id, country_code, kind, value, is_primary, created_by, updated_by)
-		VALUES ($1, $2, $3, $4, 'tax_id', $5, TRUE, $6, $6)`, documentID, p.TenantID, id, to, params.Document, p.UserID)
+		VALUES ($1, $2, $3, $4, COALESCE(NULLIF($7, ''), 'tax_id'), $5, TRUE, $6, $6)`, documentID, p.TenantID, id, to, params.Document, p.UserID, params.DocumentKind)
 
 	return err
 }
 
 // DocumentKey is a document as the database compares it: without punctuation.
-func DocumentKey(text string) string {
-	return strings.Map(func(c rune) rune {
-		if unicode.IsLetter(c) || unicode.IsDigit(c) {
-			return unicode.ToUpper(c)
-		}
-
-		return -1
-	}, text)
-}
+func DocumentKey(text string) string { return sdk.NumberKey(text) }
 
 func isUUID(id string) bool { return sdk.IsID(id) }

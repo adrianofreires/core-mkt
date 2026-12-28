@@ -40,16 +40,16 @@ type Asked struct {
 func (f Field) Ask(chosen []string) *Asked {
 	asked := &Asked{Field: f, Without: slices.Contains(chosen, None)}
 	rest := slices.DeleteFunc(slices.Clone(chosen), func(one string) bool { return one == None })
-	switch f.Kind {
-	case Date, Moment, Period:
+	switch {
+	case slices.Contains([]Kind{Date, Moment, Period}, f.Kind):
 		if asked.Day = sdk.DayChoice(rest); asked.Day == sdk.DayLate {
 			asked.Day = ""
 		}
-	case Number, Money, Percent, Duration, Time:
+	case slices.Contains([]Kind{Number, Money, Percent, Duration, Time}, f.Kind):
 		if len(rest) > 0 {
 			asked.From, asked.To = f.rangeOf(rest[0])
 		}
-	case Text, Long, Rich, Email, Phone, Link:
+	case f.Kind.Local(), slices.Contains([]Kind{Text, Long, Rich, Email, Phone, Link}, f.Kind):
 		if len(rest) > 0 {
 			asked.Text = strings.TrimSpace(strings.TrimPrefix(rest[0], Contains))
 		}
@@ -110,6 +110,9 @@ func (a *Asked) condition(where *sdk.Where, today string) {
 			return -1
 		}, a.Text)
 		where.And(`STRPOS(v.value[1], ?) > 0 OR ? <> '' AND STRPOS(REGEXP_REPLACE(v.value[1], '[^0-9]', '', 'g'), ?) > 0`, a.Text, digits, digits)
+	case a.Text != "" && a.Kind.Local(): // With or without its marks.
+		key := sdk.NumberKey(a.Text)
+		where.And(`? <> '' AND STRPOS(UPPER(REGEXP_REPLACE(v.value[1], '[[:space:][:punct:]]', '', 'g')), ?) > 0`, key, key)
 	case a.Text != "":
 		where.And(`STRPOS(core.search_text(v.value[1]), core.search_text(?)) > 0`, a.Text)
 	case a.From+a.To != "" && a.Kind == Time:

@@ -33,6 +33,7 @@ const WRITTEN: Field['kind'][] = [
   'decimal',
   'period',
   'color',
+  'format',
 ];
 
 interface Saving {

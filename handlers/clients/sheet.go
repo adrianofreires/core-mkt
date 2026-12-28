@@ -149,7 +149,7 @@ func (s *sheet) head(r *web.Request, name string) error {
 	}
 	s.props["client"], s.props["main"], s.props["tabs"], s.props["canEdit"] = s.client, main, tabs, p.CanEditClients()
 	s.props["agencyWays"] = map[string]string{"locale": agency.Locale, "currency": agency.Currency, "timeZone": agency.TimeZone}
-	s.props["missing"] = missing
+	s.props["missing"], s.props["papers"] = missing, papersOf(registry, s.who, s.client)
 	if name == tabProfile {
 		s.props["custom"] = custom
 	}

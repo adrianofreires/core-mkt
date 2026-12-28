@@ -142,6 +142,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Middleware(middleware.Allow{If: (*auth.Principal).CanEditClients}).Group(func(route *routing.Router) {
 				route.Get(clients.Path+"/new", clients.Create)
 				route.Post(clients.Path, clients.Store)
+				route.Post(clients.LookupPath, clients.Lookup)
 				route.Get(clients.Path+"/{client}/edit", clients.Edit)
 				route.Put(clients.Path+"/{client}", clients.Update)
 				route.Post(clients.Path+"/{client}/archive", clients.Archive)
@@ -230,6 +231,8 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Delete(page.TagsPath+"/{tag}", settings.DestroyTag)
 			})
 
+			route.Get(page.CountryPath("{module}"), settings.Country)
+			route.Put(page.CountryPath("{module}"), settings.SaveCountry)
 			route.Get(moduleshandler.Path, moduleshandler.Index)
 			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
 				route.Post(moduleshandler.Path+"/{module}/activation", moduleshandler.Enable)

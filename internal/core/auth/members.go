@@ -16,7 +16,8 @@ func Members(ctx context.Context, tx *sql.Tx, tenantID string, ids ...string) (m
 	rows, err := tx.QueryContext(ctx, `
 		SELECT m.id::text, u.id::text, u.full_name, u.email, u.preferred_locale, m.data_scope, r.id::text, r.slug,
 			ARRAY_TO_STRING(ARRAY(SELECT rp.permission_key FROM core.role_permissions rp JOIN core.permissions pm ON pm.key = rp.permission_key
-				WHERE rp.tenant_id = r.tenant_id AND rp.role_id = r.id AND `+moduleOn+`), ' ')
+				WHERE rp.tenant_id = r.tenant_id AND rp.role_id = r.id AND `+moduleOn+`), ' '),
+			`+modulesOn+`
 		FROM core.memberships m
 		JOIN core.users u ON u.id = m.user_id AND u.deleted_at IS NULL AND u.status = 'active'
 		JOIN core.roles r ON r.tenant_id = m.tenant_id AND r.id = m.role_id AND r.deleted_at IS NULL
@@ -24,11 +25,12 @@ func Members(ctx context.Context, tx *sql.Tx, tenantID string, ids ...string) (m
 		  AND (cardinality($2::uuid[]) = 0 OR m.id = ANY($2::uuid[]))
 		ORDER BY m.id`, tenantID, append([]string{}, ids...))
 	found, err := sdk.Collect(rows, err, func(row sdk.Scanner, p *Principal) error {
-		var permissions string
+		var permissions, modules string
 		p.TenantID, p.ActorType, p.ActorScope = tenantID, sdk.ActorAgencyMember, ActorScopeAgency
-		if err := row.Scan(&p.MembershipID, &p.UserID, &p.FullName, &p.Email, &p.Locale, &p.DataScope, &p.RoleID, &p.RoleSlug, &permissions); err != nil {
+		if err := row.Scan(&p.MembershipID, &p.UserID, &p.FullName, &p.Email, &p.Locale, &p.DataScope, &p.RoleID, &p.RoleSlug, &permissions, &modules); err != nil {
 			return err
 		}
+		p.Modules = strings.Fields(modules)
 		p.Permissions = map[string]struct{}{}
 		for _, key := range strings.Fields(permissions) {
 			p.Permissions[key] = struct{}{}

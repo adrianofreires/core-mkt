@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -58,6 +59,13 @@ const (
 // Kinds has all of them, in the order of the settings.
 var Kinds = []Kind{Text, Long, Rich, Email, Phone, Link, Number, Money, Percent, Duration, Rating, Date, Time, Moment, Period,
 	Check, Choice, Choices, Color, Country, Person, People, Record}
+
+// localRe is the name of a format of a Country Pack, such as brazil.cnpj (EM-84).
+var localRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,47}\.[a-z][a-z0-9_]{1,47}$`)
+
+// Local reports whether the kind is a number of some country, which its module checks. Its value has its marks. While the
+// module is off, it is a text like any other.
+func (k Kind) Local() bool { return localRe.MatchString(string(k)) }
 
 // Listed reports whether the kind fits in a column of a list.
 func (k Kind) Listed() bool { return k != Long && k != Rich }

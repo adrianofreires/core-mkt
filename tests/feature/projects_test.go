@@ -321,9 +321,9 @@ func TestProjectsNeedPermission(t *testing.T) {
 	a.open(reader, projectsPath).AssertNotFound()
 	a.open(reader, "/app").AssertPropCount("menu", 0)
 
-	// Projects are a part of the system, so nobody turns them off, and there is no other module to choose.
+	// Projects are a part of the system, so nobody turns them off or finds them among the modules.
 	activation(a.owner, a.domain, "projects", false).AssertNotFound()
-	a.open(a.owner, modulesPath).AssertNotFound()
+	a.open(a.owner, modulesPath).AssertPropCount("modules", 1).AssertProp("modules.0.id", "brazil")
 	a.open(a.owner, project).AssertOK()
 }
 

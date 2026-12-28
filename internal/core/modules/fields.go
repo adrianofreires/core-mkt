@@ -73,7 +73,11 @@ func Samples(ctx context.Context, tx sdk.Tx, res *Resource, currency string) (ma
 		return nil, err
 	}
 	samples := map[custom.Kind]sdk.Field{}
-	for _, kind := range custom.Kinds {
+	kinds := slices.Clone(custom.Kinds)
+	for _, local := range c.reg.LocalKinds(c.who.Principal) {
+		kinds = append(kinds, local.Kind)
+	}
+	for _, kind := range kinds {
 		if kind == custom.Record {
 			continue
 		}
@@ -106,6 +110,16 @@ func SaveField(ctx context.Context, tx sdk.Tx, res *Resource, field custom.Field
 			return field, err
 		}
 	}
+	if field.Kind.Local() && r.reg.formatOf(r.who.Principal, field.Kind) == nil {
+		// Its module is off. A field that already is of this kind may still change its name.
+		all, err := custom.Fields(ctx, r.tx, r.tenant(), field.Key)
+		if err != nil {
+			return field, err
+		}
+		if before := custom.Find(all, field.ID); before == nil || before.Kind != field.Kind {
+			return field, &sdk.FieldError{Field: "kind", Key: "core.form.choose"}
+		}
+	}
 	usual, err := r.usual(ctx, res, field)
 	if err != nil {
 		return field, err
@@ -135,7 +149,7 @@ func (r *request) currencyOf(ctx context.Context, field custom.Field) (string, e
 // usual checks the default value as a form would.
 func (r *request) usual(ctx context.Context, res *Resource, field custom.Field) ([]string, error) {
 	// A record that everyone would get by default would be a link that nobody chose.
-	if len(field.Default) == 0 || field.Kind == custom.Record || !slices.Contains(custom.Kinds, field.Kind) {
+	if len(field.Default) == 0 || field.Kind == custom.Record || !slices.Contains(custom.Kinds, field.Kind) && !field.Kind.Local() {
 		return []string{}, nil
 	}
 	c, err := r.customs(ctx, res)

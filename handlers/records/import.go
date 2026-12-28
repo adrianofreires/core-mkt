@@ -369,6 +369,9 @@ func (p pages) importModel(r *web.Request) *web.Response {
 // customExample is a value for a custom field, or empty where its name already says what goes there. A date goes with
 // the others.
 func customExample(field sdk.ImportField) string {
+	if field.Format != nil {
+		return field.Format.Example
+	}
 	for _, option := range field.Options {
 		if option.Value != "" && option.Text != "" {
 			return option.Text

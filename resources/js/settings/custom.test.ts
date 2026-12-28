@@ -1,5 +1,7 @@
-import { expect, test } from 'vite-plus/test';
-import { asKind, defaultInput, withoutOption, type CustomField } from './custom';
+import { expect, test, vi } from 'vite-plus/test';
+import texts from '../../../lang/core/en.json';
+import { setCatalog } from '../../../web/ui-kit/i18n';
+import { asKind, defaultInput, kindGroups, kindName, withoutOption, type CustomField } from './custom';
 
 const field: CustomField = {
   id: 'f',
@@ -42,4 +44,14 @@ test('the default value offers only the options in use', () => {
   };
   expect(defaultInput(field, samples, 'Default', '')?.options?.map((one) => one.value)).toEqual(['', 'a', 'b']);
   expect(defaultInput({ ...field, kind: 'record' }, samples, 'Default', '')).toBeUndefined();
+});
+
+test('a country brings kinds of field, and a field keeps its own while the country is off', () => {
+  vi.stubGlobal('document', { documentElement: { lang: 'en' } });
+  setCatalog({ ...texts, 'land.module.name': 'Land', 'land.format.vat': 'VAT' });
+  const locals = [{ kind: 'land.vat', group: 'land.module.name' }] as const;
+  expect(kindName('land.vat')).toBe('VAT');
+  expect(kindGroups([...locals], 'text').at(-1)).toEqual({ name: 'Land', kinds: ['land.vat'] });
+  expect(kindGroups([], 'land.vat').at(-1)).toEqual({ name: 'Land', kinds: ['land.vat'] });
+  expect(kindGroups([], 'text')).toHaveLength(5);
 });

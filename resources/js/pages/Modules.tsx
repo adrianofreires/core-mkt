@@ -15,6 +15,8 @@ interface Module {
   enabled: boolean;
   /** The page with its options, or empty. */
   settings: string;
+  /** What the module says that turning it off does, or empty. */
+  disableHelp: string;
 }
 
 export default function Modules({ modules }: { modules: Module[] }) {
@@ -33,7 +35,9 @@ export default function Modules({ modules }: { modules: Module[] }) {
           onConfirm={() => attempt((onError) => router.delete(address(disabling), { onError }))}
           onClose={() => setDisabling(null)}
         >
-          <p className="text-start text-sm text-[var(--text-secondary)]">{t('core.modules.disable_help')}</p>
+          <p className="text-start text-sm text-[var(--text-secondary)]">
+            {disabling.disableHelp || t('core.modules.disable_help')}
+          </p>
         </ConfirmDialog>
       )}
       <ul className={`${CARD} divide-y divide-[var(--border-subtle)]`}>

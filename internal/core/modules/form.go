@@ -230,6 +230,15 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 			return nil, "core.form.color", nil
 		}
 		values = []string{color}
+	case sdk.FieldFormat:
+		written, ok := field.Format.Check(value)
+		if !ok && len(field.Value) > 0 && sdk.NumberKey(value) == sdk.NumberKey(field.Value[0]) {
+			written, ok = field.Value[0], true // From before the module checked it: nobody touched it.
+		}
+		if !ok {
+			return nil, field.Format.Label + "_wrong", nil
+		}
+		values = []string{written}
 	case sdk.FieldRecord:
 		if !sdk.IsID(value) {
 			return nil, "core.form.choose", nil

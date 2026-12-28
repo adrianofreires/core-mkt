@@ -184,6 +184,10 @@ const moduleOn = `(pm.module_id = 'core' OR pm.always_on OR EXISTS (
 	SELECT 1 FROM core.tenant_modules tm
 	WHERE tm.tenant_id = $1 AND tm.module_id = pm.module_id AND tm.enabled AND tm.status = 'active'))`
 
+// modulesOn lists the modules that the agency $1 turned on, with a space between them.
+const modulesOn = `ARRAY_TO_STRING(ARRAY(
+	SELECT tm.module_id FROM core.tenant_modules tm WHERE tm.tenant_id = $1 AND tm.enabled AND tm.status = 'active'), ' ')`
+
 // withoutScreen are the permissions of what nobody can do yet. The screens that come with them take them out
 // of here. Roles that already have them keep them.
 var withoutScreen = []string{

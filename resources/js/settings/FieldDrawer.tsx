@@ -17,16 +17,19 @@ import { plain } from '../records/filters';
 import { INPUT, MUTED } from '../records/look';
 import {
   FIELDS,
-  GROUPS,
   WIDTHS,
   asKind,
   defaultInput,
   fitsInList,
   hasOptions,
+  kindAbout,
+  kindGroups,
+  kindName,
   withoutOption,
   type CustomField,
   type CustomKind,
   type Limits,
+  type LocalKind,
   type Register,
   type Samples,
 } from './custom';
@@ -61,11 +64,12 @@ interface FieldDrawerProps {
   /** The fields of that kind which are in use. */
   live: CustomField[];
   samples: Samples;
+  locals: LocalKind[];
   limits: Limits;
   onClose: () => void;
 }
 
-export function FieldDrawer({ field, of, registers, live, samples, limits, onClose }: FieldDrawerProps) {
+export function FieldDrawer({ field, of, registers, live, samples, locals, limits, onClose }: FieldDrawerProps) {
   const [now, setNow] = useState<CustomField>(field ?? { ...START, key: of });
   const [after, setAfter] = useState(() => {
     const at = live.findIndex((one) => one.id === field?.id);
@@ -144,17 +148,17 @@ export function FieldDrawer({ field, of, registers, live, samples, limits, onClo
           value={now.kind}
           disabled={kept}
           error={errors.kind}
-          hint={kept ? t('core.fields.kind_kept', { count: now.used }) : t(`core.fields.kind_${now.kind}_about`)}
+          hint={kept ? t('core.fields.kind_kept', { count: now.used }) : kindAbout(now.kind)}
           onChange={(event) => {
             setErrors({});
             setNow(asKind(now, event.target.value as CustomKind, targets[0]?.key ?? ''));
           }}
         >
-          {GROUPS.map((group) => (
-            <optgroup key={group.name} label={t(`core.fields.group_${group.name}`)}>
+          {kindGroups(locals, now.kind).map((group) => (
+            <optgroup key={group.name} label={group.name}>
               {group.kinds.map((kind) => (
                 <option key={kind} value={kind}>
-                  {t(`core.fields.kind_${kind}`)}
+                  {kindName(kind)}
                 </option>
               ))}
             </optgroup>

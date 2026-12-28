@@ -1,3 +1,4 @@
+import { moduleText, t } from '../../../web/ui-kit';
 import type { Field, Option } from '../records/types';
 
 export const FIELDS = '/app/settings/fields';
@@ -11,7 +12,40 @@ export const GROUPS = [
   { name: 'links', kinds: ['person', 'people', 'record'] },
 ] as const;
 
-export type CustomKind = (typeof GROUPS)[number]['kinds'][number];
+/** A number of a country, such as brazil.cnpj: the module and its format. */
+type Local = `${string}.${string}`;
+type Own = (typeof GROUPS)[number]['kinds'][number];
+export type CustomKind = Own | Local;
+
+/** A kind that a Country Pack brings, and the key of the name of the pack: modules.LocalKind. */
+export interface LocalKind {
+  kind: Local;
+  group: string;
+}
+
+const isLocal = (kind: CustomKind): kind is Local => kind.includes('.');
+const labelOf = (kind: Local) => kind.replace('.', '.format.');
+
+export const kindName = (kind: CustomKind) =>
+  isLocal(kind) ? moduleText(labelOf(kind)) : t(`core.fields.kind_${kind}`);
+export const kindAbout = (kind: CustomKind) =>
+  isLocal(kind) ? moduleText(`${labelOf(kind)}_about`) : t(`core.fields.kind_${kind}_about`);
+
+/** The kinds for a field, in groups. One whose module is off still has its own. */
+export function kindGroups(locals: LocalKind[], now: CustomKind): { name: string; kinds: CustomKind[] }[] {
+  const all: LocalKind[] =
+    isLocal(now) && !locals.some(({ kind }) => kind === now)
+      ? [...locals, { kind: now, group: `${now.split('.')[0]}.module.name` }]
+      : locals;
+
+  return [
+    ...GROUPS.map(({ name, kinds }) => ({ name: t(`core.fields.group_${name}`), kinds: [...kinds] })),
+    ...[...new Set(all.map(({ group }) => group))].map((group) => ({
+      name: moduleText(group),
+      kinds: all.filter((one) => one.group === group).map(({ kind }) => kind),
+    })),
+  ];
+}
 
 /** How many of the 12 columns of the form a field may take: custom.Widths. */
 export const WIDTHS = [12, 9, 8, 6, 4, 3] as const;

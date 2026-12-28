@@ -1,4 +1,6 @@
 import { beforeAll, expect, test, vi } from 'vite-plus/test';
+import numbers from '../../../../web/ui-kit/testdata/formats.json';
+import type { Format } from '../../../../web/ui-kit';
 import texts from '../../../../lang/core/en.json';
 import { setCatalog } from '../../../../web/ui-kit/i18n';
 import {
@@ -440,4 +442,44 @@ test('a text of the file is never HTML', () => {
   expect(richOf('<b>a</b>\nb\n\nhttps://x.example/?a=1&b=2')).toBe(
     '<p>&lt;b&gt;a&lt;/b&gt;<br>b</p><p><a href="https://x.example/?a=1&amp;b=2">https://x.example/?a=1&amp;b=2</a></p>',
   );
+});
+
+test('the numbers of a country are checked, and get back the zeros that a spreadsheet lost', () => {
+  const { formats } = numbers as unknown as { formats: Record<string, Format> };
+  const clients: Kind = {
+    ...contacts,
+    fields: [
+      field('name', 'text', ['name'], { required: true, max: 160 }),
+      field('country', 'select', ['country'], { text: 'Country', options: ['BR', 'US'].map(option) }),
+      field('document', 'text', ['document'], {
+        by: 'country',
+        formats: { BR: [formats.alphanumeric, formats.digits], '': [formats.alphanumeric, formats.digits] },
+      }),
+    ],
+  };
+  const table = {
+    headers: ['Name', 'Country', 'Document'],
+    lines: [2, 3, 4, 5],
+    rows: [
+      ['A', 'BR', '191000000116'],
+      ['B', '', '52998224725'],
+      ['C', 'US', '12-3'],
+      ['D', 'BR', '11222333000182'],
+    ],
+  } as unknown as Found['table'];
+  const read = drafts({
+    table,
+    kind: clients,
+    map: ['name', 'country', 'document'],
+    order: 'dmy',
+    zone: 'UTC',
+    fixes: {},
+  });
+  expect(read.map((one) => one.values.document)).toEqual([
+    ['00.191.000/0001-16'],
+    ['529.982.247-25'],
+    ['12-3'],
+    ['11222333000182'],
+  ]);
+  expect(read.map((one) => one.wrong.map(({ column }) => column))).toEqual([[], [], [], [2]]);
 });

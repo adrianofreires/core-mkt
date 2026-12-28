@@ -186,6 +186,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 		secondFactorAt     sql.NullTime
 		partyID            sql.NullString
 		impersonatorUserID sql.NullString
+		modules            string
 		found              bool
 	)
 
@@ -222,7 +223,8 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 				EXISTS (
 					SELECT 1 FROM core.role_permissions rp JOIN core.permissions pm ON pm.key = rp.permission_key
 					WHERE rp.tenant_id = r.tenant_id AND rp.role_id = r.id AND pm.is_dangerous
-				)
+				),
+				`+modulesOn+`
 			FROM core.user_sessions s
 			JOIN core.users u ON u.id = s.user_id AND u.deleted_at IS NULL
 			JOIN core.memberships m ON m.tenant_id = s.tenant_id AND m.id = s.membership_id AND m.deleted_at IS NULL
@@ -261,6 +263,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 			&p.RoleSlug,
 			&p.HasSecondFactor,
 			&p.RequiresSecondFactor,
+			&modules,
 		)
 		if errors.Is(scanErr, sql.ErrNoRows) {
 			return nil
@@ -269,6 +272,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 			return fmt.Errorf("auth: query user_sessions: %w", scanErr)
 		}
 		found = true
+		p.Modules = strings.Fields(modules)
 
 		if revokedAt.Valid {
 			return ErrSessionRevoked

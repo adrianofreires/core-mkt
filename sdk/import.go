@@ -73,6 +73,10 @@ type ImportField struct {
 	Many bool `json:"many,omitzero"`
 	// Wanted says that a record without it is incomplete. The Core sets it for a custom field.
 	Wanted bool `json:"wanted,omitzero"`
+	// Formats are those of the numbers of each country, by its code, and By names the field with the country of the row.
+	// The text has to be one of the formats of that country, if it has some. The empty code is for a row without one.
+	Formats map[string][]Format `json:"formats,omitempty"`
+	By      string              `json:"by,omitempty"`
 	// Example is the key of a value for the model spreadsheet, or is empty.
 	Example string `json:"-"`
 }

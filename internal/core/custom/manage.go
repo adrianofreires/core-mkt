@@ -119,7 +119,7 @@ func check(f Field, before *Field, all []Field, uses Uses, native []string) (Fie
 		return f, refuse("name", "core.fields.taken_off")
 	case at >= 0:
 		return f, refuse("name", "core.fields.taken")
-	case !slices.Contains(Kinds, f.Kind):
+	case !slices.Contains(Kinds, f.Kind) && !f.Kind.Local():
 		return f, refuse("kind", "core.form.choose")
 	case utf8.RuneCountInString(f.Help) > MaxHelp:
 		return f, refuse("help", "core.fields.help_too_long")
