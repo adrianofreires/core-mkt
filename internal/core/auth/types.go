@@ -68,16 +68,18 @@ var (
 
 // Principal represents a verified, active session bound to a tenant, hostname, role, and permissions.
 type Principal struct {
-	SessionID          string
-	TenantID           string
-	UserID             string
-	MembershipID       string
-	RoleID             string
-	RoleSlug           string
-	FullName           string
-	Email              string
-	Locale             string
-	Timezone           string
+	SessionID    string
+	TenantID     string
+	UserID       string
+	MembershipID string
+	RoleID       string
+	RoleSlug     string
+	FullName     string
+	Email        string
+	Locale       string
+	Timezone     string
+	// Theme is one of Themes.
+	Theme              string
 	ActorType          sdk.ActorType
 	ActorScope         ActorScope
 	PartyID            string

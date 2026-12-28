@@ -1,11 +1,13 @@
 <!DOCTYPE html>
-<html lang="{{htmlLang}}" dir="{{textDirection}}" data-translations="{{translationURL}}">
+<html lang="{{htmlLang}}" dir="{{textDirection}}" data-theme="{{if eq theme "dark"}}dark{{else}}light{{end}}" data-appearance="{{theme}}" data-translations="{{translationURL}}">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta property="csp-nonce" nonce="{{cspNonce}}">
         <link rel="icon" href="/favicon.ico">
         <link rel="preload" href="{{translationURL}}" as="fetch" crossorigin>
+        <meta name="color-scheme" content="{{if eq theme "dark"}}dark{{else if eq theme "system"}}light dark{{else}}light{{end}}">
+        {{if eq theme "system"}}<script nonce="{{cspNonce}}">if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';</script>{{end}}
         {{viteReactRefresh}}
         {{vite "resources/js/app.tsx" (print "resources/js/pages/" .Component ".tsx")}}
         <style id="brand" nonce="{{cspNonce}}">{{brandStyle}}</style>

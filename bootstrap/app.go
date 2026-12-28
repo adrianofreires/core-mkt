@@ -90,6 +90,7 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 			return template.FuncMap{
 				"textDirection":  func() string { return i18n.Direction(middleware.CurrentLocale(ctx)) },
 				"translationURL": func() string { return translations.URL(ctx) },
+				"theme":          func() string { return themeOf(ctx) },
 				"brandStyle":     func() template.CSS { return template.CSS(brandOf(ctx).CSS()) }, // It only has what the server calculated.
 			}
 		},
@@ -174,11 +175,13 @@ func share(r *web.Request) (inertia.Props, error) {
 				"manage": principal.HasPermission(hours.Team) && principal.HasPermission(hours.Manage), "values": principal.HasPermission(hours.Values),
 			}
 		}
+		props["searched"] = registry.Searched(principal)
 		props["menu"] = records.Menu(services.From(r.Context()).Modules, principal)
 		props["user"] = map[string]any{
 			"name":            principal.FullName,
 			"email":           principal.Email,
 			"timeZone":        principal.Timezone,
+			"theme":           principal.Theme,
 			"canSeeClients":   principal.CanSeeClients(),
 			"hasSettings":     len(page.Sections(services.From(r.Context()).Modules, principal)) > 0,
 			"hasSecondFactor": principal.HasSecondFactor,
@@ -186,6 +189,15 @@ func share(r *web.Request) (inertia.Props, error) {
 	}
 
 	return props, nil
+}
+
+// themeOf returns the choice of whoever is signed in. Everyone else sees the light theme.
+func themeOf(ctx context.Context) string {
+	if principal, ok := auth.PrincipalFromContext(ctx); ok {
+		return principal.Theme
+	}
+
+	return auth.Themes[0]
 }
 
 // brandOf returns the brand of the agency whose domain the request came to, or the neutral one.

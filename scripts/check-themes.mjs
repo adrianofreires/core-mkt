@@ -1,0 +1,170 @@
+// Opens the pages of a running installation in both themes, on a computer and on a phone, and refuses a text that
+// is hard to read, whatever else axe finds, and a page that scrolls sideways. It fills the agency first, so that
+// the pages have something to show.
+// check-themes.mjs <address of the agency> <e-mail> <password> [folder for pictures]
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { setUpTwoFactor, signIn, startBrowser } from './browser.mjs';
+
+const [address, email, password, pictures] = process.argv.slice(2);
+const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+if (pictures) mkdirSync(pictures, { recursive: true });
+
+const PHONE = { width: 390, height: 844 };
+const COMPUTER = { width: 1280, height: 800 };
+const browser = await startBrowser({ viewport: COMPUTER, reducedMotion: 'reduce' });
+const { problems } = browser;
+const wrong = [];
+
+/** Checks what is on the screen now. */
+async function check(page, name) {
+  await page.evaluate(axe);
+  const found = await page.evaluate(async () => {
+    const { violations } = await globalThis.axe.run(document, {
+      runOnly: ['wcag2a', 'wcag2aa'],
+      resultTypes: ['violations'],
+    });
+    const lines = violations.flatMap(({ id, nodes }) =>
+      nodes.map((node) => `${id}: ${node.target.join(' ')} ${node.any[0]?.message ?? node.failureSummary}`),
+    );
+    const extra = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+
+    return extra > 0 ? [...lines, `the page is ${extra}px wider than the screen`] : lines;
+  });
+  wrong.push(...found.map((line) => `${name}: ${line}`));
+  if (pictures) await page.screenshot({ path: `${pictures}/${name.replace(/[^a-z0-9]+/gi, '-')}.png` });
+}
+
+/** Sends a form as the pages do, and returns the address where it ends. */
+const send = (page, path, fields) =>
+  page.evaluate(
+    async ([path, fields]) => {
+      const body = new URLSearchParams();
+      for (const [name, values] of Object.entries(fields)) for (const value of [values].flat()) body.append(name, value);
+      const token = decodeURIComponent(document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? '');
+      const answer = await fetch(path, { method: 'POST', body, headers: { 'X-XSRF-TOKEN': token } });
+      if (!answer.ok) throw new Error(`${path} answered ${answer.status}`);
+      return new URL(answer.url).pathname;
+    },
+    [path, fields],
+  );
+const values = (fields) => Object.fromEntries(Object.entries(fields).map(([name, value]) => [`values[${name}][]`, value]));
+const search = async (page, text) =>
+  (await page.evaluate(async (q) => (await fetch(`/app/search?${new URLSearchParams({ q })}`)).json(), text)).found;
+
+try {
+  const page = await browser.open(address);
+  await check(page, 'light sign in');
+  await signIn(page, email, password);
+  await setUpTwoFactor(page);
+  await page.getByRole('heading', { name: 'Home' }).waitFor();
+
+  const day = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const client = await send(page, '/app/clients', {
+    kind: 'organization', name: 'Bakery', country: 'BR', document: '11.222.333/0001-81', email: 'hello@bakery.test',
+  });
+  await send(page, `${client}/contacts`, { name: 'Maria', email: 'maria@bakery.test' });
+  await page.goto(`${address}/app/projects/new`);
+  const me = await page.getByLabel('Lead', { exact: true }).evaluate((field) => field.value);
+  const project = await send(page, '/app/projects', values({
+    name: 'New website', status: 'active', lead: me, client: client.split('/').at(-1), start: day(-10), due: day(5),
+    tab_tasks: '1', tab_checklist: '1', tab_notes: '1', tab_activity: '1', tags: ['Web', 'Urgent'], description: '<p>What the client asked for.</p>',
+  }));
+  const relation = `project:${project.split('/').at(-1)}`;
+  for (const [title, more] of [
+    ['Draw the pages', { due: day(-2), priority: 'urgent', tags: ['Web'] }],
+    ['Write the texts', { due: day(0), priority: 'high', status: 'doing' }],
+    ['Take the photos', { due: day(3) }],
+    ['Publish the website', { status: 'done' }],
+    ...['one', 'two', 'three'].map((name) => [`Publish the post ${name}`, {}]),
+  ]) {
+    await send(page, '/app/projects-tasks', values({ title, relation, people: me, status: 'todo', priority: 'normal', start: day(-5), ...more }));
+  }
+  const [{ hits }] = (await search(page, 'Draw')).filter(({ key }) => key === 'projects.task');
+  assert.equal(hits.length, 1, 'the search does not find a task');
+  const task = `/app/projects-tasks/${hits[0].id}`;
+  await send(page, `${task}/actions/part_add`, values({ titles: ['The first page', 'The other pages'] }));
+  await send(page, '/app/hours/timer', { key: 'projects.task', id: hits[0].id });
+
+  const paths = [
+    '/app', '/app/clients', client, `${client}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
+    '/app/projects', '/app/projects/new', project,
+    ...['tasks', 'stages', 'checklist', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
+    '/app/projects-tasks', '/app/projects-tasks?tab=all&status=', '/app/projects-tasks?tab=all&status=&view=board',
+    '/app/projects-tasks?tab=all&status=&view=calendar', '/app/projects-tasks?tab=all&status=&view=timeline', '/app/projects-tasks?new=1',
+    task, `${task}?tab=comments`, `${task}?tab=activity`,
+    '/app/hours', '/app/hours/mine', '/app/hours/team', '/app/notices', '/app/reminders', '/app/notices/preferences',
+    '/app/account/profile', '/app/account/appearance', '/app/two-factor', '/app/sessions',
+    '/app/settings/agency', '/app/settings/brand', '/app/settings/tags', '/app/team', '/app/roles', '/app/projects-templates',
+    '/app/projects-tasks/statuses', '/app/projects-tasks/channels',
+  ];
+  for (const theme of ['light', 'dark']) {
+    await page.setViewportSize(COMPUTER);
+    await page.goto(`${address}/app/account/appearance`);
+    if (theme === 'dark') { // Everyone starts with the light one.
+      const saved = page.waitForResponse((answer) => answer.request().method() === 'PUT');
+      await page.getByRole('radio', { name: /^Dark/ }).check();
+      await saved;
+    }
+    await page.reload();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), theme, 'the theme does not last');
+
+    // Two pages at a time, which share the session.
+    const queue = [...paths];
+    await Promise.all(
+      [page, await page.context().newPage()].map(async (one) => {
+        one.setDefaultTimeout(10_000);
+        for (let path = queue.shift(); path; path = queue.shift()) {
+          await one.setViewportSize(COMPUTER);
+          const answer = await one.goto(address + path);
+          assert.equal(answer.status(), 200, `${path} answered ${answer.status()}`);
+          await one.getByRole('heading', { level: 1 }).waitFor();
+          await one.evaluate(() => document.fonts.ready);
+          await check(one, `${theme} ${path.replaceAll(/[0-9a-f-]{36}/g, 'x')}`);
+          await one.setViewportSize(PHONE);
+          await check(one, `${theme} phone ${path.replaceAll(/[0-9a-f-]{36}/g, 'x')}`);
+        }
+      }),
+    );
+
+    await page.setViewportSize(COMPUTER);
+    await page.goto(`${address}/app`);
+    await page.getByRole('heading', { name: 'Home' }).waitFor();
+    await page.keyboard.press('Control+k');
+    const field = page.getByRole('combobox');
+    await field.fill('publish');
+    await page.getByRole('option', { name: 'Publish the website' }).waitFor();
+    await check(page, `${theme} search`);
+    await field.fill('zzzz');
+    await page.getByText('Nothing found').waitFor();
+    await check(page, `${theme} search without results`);
+    await page.keyboard.press('Escape');
+    await field.waitFor({ state: 'detached' });
+    await page.keyboard.press('[');
+    await page.getByRole('button', { name: 'Menu of' }).click();
+    await page.getByRole('link', { name: 'Appearance' }).waitFor();
+    await check(page, `${theme} collapsed menu`);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('[');
+  }
+
+  await page.goto(`${address}/app/account/appearance`);
+  const saved = page.waitForResponse((answer) => answer.request().method() === 'PUT');
+  await page.getByRole('radio', { name: /^Same as/ }).check();
+  await saved;
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await page.reload();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), colorScheme, 'the page ignores the device');
+  }
+  assert.equal(wrong.length, 0, 'some pages are hard to use');
+  assert.deepEqual(problems, [], 'the browser reported errors');
+  console.log(`OK: ${paths.length} pages, the search, and the menu are readable in both themes, on a computer and on a phone`);
+} catch (error) {
+  console.error(wrong.join('\n'));
+  console.error('The browser reported:', problems);
+  throw error;
+} finally {
+  await browser.close();
+}

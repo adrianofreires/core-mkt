@@ -62,7 +62,7 @@ func (module) Resources() []sdk.Resource {
 	return []sdk.Resource{{
 		Kind: kind, Path: "example", Icon: sdk.IconFolder, Read: read, Write: write,
 		Statuses: statuses, SetStatus: setStatus,
-		List: list, Show: show, Form: form, Save: save,
+		List: list, Search: search, Show: show, Form: form, Save: save,
 		Delete: &sdk.Deletion{Permission: erase, Run: remove},
 	}}
 }

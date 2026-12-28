@@ -3,6 +3,7 @@ package branding
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -91,8 +92,13 @@ func TestTheStyleOfABrand(t *testing.T) {
 			t.Errorf("%q gives %q", stored, css)
 		}
 	}
-	const want = `:root:root{--accent-solid:#0F6B5C;`
-	if css := Parse([]byte(`{"color":"#0F6B5C"}`)).CSS(); len(css) < len(want) || css[:len(want)] != want {
-		t.Errorf("got %q", css)
+	css := Parse([]byte(`{"color":"#0F6B5C"}`)).CSS()
+	for _, want := range []string{
+		`:root:root,:root:root [data-theme="light"]{--accent-solid:#0F6B5C;`,
+		`:root:root[data-theme="dark"],:root:root [data-theme="dark"]{--accent-solid:#4F9F8E;`,
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("got %q, want %q in it", css, want)
+		}
 	}
 }

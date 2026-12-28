@@ -53,7 +53,11 @@ Base estritamente **acromática** (sem subtom azulado nem amarelado) para coexis
 | `--border-strong` | Inputs, botões secundários, foco neutro | `rgba(0,0,0,0.15)` | `rgba(255,255,255,0.16)` |
 | `--text-primary` | Títulos, dados principais, valores monetários | `#171717` | `#F2F2F2` |
 | `--text-secondary` | Metadados, subtítulos, colunas auxiliares | `#616161` | `#A3A3A3` |
-| `--text-tertiary` | Placeholders, timestamps antigos, rótulos de grupo | `#8F8F8F` | `#737373` |
+| `--text-tertiary` | Placeholders, timestamps antigos, rótulos de grupo | `#6B6B6B` | `#8C8C8C` |
+
+Todo texto tem contraste de pelo menos `4.5:1` sobre cada superfície, nos dois temas, inclusive o terciário e o dos estados sobre o seu próprio fundo suave (`EM-75`). `web/ui-kit/tokens.test.ts` calcula cada par, e `scripts/check-themes.mjs` abre as telas nos dois temas.
+
+O tema é de cada pessoa: claro (o padrão), escuro ou igual ao do aparelho. O servidor já escreve o tema em `<html data-theme>`, então a página não pisca.
 
 ### 3.2 Motor de White-Label Seguro em OKLCH (Regra 90 / 8 / 2)
 - **90% neutro:** fundos, textos e divisórias. O sistema permanece íntegro mesmo monocromático.
@@ -109,7 +113,7 @@ Todos os Shells adotam posicionamento lógico (`inline-start` / `inline-end`), p
 | **Largura útil** | Fluida (`100%` da folha `--surface-base`) | Centralizada (`max-width: 1120px`) | Adaptativa (`960px–1280px` p/ mídia) |
 | **Densidade** | `comfortable` (ou `compact`) | `editorial` | `editorial` |
 | **White-label** | Sutil (logo + acento contido) | Protagonista (marca da agência + seletor condicional de marca) | Protagonista |
-| **Recursos exclusivos** | *Command Palette* (`⌘K`), grupos recolhíveis, *Drawers* laterais | Faixa serena de pendências (oculta se vazia), tela de confirmação multi-marca (`EM-03`) | Fluxo em 3 estados: Porta Neutra `GET` (anti-bot) → OTP opcional (`dir="ltr"`) → Palco do recurso |
+| **Recursos exclusivos** | *Command Palette* (`⌘K`), menu da pessoa no pé da sidebar, *Drawers* laterais | Faixa serena de pendências (oculta se vazia), tela de confirmação multi-marca (`EM-03`) | Fluxo em 3 estados: Porta Neutra `GET` (anti-bot) → OTP opcional (`dir="ltr"`) → Palco do recurso |
 
 ---
 
@@ -167,7 +171,7 @@ Todos os Shells adotam posicionamento lógico (`inline-start` / `inline-end`), p
 ## 7. Acessibilidade, Teclado e Matriz RTL
 
 - **Foco (`:focus-visible`):** `outline: 2px solid` com `outline-offset: 2px` em `--accent-solid` (ou `--text-primary` se contraste não-textual `< 3:1`). *Focus trap* em modais/drawers e alvos de toque `≥ 40px × 40px` em mobile e densidade `editorial`.
-- **Atalhos globais (Agency Shell):** `⌘K` / `Ctrl+K` (*Command Palette*), `/` (foco busca), `[` ou `⌘\` (sidebar), `J`/`K` + `Enter` (navegação em lista), `Esc` (fecha camada superior), `?` (ajuda de atalhos).
+- **Atalhos globais (Agency Shell):** `⌘K` / `Ctrl+K` ou `/` (busca), `[` (recolhe ou abre a sidebar), `Esc` (fecha camada superior). Os de uma tecla só não valem enquanto a pessoa escreve. Ainda por fazer: `J`/`K` + `Enter` (navegação em lista) e `?` (ajuda de atalhos).
 - **Matriz RTL:**
   - *Espelha automaticamente:* sidebar, topbar, drawers, alinhamentos lógicos (`start`/`end`), abas, setas de paginação e `KanbanBoard`.
   - *Permanece `dir="ltr"` (Superfície Física):* imagens, vídeos, canvas de pinos `(x, y)`, timers/barras de player, códigos sequenciais, valores monetários + ISO 4217, e-mails, URLs, API keys, payloads JSON, inputs de OTP e **eixo temporal de gráficos** no `MetricsDashboard`.

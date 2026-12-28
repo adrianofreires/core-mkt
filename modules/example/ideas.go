@@ -48,7 +48,7 @@ func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 		where.And(`i.status = ANY(?::text[])`, chosen)
 	}
 	if search := strings.TrimSpace(q.Search); search != "" {
-		where.And(`STRPOS(core.search_text(i.name), core.search_text(?)) > 0`, search)
+		where.And(sdk.InName("i.name"), sdk.Words(search))
 	}
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (`+selectIdeas+where.String()+`) found`, where.Args...).Scan(&page.Total); err != nil {
 		return nil, err
@@ -78,6 +78,23 @@ func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 	}
 
 	return page, nil
+}
+
+// search finds ideas from any page of the system. What it returns has to be in the list too.
+func search(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (*sdk.SearchResult, error) {
+	where := sdk.NewWhere()
+	where.And(sdk.InName("i.name"), q.Words())
+	result := &sdk.SearchResult{Hits: []sdk.Hit{}}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (`+selectIdeas+where.String()+`) found`, where.Args...).Scan(&result.Total); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, selectIdeas+where.String()+` ORDER BY i.id DESC LIMIT `+where.Arg(q.Limit), where.Args...)
+	found, err := sdk.Collect(rows, err, scan)
+	for _, i := range found {
+		result.Hits = append(result.Hits, sdk.Hit{ID: i.ID, Title: i.Name})
+	}
+
+	return result, err
 }
 
 // around finds the clients and the people of some ideas, with one query for each.

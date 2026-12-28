@@ -19,10 +19,11 @@ import (
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-// Path is where people find what is theirs, and ProfilePath is their profile.
+// Path is where people find what is theirs. ProfilePath is their profile, and AppearancePath the theme.
 const (
-	Path        = "/app/account"
-	ProfilePath = Path + "/profile"
+	Path           = "/app/account"
+	ProfilePath    = Path + "/profile"
+	AppearancePath = Path + "/appearance"
 )
 
 const maxNameLength = 80
@@ -64,6 +65,34 @@ func Update(r *web.Request) *web.Response {
 	}
 
 	return form.Done(r, ProfilePath, "core.account.saved", nil)
+}
+
+// Appearance has the themes. Every page already knows the choice of the person.
+func Appearance(r *web.Request) *web.Response {
+	return page.Render(r, "Appearance", "core.appearance.title", nil)
+}
+
+// SaveAppearance changes the theme at once, so the page needs no message about it.
+func SaveAppearance(r *web.Request) *web.Response {
+	principal, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	var fields struct {
+		Theme string `json:"theme"`
+	}
+	if err := r.BindInto(&fields); err != nil {
+		return web.Fail(err)
+	}
+	err = auth.NewSessionStore(db.From(r).Pool()).SaveTheme(r.Context(), principal, fields.Theme, r.IP())
+	if field, ok := errors.AsType[*sdk.FieldError](err); ok {
+		return form.RefuseField(r, field.Field, field.Key, nil)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.Back()
 }
 
 // SendPassword sends the person the link that changes their password, so that a computer left open is not

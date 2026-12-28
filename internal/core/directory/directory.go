@@ -50,7 +50,7 @@ func Resources() []*modules.Resource {
 	return []*modules.Resource{
 		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Pages: pages, Heading: "core.client.title", Resource: sdk.Resource{
 			Kind: Client, Path: "clients", Icon: sdk.IconPeople, Read: read, Write: write,
-			List: listClients, Matching: matchingClients, Bulk: clientBulk(), ExportMany: exportClients, ExportHelp: "core.client.export_help",
+			List: listClients, Matching: matchingClients, Search: searchClients, Bulk: clientBulk(), ExportMany: exportClients, ExportHelp: "core.client.export_help",
 			Import: importClients(), Briefs: clientBriefs, Talk: &sdk.Talk{Crowd: clientCrowd},
 		}},
 		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Pages: pages, Heading: "core.client.title", StartsElsewhere: true, Resource: sdk.Resource{

@@ -4,7 +4,11 @@
  * Hardcoded color literals are forbidden outside this file (ADR-04 CI Gate 1).
  */
 
-:root {
+:root,
+[data-theme="light"] {
+  /* The controls that the browser draws. A part of a dark page may be light, such as a preview. */
+  color-scheme: light;
+
   /* Surfaces, borders & text — Pure Neutral Achromatic Grays (Light) */
   --surface-canvas: #F6F6F6;
   --surface-base: #FFFFFF;
@@ -16,7 +20,7 @@
 
   --text-primary: #171717;
   --text-secondary: #616161;
-  --text-tertiary: #8F8F8F;
+  --text-tertiary: #6B6B6B;
 
   /* Default Achromatic Accent (overridden server-side by OKLCH engine in app.html) */
   --accent-solid: #171717;
@@ -25,10 +29,10 @@
   --accent-text: #171717;
 
   /* Semantic Statuses (4-Level Attention Budget) */
-  --status-positive: #15803D;
-  --status-positive-soft: rgba(21, 128, 61, 0.10);
-  --status-warning: #B45309;
-  --status-warning-soft: rgba(180, 83, 9, 0.10);
+  --status-positive: #13723A;
+  --status-positive-soft: rgba(19, 114, 58, 0.10);
+  --status-warning: #A34B08;
+  --status-warning-soft: rgba(163, 75, 8, 0.10);
   --status-danger: #B91C1C;
   --status-danger-soft: rgba(185, 28, 28, 0.10);
   --status-info: #1D4ED8;
@@ -79,6 +83,12 @@
   --tag-brown-bg: #F4EFEA;
   --tag-brown-fg: #5C4033;
 
+  /* Elevation (Light mode only: 2 subtle levels) */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.12);
+}
+
+:root {
   /* Typography (Self-Hosted Inter & JetBrains Mono) */
   --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -101,10 +111,6 @@
   --row-height: 44px;
   --section-gap: 16px;
 
-  /* Elevation (Light mode only: 2 subtle levels) */
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.06);
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.12);
-
   /* Motion */
   --duration-fast: 120ms;
   --duration-normal: 180ms;
@@ -125,7 +131,7 @@
 
   --text-primary: #F2F2F2;
   --text-secondary: #A3A3A3;
-  --text-tertiary: #737373;
+  --text-tertiary: #8C8C8C;
 
   --accent-solid: #F2F2F2;
   --accent-on-solid: #111111;
@@ -141,9 +147,9 @@
   --status-info: #60A5FA;
   --status-info-soft: rgba(96, 165, 250, 0.14);
 
-  --status-portal: #818CF8;
+  --status-portal: #8E98F9;
   --status-portal-on-solid: #111111;
-  --status-portal-soft: rgba(129, 140, 248, 0.16);
+  --status-portal-soft: rgba(142, 152, 249, 0.12);
 
   --tag-neutral-bg: #2A2A2A;
   --tag-neutral-fg: #D4D4D4;
@@ -195,6 +201,11 @@
 [data-ink] {
   --ink: currentcolor;
   --ink-readable: oklch(from var(--ink) clamp(var(--ink-from), l, var(--ink-to)) c h);
+}
+
+/* Before the page draws itself, and where it is shorter than the screen. */
+html {
+  background: var(--surface-canvas);
 }
 
 /* Global numeric precision & calm focus ring */

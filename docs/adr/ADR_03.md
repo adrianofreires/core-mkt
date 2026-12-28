@@ -4,7 +4,7 @@
 - **Date:** 2026-12-22
 - **Scope:** Extensibility, Go Package Architecture, `sdk/`, Docker Build
 - **Related ADRs:** ADR-01, ADR-02, ADR-04, ADR-05, ADR-06, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-72`, `EM-73`, `EM-74`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-72`, `EM-73`, `EM-74`, `EM-75`
 
 ## Context
 
@@ -35,7 +35,7 @@ Apenas o `core/` conversa diretamente com o registrador irrestrito do Laravel Go
 - **`AttachmentAuthorizer` (`EM-01`, `EM-26`):** consultado pelo Core antes de emitir URL pré-assinada (`private, no-store`, TTL curto), suportando todos os atores — inclusive **`actor_type = 'api_client'`** (`EM-26`). Valida módulo ativo, estado da entidade pai, `party_id`, `visibility`, `Data Scope`, `scan_status = 'clean'` e, em uploads multipart, **`core.tenant_quotas`** + tamanho máximo assinado na policy S3/MinIO antes de emitir a URL.
 - **`GuestResourceResolver` (`EM-02`):** valida se um recurso ainda aceita `guest_token` e traduz o `resource_id` na rota/arquétipo do *Guest View Shell*.
 - **`InboundWebhookVerifier` (`EM-25`):** contrato opcional para módulos e *Country Packs* registrarem verificação criptográfica de assinatura e janela anti-replay na rota reservada `/webhooks/in/{provider_or_module}/{endpoint_or_tenant_id}`, consumindo segredos de `core.tenant_secrets` (ou segredo global de infra) antes da deduplicação e do enfileiramento `202 Accepted` pelo Core.
-- **`SearchProvider` (`EM-12`):** interface federada para a *Command Palette* buscar registros com timeout curto e respeito ao RLS/`Data Scope` da sessão.
+- **`sdk.Search` (`EM-12`, `EM-75`):** cada tipo de registro diz em `Resource.Search` como a busca da barra o encontra. O Core pergunta a todos ao mesmo tempo, cada um em uma transação só de leitura, como a pessoa que busca e por no máximo 3 segundos. Substitui a interface `SearchProvider`, que nada usava.
 - **`TaxCalculator` (`EM-21`):** interface plugável para que módulos neutros consultem *Country Packs* (valor líquido, moeda, `country_code` origem/destino) degradando graciosamente quando nenhum *pack* está ativo.
 - **`ResourceProvider` (`EM-57`):** o módulo descreve os seus registros em `sdk.Resource`, e o Core cria as rotas em `/app/<módulo>`, o item de menu, as telas, a conferência das permissões e a auditoria. O acesso ao banco vem só por `sdk.Tx`, uma transação já presa à agência, à pessoa e ao `Data Scope`.
 - **Textos, checklists e documentos (`EM-58`):** `sdk.Rich` define o HTML que um texto rico pode ter e limpa o resto; `sdk.ChecklistChange` é uma mudança pequena em um checklist; e `sdk.Document` descreve um registro que o Core desenha em PDF.

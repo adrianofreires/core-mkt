@@ -49,7 +49,7 @@ Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois 
 
 ## 3. Os arquivos
 
-**`module.json`** diz o que o módulo é. O `id` também dá nome ao schema e começa cada permissão, texto e endereço. `core_sdk_version` é a versão do SDK para a qual ele foi escrito (`sdk.Version`). Até a 1.0.0, um módulo só roda na mesma versão menor: um escrito para a 0.2.0 precisa de uma versão nova dele para a 0.3.0.
+**`module.json`** diz o que o módulo é. O `id` também dá nome ao schema e começa cada permissão, texto e endereço. `core_sdk_version` é a versão do SDK para a qual ele foi escrito (`sdk.Version`). Até a 1.0.0, um módulo só roda na mesma versão menor: um escrito para a 0.3.0 precisa de uma versão nova dele para a 0.4.0.
 
 **`migrations/`** tem as tabelas. Uma migration que já saiu em uma versão nunca mais muda: uma correção é uma migration nova, no fim de `Migrations()`. Toda tabela precisa de:
 
@@ -61,7 +61,7 @@ Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois 
 
 **`example.go`** monta o módulo, e `Resources()` descreve os registros.
 
-**`ideas.go`** tem as funções dos registros: `List`, `Show`, `Form`, `Save`, `SetStatus` e `Delete`. Cada uma recebe um `sdk.Tx`, que já está dentro da transação de quem pediu.
+**`ideas.go`** tem as funções dos registros: `List`, `Show`, `Form`, `Save`, `SetStatus`, `Delete` e `Search`. Cada uma recebe um `sdk.Tx`, que já está dentro da transação de quem pediu.
 
 ## 4. Regras que evitam problemas
 
@@ -73,6 +73,7 @@ Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois 
 - **Uma aprovação é um registro próprio**, que ninguém altera, com uma cópia do que foi aprovado.
 - **`WholeAgency` alcança o que a pessoa não vê.** Use para decidir, e nunca mostre o que ele lê.
 - **IDs vêm de `sdk.NewID`,** datas sem hora são `DATE`, e uma lista longa vai de página em página a partir do último registro, como no exemplo.
+- **Busque só no que a pessoa lê.** `Search` põe os registros na busca da barra do topo. Ela roda como a pessoa, em uma transação só de leitura e por no máximo 3 segundos. Não encontre um registro por um nome que ela não pode ver, porque a resposta sozinha já diria que ele existe.
 
 O SDK tem muito mais do que o exemplo usa: quadros, filtros, mudanças em vários registros, importação, checklists, comentários, horas, modelos e fluxos. O [`modules/projects`](../modules/projects) usa tudo isso, e os comentários de [`sdk/resource.go`](../sdk/resource.go) explicam cada parte.
 
@@ -82,10 +83,10 @@ O SDK tem muito mais do que o exemplo usa: quadros, filtros, mudanças em vário
 
 | Portão | O que ele recusa |
 | --- | --- |
-| 1. `contract` | `module.json` diferente do código, dependência que falta, licença que a AGPL não aceita, formulário que não salva os próprios valores, lista que não mostra um registro novo |
+| 1. `contract` | `module.json` diferente do código, dependência que falta, licença que a AGPL não aceita, formulário que não salva os próprios valores, lista ou busca que não mostra um registro novo |
 | 2. `again` | Módulo que falha ao iniciar, migrar ou ser ligado pela segunda vez |
 | 3. `database` | Qualquer coisa fora do próprio schema, tabela do Core que é fechada aos módulos, permissão para alguém além da `erp_app`, tabela sem Row-Level Security forçado, view ou função que lê como dona das tabelas, colunas `FLOAT`, imports fora da lista |
-| 4. `isolation` | Registro que aparece para outra agência, ou para um colega cujo escopo de dados não o alcança, em qualquer lista, página, exportação ou ação |
+| 4. `isolation` | Registro que aparece para outra agência, ou para um colega cujo escopo de dados não o alcança, em qualquer lista, busca, página, exportação ou ação |
 | 5. `portal` | Registro novo que aparece para um cliente ou convidado, e qualquer mudança na Prévia do Portal |
 | 6. `texts` | Idioma que falta, texto que falta, texto fixo |
 | 7. `design` | Arquivos de tela, HTML, e ícones ou tons que o Core não tem |

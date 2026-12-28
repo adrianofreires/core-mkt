@@ -37,8 +37,10 @@ expect 503 http://127.0.0.1:8000/ready
 
 echo "[2/5] Migrating and creating an agency..."
 docker run --rm "${FLAGS[@]}" -e "DATABASE_MIGRATION_URL=$(dsn erp_migrator framework)" "$IMAGE" erp:migrate --force
-docker run --rm "${FLAGS[@]}" -e "DATABASE_CONTROL_URL=$(dsn erp_control core)" "$IMAGE" agency:create \
-  --name "Demo" --domain demo.localhost --owner-name "Demo Owner" --owner-email owner@demo.test --timezone America/Sao_Paulo
+for name in demo themes; do
+  docker run --rm "${FLAGS[@]}" -e "DATABASE_CONTROL_URL=$(dsn erp_control core)" "$IMAGE" agency:create \
+    --name "Demo" --domain "$name.localhost" --owner-name "Demo Owner" --owner-email "owner@$name.test" --timezone America/Sao_Paulo
+done
 
 echo "[3/5] Serving only the domain of the agency..."
 expect 200 http://127.0.0.1:8000/ready
@@ -51,9 +53,11 @@ docker run --detach --name "$WORKER" "${FLAGS[@]}" "$IMAGE" queue:work --sleep 1
 docker run --rm "${FLAGS[@]}" "$IMAGE" mail:test --to operator@demo.test
 
 echo "[5/5] Using it with a browser..."
-PASSWORD=$(docker run --rm "${FLAGS[@]}" "$IMAGE" user:password --domain demo.localhost --email owner@demo.test)
-node "$(dirname "$0")/check-browser.mjs" http://demo.localhost:8000 owner@demo.test "$PASSWORD" http://127.0.0.1:8025 || {
+password_in() { docker run --rm "${FLAGS[@]}" "$IMAGE" user:password --domain "$1.localhost" --email "owner@$1.test"; }
+failed() {
   docker logs "$SERVER"
   docker logs "$WORKER"
   exit 1
 }
+node "$(dirname "$0")/check-browser.mjs" http://demo.localhost:8000 owner@demo.test "$(password_in demo)" http://127.0.0.1:8025 || failed
+node "$(dirname "$0")/check-themes.mjs" http://themes.localhost:8000 owner@themes.test "$(password_in themes)" || failed

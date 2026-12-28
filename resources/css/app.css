@@ -7,6 +7,25 @@
 
 @source not '../../storage';
 
+/* Where the browser goes to in a page stays below the bar on top. */
+html {
+  scroll-padding-top: 5rem;
+}
+
+/* The search of the whole system, near the top of the screen. */
+dialog.palette {
+  margin: 9dvh auto auto;
+}
+/* Whoever opens the search is writing in it, so a ring around the field says nothing new. */
+dialog.palette input:focus-visible {
+  outline: none;
+}
+@media (max-width: 767px) {
+  dialog.palette {
+    margin: 0;
+  }
+}
+
 /* Phones zoom in on a smaller field and stay there. */
 @media (max-width: 767px) {
   input,

@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Frontend (`React`, `TypeScript`, `Inertia`, `Vite`), `@erp/ui-kit`, i18n/l10n, RTL
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-75`
 
 ## Context
 
@@ -13,7 +13,7 @@ O ERP precisa manter uma interface limpa, acessível, responsiva, white-label no
 ## Decisions
 
 ### 1. Três Shells Persistentes no Inertia (`EM-02`)
-- **Agency Shell (Equipe Interna):** produtividade, sidebar agrupada por domínio, sino unificado de notificações (`EM-17`), *Command Palette* (`Cmd/Ctrl + K`) federada via `SearchProvider` (`EM-12`), tema claro/escuro e badges explícitas diferenciando *Interno* vs. *Visível ao Cliente*.
+- **Agency Shell (Equipe Interna):** produtividade, sidebar agrupada por domínio, sino unificado de notificações (`EM-17`), *Command Palette* (`Cmd/Ctrl + K`) federada via `sdk.Search` (`EM-12`, `EM-75`), tema claro, escuro ou igual ao do aparelho, por pessoa (`EM-75`) e badges explícitas diferenciando *Interno* vs. *Visível ao Cliente*.
 - **Client Portal Shell (Cliente Final):** clareza e baixa carga cognitiva, navegação enxuta (máx. 1 nível), seletor de marca (para grupos econômicos, com tela de confirmação explícita em links diretos multi-marca — `EM-03`) e **white-label completo** da agência.
 - **Guest View Shell (`EM-02`):** variação minimalista derivada do Portal Shell para links convidados (`/g/*`) — cabeçalho white-label, sem menu lateral, sem seletor de marcas, exibindo apenas o arquétipo do recurso autorizado e rodapé discreto de validade/escopo.
 

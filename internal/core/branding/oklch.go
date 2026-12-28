@@ -114,11 +114,12 @@ func DeriveAccent(hexColor string) (AccentPalette, error) {
 }
 
 // CSS returns the accent tokens of both themes, for the style of the page. The selectors weigh more than
-// those of tokens.css, whatever the order in which the browser gets them. Every value comes from a
+// those of tokens.css, whatever the order in which the browser gets them, and a part of the page may have a
+// theme of its own. Every value comes from a
 // calculation, so nothing that a person typed reaches the page.
 func (p AccentPalette) CSS() string {
-	return ":root:root{" + variables(p.SolidHex, p.OnSolidHex, p.SoftLightCSS, p.TextLightHex) +
-		"}:root:root[data-theme=\"dark\"]{" + variables(p.SolidDarkHex, p.OnSolidDarkHex, p.SoftDarkCSS, p.TextDarkHex) + "}"
+	return ":root:root,:root:root [data-theme=\"light\"]{" + variables(p.SolidHex, p.OnSolidHex, p.SoftLightCSS, p.TextLightHex) +
+		"}:root:root[data-theme=\"dark\"],:root:root [data-theme=\"dark\"]{" + variables(p.SolidDarkHex, p.OnSolidDarkHex, p.SoftDarkCSS, p.TextDarkHex) + "}"
 }
 
 func variables(solid, on, soft, text string) string {

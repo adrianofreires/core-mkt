@@ -10,6 +10,9 @@ import (
 
 const isOpenProject = `p.status IN ('planned', 'active', 'paused')`
 
+// nameOfProject is where a search looks.
+const nameOfProject = `CONCAT_WS(E'\n', p.name, p.code)`
+
 const orderOfProjects = ` ORDER BY COALESCE(p.due_on, DATE 'infinity'), p.id`
 
 // whichProjects has the conditions of a list of projects.
@@ -45,8 +48,8 @@ func whichProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where,
 		if err != nil {
 			return nil, err
 		}
-		where.And(`STRPOS(core.search_text(CONCAT_WS(E'\n', p.name, p.code)), core.search_text(?)) > 0
-			OR p.client_id = ANY(?::uuid[]) OR p.id = ANY(?::uuid[])`, search, byClient, byTag)
+		where.And(`STRPOS(core.search_text(`+nameOfProject+`), core.search_text(?)) > 0
+			OR p.client_id = ANY(?::uuid[]) OR p.id = ANY(?::uuid[]) OR `+sdk.InName(nameOfProject), search, byClient, byTag, sdk.Words(search))
 	}
 
 	return where, nil

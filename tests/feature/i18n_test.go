@@ -36,7 +36,7 @@ func TestThePageUsesTheLanguageOfTheAgency(t *testing.T) {
 		{"de", "pt-PT,pt;q=0.9", "pt-BR"},
 		{"de", "fr", "en"},
 	} {
-		want := `<html lang="` + test.want + `" dir="ltr" data-translations="` + catalogURL(client, test.want) + `">`
+		want := `<html lang="` + test.want + `" dir="ltr" data-theme="light" data-appearance="light" data-translations="` + catalogURL(client, test.want) + `">`
 		if got := page(test.agency, test.browser); got != want {
 			t.Errorf("agency %s, browser %s: got %s, want %s", test.agency, test.browser, got, want)
 		}

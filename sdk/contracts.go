@@ -61,22 +61,6 @@ type GuestResourceResolver interface {
 	ResolveGuestResource(ctx context.Context, resourceType, resourceID string) (GuestResolution, error)
 }
 
-// SearchHit represents a single federated Command Palette entry (EM-12).
-type SearchHit struct {
-	ModuleID string
-	Type     string
-	ID       string
-	Code     string
-	Title    string
-	Subtitle string
-	URL      string
-}
-
-// SearchProvider exposes RLS-scoped federated search for the Agency Shell Command Palette (EM-12).
-type SearchProvider interface {
-	Search(ctx context.Context, query string, limit int) ([]SearchHit, error)
-}
-
 // TaxRequest and TaxResult decouple neutral domain modules from regional Country Packs (EM-21).
 type TaxRequest struct {
 	NetAmountMinor int64
