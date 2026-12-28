@@ -34,7 +34,7 @@ const (
 
 // registry is that of the application, for the work that a test does at a moment of its choice.
 var registry = sync.OnceValue(func() *modules.Registry {
-	found, err := modules.New([]modules.Entry{{ID: "projects", Version: "0.1.0", Module: projects.New(), Fixed: true}}, directory.Resources()...)
+	found, err := modules.New([]modules.Entry{{ID: "projects", Version: "0.2.0", Module: projects.New(), Fixed: true}}, directory.Resources()...)
 	if err != nil {
 		panic(err)
 	}

@@ -51,7 +51,7 @@ func New(entries []Entry, own ...*Resource) (*Registry, error) {
 		}
 		var err error
 		if r.texts, err = r.texts.With(m.manifest.ID, m.Translations()); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %w", ErrTexts, err)
 		}
 		if err := m.checkTexts(r.texts); err != nil {
 			return nil, err
@@ -120,12 +120,15 @@ func (m module) checkTexts(texts *i18n.Catalogs) error {
 	}
 	for _, key := range keys {
 		if !texts.Has(key) {
-			return fmt.Errorf("modules: %s: the text %s is missing from lang/%s.json", m.manifest.ID, key, i18n.Source)
+			return fmt.Errorf("%w: %s: %s is missing from lang/%s.json", ErrTexts, m.manifest.ID, key, i18n.Source)
 		}
 	}
 
 	return nil
 }
+
+// ErrTexts is what New returns for a module whose texts are missing or wrong.
+var ErrTexts = errors.New("modules: the texts of a module")
 
 // Empty reports that the binary has no modules.
 func (r *Registry) Empty() bool { return len(r.modules) == 0 }

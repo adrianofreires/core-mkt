@@ -73,7 +73,7 @@ func TestTheApplicationDoesNotStartWithABrokenModule(t *testing.T) {
 
 func TestSupportsComparesSDKVersions(t *testing.T) {
 	for version, want := range map[string]bool{
-		sdk.Version: true, "0.1.1": false, "0.2.0": false, "0.0.9": false, "1.0.0": false, "": false, "0.1": false, "x.1.0": false,
+		sdk.Version: true, "0.2.1": false, "0.3.0": false, "0.1.0": false, "1.0.0": false, "": false, "0.1": false, "x.1.0": false,
 	} {
 		if got := sdk.Supports(version) == nil; got != want {
 			t.Errorf("%q: got %v, want %v", version, got, want)

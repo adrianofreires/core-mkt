@@ -4,7 +4,7 @@
 - **Date:** 2026-12-22
 - **Scope:** Extensibility, Go Package Architecture, `sdk/`, Docker Build
 - **Related ADRs:** ADR-01, ADR-02, ADR-04, ADR-05, ADR-06, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-72`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-72`, `EM-73`
 
 ## Context
 
@@ -81,6 +81,8 @@ Todo módulo embute um `module.json` validado contra JSON Schema no CI, no build
 5. Isolamento de portal (`internal_only` oculto, `404` anti-vazamento, `IsPreview(ctx)`, bloqueio de escrita em `is_preview = true` e `guest_token`).
 6. Completude de i18n (chaves válidas no idioma-fonte `en` e zero strings soltas).
 7. Blindagem de Design System e CSP para widgets híbridos Nível 2A (tokens semânticos, zero React duplicado, imports via `/runtime/*.js` sob `script-src 'self'`, `EM-36`).
+
+Desde o `EM-73`, `make certify` e o CI conferem os sete, em `tests/gates`, para cada módulo do `modules.yaml` e para o de `docs/modules.md`. Enquanto o Core não carregar widgets de módulos, o portão 7 recusa `ui_mode: "hybrid"`; enquanto o Portal não tiver páginas de módulos, o portão 5 prova só que nada vaza.
 
 ### 8. Boas Práticas Obrigatórias do Guia do SDK
 - **Provas formais imutáveis (`EM-09`):** decisões críticas (aprovações, aceites, aditivos) devem ser persistidas em tabela própria imutável com snapshot e hash SHA-256 — nunca depender apenas de `core.audit_logs`.

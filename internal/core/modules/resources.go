@@ -145,7 +145,7 @@ func (r *Registry) addResources(m module) error {
 func (r *Registry) checkKeys(resource *Resource) error {
 	for _, key := range resource.TextKeys(resource.Module) {
 		if !r.texts.Has(key) {
-			return fmt.Errorf("modules: %s: the text %s is missing", resource.Module, key)
+			return fmt.Errorf("%w: %s: %s is missing", ErrTexts, resource.Module, key)
 		}
 	}
 

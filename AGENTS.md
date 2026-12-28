@@ -19,13 +19,13 @@ Before implementing any feature, UI screen, migration, or module, inspect the re
    - [`docs/adr/ADR_06.md`](./docs/adr/ADR_06.md) — Public API (`/api/v1/*`, OpenAPI 3.1, `Idempotency-Key`), `api_client`, Outbound Webhooks (anti-SSRF + `Data Scope`), Inbound Webhooks (`/webhooks/in/*`), Level 2B `iframe sandbox`
    - [`docs/adr/ADR_07.md`](./docs/adr/ADR_07.md) — Tenant Secrets Vault (AEAD envelope encryption), active media XSS defense, `user_sessions`/Step-Up/SSO, white-label email, quotas, PgBouncer pooling
    - [`docs/adr/ADR_08.md`](./docs/adr/ADR_08.md) — Laravel Go version and upgrade policy
-   - [`docs/adr/amendments-log.md`](./docs/adr/amendments-log.md) — Amendments `EM-01` through `EM-72`
+   - [`docs/adr/amendments-log.md`](./docs/adr/amendments-log.md) — Amendments `EM-01` through `EM-73`
 2. **Design System (`v1.0` — "Calma Operacional"):** [`docs/design-system.md`](./docs/design-system.md)
 3. **Laravel Go Framework Skills:** `.agents/skills/` contains framework-specific skills for Laravel Go (`v0.5.0`). **Precedence rule:** Whenever a generic Laravel Go starter convention conflicts with Core MKT's ADRs or `docs/design-system.md` (e.g., `public` schema vs. `framework`/`core`, RLS, visual tokens, English-first naming), **Core MKT ADRs and `docs/design-system.md` always win**.
 
 ---
 
-## 2. Current Repository State (Milestones 1 and 2 Complete)
+## 2. Current Repository State (Milestones 1 to 3 Complete)
 
 Milestone 0 (Governance, Architecture, Bootstrap & CI) is merged and green on `main`:
 
@@ -62,6 +62,7 @@ Milestone 0 (Governance, Architecture, Bootstrap & CI) is merged and green on `m
   - `internal/core/live/` + `handlers/live/` + `resources/js/live.ts` — open pages hear of changes (`EM-63`). The server sends only the name of a module or `notices`, never data, and `useFresh` asks for the props again. `LISTEN` needs a direct connection, or the session pooling of PgBouncer. What does not go through `sdk.Tx`, such as the forms of clients, calls `live.Tell` or waits for the 30 seconds.
   - `internal/core/directory/` — the lists of clients and contacts, as resources of the Core (`module: core`), on the same screens as those of modules. Their forms and pages stay in `handlers/clients/`. A client with open work, which a module reports through `sdk.ClientWorker`, cannot be archived.
   - `modules/projects/` — projects and tasks, the first module (`EM-57`, `EM-58`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`). Notes are private: only the author reads them, not even an owner. People of a task may change it without `projects.write`, and followers only read it. A person who does not see the project of their task learns only its name. Every change to a task starts with `lockTask`, and goes to the history with the value before and after.
+  - `tests/gates/` + `modules/example/` + `docs/modules.md` — the seven certification gates (`EM-73`). `make certify` checks every module of `modules.yaml`, and the example, which no installation has. Gates 4 and 5 create a record through the form of the module (`fill`) and look for it as everyone who must not find it, so a new way to reach a record in `sdk.Resource` also goes in `lists`, `reads`, `changes`, or `others` of `records_test.go`. A new rule needs a mistake that proves it in `broken_test.go`. A change to the contract of the SDK changes `sdk.Version`, `modules.yaml`, each `module.json`, and both languages of the guide.
   - `deploy/` + `docs/install.md` — installation on one server (`EM-53`): `deploy/core-mkt` installs, updates, backs up, and restores, and Caddy gets certificates only for domains that `middleware/certificates.go` confirms. With `--traefik-network`, `compose.traefik.yaml` and `stack.traefik.yaml` put it behind the Traefik of a Docker Swarm (`EM-54`). `deploy/stack.yaml` + `deploy/operator/core-mkt` + `docs/install-portainer.md` do the same as a stack for Portainer (`EM-55`): a change to the backup or the restore goes in both scripts. A new environment variable of the application also goes in `deploy/compose.yaml` and `deploy/stack.yaml`, and a new kind of encrypted secret in `check_vault_keys`. Each guide changes together with its version in Portuguese. `scripts/check-install.sh` proves the three ways in CI. `internal/core/version/` — the version and source link of the footer.
   - `lang/core/<locale>.json` + `internal/core/i18n/` + `middleware/locale.go` — ICU catalogs of every text (`EM-47`). Screens use `t()` and the `Intl` helpers of `web/ui-kit`; the browser loads its catalog from `/i18n/<version>/<locale>.json`. `lang/pt_BR.json` holds only the framework's own messages.
   - `Dockerfile` + `scripts/check-image.sh` — one distroless image for every role, exercised in CI.
@@ -131,6 +132,7 @@ Run these checks locally before proposing or finalizing any commit:
 make lint                                                  # Boundaries + Design System/RTL + go vet
 go test -race -v -count=1 ./sdk/... ./internal/core/... ./handlers/... ./jobs/... ./mails/... ./middleware/... ./scripts/...  # Unit tests with race detector
 make test-feature                                          # Application tests as erp_app on throwaway databases
+make certify                                               # Every module through the 7 gates of ADR-03
 go test -race -v -count=1 ./tests/arch/...                 # Full EM-37 suite (run `make test-arch` when Postgres 16 is up)
 npm run types:check                                        # TypeScript
 npm run i18n:check                                         # No fixed text on the screens

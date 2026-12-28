@@ -106,6 +106,14 @@ jobs:
         run: |
           bash scripts/test-feature.sh
 
+      # Also proves that each gate refuses a module with a mistake.
+      - name: Certify the Modules (7 gates of ADR-03)
+        env:
+          CI: "true"
+          TEST_ADMIN_URL: "postgres://postgres:postgres_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable"
+        run: |
+          go test -v -count=1 ./tests/gates
+
   docker-image:
     name: Docker Image (build, migrate, create an agency, serve)
     runs-on: ubuntu-latest
