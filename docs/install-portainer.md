@@ -123,13 +123,21 @@ mkdir -p ~/.docker/cli-plugins
 ln -s /Applications/Docker.app/Contents/Resources/cli-plugins/docker-{compose,buildx} ~/.docker/cli-plugins/
 ```
 
-2. In `~/core-mkt-test/deploy/.env`, replace the line `VAULT_KEYS` with the one of the server, and restore:
+2. Check that updating to this version loses nothing. This step needs no master key, prints only the names of tables and numbers, and deletes its copy of the data at the end:
+
+```bash
+./core-mkt rehearse ~/core-mkt-backups/core-mkt-20260131T030000.dump
+```
+
+The line before the last one has to end in `0 changed or disappeared`. If it does not, do not update the server.
+
+3. To also use the system with that data, replace, in `~/core-mkt-test/deploy/.env`, the line `VAULT_KEYS` with the one of the server, and restore:
 
 ```bash
 ./core-mkt restore ~/core-mkt-backups/core-mkt-20260131T030000.dump
 ```
 
-3. Open a separate Chrome, in which only the domain of the agency goes to your computer. On a Mac:
+4. Open a separate Chrome, in which only the domain of the agency goes to your computer. On a Mac:
 
 ```bash
 open -na "Google Chrome" --args --user-data-dir=/tmp/core-mkt-test --host-resolver-rules="MAP erp.example.com 127.0.0.1" --ignore-certificate-errors https://erp.example.com
@@ -137,7 +145,7 @@ open -na "Google Chrome" --args --user-data-dir=/tmp/core-mkt-test --host-resolv
 
 On Linux, run `google-chrome` with the same options. Sign in with your password and the code of the app, and look for your clients. Use this window only for the test, because it does not check certificates.
 
-4. Close it and delete the copy, which has the data of your clients:
+5. Close it and delete the copy, which has the data of your clients:
 
 ```bash
 docker compose down --volumes
