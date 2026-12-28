@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"go.laravel.com/config"
@@ -263,6 +264,55 @@ func TestMigrateRefusesAModuleTableWithoutIsolation(t *testing.T) {
 				t.Errorf("got %d tables, want only the one that is isolated", n)
 			}
 		})
+	}
+}
+
+// A database of 0.2.0-alpha has the tables of the modules, but no role for them. An update without any new
+// migration of a module still has to share them, with the same grants, column by column.
+func TestAnUpdateGivesAModuleItsRole(t *testing.T) {
+	notes := fixture.Notes()
+	notes.SQL[0].UpSQL += `
+		CREATE SEQUENCE numbers;
+		REVOKE UPDATE, DELETE ON notes FROM erp_app;
+		GRANT UPDATE (body) ON notes TO erp_app;`
+	database := tests.EmptyDatabase(t)
+	client := newWithModules(t, database, notes)
+	client.Command("erp:migrate").AssertSuccessful()
+	domain := tests.NewAgency(t, client)
+	admin := openAs(t, database.AdminURL)
+	const state = `
+		SELECT (SELECT string_agg(grantee || ' ' || privilege_type || ' ' || column_name, ', ' ORDER BY grantee, privilege_type, column_name)
+				FROM information_schema.column_privileges WHERE table_schema = 'mod_notes' AND grantee = 'erp_mod_notes')
+			|| (SELECT string_agg(polname || ' ' || polroles::regrole[]::text, ', ' ORDER BY polname) FROM pg_policy WHERE polrelid = 'mod_notes.notes'::regclass)
+			|| has_table_privilege('erp_mod_notes', 'mod_notes.notes', 'DELETE') || has_sequence_privilege('erp_mod_notes', 'mod_notes.numbers', 'USAGE')`
+	read := func() (found string) {
+		t.Helper()
+		if err := admin.QueryRowContext(t.Context(), state).Scan(&found); err != nil {
+			t.Fatal(err)
+		}
+
+		return found
+	}
+	want := read()
+	if !strings.Contains(want, "erp_mod_notes UPDATE body") || strings.Contains(want, "erp_mod_notes UPDATE tenant_id") || !strings.HasSuffix(want, "falsetrue") {
+		t.Fatalf("the module does not have the grants of the application: %s", want)
+	}
+
+	if _, err := admin.ExecContext(t.Context(), `
+		REVOKE ALL ON ALL TABLES IN SCHEMA mod_notes FROM erp_mod_notes;
+		REVOKE ALL (body) ON mod_notes.notes FROM erp_mod_notes;
+		GRANT DELETE ON mod_notes.notes TO erp_mod_notes;
+		REVOKE ALL ON SCHEMA mod_notes FROM erp_mod_notes;
+		ALTER POLICY notes_tenant ON mod_notes.notes TO erp_app;
+		ALTER POLICY core_tenant_isolation ON mod_notes.notes TO erp_app, erp_migrator;`); err != nil {
+		t.Fatal(err)
+	}
+	after := newWithModules(t, database, notes)
+	after.Do(tests.Request(domain, "/ready")).AssertStatus(http.StatusServiceUnavailable)
+	after.Command("erp:migrate").AssertSuccessful()
+	after.Do(tests.Request(domain, "/ready")).AssertOK()
+	if got := strings.ReplaceAll(read(), "erp_app,erp_migrator,erp_module", "erp_app,erp_module,erp_migrator"); got != strings.ReplaceAll(want, "erp_app,erp_migrator,erp_module", "erp_app,erp_module,erp_migrator") {
+		t.Errorf("after the update:\n%s\nwant:\n%s", got, want)
 	}
 }
 

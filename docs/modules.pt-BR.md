@@ -55,7 +55,7 @@ Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois 
 
 - `tenant_id UUID NOT NULL REFERENCES core.tenants(id) ON DELETE CASCADE`.
 - `ENABLE` e `FORCE ROW LEVEL SECURITY`.
-- Policies `TO erp_app` que dizem quem vê o quê dentro de uma agência. `core.rls_in_scope(cliente, autor, pessoas)` dá ao escopo de dados de uma função o mesmo significado em todos os módulos.
+- Policies e permissões `TO erp_app`, e para mais ninguém, que dizem quem vê o quê dentro de uma agência. O `erp:migrate` dá o mesmo ao papel do módulo no banco. `core.rls_in_scope(cliente, autor, pessoas)` dá ao escopo de dados de uma função o mesmo significado em todos os módulos.
 
 **`lang/en.json` e `lang/pt-BR.json`** têm todos os textos. Uma tela nunca tem texto fixo: o campo recebe a chave, como `meetings.idea.name`. `Resource.TextKeys` lista o que o Core pede, e o sistema não inicia enquanto faltar um.
 
@@ -67,7 +67,8 @@ Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois 
 
 - **O que a pessoa não vê não existe.** Responda `sdk.ErrNotFound`, e nunca "você não pode". As policies das tabelas fazem quase todo esse trabalho: a consulta simplesmente não encontra a linha.
 - **Trave antes de mudar** (`SELECT ... FOR UPDATE`) e compare o que está lá com o que a pessoa via. O `setStatus` do exemplo mostra como, com `sdk.Changed`.
-- **Escreva só nas suas tabelas.** As do Core você apenas lê, e o que precisa mudar lá passa pelo `sdk.Tx`: tags, códigos, avisos e horas. Nunca faça join com tabelas de outro módulo.
+- **Escreva só nas suas tabelas.** Os seus comandos rodam com um papel do PostgreSQL que é do módulo, como `erp_mod_meetings`, e o banco recusa todo o resto, com `sdk.ErrOutOfScope`. Nunca faça join com tabelas de outro módulo.
+- **Do Core, leia pouco.** O papel lê `core.tenants`, `memberships`, `roles`, `parties`, `party_roles`, `party_relationships`, `party_assignments` e os nomes em `core.users`, sempre como a pessoa que pediu. Senhas, sessões, segredos, e-mails da equipe, comentários e horas são fechados. O que você precisa de lá, ou precisa mudar, passa pelo `sdk.Tx`: pessoas, tags, códigos, avisos e horas. Travar uma linha do Core (`FOR UPDATE`) conta como mudança.
 - **Dinheiro é `BIGINT`** na menor unidade, com a moeda. Nunca `FLOAT`. O que já foi faturado nunca é apagado: a correção é um lançamento novo.
 - **Uma aprovação é um registro próprio**, que ninguém altera, com uma cópia do que foi aprovado.
 - **`WholeAgency` alcança o que a pessoa não vê.** Use para decidir, e nunca mostre o que ele lê.
@@ -83,7 +84,7 @@ O SDK tem muito mais do que o exemplo usa: quadros, filtros, mudanças em vário
 | --- | --- |
 | 1. `contract` | `module.json` diferente do código, dependência que falta, licença que a AGPL não aceita, formulário que não salva os próprios valores, lista que não mostra um registro novo |
 | 2. `again` | Módulo que falha ao iniciar, migrar ou ser ligado pela segunda vez |
-| 3. `database` | Qualquer coisa fora do próprio schema, tabela sem Row-Level Security forçado, view ou função que lê como dona das tabelas, colunas `FLOAT`, imports fora da lista |
+| 3. `database` | Qualquer coisa fora do próprio schema, tabela do Core que é fechada aos módulos, permissão para alguém além da `erp_app`, tabela sem Row-Level Security forçado, view ou função que lê como dona das tabelas, colunas `FLOAT`, imports fora da lista |
 | 4. `isolation` | Registro que aparece para outra agência, ou para um colega cujo escopo de dados não o alcança, em qualquer lista, página, exportação ou ação |
 | 5. `portal` | Registro novo que aparece para um cliente ou convidado, e qualquer mudança na Prévia do Portal |
 | 6. `texts` | Idioma que falta, texto que falta, texto fixo |
@@ -94,6 +95,7 @@ Os portões 4 e 5 criam um registro pelo formulário do módulo e depois o procu
 ### O que os portões não provam
 
 - **Não protegem você de quem age de má-fé.** Um módulo é código do mesmo programa e poderia driblar o que os portões procuram. Leia um módulo antes de acrescentar.
+- **O papel do módulo vale para o que ele faz enquanto roda, e não para as migrations dele,** que rodam como dona de todas as tabelas. Ali só o portão 3 fica entre um módulo e o Core.
 - **Não conhecem as suas regras.** Teste cada uma como o `modules/projects` faz, em `tests/feature`.
 - **Criam um registro simples de cada tipo.** Linhas dentro de um registro, modelos, importações e trabalhos que rodam sozinhos precisam de testes próprios.
 - **O Portal do Cliente ainda não tem páginas de módulos.** O portão 5 prova que nada vaza por lá hoje, e ainda não que chega o que a agência compartilha.

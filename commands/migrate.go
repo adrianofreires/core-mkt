@@ -96,5 +96,17 @@ func requireSchemaOwner(ctx context.Context, conn *db.DB) error {
 		return errors.New("DATABASE_MIGRATION_URL must log in as the owner of the framework and core schemas, with search_path=framework: run database/init/01-bootstrap.sql first and use erp_migrator")
 	}
 
+	// Each module has a role of its own (EM-74), which erp_migrator creates and puts in erp_module.
+	ready, err = conn.SelectOne[bool](ctx, `
+		SELECT u.rolcreaterole AND EXISTS (
+			SELECT 1 FROM pg_auth_members m WHERE m.member = u.oid AND m.roleid = to_regrole('erp_module') AND m.admin_option)
+		FROM pg_roles u WHERE u.rolname = current_user`)
+	if err != nil {
+		return fmt.Errorf("read the roles of the database: %w", err)
+	}
+	if !ready {
+		return errors.New("the roles of this database are of an older version: run database/init/01-bootstrap.sql again as the superuser, which keeps the data and the passwords (`make db-roles` in the local development)")
+	}
+
 	return nil
 }

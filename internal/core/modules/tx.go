@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -9,8 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/entity"
+	"github.com/adrianofreires/core-mkt/internal/core/migrator"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/tags"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -31,42 +35,124 @@ type request struct {
 	*Outcome
 }
 
-// Row-Level Security trusts the settings of the transaction. A module that changed one by mistake would
-// lose its isolation, so the Core refuses the statement. It does not stop a module that means harm, whose
-// code runs in the same program: that is up to the review before certification (ADR-03).
-var controlRe = regexp.MustCompile(`(?i)\bset_config\b|^\s*(set|reset|begin|start|commit|end|rollback|abort|savepoint|release|discard)\b`)
+// Row-Level Security trusts the settings of the transaction, and the role of a module is one of them. A module
+// that changed one by mistake would lose its isolation, so the Core refuses the statement. It does not stop a
+// module that means harm, whose code runs in the same program: that is up to the review before certification
+// (ADR-03).
+var controlRe = regexp.MustCompile(`(?is)\bset_config\b|(?:^|;)(?:\s|--[^\n]*\n|/\*.*?\*/)*` +
+	`(set|reset|begin|start|commit|end|rollback|abort|savepoint|release|discard|do|call)\b`)
 
 var errControl = errors.New("modules: a module does not control the transaction or its settings")
+
+// enter makes the next statement run as the role of the module, which writes only in its own tables and reads
+// little of the Core (EM-74), and returns what goes back to the role of the application. Go back after each
+// statement: everything else in the transaction is of the Core. The lists of the Core also use sdk.Tx, and
+// they stay as they are.
+func (r *request) enter(ctx context.Context) (leave func() error, err error) {
+	if r.module == CoreID {
+		return func() error { return nil }, nil
+	}
+	m, ok := r.reg.find(r.module)
+	if !ok {
+		return nil, fmt.Errorf("modules: there is no module %q", r.module)
+	}
+	if _, err := r.tx.ExecContext(ctx, `SET LOCAL ROLE `+pgx.Identifier{migrator.Role(m.manifest.Schema())}.Sanitize()); err != nil {
+		return nil, fmt.Errorf("modules: take the role of %s: %w", r.module, err)
+	}
+
+	return func() error {
+		if _, err := r.tx.ExecContext(ctx, `SET LOCAL ROLE NONE`); err != nil {
+			return fmt.Errorf("modules: leave the role of %s: %w", r.module, err)
+		}
+
+		return nil
+	}, nil
+}
 
 func (r *request) Exec(ctx context.Context, query string, args ...any) (int64, error) {
 	if controlRe.MatchString(query) {
 		return 0, errControl
 	}
+	leave, err := r.enter(ctx)
+	if err != nil {
+		return 0, err
+	}
 	res, err := r.tx.ExecContext(ctx, query, args...)
+	// After an error of the database this one fails too, and the ROLLBACK brings the role back.
+	left := leave()
 	if err != nil {
 		return 0, explain(err)
+	}
+	if left != nil {
+		return 0, left
 	}
 
 	return res.RowsAffected()
 }
 
-func (r *request) Query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+func (r *request) Query(ctx context.Context, query string, args ...any) (sdk.Rows, error) {
 	if controlRe.MatchString(query) {
 		return nil, errControl
 	}
-	rows, err := r.tx.QueryContext(ctx, query, args...)
+	leave, err := r.enter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found, err := r.tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		_ = leave()
 
-	return rows, explain(err)
+		return nil, explain(err)
+	}
+
+	return &rows{Rows: found, leave: leave}, nil
 }
 
 func (r *request) QueryRow(ctx context.Context, query string, args ...any) sdk.Scanner {
-	if controlRe.MatchString(query) {
-		return scanner(func(...any) error { return errControl })
-	}
-	row := r.tx.QueryRowContext(ctx, query, args...)
+	return scanner(func(dest ...any) error {
+		if controlRe.MatchString(query) {
+			return errControl
+		}
+		leave, err := r.enter(ctx)
+		if err != nil {
+			return err
+		}
+		err = r.tx.QueryRowContext(ctx, query, args...).Scan(dest...)
 
-	return scanner(func(dest ...any) error { return explain(row.Scan(dest...)) })
+		return cmp.Or(explain(err), leave())
+	})
 }
+
+// rows leave the role of the module when they end: until then the connection is busy with them.
+type rows struct {
+	*sql.Rows
+	leave func() error
+	left  bool
+	err   error
+}
+
+func (r *rows) Next() bool {
+	if r.Rows.Next() {
+		return true
+	}
+	_ = r.Close()
+
+	return false
+}
+
+func (r *rows) Close() error {
+	err := r.Rows.Close()
+	if !r.left {
+		r.left = true
+		if left := r.leave(); r.Rows.Err() == nil {
+			r.err = left
+		}
+	}
+
+	return cmp.Or(err, r.err)
+}
+
+func (r *rows) Err() error { return cmp.Or(explain(r.Rows.Err()), r.err) }
 
 type scanner func(dest ...any) error
 
@@ -185,7 +271,7 @@ func (r *request) NextCode(ctx context.Context, kind, prefix string) (string, er
 }
 
 const selectTeam = `
-	SELECT m.id::text, u.full_name, m.status = 'active' AND m.deleted_at IS NULL,
+	SELECT m.id::text, m.user_id::text, u.full_name, m.status = 'active' AND m.deleted_at IS NULL,
 		COALESCE(r.name_key, ''), COALESCE(r.custom_name, '')
 	FROM core.memberships m
 	JOIN core.users u ON u.id = m.user_id
@@ -194,7 +280,7 @@ const selectTeam = `
 
 func (r *request) scanPerson(row sdk.Scanner, p *sdk.Person) error {
 	var key string
-	if err := row.Scan(&p.ID, &p.Name, &p.Active, &key, &p.RoleName); err != nil || p.RoleName != "" {
+	if err := row.Scan(&p.ID, &p.UserID, &p.Name, &p.Active, &key, &p.RoleName); err != nil || p.RoleName != "" {
 		return err
 	}
 	var err error

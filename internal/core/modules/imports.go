@@ -509,11 +509,11 @@ func (r *Registry) UndoImport(ctx context.Context, db *sql.DB, who Who, res *Res
 		run := tx.(*request)
 		p := who.Principal
 		var key string
-		if err := run.QueryRow(ctx, `
+		if err := run.tx.QueryRowContext(ctx, `
 			UPDATE core.imports SET undone_at = NOW(), updated_at = NOW()
 			WHERE tenant_id = $1 AND membership_id = $2 AND id = $3 AND list_key = $4 AND undone_at IS NULL AND created_at >= NOW() - make_interval(days => $5)
 			RETURNING list_key`, p.TenantID, p.MembershipID, id, res.ListKey(), ImportDays).Scan(&key); err != nil {
-			return "", err
+			return "", explain(err)
 		}
 		// First what is inside, and then what it was in.
 		kinds := []*Resource{res}

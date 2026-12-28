@@ -103,6 +103,17 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 		}},
 		{name: "the tables of another module", gate: database, says: "uses the schema mod_projects", file: "more.go", code: "package example\n\nconst more = `SELECT id FROM mod_projects.tasks`"},
 		{name: "a change to the Core", gate: database, says: "changes the Core", file: "more.go", code: "package example\n\nconst more = `UPDATE core.parties SET display_name = ''`"},
+		{name: "the passwords of people", gate: database, says: "uses core.user_credentials", file: "more.go", code: "package example\n\nconst more = `SELECT password_hash FROM core.user_credentials`"},
+		{name: "the secrets of the agency", gate: database, says: "uses core.tenant_secrets", file: "more.go", code: "package example\n\nconst more = `SELECT i.id FROM mod_example.ideas i, core.tenant_secrets s`"},
+		{name: "the tables of another module, after a comma", gate: database, says: "uses the schema mod_projects", file: "more.go", code: "package example\n\nconst more = `SELECT 1 FROM mod_example.ideas i, mod_projects.tasks t`"},
+		{name: "a function that only the Core calls", gate: database, says: "uses core.count_after_import", file: "more.go", code: "package example\n\nconst more = `SELECT core.count_after_import('mod_example')`"},
+		{name: "a trigger in the Core", gate: database, says: "changes the Core (TRIGGER", make: func(b *broken) {
+			b.migrate(`CREATE TRIGGER example BEFORE UPDATE ON core.parties FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()`)
+		}},
+		{name: "an index in the Core", gate: database, says: "changes the Core (INDEX", make: func(b *broken) { b.migrate(`CREATE INDEX example ON core.parties (display_name)`) }},
+		{name: "a permission in the Core", gate: database, says: "changes the Core (GRANT", make: func(b *broken) { b.migrate(`GRANT UPDATE ON core.parties TO erp_app`) }},
+		{name: "a permission for another module", gate: database, says: "not only TO erp_app", make: func(b *broken) { b.migrate(`GRANT SELECT ON ideas TO erp_mod_projects`) }},
+		{name: "a role of its own", gate: database, says: "changes the roles of the database", make: func(b *broken) { b.migrate(`ALTER ROLE erp_mod_example INHERIT`) }},
 		{name: "the inside of the Core", gate: database, says: "nothing of Core MKT but the SDK", file: "more.go", code: "package example\n\nimport _ \"github.com/adrianofreires/core-mkt/internal/core/rls\""},
 		{name: "the network", gate: database, says: "imports net/http", file: "more.go", code: "package example\n\nimport _ \"net/http\""},
 

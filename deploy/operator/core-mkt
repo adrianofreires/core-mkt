@@ -120,6 +120,14 @@ supervise() {
   done
 }
 
+# Creates the roles of modules that a backup names and this server never had.
+create_module_roles() {
+  local role
+  for role in $(pg_restore --schema-only --file - "$1" | { grep -oE 'erp_(mod|pack)_[a-z0-9_]+' || true; } | sort -u); do
+    sql -d postgres -c 'SET ROLE erp_migrator' -c "DO \$\$ BEGIN IF to_regrole('$role') IS NULL THEN CREATE ROLE $role NOLOGIN; END IF; END \$\$"
+  done
+}
+
 # Fails unless VAULT_KEYS opens what is encrypted in the restored database: one secret of each key.
 check_vault_keys() {
   local columns="'kek_id', kek_id, 'wrapped_dek', encode(wrapped_dek, 'base64'), 'ciphertext', encode(ciphertext, 'base64')"
@@ -160,6 +168,7 @@ restore() {
 
   echo "Reading the backup..."
   sql -d postgres -c "DROP DATABASE IF EXISTS $RESTORING WITH (FORCE)" -c "CREATE DATABASE $RESTORING"
+  create_module_roles "$file"
   pg_restore --exit-on-error --dbname "$RESTORING" "$file"
   [ "$lost_key" = yes ] || check_vault_keys
   # A backup has no permissions on the database itself.

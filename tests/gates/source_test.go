@@ -110,8 +110,16 @@ var allowedImports = []string{
 }
 
 var (
-	otherSchemaRe = regexp.MustCompile(`(?i)\b(?:FROM|JOIN|INTO|UPDATE|ONLY|TABLE|TRUNCATE|USING|EXISTS|REFERENCES|ON)\s+"?((?:mod|pack)_\w+|framework|public)"?\.`)
+	otherSchemaRe = regexp.MustCompile(`(?i)(?:\b(?:FROM|JOIN|INTO|UPDATE|ONLY|TABLE|TRUNCATE|USING|EXISTS|REFERENCES|ON)\s+|,\s*|^)"?((?:mod|pack)_\w+|framework|public)"?\s*\.\s*"?\w`)
 	writesCoreRe  = regexp.MustCompile(`(?i)\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?|(?:ALTER|DROP|CREATE)\s+\w+(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+(?:ONLY\s+)?"?core"?\.`)
+	// What a module may read from the Core, as the migrations of the Core grant it to erp_module. The database
+	// refuses the rest: here the author learns it before.
+	coreNameRe    = regexp.MustCompile(`(?i)\bcore"?\s*\.\s*"?(\w+)"?(\s*\()?`)
+	coreTables    = []string{"tenants", "users", "memberships", "roles", "parties", "party_roles", "party_relationships", "party_assignments"}
+	coreFunctions = regexp.MustCompile(`^(?:rls_[a-z_]+|search_text)$`)
+	onCoreRe      = regexp.MustCompile(`(?i)\b(?:GRANT|REVOKE|COMMENT|INDEX|TRIGGER|POLICY|RULE)\b[^;]*?\bON\s+(?:TABLE\s+|COLUMN\s+|FUNCTION\s+|SCHEMA\s+|ALL\s+\w+\s+IN\s+SCHEMA\s+)?(?:ONLY\s+)?"?core\b|\b(?:ALTER|DROP)\s+SCHEMA\s+"?core\b|\bSET\s+SCHEMA\b`)
+	rolesRe       = regexp.MustCompile(`(?i)\b(?:CREATE|ALTER|DROP)\s+(?:ROLE|USER|GROUP)\b|\bALTER\s+DEFAULT\s+PRIVILEGES\b`)
+	granteeRe     = regexp.MustCompile(`(?is)\bGRANT\b[^;]*?\bTO\s+([^;]*)`)
 	pretendsRe    = regexp.MustCompile(`(?i)\bset_config\s*\(|\bSET\s+(?:LOCAL\s+|SESSION\s+)?"?(?:app\.|ROLE\b|AUTHORIZATION\b|row_security)`)
 	commentRe     = regexp.MustCompile(`(?s)--[^\n]*|/\*.*?\*/`)
 	screenFileRe  = regexp.MustCompile(`(?i)\.(?:[cm]?[jt]sx?|css|scss|less|html?|svg|vue|svelte|wasm|woff2?|ttf|otf)$`)
@@ -130,6 +138,26 @@ func checkSQL(found problems, schema, where, statement string) {
 	}
 	if match := writesCoreRe.FindString(statement); match != "" {
 		found.add(database, "%s changes the Core (%s): a module only reads it, and changes it through sdk.Tx", where, strings.TrimSuffix(match, "."))
+	}
+	if match := onCoreRe.FindString(statement); match != "" {
+		found.add(database, "%s changes the Core (%s): a module changes only its own schema", where, match)
+	}
+	// A key of a text, such as core.bulk.gone, has no spaces.
+	if strings.ContainsAny(statement, " \n\t") {
+		for _, match := range coreNameRe.FindAllStringSubmatch(statement, -1) {
+			name := strings.ToLower(match[1])
+			if !slices.Contains(coreTables, name) && !(match[2] != "" && coreFunctions.MatchString(name)) {
+				found.add(database, "%s uses core.%s, which the Core does not open to modules: sdk.Tx answers what you need from it", where, name)
+			}
+		}
+	}
+	if match := rolesRe.FindString(statement); match != "" {
+		found.add(database, "%s changes the roles of the database (%s)", where, match)
+	}
+	for _, match := range granteeRe.FindAllStringSubmatch(statement, -1) {
+		if !strings.EqualFold(strings.TrimSpace(match[1]), "erp_app") {
+			found.add(database, "%s has a GRANT that is not only TO erp_app: the Core gives the role of the module the same", where)
+		}
 	}
 	if match := pretendsRe.FindString(statement); match != "" {
 		found.add(isolation, "%s changes who the database thinks is asking (%s)", where, match)

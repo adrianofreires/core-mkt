@@ -276,6 +276,10 @@ func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
 	if err != nil {
 		return err
 	}
+	authors, err := authorsOf(ctx, tx, tasks)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO mod_projects.tasks (id, tenant_id, project_id, client_id, title, description, status, priority, starts_on, due_on,
 			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, stage_id, pieces, airs_at,
@@ -283,18 +287,18 @@ func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
 		SELECT n."ID", $1, NULLIF(n."ProjectID", '')::uuid, NULLIF(n."ClientID", '')::uuid, n."Title", n."Description", n."Status", n."Priority",
 			NULLIF(n."StartsOn", '')::date, NULLIF(n."DueOn", '')::date, n."Minutes", n."People", n."Followers", n."Everyone",
 			CASE WHEN n."Status" = 'done' THEN LEAST(NOW(), (NULLIF(n."DoneOn", '')::date + TIME '12:00') AT TIME ZONE 'UTC') END, n."AuthorID",
-			CASE WHEN n."AuthorID" = $2 THEN $3 ELSE (SELECT m.user_id FROM core.memberships m WHERE m.tenant_id = $1 AND m.id = n."AuthorID") END, $3,
+			($4::jsonb ->> n."AuthorID"::text)::uuid, $2,
 			NULLIF(n."ParentID", '')::uuid, CASE WHEN n."ParentID" <> '' THEN n."ParentTitle" END, NULLIF(n."StageID", '')::uuid, n."Pieces", NULLIF(n."AirsAt", '')::timestamp,
 			NULLIF(n."FlowID", '')::uuid, NULLIF(n."Flow", ''), n."Dated", NULLIF(n."WaitsOn", '')::uuid,
 			CASE WHEN n."ParentID" = '' THEN 0 ELSE ROW_NUMBER() OVER (PARTITION BY n."ParentID" ORDER BY n.at)
 				+ COALESCE((SELECT MAX(p.place) FROM mod_projects.tasks p WHERE p.parent_id = NULLIF(n."ParentID", '')::uuid), 0) END
-		FROM ROWS FROM (jsonb_to_recordset($4::jsonb) AS ("ID" uuid, "ProjectID" text, "ClientID" text, "Title" text, "Description" text,
+		FROM ROWS FROM (jsonb_to_recordset($3::jsonb) AS ("ID" uuid, "ProjectID" text, "ClientID" text, "Title" text, "Description" text,
 			"Status" text, "Priority" text, "StartsOn" text, "DueOn" text, "Minutes" bigint, "People" uuid[], "Followers" uuid[],
 			"Everyone" boolean, "ParentID" text, "ParentTitle" text, "DoneOn" text, "AuthorID" uuid, "StageID" text, "Pieces" jsonb, "AirsAt" text,
 			"FlowID" text, "Flow" text, "Dated" boolean, "WaitsOn" text)) WITH ORDINALITY
 			n ("ID", "ProjectID", "ClientID", "Title", "Description", "Status", "Priority", "StartsOn", "DueOn", "Minutes", "People", "Followers",
 			"Everyone", "ParentID", "ParentTitle", "DoneOn", "AuthorID", "StageID", "Pieces", "AirsAt", "FlowID", "Flow", "Dated", "WaitsOn", at)`,
-		who.TenantID, who.MembershipID, who.UserID, string(rows)); err != nil {
+		who.TenantID, who.UserID, string(rows), authors); err != nil {
 		return err
 	}
 
@@ -304,6 +308,31 @@ func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
 	}
 
 	return logTasks(ctx, tx, ids, action)
+}
+
+// authorsOf returns the user of the author of each task, by membership, as JSON. Another person's only comes
+// up in work that nobody asks for at the time, such as the next task of a repetition.
+func authorsOf(ctx context.Context, tx sdk.Tx, tasks []*task) (string, error) {
+	who := tx.Person()
+	users := map[string]string{who.MembershipID: who.UserID}
+	var others []string
+	for _, t := range tasks {
+		if _, known := users[t.AuthorID]; !known && !slices.Contains(others, t.AuthorID) {
+			others = append(others, t.AuthorID)
+		}
+	}
+	if len(others) > 0 {
+		people, err := tx.People(ctx, others...)
+		if err != nil {
+			return "", err
+		}
+		for id, person := range people {
+			users[id] = person.UserID
+		}
+	}
+	found, err := json.Marshal(users)
+
+	return string(found), err
 }
 
 // updateTask saves what the caller changed in a task that it has locked. tags is nil when they stay.

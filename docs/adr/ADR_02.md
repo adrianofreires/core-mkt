@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
 - **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-74`
 
 ## Context
 
@@ -82,6 +82,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 ### 4. Roles de Banco e Row-Level Security (RLS) (`EM-34`, `EM-35`)
 - **`erp_migrator`:** proprietário dos schemas (`framework`, `core`, `mod_*`, `pack_*`); executa exclusivamente migrations e sincronização de catálogos, sem `SUPERUSER`.
 - **`erp_app`:** usado pela aplicação HTTP e workers; sem `SUPERUSER`, sem `BYPASSRLS` e sem permissão de DDL. Recebe privilégios DML (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) e `USAGE`/`SELECT` em sequences automaticamente via `ALTER DEFAULT PRIVILEGES FOR ROLE erp_migrator` em cada schema (`EM-35`).
+- **`erp_module` e `erp_mod_<slug>` (`EM-74`):** papéis sem login. Cada comando de um módulo roda com o papel dele (`SET LOCAL ROLE`), que só escreve no próprio schema e só lê do `core` o que uma migration do Core abre para `erp_module`. O que é do Core na mesma transação roda como `erp_app`. A `erp_migrator` cria esses papéis, e por isso tem `CREATEROLE`.
 - **`erp_control` (`EM-40`):** login exclusivo do super admin para criar, suspender e excluir agências. Sem acesso a clientes, sessões, credenciais, segredos ou dados de módulos. Nunca configurado nos containers `app` e `worker`.
 - **Isolamento de `search_path` (`EM-35`):** tanto `DATABASE_MIGRATION_URL` (`erp_migrator`) quanto `DATABASE_URL` (`erp_app`) fixam `search_path=framework`, isolando tabelas nativas do Laravel Go fora de `public`.
 - **Injeção segura de contexto por transação (`EM-34`):** o Core **não** executa `SET LOCAL app.current_tenant_id = $1` diretamente (pois o protocolo *extended query* do `pgx` rejeita parâmetros posicionais em `SET`). Toda transação tenant-scoped aplica o contexto via:

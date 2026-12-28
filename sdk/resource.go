@@ -2,7 +2,6 @@ package sdk
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -239,7 +238,9 @@ type Person struct {
 	Name string `json:"name"`
 	// RoleName is the name of the person's role in the agency, in the language of the request.
 	RoleName string `json:"role_name,omitempty"`
-	Active   bool   `json:"-"`
+	// UserID is who a column such as created_by names, which refers to core.users.
+	UserID string `json:"-"`
+	Active bool   `json:"-"`
 }
 
 // Client is a client account, as far as whoever works on one of its records may know it.
@@ -862,11 +863,12 @@ func (e *FieldError) Error() string { return "sdk: " + e.Field + ": " + e.Key }
 type Scanner interface{ Scan(dest ...any) error }
 
 // Tx is the transaction of one request. Every query runs with the Row-Level Security of the person who
-// asked. Name tables with their schema, such as mod_projects.projects, and read only those of your own
-// module: the methods below answer about the Core.
+// asked, and as the role of the module, which writes only in the tables of its own schema. Name them with it,
+// such as mod_projects.projects. Of the Core the role reads the agency, people, roles, and clients, and never
+// writes: the methods below answer and change what else a module needs there.
 type Tx interface {
 	Exec(ctx context.Context, query string, args ...any) (affected int64, err error)
-	Query(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	Query(ctx context.Context, query string, args ...any) (Rows, error)
 	// QueryRow returns ErrNotFound when there is no row.
 	QueryRow(ctx context.Context, query string, args ...any) Scanner
 
@@ -940,8 +942,17 @@ type Tx interface {
 	FindByTag(ctx context.Context, kind, text string) ([]string, error)
 }
 
+// Rows are the answer to a query, as those of database/sql. Close them, or read them until the end, before the
+// next statement: [Collect] does it.
+type Rows interface {
+	Scanner
+	Next() bool
+	Err() error
+	Close() error
+}
+
 // Collect reads every row of a query with scan.
-func Collect[T any](rows *sql.Rows, err error, scan func(Scanner, *T) error) ([]T, error) {
+func Collect[T any](rows Rows, err error, scan func(Scanner, *T) error) ([]T, error) {
 	if err != nil {
 		return nil, err
 	}

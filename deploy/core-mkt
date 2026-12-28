@@ -199,6 +199,20 @@ backup() {
   echo "Backup saved in deploy/$file. Copy it to another place: here, it is lost together with the server."
 }
 
+# Creates the roles that a new version needs. The passwords and the data stay as they are.
+prepare_roles() {
+  compose up --detach --wait postgres
+  sql -d core_mkt <../database/init/01-bootstrap.sql
+}
+
+# Creates the roles of modules that a backup names and this server never had.
+create_module_roles() {
+  local role
+  for role in $(compose exec -T postgres pg_restore --schema-only --file - <"$1" | { grep -oE 'erp_(mod|pack)_[a-z0-9_]+' || true; } | sort -u); do
+    sql -c 'SET ROLE erp_migrator' -c "DO \$\$ BEGIN IF to_regrole('$role') IS NULL THEN CREATE ROLE $role NOLOGIN; END IF; END \$\$" </dev/null
+  done
+}
+
 # Fails unless VAULT_KEYS opens what is encrypted in the restored database: one secret of each key.
 check_vault_keys() {
   local columns="'kek_id', kek_id, 'wrapped_dek', encode(wrapped_dek, 'base64'), 'ciphertext', encode(ciphertext, 'base64')"
@@ -229,7 +243,7 @@ restore() {
     [ "$answer" = restore ] || fail "nothing changed"
   fi
 
-  compose up --detach --wait postgres
+  prepare_roles
   # From here on nobody writes, so the safety copy misses nothing.
   quiet stop app worker
   trap 'echo "The database in use did not change. Starting it again..." >&2; compose up --detach >&2' EXIT
@@ -238,6 +252,7 @@ restore() {
 
   echo "Reading the backup..."
   sql -c "DROP DATABASE IF EXISTS $RESTORING WITH (FORCE)" -c "CREATE DATABASE $RESTORING"
+  create_module_roles "$file"
   compose exec -T postgres pg_restore -U postgres --exit-on-error --dbname "$RESTORING" <"$file"
   [ "$lost_key" = yes ] || check_vault_keys
   # A backup has no permissions on the database itself.
@@ -277,6 +292,7 @@ case "$command" in
     backup
     build
     compose pull --quiet $(compose config --services | grep -x -e postgres -e caddy)
+    prepare_roles
     start
     ;;
   run) quiet run --rm --no-deps operator "$@" ;;

@@ -10,6 +10,7 @@ func TestAModuleDoesNotControlItsTransaction(t *testing.T) {
 	for _, query := range []string{
 		`SELECT set_config('app.actor_type', 'system', true)`, `SELECT pg_catalog.SET_CONFIG('a', 'b', true)`,
 		"\n\tSET LOCAL ROLE erp_migrator", `reset all`, `COMMIT`, `ROLLBACK TO a`,
+		`/* a */ SET ROLE erp_app`, "-- a\nRESET ROLE", `SELECT 1; RESET ROLE`, `DO $$ BEGIN EXECUTE 'RESET ' || 'ROLE'; END $$`,
 	} {
 		if _, err := tx.Exec(context.Background(), query); err == nil {
 			t.Errorf("Exec ran %q", query)
