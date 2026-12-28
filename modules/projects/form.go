@@ -69,6 +69,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		{Name: "hours", Kind: sdk.FieldHours, Label: "projects.project.hours", Value: []string{hours(p.Minutes)}, Half: true},
 		{Name: "tags", Kind: sdk.FieldTags, Label: "projects.project.tags", Options: tags, Value: names, Half: true},
 		{Name: "description", Kind: sdk.FieldRich, Label: "projects.project.about", Value: []string{p.Description}},
+		sdk.CustomFields(kind, p.custom),
 	}
 	if chooser != nil {
 		fields = slices.Insert(fields, 0, *chooser)

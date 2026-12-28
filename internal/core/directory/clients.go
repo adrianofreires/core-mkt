@@ -67,6 +67,7 @@ func whichClients(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where, 
 		})
 		where.And(`p.id = ANY(?::uuid[])`, ids)
 	}
+	where.Narrow(q, "p.id", "")
 	works, err := shownWorks(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -443,6 +444,7 @@ func exportClients(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*s
 			status = say.of("core.client.archived_one")
 		}
 		team, tags := strings.Join(namesOf(show.people, show.team[c.ID]), ", "), strings.Join(tagNames(show.tags[c.ID]), ", ")
+		table.IDs = append(table.IDs, c.ID)
 		table.Rows = append(table.Rows, []string{c.Name, kind, c.LegalName, c.Country, c.Document, c.Email, c.Phone, status, c.Since, team, tags})
 		if !paper {
 			continue
@@ -451,7 +453,7 @@ func exportClients(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*s
 		if err != nil {
 			return nil, err
 		}
-		doc.Parts = append(doc.Parts, sdk.DocumentPart{Title: c.Name, Facts: say.facts(
+		doc.Parts = append(doc.Parts, sdk.DocumentPart{ID: c.ID, Title: c.Name, Facts: say.facts(
 			"core.clients.kind", kind, "core.clients.legal_name", c.LegalName, "core.clients.document", c.Document, "core.clients.email", c.Email,
 			"core.clients.phone", c.Phone, "core.client.status", status, "core.client.since", day, "core.client.team", team, "core.bulk.tags", tags)})
 	}

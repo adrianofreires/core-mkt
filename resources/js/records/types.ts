@@ -1,4 +1,4 @@
-import { moduleText, type ModuleIconName, type MessageValues } from '../../../web/ui-kit';
+import { countryName, moduleText, type ModuleIconName, type MessageValues } from '../../../web/ui-kit';
 import type { Checklist } from './checklists';
 import type { Following } from './extras/NoticesBox';
 import type { Repeating } from './repeat';
@@ -49,7 +49,13 @@ export interface Cell {
     | 'moment'
     | 'clock'
     | 'spent'
-    | 'money';
+    | 'money'
+    | 'rich'
+    | 'link'
+    | 'decimal'
+    | 'period'
+    | 'color'
+    | 'country';
   text?: string;
   label?: string;
   values?: Record<string, string>;
@@ -76,7 +82,7 @@ export interface Option {
   /** How the choice looks in a filter and in a list of choices. */
   icon?: ModuleIconName;
   tone?: Tone;
-  as?: 'person' | 'client' | 'tag';
+  as?: 'person' | 'client' | 'tag' | 'country';
   image?: string;
   color?: string;
 }
@@ -270,6 +276,10 @@ export interface Filter {
   options: Option[] | null;
   /** A filter of dates, without options. */
   dates?: boolean;
+  /** The name of a custom field, in place of the label. */
+  text?: string;
+  /** How one without options and without dates looks. */
+  kind?: 'number' | 'time' | 'text';
   late?: boolean;
   none?: string;
   value: string[] | null;
@@ -293,7 +303,7 @@ export interface List {
   tab?: string;
   description?: string;
   filters: Filter[] | null;
-  columns: { label: string; wide?: boolean; extra?: boolean }[] | null;
+  columns: { label: string; text?: string; wide?: boolean; extra?: boolean }[] | null;
   rows: Row[];
   groups?: { name: string; label: string; count: number }[];
   more: boolean;
@@ -346,10 +356,27 @@ export interface Field {
     | 'time'
     | 'plan'
     | 'flow'
+    | 'email'
+    | 'phone'
+    | 'link'
+    | 'decimal'
+    | 'period'
+    | 'color'
+    | 'record'
     | 'hidden'
     | 'shown';
   label: string;
   hint?: string;
+  /** In a custom field, in place of the label and before the hint. */
+  text?: string;
+  about?: string;
+  /** How many of the 12 columns of the form a custom field takes. */
+  width?: number;
+  decimals?: number;
+  /** A currency, "%", or "h". */
+  unit?: string;
+  /** Where the records are that the field offers. */
+  source?: string;
   required?: boolean;
   max?: number;
   min?: number;
@@ -537,7 +564,18 @@ export interface Stages {
 }
 
 /** The name of a choice or of a status. */
-export const optionText = (option: Pick<Option, 'text' | 'label'>) => option.text ?? moduleText(option.label ?? '');
+export const optionText = (option: Pick<Option, 'text' | 'label' | 'as'>) =>
+  option.as === 'country' ? countryName(option.text ?? '') : (option.text ?? moduleText(option.label ?? ''));
+
+/** The name of a field, a filter, or a column. That of a custom one is data. */
+export const nameOf = ({ text, label }: { text?: string; label: string }) => text ?? moduleText(label);
+
+/** What a custom field has on the page of a record. */
+export interface CustomValue {
+  name: string;
+  cell: Cell;
+  wide?: boolean;
+}
 
 /** What the page of a record says of its repetition and of who receives its notices. */
 export interface Around {

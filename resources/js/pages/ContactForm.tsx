@@ -3,8 +3,10 @@ import { Link, router, useForm } from '@inertiajs/react';
 import { Button, TextField, t } from '../../../web/ui-kit';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { AgencyLayout } from '../layouts/AgencyLayout';
-import { TagsInput } from '../records/FieldInput';
-import type { Option } from '../records/types';
+import { FieldsLink } from '../records/CustomInputs';
+import { FormFields, TagsInput } from '../records/FieldInput';
+import { valuesOf } from '../records/fields';
+import type { Field, Option } from '../records/types';
 import type { Contact } from './Client';
 
 interface ContactFormProps {
@@ -12,9 +14,11 @@ interface ContactFormProps {
   /** Null while creating one. */
   contact: Contact | null;
   tags: Option[];
+  /** The fields that the agency created. */
+  custom: Field[];
 }
 
-export default function ContactForm({ client, contact, tags }: ContactFormProps) {
+export default function ContactForm({ client, contact, tags, custom }: ContactFormProps) {
   const clientPath = `/app/clients/${client.id}`;
   const path = `${clientPath}/contacts`;
   const form = useForm({
@@ -23,9 +27,10 @@ export default function ContactForm({ client, contact, tags }: ContactFormProps)
     email: contact?.email ?? '',
     phone: contact?.phone ?? '',
     tags: contact?.tags ?? [],
+    custom: valuesOf(custom),
   });
   const [deleting, setDeleting] = useState(false);
-  const field = (name: Exclude<keyof typeof form.data, 'tags'>) => ({
+  const field = (name: Exclude<keyof typeof form.data, 'tags' | 'custom'>) => ({
     name,
     value: form.data[name],
     error: form.errors[name],
@@ -84,6 +89,20 @@ export default function ContactForm({ client, contact, tags }: ContactFormProps)
             error={form.errors.tags}
             onChange={(value) => form.setData('tags', value)}
           />
+          {custom.length > 0 && (
+            <div className="grid sm:grid-cols-2">
+              <FormFields
+                form={custom}
+                fields={custom}
+                values={form.data.custom}
+                errors={form.errors as Record<string, string>}
+                onChange={(name, value) =>
+                  form.setData((now) => ({ ...now, custom: { ...now.custom, [name]: value } }))
+                }
+              />
+            </div>
+          )}
+          <FieldsLink kind="core.contact" fields={custom} />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="primary" disabled={form.processing}>
               {t('core.contacts.save')}

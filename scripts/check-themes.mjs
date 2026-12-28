@@ -67,6 +67,30 @@ try {
   const client = await send(page, '/app/clients', {
     kind: 'organization', name: 'Bakery', country: 'BR', document: '11.222.333/0001-81', email: 'hello@bakery.test',
   });
+  const KINDS = [
+    'choice', 'text', 'long', 'rich', 'email', 'phone', 'link', 'number', 'money', 'percent', 'duration', 'rating',
+    'date', 'time', 'moment', 'period', 'check', 'color', 'country', 'person', 'people', 'record',
+  ];
+  for (const kind of KINDS) {
+    await send(page, '/app/settings/fields', {
+      key: 'core.client', name: `The ${kind}`, kind, width: ['long', 'rich', 'people'].includes(kind) ? 12 : 6, after: 'last',
+      help: kind === 'money' ? 'Without taxes.' : '', target: kind === 'record' ? 'core.client' : '',
+      ...(kind === 'choice' && { required: 'true', 'options[0][id]': '01990000-0000-7000-8000-000000000001', 'options[0][name]': 'Retail' }),
+      ...(['choice', 'money', 'color', 'date', 'person'].includes(kind) && { inList: 'true' }),
+    });
+  }
+  await page.goto(`${address}/app/clients/new`);
+  const asked = await page.evaluate(() => JSON.parse(document.querySelector('script[data-page]').textContent).props.custom);
+  const answers = {
+    choice: '01990000-0000-7000-8000-000000000001', text: 'CT-19', long: 'Pays on the fifth day.', rich: '<p>A <strong>light</strong> tone.</p>',
+    email: 'money@studio.test', phone: '+55 11 99999-0000', link: 'https://example.com/folder', number: '12500', money: '2500.50', percent: '12.5',
+    duration: '10.5', rating: '4', date: day(90), time: '09:30', moment: `${day(3)}T14:00`, period: `${day(-90)}..${day(270)}`, check: '0',
+    color: '#0F6B5C', country: 'PT', record: client.split('/').at(-1),
+  };
+  const filled = await send(page, '/app/clients', {
+    kind: 'organization', name: 'Studio', country: 'BR',
+    ...Object.fromEntries(asked.filter(({ text }) => answers[text.slice(4)]).map(({ name, text }) => [`custom[${name}][]`, answers[text.slice(4)]])),
+  });
   await send(page, `${client}/contacts`, { name: 'Maria', email: 'maria@bakery.test' });
   await page.goto(`${address}/app/projects/new`);
   const me = await page.getByLabel('Lead', { exact: true }).evaluate((field) => field.value);
@@ -94,7 +118,7 @@ try {
   await send(page, '/app/settings/automations/projects.task.late/run', {});
 
   const paths = [
-    '/app', '/app/clients', client, `${client}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
+    '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
     '/app/projects-tasks', '/app/projects-tasks?tab=all&status=', '/app/projects-tasks?tab=all&status=&view=board',
@@ -102,7 +126,7 @@ try {
     task, `${task}?tab=comments`, `${task}?tab=activity`,
     '/app/hours', '/app/hours/mine', '/app/hours/team', '/app/notices', '/app/reminders', '/app/notices/preferences',
     '/app/account/profile', '/app/account/appearance', '/app/two-factor', '/app/sessions',
-    '/app/settings/agency', '/app/settings/brand', '/app/settings/tags', '/app/settings/holidays', '/app/team', '/app/roles', '/app/projects-templates',
+    '/app/settings/agency', '/app/settings/brand', '/app/settings/fields', '/app/settings/fields?of=projects.task', '/app/settings/tags', '/app/settings/holidays', '/app/team', '/app/roles', '/app/projects-templates',
     '/app/projects-tasks/statuses', '/app/projects-tasks/channels',
     '/app/settings/automations', ...['projects.task.late', 'projects.task.bare', 'core.hours.timer'].map((rule) => `/app/settings/automations/${rule}`),
     '/app/settings/messages', ...['reset', 'assigned'].map((template) => `/app/settings/messages/${template}`),
@@ -137,6 +161,15 @@ try {
     );
 
     await page.setViewportSize(COMPUTER);
+    await page.goto(`${address}/app/settings/fields`);
+    await page.getByRole('button', { name: 'The choice', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Edit the field' }).waitFor();
+    await check(page, `${theme} a custom field`);
+    await page.goto(`${address}/app/clients`);
+    await page.getByRole('button', { name: /^Filters/ }).click();
+    await page.getByRole('button', { name: 'The money' }).last().click();
+    await check(page, `${theme} the filter of a custom field`);
+
     await page.goto(`${address}/app`);
     await page.getByRole('heading', { name: 'Home' }).waitFor();
     await page.keyboard.press('Control+k');

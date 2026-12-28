@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import { Button, moduleText, t } from '../../../web/ui-kit';
 import { AgencyLayout } from '../layouts/AgencyLayout';
+import { FieldsLink } from '../records/CustomInputs';
 import { FormFields } from '../records/FieldInput';
 import { settle, split, valuesOf } from '../records/fields';
 import { CARD, MUTED } from '../records/look';
@@ -77,6 +78,11 @@ export default function RecordForm({ path, texts, refills, operation, id, title,
           {sections.map((one, at) => (
             <div key={one.name} className={at === section ? 'grid gap-5 p-5 sm:grid-cols-2' : 'hidden'}>
               <FormFields form={fields} fields={one.fields} values={values} errors={form.errors} onChange={change} />
+              {at === 0 && (
+                <div className="sm:col-span-2">
+                  <FieldsLink kind={texts.slice(0, -1)} fields={fields} />
+                </div>
+              )}
             </div>
           ))}
           <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-5 py-4">

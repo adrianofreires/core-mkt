@@ -498,7 +498,7 @@ func exportTasks(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*sdk
 	part := sdk.DocumentPart{}
 	for _, t := range tasks {
 		client := show.forWhom(t)
-		part.Entries = append(part.Entries, sdk.DocumentEntry{Title: t.Title, Detail: strings.Join(slices.DeleteFunc([]string{
+		part.Entries = append(part.Entries, sdk.DocumentEntry{ID: t.ID, Title: t.Title, Detail: strings.Join(slices.DeleteFunc([]string{
 			cmp.Or(client.Text, write.textIf(client.Label)), show.projects[t.ProjectID].Name, show.onPaper(write, t),
 		}, func(text string) bool { return text == "" }), " · ")})
 	}
@@ -525,7 +525,7 @@ func exportProjects(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*
 	write := &writer{tx: tx}
 	doc := &sdk.Document{Title: write.text("projects.project.title")}
 	for _, p := range found {
-		doc.Parts = append(doc.Parts, sdk.DocumentPart{Title: p.Code + " " + p.Name, Facts: known.factsOnPaper(write, p)})
+		doc.Parts = append(doc.Parts, sdk.DocumentPart{ID: p.ID, Title: p.Code + " " + p.Name, Facts: known.factsOnPaper(write, p)})
 	}
 
 	return &sdk.Exported{Document: doc}, write.err

@@ -1,13 +1,19 @@
 package clients
 
 import (
+	"context"
+	"database/sql"
+
 	"go.laravel.com/inertia"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
+	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -40,8 +46,17 @@ func editContact(r *web.Request, p *auth.Principal, c *contact) *web.Response {
 		return web.Fail(err)
 	}
 
+	target := sdk.Target{Operation: sdk.Create}
+	if c != nil {
+		target = sdk.Target{Operation: sdk.Edit, ID: c.ID}
+	}
+	custom, err := customForm(r, directory.Contact, target)
+	if err != nil {
+		return records.Failure(r, err)
+	}
+
 	return page.Render(r, "ContactForm", "core.clients.contacts", inertia.Props{
-		"client": map[string]string{"id": owner.ID, "name": owner.Name}, "contact": c, "tags": tags,
+		"client": map[string]string{"id": owner.ID, "name": owner.Name}, "contact": c, "tags": tags, "custom": custom,
 	})
 }
 
@@ -52,9 +67,10 @@ func StoreContact(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return change(r, "core.contacts.saved", func(p *auth.Principal, id string) error {
-		return store(r).AddContact(r, p, id, params, r.IP())
-	})
+	id := r.PathValue("client")
+	return save(r, directory.Contact, sdk.Target{Operation: sdk.Create}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) (string, error) {
+		return clients.AddContact(ctx, tx, p, id, params, r.IP())
+	}, func() *web.Response { return form.Done(r, Path+"/"+id, "core.contacts.saved", nil) })
 }
 
 // UpdateContact changes a contact.
@@ -64,9 +80,10 @@ func UpdateContact(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return change(r, "core.contacts.saved", func(p *auth.Principal, id string) error {
-		return store(r).UpdateContact(r, p, id, r.PathValue("contact"), params, r.IP())
-	})
+	id, contact := r.PathValue("client"), r.PathValue("contact")
+	return save(r, directory.Contact, sdk.Target{Operation: sdk.Edit, ID: contact}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) (string, error) {
+		return contact, clients.UpdateContact(ctx, tx, p, id, contact, params, r.IP())
+	}, func() *web.Response { return form.Done(r, Path+"/"+id, "core.contacts.saved", nil) })
 }
 
 // DestroyContact deletes a contact.

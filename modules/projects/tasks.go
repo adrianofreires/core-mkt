@@ -79,6 +79,8 @@ func tasks() sdk.Resource {
 
 // task is a row of mod_projects.tasks. What is missing is empty.
 type task struct {
+	// custom are the custom fields of the template that a new task starts with.
+	custom                 string
 	ID, Title, Description string
 	ProjectID, ClientID    string
 	Status, Priority       string
@@ -587,6 +589,9 @@ func again(ctx context.Context, tx sdk.Tx, original string, t task) (string, err
 	}
 
 	if err := tx.CopyRate(ctx, taskKind, original, t.ID); err != nil {
+		return "", err
+	}
+	if err := tx.CopyFields(ctx, taskKind, map[string]string{t.ID: original}); err != nil {
 		return "", err
 	}
 

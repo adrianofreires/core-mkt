@@ -22,7 +22,7 @@ import { CARD, FLOATING, H2, INPUT, MUTED } from './look';
 import { inTurn } from './queue';
 import { RecordTable, type LineActs } from './RecordTable';
 import { listedParts } from './parts';
-import type { Bulk, List, Listing, Period, Row, View } from './types';
+import { nameOf, type Bulk, type List, type Listing, type Period, type Row, type View } from './types';
 import { useRecordActions } from './useRecordActions';
 import { BoardView } from './boards/BoardView';
 import { ViewSwitch } from './boards/ViewSwitch';
@@ -286,11 +286,11 @@ export function RecordListing(props: RecordListingProps) {
                 onClick={() => setPanel(filter.name)}
                 className="min-h-8 min-w-0 truncate rounded-s-md ps-2.5 pe-1 hover:bg-[var(--surface-subtle)] max-md:min-h-10"
               >
-                <span className={MUTED}>{moduleText(filter.label)}:</span> {chosenText(filter, chosen[filter.name])}
+                <span className={MUTED}>{nameOf(filter)}:</span> {chosenText(filter, chosen[filter.name])}
               </button>
               <button
                 type="button"
-                aria-label={t('core.filters.remove', { filter: moduleText(filter.label) })}
+                aria-label={t('core.filters.remove', { filter: nameOf(filter) })}
                 onClick={() => choose({ ...chosen, [filter.name]: [] })}
                 className={`inline-flex size-8 shrink-0 items-center justify-center rounded-e-md hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] max-md:size-10 ${MUTED}`}
               >
@@ -479,6 +479,7 @@ export function RecordListing(props: RecordListingProps) {
           texts={kind.texts}
           action={asking}
           ids={[...marked]}
+          customs={filters.some((filter) => filter.text)}
           onClose={() => setAsking(undefined)}
           onDone={(answer) => {
             setAsking(undefined);

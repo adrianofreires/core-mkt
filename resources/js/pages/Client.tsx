@@ -9,7 +9,8 @@ import type { About } from '../records/extras/reminders';
 import { Comments } from '../records/comments/Comments';
 import type { Talk } from '../records/comments/talk';
 import { useFresh } from '../records/fresh';
-import type { Option } from '../records/types';
+import { CustomCard, Incomplete } from '../records/CustomCard';
+import type { CustomValue, Option } from '../records/types';
 import { useSaid } from '../records/Offered';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 
@@ -58,16 +59,18 @@ interface ClientProps {
   about: About;
   talk: Talk;
   history: History;
+  custom: { values: CustomValue[]; missing: string[] };
 }
 
 const SECTION = 'space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-5 text-start';
 const ACTION =
   'rounded-md border border-[var(--border-strong)] px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)]';
 
-export default function ClientPage({ client, contacts, tags, canEdit, team, about, talk, history }: ClientProps) {
+export default function ClientPage(props: ClientProps) {
+  const { client, contacts, tags, canEdit, team, about, talk, history, custom } = props;
   const { errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
   const { notice, bar } = useSaid();
-  useFresh(['client', 'contacts', 'about', 'talk', 'history'], 'core');
+  useFresh(['client', 'contacts', 'about', 'talk', 'history', 'custom'], 'core');
   const path = `/app/clients/${client.id}`;
   const details = [
     [t('core.clients.kind'), t(`core.clients.kind_${client.kind}`)],
@@ -94,6 +97,7 @@ export default function ClientPage({ client, contacts, tags, canEdit, team, abou
         {notice}
         {errors.form && <Notice tone="danger">{errors.form}</Notice>}
         {client.archived && <Notice tone="warning">{t('core.clients.archived')}</Notice>}
+        <Incomplete missing={custom.missing} />
 
         <section className={SECTION}>
           <h2 className="text-sm font-semibold">{t('core.clients.details')}</h2>
@@ -115,6 +119,8 @@ export default function ClientPage({ client, contacts, tags, canEdit, team, abou
           <Reach email={client.email} phone={client.phone} />
           <Tags names={client.tags} all={tags} />
         </section>
+
+        <CustomCard values={custom.values} />
 
         <section className={SECTION}>
           <div className="flex flex-wrap items-center justify-between gap-2">

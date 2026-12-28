@@ -2,10 +2,22 @@ import type { ReactNode } from 'react';
 import { Avatar, Button, SelectField, TextField, moduleText, t } from '../../../../web/ui-kit';
 import { INPUT, MUTED } from '../look';
 import { StatusIcon } from '../RecordCell';
-import { optionText } from '../types';
-import { MAX_NAME, byKind, byRole, statusFor, unique, type Draft, type Kind, type Match, type Order } from './convert';
+import { nameOf, optionText } from '../types';
+import { byName } from '../Options';
+import {
+  MAX_NAME,
+  byKind,
+  byRole,
+  optionKey,
+  statusFor,
+  unique,
+  type Draft,
+  type Kind,
+  type Match,
+  type Order,
+} from './convert';
 import { Check, Section, TEXT_BUTTON } from './parts';
-import type { Table } from './read';
+import { plain, type Table } from './read';
 
 /** Where the rows go: into the record of the file, a new one, none, or one that exists, by its ID. */
 export interface Place {
@@ -62,6 +74,15 @@ export function ColumnsStep(props: ColumnsStepProps) {
     people: unique(drafts.flatMap((draft) => draft.people)),
   };
   const missing = place.mode === NEW && !!into && !fromFile && !place.name.trim();
+  const customs = kind.fields.filter((field) => field.text);
+  const odd = customs
+    .map((field) => ({
+      field,
+      names: unique(
+        drafts.flatMap((draft) => draft.odd.filter((one) => one.field === field.name).map((one) => one.text)),
+      ),
+    }))
+    .filter(({ names }) => names.length > 0);
   const text = (name: string) => moduleText(`${kind.texts}${name}`);
 
   const choose = (column: number, name: string) => {
@@ -134,11 +155,22 @@ export function ColumnsStep(props: ColumnsStepProps) {
                       className={`${INPUT} w-full ${map[at] ? '' : MUTED}`}
                     >
                       <option value="">{t('core.import.skip_column')}</option>
-                      {kind.fields.map((field) => (
-                        <option key={field.name} value={field.name}>
-                          {moduleText(field.label)}
-                        </option>
-                      ))}
+                      {kind.fields
+                        .filter((field) => !field.text)
+                        .map((field) => (
+                          <option key={field.name} value={field.name}>
+                            {moduleText(field.label)}
+                          </option>
+                        ))}
+                      {customs.length > 0 && (
+                        <optgroup label={t('core.fields.title')}>
+                          {customs.map((field) => (
+                            <option key={field.name} value={field.name}>
+                              {nameOf(field)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   </li>
                 );
@@ -267,6 +299,33 @@ export function ColumnsStep(props: ColumnsStepProps) {
         </Section>
       )}
 
+      {odd.map(({ field, names }) => (
+        <Section
+          key={field.name}
+          title={t('core.fields.odd_options', { field: nameOf(field) })}
+          about={t('core.fields.odd_options_help')}
+        >
+          <Pairs
+            names={names}
+            about={(name) =>
+              moduleText(`${kind.texts}count`, {
+                count: drafts.filter((draft) =>
+                  draft.odd.some((one) => one.field === field.name && plain(one.text) === plain(name)),
+                ).length,
+              })
+            }
+            value={(name) => picked[optionKey(field.name, name)] ?? ''}
+            onChange={(name, value) => onPick(optionKey(field.name, name), value)}
+            options={[
+              ['', t('core.fields.leave_empty')],
+              ...byName(field.options ?? [])
+                .filter((one) => one.value)
+                .map((one): [string, string] => [one.value, optionText(one)]),
+            ]}
+          />
+        </Section>
+      ))}
+
       {(props.finished > 0 || props.archived > 0) && (
         <Section title={t('core.import.keep')}>
           <div className="space-y-1 p-3">
@@ -300,7 +359,8 @@ interface PairsProps {
   value: (name: string) => string;
   onChange: (name: string, value: string) => void;
   options: [string, string][];
-  mark: (value: string) => ReactNode;
+  /** Draws the choice before its name. */
+  mark?: (value: string) => ReactNode;
 }
 
 /** The names of the file, each one with what it is here. */
@@ -314,7 +374,7 @@ function Pairs({ names, about, value, onChange, options, mark }: PairsProps) {
             <span className={MUTED}>{about(name)}</span>
           </span>
           <span className="flex items-center gap-2.5">
-            <span className="flex w-7 shrink-0 justify-center">{mark(value(name))}</span>
+            {mark && <span className="flex w-7 shrink-0 justify-center">{mark(value(name))}</span>}
             <select
               aria-label={t('core.import.name_is', { name })}
               value={value(name)}

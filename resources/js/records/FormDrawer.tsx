@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useForm } from '@inertiajs/react';
 import { Button, Drawer, moduleText, t } from '../../../web/ui-kit';
+import { FieldsLink } from './CustomInputs';
 import { FormFields } from './FieldInput';
 import { settle, valuesOf } from './fields';
 import type { Field, Kind } from './types';
@@ -99,6 +100,7 @@ export function CreateDrawer({ kind, fields: first, within, onClose }: CreateDra
       <div className="grid gap-5 sm:grid-cols-2">
         <FormFields form={fields} fields={fields} values={values} errors={form.errors} onChange={change} />
       </div>
+      <FieldsLink kind={kind.texts.slice(0, -1)} fields={fields} />
     </FormDrawer>
   );
 }

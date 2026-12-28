@@ -35,6 +35,7 @@ type Resource struct {
 	Listed func(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, any, error)
 	// Audits reports that Bulk records its own changes in the audit trail.
 	Audits bool
+	base   base
 }
 
 // Page is one of [Resource.Pages]. Label is the key of its name.
@@ -78,7 +79,7 @@ type Who struct {
 
 // corePaths are the pages of the Core below /app, which no module may take.
 var corePaths = []string{
-	"account", "clients", "comments", "contacts", "filters", "hours", "invitations", "live", "logos", "modules", "notices", "reminders", "roles", "search", "sessions",
+	"account", "clients", "comments", "contacts", "fields", "filters", "hours", "invitations", "live", "logos", "modules", "notices", "reminders", "roles", "search", "sessions",
 	"settings", "team", "two-factor",
 }
 
@@ -128,6 +129,7 @@ func (r *Registry) addResources(m module) error {
 		if err := r.checkKeys(resource); err != nil {
 			return err
 		}
+		resource.customize()
 		r.resources = append(r.resources, resource)
 	}
 	for _, resource := range r.resources {

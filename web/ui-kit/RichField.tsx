@@ -8,6 +8,7 @@ export interface RichFieldProps {
   labelHidden?: boolean;
   /** Where the editor starts. It keeps its own text after that. */
   value: string;
+  hint?: string;
   error?: string;
   autoFocus?: boolean;
   onChange: (html: string) => void;
@@ -17,7 +18,7 @@ export interface RichFieldProps {
  * A field for a rich text. Its value is the HTML that sdk.Rich describes, which belongs to no editor:
  * RichEditor is the only file that knows which one this is.
  */
-export function RichField({ label, labelHidden = false, error, ...editor }: RichFieldProps) {
+export function RichField({ label, labelHidden = false, hint, error, ...editor }: RichFieldProps) {
   return (
     <div className="space-y-1.5 text-start">
       {!labelHidden && <span className="block text-sm font-medium">{label}</span>}
@@ -26,6 +27,7 @@ export function RichField({ label, labelHidden = false, error, ...editor }: Rich
       >
         <RichEditor label={label} {...editor} />
       </Suspense>
+      {hint && !error && <p className="text-xs text-[var(--text-secondary)]">{hint}</p>}
       {error && (
         <p role="alert" className="text-xs text-[var(--status-danger)]">
           {error}

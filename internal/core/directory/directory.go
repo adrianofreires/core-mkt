@@ -55,9 +55,9 @@ func Resources() []*modules.Resource {
 			Import: importClients(), Briefs: clientBriefs, Topics: clients.Topics(), Talk: &sdk.Talk{Crowd: clientCrowd},
 		}},
 		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Pages: pages, Heading: "core.client.title", StartsElsewhere: true, Resource: sdk.Resource{
-			Kind: contactKind, Path: "contacts", Icon: sdk.IconPerson, Read: read, Write: write,
+			Kind: Contact, Path: "contacts", Icon: sdk.IconPerson, Read: read, Write: write,
 			List: listContacts, Matching: matchingContacts, Search: searchContacts, Bulk: contactBulk(), ExportMany: exportContacts, ExportHelp: "core.contact.export_help",
-			Import: importContacts(),
+			Import: importContacts(), Briefs: contactBriefs,
 		}},
 	}
 }

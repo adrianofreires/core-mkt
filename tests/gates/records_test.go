@@ -48,6 +48,7 @@ func (l *lab) try(t *testing.T, found problems) {
 
 			continue
 		}
+		l.customize(t, found, owner, &one)
 		records = append(records, one)
 	}
 
@@ -220,6 +221,17 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 // copiesInForm reports that a copy starts in the form, and not at once.
 func copiesInForm(res *modules.Resource) bool { return res.Copy == nil && !res.Inline }
 
+// partsOf are the parts of an export that the module writes itself.
+func partsOf(res *modules.Resource) (parts []string) {
+	for _, part := range res.Exports {
+		if part.Value != sdk.CustomFieldsName {
+			parts = append(parts, part.Value)
+		}
+	}
+
+	return parts
+}
+
 // reads open one record.
 func (l *lab) reads(one record, id string) []attempt {
 	res := one.res
@@ -234,10 +246,7 @@ func (l *lab) reads(one record, id string) []attempt {
 			return res.Form(ctx, tx, sdk.Target{Operation: sdk.Copy, ID: id})
 		}})
 	}
-	parts := []string{}
-	for _, part := range res.Exports {
-		parts = append(parts, part.Value)
-	}
+	parts := partsOf(res)
 	if res.Export != nil {
 		all = append(all, attempt{"Export", func(ctx context.Context, tx sdk.Tx) (any, error) {
 			name, tables, err := res.Export(ctx, tx, id, parts)

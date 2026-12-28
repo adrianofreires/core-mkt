@@ -14,7 +14,7 @@ Um aplicativo que só troca dados com o Core MKT, em qualquer linguagem e com qu
 | Quais registros existem e quais são os campos | Desenha a lista, a página e o formulário. Um módulo não tem React nem rotas |
 | Quais permissões existem | Mostra nas funções da equipe e confere em cada pedido |
 | Textos em inglês e em português | Mostra a cada pessoa os do idioma dela |
-| As regras do negócio | Sessões, transações, auditoria, avisos, comentários, horas, tags |
+| As regras do negócio | Sessões, transações, auditoria, avisos, comentários, horas, tags, campos personalizados |
 
 O código de um módulo importa o pacote `sdk/` e uma lista curta de pacotes do Go. Ele nunca importa `internal/`, nunca abre uma conexão e nunca acessa a rede.
 
@@ -49,7 +49,7 @@ Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois 
 
 ## 3. Os arquivos
 
-**`module.json`** diz o que o módulo é. O `id` também dá nome ao schema e começa cada permissão, texto e endereço. `core_sdk_version` é a versão do SDK para a qual ele foi escrito (`sdk.Version`). Até a 1.0.0, um módulo só roda na mesma versão menor: um escrito para a 0.6.0 precisa de uma versão nova dele para a 0.7.0.
+**`module.json`** diz o que o módulo é. O `id` também dá nome ao schema e começa cada permissão, texto e endereço. `core_sdk_version` é a versão do SDK para a qual ele foi escrito (`sdk.Version`). Até a 1.0.0, um módulo só roda na mesma versão menor: um escrito para a 0.7.0 precisa de uma versão nova dele para a 0.8.0.
 
 **`migrations/`** tem as tabelas. Uma migration que já saiu em uma versão nunca mais muda: uma correção é uma migration nova, no fim de `Migrations()`. Toda tabela precisa de:
 
@@ -74,6 +74,7 @@ Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois 
 - **`WholeAgency` alcança o que a pessoa não vê.** Use para decidir, e nunca mostre o que ele lê.
 - **IDs vêm de `sdk.NewID`,** datas sem hora são `DATE`, e uma lista longa vai de página em página a partir do último registro, como no exemplo.
 - **Conte dias com `Tx.Calendar`.** Ele tem os dias da semana com trabalho e os feriados da agência: `Later`, `Earlier`, `Workday` e `Works` fazem a conta. Nunca suponha um fim de semana, porque cada agência escolhe os seus dias. A tabela de feriados é fechada aos módulos.
+- **Tudo o que alguém cadastra tem campos personalizados.** A agência os cria nas configurações, e cada tipo de registro do seu módulo já nasce com eles: o Core guarda os valores e os põe no formulário, na página, na lista, nos filtros, na importação e na exportação. A sua parte é pequena. Chame `sdk.Where.Narrow` em `List`, `Board` e `Matching`. Ponha o ID de cada registro em `sdk.Table.IDs` e em `sdk.DocumentPart.ID` do que você exporta. Chame `Tx.CopyFields` onde criar um registro a partir de outro, fora do `Save`. Por isso, faça de cada coisa que as pessoas cadastram um `sdk.Resource` próprio, e não uma lista dentro de outro registro. O texto `fields_example` do tipo, que é opcional, sugere o que criar.
 - **Dê nome ao trabalho novo em `notice_new`.** Um tipo de registro que avisa `NoticeAssigned` precisa deste texto, como "2 tarefas novas", porque o e-mail sobre ele o usa sozinho.
 - **Diga o que aconteceu com `Tx.Publish`,** na transação da mudança, para cada `sdk.Topic` de `Resource.Topics`. Mande IDs, datas e valores de lista, e nunca um nome ou um texto. Um evento tem versão: um detalhe novo pode entrar, mas um que sai ou muda de sentido pede a versão seguinte. Ninguém os escuta ainda, e as automações da agência vão escutar. Um `sdk.Bulk` com `Version` é o que elas poderão fazer com um registro, então não dê uma ao que não tem volta.
 - **Uma regra de `Resource.Rules` só encontra os registros.** O Core escolhe a hora, deixa de fora quem não vê o registro, não repete nada e tem a tela. `Find` olha a agência inteira e devolve outro `Mark` quando o mesmo registro volta a ser novidade, como um prazo novo.
@@ -87,7 +88,7 @@ O SDK tem muito mais do que o exemplo usa: quadros, filtros, mudanças em vário
 
 | Portão | O que ele recusa |
 | --- | --- |
-| 1. `contract` | `module.json` diferente do código, dependência que falta, licença que o Core não aceita, formulário que não salva os próprios valores, lista ou busca que não mostra um registro novo |
+| 1. `contract` | `module.json` diferente do código, dependência que falta, licença que o Core não aceita, formulário que não salva os próprios valores, lista ou busca que não mostra um registro novo, lista ou arquivo que ignora os campos personalizados |
 | 2. `again` | Módulo que falha ao iniciar, migrar ou ser ligado pela segunda vez |
 | 3. `database` | Qualquer coisa fora do próprio schema, tabela do Core que é fechada aos módulos, permissão para alguém além da `erp_app`, tabela sem Row-Level Security forçado, view ou função que lê como dona das tabelas, colunas `FLOAT`, imports fora da lista |
 | 4. `isolation` | Registro que aparece para outra agência, ou para um colega cujo escopo de dados não o alcança, em qualquer lista, busca, página, exportação ou ação |

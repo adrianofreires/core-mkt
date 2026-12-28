@@ -1,4 +1,5 @@
 import { formatDate, moduleText, t } from '../../../web/ui-kit';
+import { decimalText } from './numbers';
 import { optionText, type Filter, type Period, type View } from './types';
 
 /** The values of each filter, by its name. */
@@ -81,10 +82,25 @@ export function rangeOf(choice = ''): [string, string] {
   return to === undefined ? ['', ''] : [from, to];
 }
 
+/** For the records without a value in a custom field, and what comes before a text to look for: custom.None. */
+export const NO_VALUE = 'none';
+export const CONTAINS = '~';
+
+/** What someone wrote in a filter without choices. */
+function writtenText(filter: Filter, value: string): string {
+  if (value === NO_VALUE) return moduleText(filter.none ?? '');
+  if (filter.kind === 'text') return t('core.fields.contains_text', { text: value.replace(CONTAINS, '') });
+  const [from, to] = rangeOf(value).map((end) => (filter.kind === 'number' ? decimalText(end) : end));
+  if (from && to) return t('core.filters.range', { from, to });
+
+  return from ? t('core.filters.since', { from }) : t('core.filters.until', { to });
+}
+
 /** What a filter says in a few words. */
 export function chosenText(filter: Filter, values: string[]): string {
   if (filter.dates) return dayText(filter, values[0]);
   const names = values.map((value) => {
+    if (filter.kind) return writtenText(filter, value);
     const option = filter.options?.find((one) => one.value === value);
 
     // A saved filter may name a record that the list does not have any more.

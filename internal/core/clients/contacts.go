@@ -135,40 +135,44 @@ func AddContact(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientID str
 
 // UpdateContact changes a contact.
 func (s *Store) UpdateContact(ctx context.Context, p *auth.Principal, clientID, id string, params ContactParams, ip string) error {
-	params = params.clean()
-
 	return s.write(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
-		if err := lockParty(ctx, tx, p, id); err != nil {
-			return err
-		}
-		var before Contact
-		if err := before.find(ctx, tx, p, clientID, id); err != nil {
-			return err
-		}
-		changed := before.party().changes(params.party())
-		if before.JobTitle != params.JobTitle {
-			changed["job_title"] = auth.Change{From: before.JobTitle, To: params.JobTitle}
-		}
-		if len(changed) == 0 {
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE core.parties SET display_name = $3, primary_email = NULLIF($4, ''), primary_phone = NULLIF($5, ''), updated_at = NOW(), updated_by = $6
-			WHERE tenant_id = $1 AND id = $2`, p.TenantID, id, params.Name, params.Email, params.Phone, p.UserID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE core.party_relationships SET job_title = NULLIF($4, ''), updated_at = NOW(), updated_by = $5
-			WHERE tenant_id = $1 AND source_party_id = $2 AND target_party_id = $3 AND relation_type = 'contact_of'`,
-			p.TenantID, id, clientID, params.JobTitle, p.UserID); err != nil {
-			return err
-		}
-		if err := tagged(p, ContactTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
-			return err
-		}
-
-		return changed.record(ctx, tx, p, "core.contacts.changed", id, clientID, ip)
+		return UpdateContact(ctx, tx, p, clientID, id, params, ip)
 	})
+}
+
+// UpdateContact is [Store.UpdateContact] in a transaction of the caller, who checks CanEditClients.
+func UpdateContact(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientID, id string, params ContactParams, ip string) error {
+	params = params.clean()
+	if err := lockParty(ctx, tx, p, id); err != nil {
+		return err
+	}
+	var before Contact
+	if err := before.find(ctx, tx, p, clientID, id); err != nil {
+		return err
+	}
+	changed := before.party().changes(params.party())
+	if before.JobTitle != params.JobTitle {
+		changed["job_title"] = auth.Change{From: before.JobTitle, To: params.JobTitle}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE core.parties SET display_name = $3, primary_email = NULLIF($4, ''), primary_phone = NULLIF($5, ''), updated_at = NOW(), updated_by = $6
+		WHERE tenant_id = $1 AND id = $2`, p.TenantID, id, params.Name, params.Email, params.Phone, p.UserID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE core.party_relationships SET job_title = NULLIF($4, ''), updated_at = NOW(), updated_by = $5
+		WHERE tenant_id = $1 AND source_party_id = $2 AND target_party_id = $3 AND relation_type = 'contact_of'`,
+		p.TenantID, id, clientID, params.JobTitle, p.UserID); err != nil {
+		return err
+	}
+	if err := tagged(p, ContactTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
+		return err
+	}
+
+	return changed.record(ctx, tx, p, "core.contacts.changed", id, clientID, ip)
 }
 
 // SetContactTags gives a contact these tags. The caller checks CanEditClients.

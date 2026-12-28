@@ -37,19 +37,32 @@ func (p pages) export(r *web.Request) *web.Response {
 	var name, day string
 	var tables []sdk.Table
 	var document *sdk.Document
+	own := slices.DeleteFunc(slices.Clone(parts), func(part string) bool { return part == sdk.CustomFieldsName })
 	return p.change(r, "", "exported", &modules.Outcome{}, func(ctx context.Context, tx sdk.Tx) (_ string, err error) {
-		if format != "pdf" {
-			name, tables, err = p.Export(ctx, tx, id, parts)
-
-			return id, err
-		}
 		if day, err = tx.Today(ctx); err != nil {
 			return "", err
 		}
+		name = strings.ReplaceAll(p.Path, "/", "-") + "-" + day
 		if day, err = tx.Date(day); err != nil {
 			return "", err
 		}
-		name, document, err = p.Document(ctx, tx, id, parts)
+		out := &sdk.Exported{}
+		switch {
+		case len(own) == 0 && format == "pdf": // Only the custom fields, which the module does not know.
+			record, err := p.Show(ctx, tx, id, "")
+			if err != nil {
+				return "", err
+			}
+			out.Document = &sdk.Document{Title: record.Title}
+		case format == "pdf":
+			name, out.Document, err = p.Document(ctx, tx, id, own)
+		case len(own) > 0:
+			name, out.Tables, err = p.Export(ctx, tx, id, own)
+		}
+		if err == nil && len(own) < len(parts) {
+			err = modules.ExportCustomOf(ctx, tx, p.Resource, id, out)
+		}
+		tables, document = out.Tables, out.Document
 
 		return id, err
 	}, func() *web.Response {

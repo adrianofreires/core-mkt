@@ -202,7 +202,7 @@ func change(r *web.Request, path, done string, invalid func() *web.Response, fn 
 	field, wrong := errors.AsType[*sdk.FieldError](err)
 	switch {
 	case wrong:
-		return form.RefuseField(r, field.Field, field.Key, nil)
+		return form.RefuseField(r, field.Field, field.Key, field.Values)
 	case errors.Is(err, picture.ErrInvalid):
 		return invalid()
 	case errors.Is(err, auth.ErrNotFound):

@@ -11,7 +11,7 @@ import (
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-const contactKind = "contact"
+const Contact = "contact"
 
 // contact is a person and one of the clients that they speak for.
 type contact struct {
@@ -43,12 +43,13 @@ func scanContact(row sdk.Scanner, c *contact) error {
 
 func whichContacts(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where, error) {
 	where := sdk.NewWhere()
+	where.Narrow(q, "p.id", "")
 	speaksFor := `EXISTS (SELECT 1 FROM ` + clientsOfContact + `
 		WHERE r.tenant_id = p.tenant_id AND r.source_party_id = p.id AND r.relation_type = 'contact_of' AND `
 	if chosen := q.Chosen("client"); len(chosen) > 0 {
 		where.And(speaksFor+`k.id::text = ANY(?::text[]))`, chosen)
 	}
-	if err := withTags(ctx, tx, where, contactKind, q); err != nil {
+	if err := withTags(ctx, tx, where, Contact, q); err != nil {
 		return nil, err
 	}
 	if chosen := q.Chosen("missing"); len(chosen) > 0 {
@@ -56,7 +57,7 @@ func whichContacts(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where,
 		if err != nil {
 			return nil, err
 		}
-		tags, err := tx.TagsOf(ctx, contactKind, tagged...)
+		tags, err := tx.TagsOf(ctx, Contact, tagged...)
 		if err != nil {
 			return nil, err
 		}
@@ -65,7 +66,7 @@ func whichContacts(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where,
 			OR 'tag' = ANY(?::text[]) AND NOT p.id = ANY(?::uuid[])`, chosen, chosen, chosen, tagged)
 	}
 	if search := strings.TrimSpace(q.Search); search != "" {
-		byTag, err := tx.FindByTag(ctx, contactKind, search)
+		byTag, err := tx.FindByTag(ctx, Contact, search)
 		if err != nil {
 			return nil, err
 		}
@@ -227,7 +228,7 @@ func lookUpContacts(ctx context.Context, tx sdk.Tx, found []contact) (map[string
 	if err != nil {
 		return nil, nil, err
 	}
-	tags, err := tx.TagsOf(ctx, contactKind, ids...)
+	tags, err := tx.TagsOf(ctx, Contact, ids...)
 
 	return known, tags, err
 }
@@ -267,7 +268,7 @@ func contactOf(ctx context.Context, tx sdk.Tx, id string) (c contact, err error)
 
 func contactBulk() []sdk.Bulk {
 	return []sdk.Bulk{
-		tagBulk(contactKind, fromContacts, func(ctx context.Context, tx sdk.Tx, id string, names []string) error {
+		tagBulk(Contact, fromContacts, func(ctx context.Context, tx sdk.Tx, id string, names []string) error {
 			c, err := contactOf(ctx, tx, id)
 			if err != nil {
 				return err
@@ -321,9 +322,10 @@ func exportContacts(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*
 	doc := &sdk.Document{Title: say.of("core.contact.title")}
 	for _, c := range found {
 		owner, tags := known[c.Client].Name, strings.Join(tagNames(allTags[c.ID]), ", ")
+		table.IDs = append(table.IDs, c.ID)
 		table.Rows = append(table.Rows, []string{c.Name, owner, c.JobTitle, c.Email, c.Phone, tags})
 		if paper {
-			doc.Parts = append(doc.Parts, sdk.DocumentPart{Title: c.Name, Facts: say.facts(
+			doc.Parts = append(doc.Parts, sdk.DocumentPart{ID: c.ID, Title: c.Name, Facts: say.facts(
 				"core.contact.client", owner, "core.contacts.job_title", c.JobTitle, "core.clients.email", c.Email, "core.clients.phone", c.Phone, "core.bulk.tags", tags)})
 		}
 	}
@@ -332,4 +334,20 @@ func exportContacts(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*
 	}
 
 	return &sdk.Exported{Tables: []sdk.Table{table}}, say.err
+}
+
+// contactBriefs names contacts, each one with its client.
+func contactBriefs(ctx context.Context, tx sdk.Tx, ids []string) (map[string]sdk.Brief, error) {
+	rows, err := tx.Query(ctx, selectContacts+` AND p.id = ANY($1::uuid[])`, ids)
+	found, err := sdk.Collect(rows, err, scanContact)
+	if err != nil {
+		return nil, err
+	}
+	known, _, err := lookUpContacts(ctx, tx, found)
+	briefs := map[string]sdk.Brief{}
+	for _, c := range found {
+		briefs[c.ID] = sdk.Brief{Title: c.Name, Place: known[c.Client].Name}
+	}
+
+	return briefs, err
 }

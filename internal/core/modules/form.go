@@ -3,6 +3,7 @@ package modules
 import (
 	"errors"
 	"math"
+	"net/mail"
 	"slices"
 	"strconv"
 	"strings"
@@ -148,7 +149,12 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 	case sdk.FieldAmounts:
 		return checkAmounts(field, values, allowed)
 	case sdk.FieldRich:
-		return checkRich(values)
+		text, problem, details := checkRich(values)
+		if problem == "" && len(text) == 0 && field.Required {
+			problem = "core.form.required"
+		}
+
+		return text, problem, details
 	case sdk.FieldPlan:
 		return checkPlan(field, values, allowed)
 	case sdk.FieldFlow:
@@ -202,7 +208,36 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 		if number, err := strconv.Atoi(value); err != nil || number < field.Min || number > field.Max {
 			return nil, "core.form.number", map[string]any{"min": field.Min, "max": field.Max}
 		}
+	case sdk.FieldDecimal:
+		number, ok := sdk.Decimal(value, field.Decimals)
+		if !ok {
+			return nil, "core.form.decimal", map[string]any{"places": field.Decimals}
+		}
+		// A duration, which becomes minutes.
+		if hours, err := strconv.ParseFloat(number, 64); field.Unit == "h" && (err != nil || hours < 0 || hours > maxHours) {
+			return nil, "core.form.hours", map[string]any{"max": maxHours}
+		}
+		values = []string{number}
+	case sdk.FieldPeriod:
+		from, to, ok := sdk.Period(value)
+		if !ok {
+			return nil, "core.form.period", nil
+		}
+		values = []string{from + ".." + to}
+	case sdk.FieldColor:
+		color, ok := sdk.Color(value)
+		if !ok {
+			return nil, "core.form.color", nil
+		}
+		values = []string{color}
+	case sdk.FieldRecord:
+		if !sdk.IsID(value) {
+			return nil, "core.form.choose", nil
+		}
 	default:
+		if problem := checkContact(field.Kind, value); problem != "" {
+			return nil, problem, nil
+		}
 		longest := field.Max
 		if longest == 0 {
 			longest = maxText
@@ -213,6 +248,27 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 	}
 
 	return values, "", nil
+}
+
+// checkContact checks what a person writes to reach someone: it has to open when somebody clicks on it.
+func checkContact(kind sdk.FieldKind, value string) (problem string) {
+	switch kind {
+	case sdk.FieldEmail:
+		if address, err := mail.ParseAddress(value); err != nil || address.Address != value {
+			return "core.form.email"
+		}
+	case sdk.FieldPhone:
+		digits := dialled(value)
+		if len(digits) < 3 || strings.ContainsFunc(value, func(c rune) bool { return !strings.ContainsRune("0123456789+()-. x/#*", c) }) {
+			return "core.form.phone"
+		}
+	case sdk.FieldLink:
+		if _, ok := sdk.WebAddress(value); !ok {
+			return "core.form.link"
+		}
+	}
+
+	return ""
 }
 
 func checkRich(values []string) (text []string, problem string, details map[string]any) {

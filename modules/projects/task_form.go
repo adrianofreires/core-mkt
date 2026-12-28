@@ -131,6 +131,7 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 	fields = append(append(fields, published...),
 		sdk.Field{Name: "tags", Kind: sdk.FieldTags, Label: "projects.project.tags", Options: tags, Value: named},
 		sdk.Field{Name: "description", Kind: sdk.FieldRich, Label: "projects.project.about", Value: []string{t.Description}},
+		sdk.CustomFields(taskKind, t.custom),
 	)
 	if !editing {
 		fields = append(fields, sdk.Field{Name: "checklists", Kind: sdk.FieldChecklists, Label: "projects.tabs.checklist", Value: lists})

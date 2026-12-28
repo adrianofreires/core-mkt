@@ -2,6 +2,8 @@
 package clients
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/comments"
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
+	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
@@ -67,6 +70,7 @@ type past struct {
 	Deed   clients.Deed `json:"deed"`
 	Names  []string     `json:"names,omitempty"`
 	Fields []pastField  `json:"fields,omitempty"`
+	Custom []pastCustom `json:"custom,omitempty"`
 }
 
 type pastField struct {
@@ -121,7 +125,11 @@ func Show(r *web.Request) *web.Response {
 		if err != nil {
 			return failure(err)
 		}
-		props["history"] = presentHistory(changes, older)
+		shown := presentHistory(changes, older)
+		if err := addCustom(r, id, contacts, &shown, props); err != nil {
+			return records.Failure(r, err)
+		}
+		props["history"] = shown
 		if p.CanAssignClients() {
 			team, err := store(r).Colleagues(r, p, id)
 			if err != nil {
@@ -169,8 +177,17 @@ func edit(r *web.Request, c *client, country string) *web.Response {
 		return web.Fail(err)
 	}
 
+	target := sdk.Target{Operation: sdk.Create}
+	if c != nil {
+		target = sdk.Target{Operation: sdk.Edit, ID: c.ID}
+	}
+	custom, err := customForm(r, directory.Client, target)
+	if err != nil {
+		return records.Failure(r, err)
+	}
+
 	return page.Render(r, "ClientForm", "core.nav.clients", inertia.Props{
-		"client": c, "country": country, "countries": clients.Countries, "tags": tags,
+		"client": c, "country": country, "countries": clients.Countries, "tags": tags, "custom": custom,
 	})
 }
 
@@ -181,14 +198,12 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return with(r, func(p *auth.Principal) *web.Response {
-		id, err := store(r).Create(r, p, params, r.IP())
-		if err != nil {
-			return failure(err)
-		}
+	var id string
+	return save(r, directory.Client, sdk.Target{Operation: sdk.Create}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) (_ string, err error) {
+		id, err = clients.Create(ctx, tx, p, params, r.IP())
 
-		return form.Done(r, Path+"/"+id, "core.clients.created", nil)
-	})
+		return id, err
+	}, func() *web.Response { return form.Done(r, Path+"/"+id, "core.clients.created", nil) })
 }
 
 // Update changes a client.
@@ -198,9 +213,10 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return change(r, "core.clients.saved", func(p *auth.Principal, id string) error {
-		return store(r).Update(r, p, id, params, r.IP())
-	})
+	id := r.PathValue("client")
+	return save(r, directory.Client, sdk.Target{Operation: sdk.Edit, ID: id}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) (string, error) {
+		return id, clients.Update(ctx, tx, p, id, params, r.IP())
+	}, func() *web.Response { return form.Done(r, Path+"/"+id, "core.clients.saved", nil) })
 }
 
 // Archive takes a client out of the list of active ones, unless a module has open work for it.
@@ -325,7 +341,7 @@ func presentHistory(changes []clients.Past, older bool) history {
 		for j, field := range change.Fields {
 			fields[j] = pastField(field)
 		}
-		shown.Changes[i] = past{change.ID, change.At, change.Person, change.Deed, change.Names, fields}
+		shown.Changes[i] = past{ID: change.ID, At: change.At, Person: change.Person, Deed: change.Deed, Names: change.Names, Fields: fields}
 	}
 
 	return shown

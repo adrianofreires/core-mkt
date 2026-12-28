@@ -101,6 +101,7 @@ func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (
 	if err := withTags(ctx, tx, where, taskKind, "t.id", q.Filters["tag"]); err != nil {
 		return nil, err
 	}
+	where.Narrow(q, "t.id", "t.parent_id")
 	if search := strings.TrimSpace(q.Search); search != "" {
 		byTag, err := tx.FindByTag(ctx, taskKind, search)
 		if err != nil {

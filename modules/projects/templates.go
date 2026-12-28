@@ -62,6 +62,8 @@ type work struct {
 	Parts []step          `json:"parts,omitempty"`
 	Lists []sdk.Checklist `json:"lists,omitempty"`
 	Flow  *flowChoice     `json:"flow,omitempty"`
+	// Custom are the custom fields, as [sdk.Tx.FieldsOf] returns them.
+	Custom string `json:"custom,omitempty"`
 	// flow is what Flow is today: only [library.workOf] fills it in.
 	flow *workflow
 }
@@ -440,8 +442,10 @@ func templateForm(ctx context.Context, tx sdk.Tx, shelf, id string) (string, []s
 		more, err = flowFields(ctx, tx, t)
 	case taskKind:
 		more, err = taskFields(ctx, tx, all, t)
+		more = append(more, sdk.CustomFields(taskKind, t.Custom))
 	default:
 		more, err = projectFields(ctx, tx, all, t)
+		more = append(more, sdk.CustomFields(kind, t.Custom))
 	}
 
 	return t.Name, append(fields, more...), err
@@ -627,6 +631,7 @@ func saveTemplate(ctx context.Context, tx sdk.Tx, shelf, id string, values sdk.V
 			return "", &sdk.FieldError{Field: "form", Key: "projects.errors.template_changed"}
 		}
 	}
+	t.Custom = values.Get(sdk.CustomFieldsName)
 	for _, row := range values.Rows("checks") {
 		if row[0] != "" && !slices.Contains(t.Checks, row[0]) {
 			t.Checks = append(t.Checks, row[0])
