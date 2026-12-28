@@ -393,6 +393,9 @@ func bearProject(ctx context.Context, tx sdk.Tx, s series, today string) (born p
 		born.ID, old.ID, born.Code, born.Name, born.Status, born.StartsOn, born.DueOn, born.Team, tx.Person().UserID); err != nil {
 		return born, err
 	}
+	if err := publishAll(ctx, tx, kind, sdk.TopicCreated, born.ID); err != nil {
+		return born, err
+	}
 	if err := log(ctx, tx, ofProject(born.ID), "born", map[string]string{"code": old.Code}); err != nil {
 		return born, err
 	}

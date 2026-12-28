@@ -14,6 +14,7 @@ import {
   IconTag,
   IconUser,
   IconUsers,
+  IconZap,
   ModuleIcon,
   Notice,
   moduleText,
@@ -48,6 +49,7 @@ const ICONS: Record<string, typeof IconUser> = {
   tag: IconTag,
   user: IconUser,
   users: IconUsers,
+  zap: IconZap,
 };
 
 const own = (path: string, label: MessageKey, about: MessageKey, icon: string): Section => ({

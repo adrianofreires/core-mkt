@@ -376,6 +376,9 @@ func insert(ctx context.Context, tx sdk.Tx, p project, target sdk.Target, values
 		return err
 	}
 
+	if err := publishAll(ctx, tx, kind, sdk.TopicCreated, p.ID); err != nil {
+		return err
+	}
 	if err := log(ctx, tx, ofProject(p.ID), action, details); err != nil {
 		return err
 	}

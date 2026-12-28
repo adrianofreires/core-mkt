@@ -99,6 +99,10 @@ type Resource struct {
 	Timed *Timed
 	// Day returns what waits for the person of tx, for the summary of the morning, or is nil.
 	Day func(ctx context.Context, tx Tx, q DayQuery) (DayWork, error)
+	// Topics are the events that these records publish with [Tx.Publish], and Rules the automations that come ready
+	// for them. The actions of an automation are those of Bulk with a Version.
+	Topics []Topic
+	Rules  []Rule
 	// Import brings records of this kind from a file, or is nil. It needs the permission Write.
 	Import *Import
 	// Export returns the chosen parts of a record, and a name for the file.
@@ -901,6 +905,8 @@ type Tx interface {
 	// Tell gives people a notice of what happened. It leaves together with the change, or not at all, and a
 	// worker delivers it a moment later. Many of the same kind, from one change, become one notice.
 	Tell(event Event)
+	// Publish says what happened, for automations. It leaves together with the change, or not at all.
+	Publish(ctx context.Context, all ...Happening) error
 	// DueChanged moves the reminders that follow the date of a record. Without a date they stay where they
 	// are.
 	DueChanged(ctx context.Context, kind, id, due string) error
@@ -936,7 +942,7 @@ type Tx interface {
 	// anyone asking for it, such as [Import.Undo].
 	Kept(ctx context.Context, kind string, ids ...string) ([]string, error)
 	// Forget takes away what the Core keeps about records that no longer exist: their tags, notices, reminders,
-	// comments, and hours.
+	// comments, and hours. It also publishes [TopicDeleted] for a kind of record that has it.
 	Forget(ctx context.Context, kind string, ids ...string) error
 	// CopyRate charges the hours of a record as those of another one, for a copy or for a part that becomes a
 	// record of its own.
@@ -1049,6 +1055,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	if r.Day != nil {
 		names = append(names, "day_late", "day_today", "day_tomorrow")
 	}
+	for _, rule := range r.Rules {
+		names = append(names, rule.TextNames()...)
+	}
 	if r.Briefs != nil && r.Save != nil {
 		names = append(names, "before")
 	}
@@ -1066,6 +1075,13 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	for _, name := range names {
 		keys = append(keys, r.Key(moduleID, name))
+	}
+	for _, rule := range r.Rules {
+		for _, role := range rule.Roles {
+			if role.Hint != "" {
+				keys = append(keys, role.Hint)
+			}
+		}
 	}
 	for _, action := range r.Actions {
 		if !action.Quiet {

@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 
+	"github.com/adrianofreires/core-mkt/internal/core/automations"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/mails"
@@ -32,7 +34,9 @@ func Ticks(registry *modules.Registry) []laravel.Tick {
 			return notices.Relay(ctx, db.From(ctx).Pool(), registry)
 		}},
 		{Name: AgendaTick, Every: 20 * time.Second, Immediately: true, When: worker, Run: func(ctx context.Context) error {
-			return notices.Agenda(ctx, db.From(ctx).Pool(), registry, time.Now())
+			pool, now := db.From(ctx).Pool(), time.Now()
+
+			return errors.Join(notices.Agenda(ctx, pool, registry, now), automations.Run(ctx, pool, registry, now))
 		}},
 		{Name: MailsTick, Every: 20 * time.Second, When: worker, Run: func(ctx context.Context) error {
 			return notices.Mails(ctx, db.From(ctx).Pool(), registry, time.Now(), sendReminder)

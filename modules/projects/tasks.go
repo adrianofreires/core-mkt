@@ -69,7 +69,7 @@ func tasks() sdk.Resource {
 		}},
 		Talk:   &sdk.Talk{Crowd: taskCrowd},
 		Timed:  timedTasks(),
-		Briefs: taskBriefs, Day: taskDay,
+		Briefs: taskBriefs, Day: taskDay, Topics: topics(), Rules: taskRules(),
 		Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeStatus, sdk.NoticeDue, sdk.NoticeDone},
 		List:    listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
 		Matching: matchingTasks, Search: searchTasks, SearchTexts: searchInTasks, Bulk: taskBulk(), ExportMany: exportTasks, ExportHelp: "projects.bulk.export_help",
@@ -305,6 +305,10 @@ func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
 	action := "task_created"
 	if len(tasks) > 0 && tasks[0].Born {
 		action = "task_born"
+	}
+
+	if err := publishAll(ctx, tx, taskKind, sdk.TopicCreated, ids...); err != nil {
+		return err
 	}
 
 	return logTasks(ctx, tx, ids, action)

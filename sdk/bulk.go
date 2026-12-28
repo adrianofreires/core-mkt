@@ -10,6 +10,9 @@ import (
 // is, and the others change. The person sees which ones stay, and why, before and after.
 type Bulk struct {
 	Name string
+	// Version lets an automation take this action, or is 0. A change to the names or the meaning of its Fields
+	// takes the next version.
+	Version int
 	// Label, Title, Help, and Button are keys of texts: of the button in the list, and of its dialog. Button
 	// receives {records}, such as "5 tasks", and [DefaultButton] takes its place when it is empty.
 	Label, Title, Help, Button string

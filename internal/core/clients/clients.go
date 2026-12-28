@@ -192,6 +192,10 @@ func Create(ctx context.Context, tx *sql.Tx, p *auth.Principal, params Params, i
 		return "", err
 	}
 
+	if err := publish(ctx, tx, p, id, sdk.TopicCreated, nil); err != nil {
+		return "", err
+	}
+
 	return id, auth.Audit(ctx, tx, p.TenantID, p.UserID, "core.clients.created", "party", id, ip)
 }
 
@@ -214,16 +218,16 @@ func (s *Store) Update(ctx context.Context, p *auth.Principal, id string, params
 			return err
 		}
 
-		return changed.record(ctx, tx, p, "core.clients.changed", id, "", ip)
+		return changed.record(ctx, tx, p, changedClient, id, "", ip)
 	})
 }
 
 // SetArchived takes a client out of the list of active ones, or brings it back. It answers
 // sdk.ErrUnchanged for one that already is as it should be. The caller checks CanEditClients.
 func SetArchived(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, archived bool, ip string) error {
-	status, action := "active", "core.clients.restored"
+	status, action, topic := "active", "core.clients.restored", TopicRestored
 	if archived {
-		status, action = "inactive", "core.clients.archived"
+		status, action, topic = "inactive", "core.clients.archived", TopicArchived
 	}
 	before, err := lock(ctx, tx, p, id)
 	if err != nil {
@@ -235,6 +239,9 @@ func SetArchived(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, 
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE core.parties SET status = $3, updated_at = NOW(), updated_by = $4 WHERE tenant_id = $1 AND id = $2`,
 		p.TenantID, id, status, p.UserID); err != nil {
+		return err
+	}
+	if err := publish(ctx, tx, p, id, topic, nil); err != nil {
 		return err
 	}
 
@@ -251,7 +258,7 @@ func SetTags(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, name
 		return err
 	}
 
-	return changes{"tags": {From: before.Tags, To: cleanTags(names)}}.record(ctx, tx, p, "core.clients.changed", id, "", ip)
+	return changes{"tags": {From: before.Tags, To: cleanTags(names)}}.record(ctx, tx, p, changedClient, id, "", ip)
 }
 
 // change runs fn on a client that nobody else changes meanwhile.
@@ -336,6 +343,10 @@ func (c changes) record(ctx context.Context, tx *sql.Tx, p *auth.Principal, acti
 	details := map[string]any{"fields": slices.Sorted(maps.Keys(c))}
 	if clientID != "" {
 		details["client_id"] = clientID
+	} else if action == changedClient {
+		if err := publish(ctx, tx, p, id, sdk.TopicChanged, map[string]any{"fields": details["fields"]}); err != nil {
+			return err
+		}
 	}
 
 	return auth.AuditChange(ctx, tx, p, action, "party", id, ip, details)

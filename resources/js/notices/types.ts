@@ -11,6 +11,7 @@ export type NoticeKind =
   | 'morning'
   | 'reminder'
   | 'timer'
+  | 'automation'
   | 'mention'
   | 'everyone'
   | 'reply'
@@ -39,6 +40,18 @@ export interface Pile {
   items: { title: string; due: string; path: string }[];
 }
 
+/** What a rule of the agency found: notices.RuleSaid. */
+export interface RuleSaid {
+  /** The start of the keys of its texts, or empty when its module is gone. */
+  texts: string;
+  name: string;
+  days: number;
+  count: number;
+  on: string;
+  /** The first ones. */
+  items: { title: string; due: string; path: string; checks: string[] }[];
+}
+
 export interface Told {
   id: string;
   kind: NoticeKind;
@@ -60,6 +73,9 @@ export interface Told {
   days: number;
   due?: string;
   work?: Pile[];
+  /** For how long a forgotten timer ran, or nothing in an old notice. */
+  hours?: number;
+  rule?: RuleSaid;
   mutes: boolean;
 }
 

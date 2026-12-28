@@ -485,9 +485,28 @@ func Finish(ctx context.Context, tx *sql.Tx, tenant, user, member string, t *Tim
 	return e, Clear(ctx, tx, tenant, member)
 }
 
-// Forgotten finds the timers of an agency that ran for too long and whose person has not heard of it yet, and
+// Empty returns who should have worked on a civil date and has no hours in it: active people of the team with a week
+// of work, who were there on that day. Someone whose timer runs since then is not there.
+func Empty(ctx context.Context, tx *sql.Tx, tenant, day string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT m.id::text FROM core.memberships m
+		JOIN core.tenants t ON t.id = m.tenant_id
+		LEFT JOIN core.work_terms w ON w.tenant_id = m.tenant_id AND w.membership_id = m.id
+		WHERE m.tenant_id = $1 AND m.actor_type = 'agency_member' AND m.status = 'active' AND m.deleted_at IS NULL AND COALESCE(w.weekly_minutes, $3) > 0
+		  AND (m.created_at AT TIME ZONE t.default_timezone)::date <= $2::date
+		  AND NOT EXISTS (SELECT 1 FROM core.time_entries e
+			WHERE e.tenant_id = m.tenant_id AND e.membership_id = m.id AND e.day = $2::date AND e.deleted_at IS NULL)
+		  AND NOT EXISTS (SELECT 1 FROM core.timers r
+			WHERE r.tenant_id = m.tenant_id AND r.membership_id = m.id AND (r.started_at AT TIME ZONE t.default_timezone)::date <= $2::date)
+		ORDER BY m.id`, tenant, day, UsualWeek)
+	found, err := sdk.Collect(rows, err, func(row sdk.Scanner, id *string) error { return row.Scan(id) })
+
+	return found, wrap("find an empty day", err)
+}
+
+// Forgotten finds the timers of an agency that ran for so many minutes and whose person has not heard of it yet, and
 // calls tell for each one in the transaction that also marks it.
-func Forgotten(ctx context.Context, db *sql.DB, tenant string, now time.Time, tell func(ctx context.Context, tx *sql.Tx, member, key, record string) error) error {
+func Forgotten(ctx context.Context, db *sql.DB, tenant string, minutes int, now time.Time, tell func(ctx context.Context, tx *sql.Tx, member, key, record string) error) error {
 	for ctx.Err() == nil {
 		if err := rls.WithSystemTx(ctx, db, tenant, nil, func(ctx context.Context, tx *sql.Tx) error {
 			var member, key, record string
@@ -495,7 +514,7 @@ func Forgotten(ctx context.Context, db *sql.DB, tenant string, now time.Time, te
 				UPDATE core.timers SET told_at = $2 WHERE tenant_id = $1 AND membership_id = (
 					SELECT membership_id FROM core.timers WHERE tenant_id = $1 AND told_at IS NULL AND started_at <= $2::timestamptz - $3 * INTERVAL '1 minute'
 					ORDER BY started_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-				RETURNING membership_id::text, record_key, record_id::text`, tenant, now, Long).Scan(&member, &key, &record); err != nil {
+				RETURNING membership_id::text, record_key, record_id::text`, tenant, now, minutes).Scan(&member, &key, &record); err != nil {
 				return err
 			}
 

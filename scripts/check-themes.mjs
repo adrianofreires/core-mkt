@@ -91,6 +91,8 @@ try {
   await send(page, '/app/comments', { key: 'projects.task', id: hits[0].id, text: '<p>Maria approved the first page, but asked for a warmer color on the button at the top.</p>' });
   await send(page, '/app/hours/timer', { key: 'projects.task', id: hits[0].id });
 
+  await send(page, '/app/settings/automations/projects.task.late/run', {});
+
   const paths = [
     '/app', '/app/clients', client, `${client}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
     '/app/projects', '/app/projects/new', project,
@@ -102,6 +104,7 @@ try {
     '/app/account/profile', '/app/account/appearance', '/app/two-factor', '/app/sessions',
     '/app/settings/agency', '/app/settings/brand', '/app/settings/tags', '/app/settings/holidays', '/app/team', '/app/roles', '/app/projects-templates',
     '/app/projects-tasks/statuses', '/app/projects-tasks/channels',
+    '/app/settings/automations', ...['projects.task.late', 'projects.task.bare', 'core.hours.timer'].map((rule) => `/app/settings/automations/${rule}`),
   ];
   for (const theme of ['light', 'dark']) {
     await page.setViewportSize(COMPUTER);

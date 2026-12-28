@@ -17,6 +17,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 
+	"github.com/adrianofreires/core-mkt/internal/core/automations"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
@@ -55,7 +56,7 @@ func (a *agencyTeam) app() *sql.DB { return openAs(a.t, tests.Shared(a.t).AppURL
 // agenda is what the worker does when it is now.
 func (a *agencyTeam) agenda(now time.Time) {
 	a.t.Helper()
-	if err := notices.Agenda(a.t.Context(), a.app(), registry(), now); err != nil {
+	if err := errors.Join(notices.Agenda(a.t.Context(), a.app(), registry(), now), automations.Run(a.t.Context(), a.app(), registry(), now)); err != nil {
 		a.t.Fatal(err)
 	}
 }

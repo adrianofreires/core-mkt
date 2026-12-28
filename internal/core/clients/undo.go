@@ -66,6 +66,11 @@ func undo(ctx context.Context, tx *sql.Tx, p *auth.Principal, key, action string
 			left = append(left, sdk.Left{ID: id, Title: name, Why: ErrInUse})
 			continue
 		}
+		if key == ClientTags {
+			if err := publish(ctx, tx, p, id, sdk.TopicDeleted, nil); err != nil {
+				return nil, err
+			}
+		}
 		if err := entity.Forget(ctx, tx, p.TenantID, key, id); err != nil {
 			return nil, err
 		}

@@ -26,7 +26,7 @@ const maxDays = 365
 func taskBulk() []sdk.Bulk {
 	return []sdk.Bulk{
 		{
-			Name: "status", Label: "projects.task.status", Title: "projects.bulk.status", Icon: sdk.IconDone,
+			Name: "status", Version: 1, Label: "projects.task.status", Title: "projects.bulk.status", Icon: sdk.IconDone,
 			Fields: func(ctx context.Context, tx sdk.Tx, _ []string) ([]sdk.Field, error) {
 				statuses, err := statusesOf(ctx, tx)
 
@@ -48,11 +48,11 @@ func taskBulk() []sdk.Bulk {
 			},
 		},
 		{
-			Name: "assign", Label: "projects.bulk.assign", Title: "projects.bulk.assign", Icon: sdk.IconPeople, Permission: write,
+			Name: "assign", Version: 1, Label: "projects.bulk.assign", Title: "projects.bulk.assign", Icon: sdk.IconPeople, Permission: write,
 			Fields: peopleFields, Each: onTask(assign), Done: said("projects.bulk.assign_done"),
 		},
 		{
-			Name: "due", Label: "projects.project.due", Title: "projects.bulk.due", Icon: sdk.IconDate,
+			Name: "due", Version: 1, Label: "projects.project.due", Title: "projects.bulk.due", Icon: sdk.IconDate,
 			Fields: dueFields, Each: onTask(func(_ context.Context, _ sdk.Tx, t *task, values sdk.Values) (err error) {
 				t.DueOn, err = newDue(t.StartsOn, t.DueOn, values)
 
@@ -60,7 +60,7 @@ func taskBulk() []sdk.Bulk {
 			}), Done: dueDone,
 		},
 		{
-			Name: "priority", Label: "projects.task.priority", Title: "projects.bulk.priority", Icon: sdk.IconHigh,
+			Name: "priority", Version: 1, Label: "projects.task.priority", Title: "projects.bulk.priority", Icon: sdk.IconHigh,
 			Fields: choose("priority", "projects.bulk.new_priority", priorityChoices()), Each: onTask(func(_ context.Context, _ sdk.Tx, t *task, values sdk.Values) error {
 				t.Priority = values.Get("priority")
 
@@ -69,7 +69,7 @@ func taskBulk() []sdk.Bulk {
 			Done: doneAs("projects.bulk.priority_done", "priority", "projects.priority."),
 		},
 		{
-			Name: "tags", Label: "projects.project.tags", Title: "projects.bulk.tags", Icon: sdk.IconTag,
+			Name: "tags", Version: 1, Label: "projects.project.tags", Title: "projects.bulk.tags", Icon: sdk.IconTag,
 			Fields: tagFields(taskKind, "tasks"), Each: tagTask, Done: tagsDone,
 		},
 		{
@@ -106,7 +106,7 @@ func taskBulk() []sdk.Bulk {
 func projectBulk() []sdk.Bulk {
 	return []sdk.Bulk{
 		{
-			Name: "status", Label: "projects.project.status", Title: "projects.bulk.situation", Icon: sdk.IconDone, Permission: write,
+			Name: "status", Version: 1, Label: "projects.project.status", Title: "projects.bulk.situation", Icon: sdk.IconDone, Permission: write,
 			Fields: choose("status", "projects.bulk.new_situation", statusOptions()),
 			Each: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (string, error) {
 				p, err := find(ctx, tx, id)
@@ -122,7 +122,7 @@ func projectBulk() []sdk.Bulk {
 			Warn: warnOpenTasks, Done: doneAs("projects.bulk.status_done", "status", "projects.status."),
 		},
 		{
-			Name: "lead", Label: "projects.project.lead", Title: "projects.bulk.lead", Help: "projects.bulk.lead_help", Icon: sdk.IconPerson, Permission: write,
+			Name: "lead", Version: 1, Label: "projects.project.lead", Title: "projects.bulk.lead", Help: "projects.bulk.lead_help", Icon: sdk.IconPerson, Permission: write,
 			Fields: func(ctx context.Context, tx sdk.Tx, _ []string) ([]sdk.Field, error) {
 				people, err := tx.Team(ctx)
 				var options []sdk.Option
@@ -146,7 +146,7 @@ func projectBulk() []sdk.Bulk {
 			},
 		},
 		{
-			Name: "due", Label: "projects.project.due", Title: "projects.bulk.due", Icon: sdk.IconDate, Permission: write,
+			Name: "due", Version: 1, Label: "projects.project.due", Title: "projects.bulk.due", Icon: sdk.IconDate, Permission: write,
 			Fields: dueFields, Each: onProject(func(p *project, values sdk.Values) (err error) {
 				p.DueOn, err = newDue(p.StartsOn, p.DueOn, values)
 
@@ -154,7 +154,7 @@ func projectBulk() []sdk.Bulk {
 			}), Done: dueDone,
 		},
 		{
-			Name: "tags", Label: "projects.project.tags", Title: "projects.bulk.tags", Icon: sdk.IconTag, Permission: write,
+			Name: "tags", Version: 1, Label: "projects.project.tags", Title: "projects.bulk.tags", Icon: sdk.IconTag, Permission: write,
 			Fields: tagFields(kind, "projects"), Each: tagProject, Done: tagsDone,
 		},
 	}

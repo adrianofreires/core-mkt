@@ -1,19 +1,24 @@
 import { formatDate, formatList, moduleText, t } from '../../../web/ui-kit';
-import type { Pile, Said, Told } from './types';
+import type { Pile, RuleSaid, Said, Told } from './types';
 
 /** What someone did, without the name. */
 export function saidText(one: Said): string {
   const value = (text?: string, label?: string) =>
     label ? moduleText(label) : one.dates && text ? formatDate(text) : (text ?? '');
 
-  return moduleText(one.label, { from: value(one.from, one.from_label), to: value(one.to, one.to_label), count: one.count ?? 0 });
+  return moduleText(one.label, {
+    from: value(one.from, one.from_label),
+    to: value(one.to, one.to_label),
+    count: one.count ?? 0,
+  });
 }
 
 /** What a notice says after the names of who did it, or on its own when nobody did. */
 export function noticeText(one: Told): string {
   if (one.kind === 'morning') return formatList((one.work ?? []).flatMap(pileTexts));
   if (one.kind === 'reminder') return one.text ?? '';
-  if (one.kind === 'timer') return t('core.notices.said_timer');
+  if (one.kind === 'timer') return t('core.notices.said_timer', { hours: one.hours || 8 });
+  if (one.kind === 'automation') return ruleText(one.rule);
   if (one.kind === 'deadline') return moduleText(`${one.texts}notice_deadline`, { days: one.days });
   if (one.kind === 'mention') return t('core.notices.said_mention');
   if (one.kind === 'everyone') return t('core.notices.said_everyone');
@@ -31,6 +36,28 @@ export function noticeText(one: Told): string {
   if (one.lines.length === 1 && !one.records) return saidText(one.lines[0]);
 
   return moduleText(`${one.texts}notice_${one.kind}`, { count: one.records || 1 });
+}
+
+function ruleText(rule?: RuleSaid): string {
+  if (!rule?.texts) return t('core.notices.from_agency');
+
+  return moduleText(`${rule.texts}_told`, { count: rule.count, days: rule.days, date: formatDate(rule.on) });
+}
+
+/** A record that a rule found, with why. */
+export function ruleItemText({ title, due, checks }: RuleSaid['items'][number], { texts, on }: RuleSaid): string {
+  if (checks.length > 0) {
+    return t('core.notices.lacks', {
+      title,
+      what: formatList(checks.map((check) => moduleText(`${texts}_${check}_told`))),
+    });
+  }
+  if (!due) return title;
+  if (due < on) return t('core.notices.late_since', { title, date: formatDate(due) });
+
+  return due === on
+    ? t('core.notices.due_today', { title })
+    : t('core.notices.due_on', { title, date: formatDate(due) });
 }
 
 function pileTexts({ texts, today, late, tomorrow }: Pile): string[] {
