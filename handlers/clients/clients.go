@@ -150,11 +150,16 @@ func edit(r *web.Request, p *auth.Principal, c *client) *web.Response {
 		return records.Failure(r, err)
 	}
 
+	packs, err := packsOf(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return page.Render(r, "ClientForm", "core.nav.clients", inertia.Props{
 		"client": c, "countries": clients.Countries, "tags": tags, "custom": custom, "groups": groups,
-		"start":    map[string]string{"kind": cmp.Or(rules.Kind, string(clients.Organization)), "country": cmp.Or(rules.Country, agency.Country)},
+		"start":    map[string]string{"kind": cmp.Or(rules.Kind, string(clients.Organization)), "country": cmp.Or(rules.Country, services.From(r.Context()).Modules.Home(p, agency.Country))},
 		"required": rules.Required, "agencyWays": agency, "currencies": clients.Currencies, "locales": i18n.Core().Locales(),
-		"mayManage": p.CanManageAgency(),
+		"mayManage": p.CanManageAgency(), "packs": packs,
 	})
 }
 
@@ -166,8 +171,8 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	var id string
-	return save(r, directory.Client, sdk.Target{Operation: sdk.Create}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) ([]string, error) {
-		return clients.Unmet(ctx, tx, p, "", params)
+	return save(r, directory.Client, sdk.Target{Operation: sdk.Create}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) ([]modules.Invalid, error) {
+		return unmet(ctx, tx, r, p, "", &params)
 	}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) (_ string, err error) {
 		id, err = clients.Create(ctx, tx, p, params, r.IP())
 
@@ -183,11 +188,34 @@ func Update(r *web.Request) *web.Response {
 	}
 
 	id := r.PathValue("client")
-	return save(r, directory.Client, sdk.Target{Operation: sdk.Edit, ID: id}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) ([]string, error) {
-		return clients.Unmet(ctx, tx, p, id, params)
+	return save(r, directory.Client, sdk.Target{Operation: sdk.Edit, ID: id}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) ([]modules.Invalid, error) {
+		return unmet(ctx, tx, r, p, id, &params)
 	}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) (string, error) {
 		return id, clients.Update(ctx, tx, p, id, params, r.IP())
 	}, func() *web.Response { return form.Done(r, Path+"/"+id, "core.clients.saved", nil) })
+}
+
+// unmet returns the fields that the agency requires and nobody filled, and the numbers that do not check. It writes the
+// others as the country of the client does. id is empty for a new one.
+func unmet(ctx context.Context, tx *sql.Tx, r *web.Request, p *auth.Principal, id string, params *clients.Params) ([]modules.Invalid, error) {
+	missing, err := clients.Unmet(ctx, tx, p, id, *params)
+	if err != nil {
+		return nil, err
+	}
+	var before *clients.Params
+	if id != "" {
+		found, err := clients.Get(ctx, tx, p, id)
+		if err != nil {
+			return nil, err
+		}
+		before = &found.Params
+	}
+	invalid := services.From(r.Context()).Modules.CheckNumbers(p, params, before)
+	for _, field := range missing {
+		invalid = append(invalid, modules.Invalid{Field: field, Key: "core.form.required"})
+	}
+
+	return invalid, nil
 }
 
 // Archive takes a client out of the list of active ones, unless a module has open work for it.

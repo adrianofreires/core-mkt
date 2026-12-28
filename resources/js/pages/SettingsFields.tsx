@@ -6,7 +6,15 @@ import { useIdentityCheck } from '../components/IdentityCheck';
 import { fieldsOf } from '../records/CustomInputs';
 import { CARD, MUTED } from '../records/look';
 import { FieldDrawer } from '../settings/FieldDrawer';
-import { FIELDS, type CustomField, type Limits, type Register, type Samples } from '../settings/custom';
+import {
+  FIELDS,
+  kindName,
+  type CustomField,
+  type Limits,
+  type LocalKind,
+  type Register,
+  type Samples,
+} from '../settings/custom';
 import { SettingsLayout } from '../settings/SectionLayout';
 
 interface SettingsFieldsProps {
@@ -15,10 +23,12 @@ interface SettingsFieldsProps {
   registers: Register[];
   fields: CustomField[];
   samples: Samples;
+  /** The kinds of the Country Packs that the agency uses. */
+  locals: LocalKind[];
   limits: Limits;
 }
 
-export default function SettingsFields({ of, registers, fields, samples, limits }: SettingsFieldsProps) {
+export default function SettingsFields({ of, registers, fields, samples, locals, limits }: SettingsFieldsProps) {
   const [editing, setEditing] = useState<CustomField | 'new' | null>(null);
   const [stopping, setStopping] = useState<CustomField | null>(null);
   const [removing, setRemoving] = useState<CustomField | null>(null);
@@ -34,7 +44,7 @@ export default function SettingsFields({ of, registers, fields, samples, limits 
     attempt((onError) => router.delete(`${FIELDS}/${field.id}`, { preserveScroll: true, onError }));
   const about = (field: CustomField) =>
     [
-      t(`core.fields.kind_${field.kind}`),
+      kindName(field.kind),
       field.required && t('core.fields.required'),
       field.restricted && t('core.fields.restricted_short'),
       field.inList && t('core.fields.in_list_short'),
@@ -120,9 +130,7 @@ export default function SettingsFields({ of, registers, fields, samples, limits 
                 <div className="min-w-0 flex-1">
                   <bdi className={`block break-words ${MUTED}`}>{field.name}</bdi>
                   <p className={`text-xs ${MUTED}`}>
-                    {[t(`core.fields.kind_${field.kind}`), t('core.fields.stopped_values', { count: field.used })].join(
-                      ' · ',
-                    )}
+                    {[kindName(field.kind), t('core.fields.stopped_values', { count: field.used })].join(' · ')}
                   </p>
                 </div>
                 <Button variant="ghost" onClick={() => turn(field, true)}>
@@ -144,6 +152,7 @@ export default function SettingsFields({ of, registers, fields, samples, limits 
           registers={registers}
           live={live}
           samples={samples}
+          locals={locals}
           limits={limits}
           onClose={() => setEditing(null)}
         />

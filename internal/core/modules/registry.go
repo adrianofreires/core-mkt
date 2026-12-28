@@ -31,6 +31,7 @@ type Registry struct {
 	migrations []sdk.Migration
 	texts      *i18n.Catalogs
 	resources  []*Resource
+	packs      []*Pack
 }
 
 type module struct {
@@ -73,6 +74,9 @@ func New(entries []Entry, own ...*Resource) (*Registry, error) {
 		}
 		r.modules = append(r.modules, byID[id])
 		if err := r.addResources(byID[id]); err != nil {
+			return nil, err
+		}
+		if err := r.addPack(byID[id]); err != nil {
 			return nil, err
 		}
 	}

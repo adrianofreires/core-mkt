@@ -1,0 +1,27 @@
+{
+  "formats": {
+    "alphanumeric": {"label": "a.b.alphanumeric", "mask": "AA.AAA.AAA/AAAA-00", "weights": [[5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]], "example": ""},
+    "digits": {"label": "a.b.digits", "mask": "000.000.000-00", "weights": [[10, 9, 8, 7, 6, 5, 4, 3, 2], [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]], "example": ""},
+    "plain": {"label": "a.b.plain", "mask": "00000-000", "weights": null, "example": ""}
+  },
+  "cases": [
+    {"why": "without marks", "format": "alphanumeric", "text": "11222333000181", "write": "11.222.333/0001-81", "check": "11.222.333/0001-81", "restore": "11.222.333/0001-81"},
+    {"why": "the example of the tax authority, with letters", "format": "alphanumeric", "text": "12.abc.345/01de-35", "write": "12.ABC.345/01DE-35", "check": "12.ABC.345/01DE-35", "restore": "12.ABC.345/01DE-35"},
+    {"why": "a letter was changed", "format": "alphanumeric", "text": "12.ABD.345/01DE-35", "write": "12.ABD.345/01DE-35", "check": "", "restore": ""},
+    {"why": "a digit was changed", "format": "alphanumeric", "text": "11.222.333/0001-82", "write": "11.222.333/0001-82", "check": "", "restore": ""},
+    {"why": "a check digit is never a letter", "format": "alphanumeric", "text": "112223330001A1", "write": "11.222.333/0001-1", "check": "", "restore": ""},
+    {"why": "half of it", "format": "alphanumeric", "text": "11222", "write": "11.222", "check": "", "restore": ""},
+    {"why": "a mark waits for what comes after it", "format": "alphanumeric", "text": "11.", "write": "11", "check": "", "restore": ""},
+    {"why": "too long", "format": "alphanumeric", "text": "112223330001819", "write": "11.222.333/0001-81", "check": "", "restore": ""},
+    {"why": "always the same character", "format": "alphanumeric", "text": "00000000000000", "write": "00.000.000/0000-00", "check": "", "restore": ""},
+    {"why": "a person", "format": "digits", "text": "52998224725", "write": "529.982.247-25", "check": "529.982.247-25", "restore": "529.982.247-25"},
+    {"why": "right digits that nobody has", "format": "digits", "text": "111.111.111-11", "write": "111.111.111-11", "check": "", "restore": ""},
+    {"why": "a letter does not fit", "format": "digits", "text": "529A982", "write": "529.982", "check": "", "restore": ""},
+    {"why": "a spreadsheet took a zero away", "format": "digits", "text": "1234567890", "write": "123.456.789-0", "check": "", "restore": "012.345.678-90"},
+    {"why": "a spreadsheet took a zero away, and the number is wrong", "format": "digits", "text": "1234567891", "write": "123.456.789-1", "check": "", "restore": ""},
+    {"why": "without check digits", "format": "plain", "text": "80000000", "write": "80000-000", "check": "80000-000", "restore": "80000-000"},
+    {"why": "one zero less", "format": "plain", "text": "1452922", "write": "14529-22", "check": "", "restore": "01452-922"},
+    {"why": "two zeros less may be another mistake", "format": "plain", "text": "145292", "write": "14529-2", "check": "", "restore": ""},
+    {"why": "nothing", "format": "plain", "text": " - ", "write": "", "check": "", "restore": ""}
+  ]
+}

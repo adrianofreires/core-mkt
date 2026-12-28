@@ -67,6 +67,10 @@ export type { TabLink, TabLinksProps } from './TabLinks';
 export { Tag } from './Tag';
 export type { TagProps } from './Tag';
 
+export { FormatField } from './FormatField';
+export { checkNumber, numberKey, restoreNumber, writeNumber } from './country-number';
+export type { Format } from './country-number';
+
 export { NEUTRAL, accentOf, inkOf, isColor, typedColor } from './brand';
 export type { Accent } from './brand';
 

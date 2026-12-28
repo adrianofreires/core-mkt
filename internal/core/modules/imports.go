@@ -305,6 +305,9 @@ func (r *importing) check() []sdk.ImportRow {
 			}
 			values[field.Name] = checked
 		}
+		for _, field := range r.fields {
+			r.checkFormats(i, field, values)
+		}
 		rows[i].Values = values
 		if sent.Into != nil && (*sent.Into < 0 || *sent.Into >= len(r.batch.Into)) {
 			r.refuse(i, Invalid{Key: "core.import.damaged"})
@@ -324,6 +327,22 @@ func (r *importing) check() []sdk.ImportRow {
 	}
 
 	return rows
+}
+
+// checkFormats checks a number with those of the country of the row, and writes it as that country does.
+func (r *importing) checkFormats(row int, field sdk.ImportField, values sdk.Values) {
+	formats, text := field.Formats[values.Get(field.By)], values.Get(field.Name)
+	if len(formats) == 0 || text == "" {
+		return
+	}
+	for _, format := range formats {
+		if written, ok := format.Restore(text); ok {
+			values[field.Name] = []string{written}
+
+			return
+		}
+	}
+	r.refuse(row, Invalid{Field: field.Name, Key: "core.import.wrong_number"})
 }
 
 func isEmail(text string) bool {

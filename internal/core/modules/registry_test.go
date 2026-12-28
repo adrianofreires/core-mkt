@@ -1,9 +1,11 @@
 package modules_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -45,7 +47,7 @@ func TestTheApplicationDoesNotStartWithABrokenModule(t *testing.T) {
 		"another version than modules.yaml": func(m *fixture.Module) { m.Declared.Version = "0.2.0" },
 		"another id than modules.yaml":      func(m *fixture.Module) { m.Declared.ID = "other" },
 		"the id of the Core":                func(m *fixture.Module) { m.Declared.ID = "core" },
-		"a newer SDK":                       func(m *fixture.Module) { m.Declared.CoreSDKVersion = "0.11.0" },
+		"a newer SDK":                       func(m *fixture.Module) { m.Declared.CoreSDKVersion = "0.12.0" },
 		"a requirement that is not there":   func(m *fixture.Module) { m.Declared.Requires = []string{"missing"} },
 		"a permission of the Core":          func(m *fixture.Module) { m.Declared.Permissions.Agency = []string{"core.roles.manage"} },
 		"a repeated permission":             func(m *fixture.Module) { m.Declared.Permissions.Agency = []string{"notes.read", "notes.read"} },
@@ -68,6 +70,74 @@ func TestTheApplicationDoesNotStartWithABrokenModule(t *testing.T) {
 	}
 	if _, err := register(fixture.Reminders()); err == nil {
 		t.Error("a module without the one it requires: got no error")
+	}
+}
+
+type land struct {
+	*fixture.Module
+	country sdk.Country
+}
+
+func (l land) Country() sdk.Country { return l.country }
+
+// newLand is a Country Pack with every text that it needs.
+func newLand(id string) *land {
+	notes := fixture.Notes()
+	notes.SQL, notes.Declared.ID, notes.Declared.Kind, notes.Declared.DBSchema = nil, id, sdk.ModuleKindCountryPack, "pack_"+id
+	notes.Declared.Permissions, notes.Declared.PortalPolicies = sdk.PermissionsManifest{}, nil
+	texts := map[string]string{}
+	for _, key := range []string{"module.name", "module.description", "module.settings_about", "module.lookups_about", "module.lookups_note"} {
+		texts[id+"."+key] = "x"
+	}
+	for _, end := range []string{"", "_about", "_wrong", "_kept", "_notice", "_find", "_switch", "_missing"} {
+		texts[id+".format.vat"+end] = "x"
+	}
+	raw, _ := json.Marshal(texts)
+	notes.Texts = map[string]string{"en": string(raw)}
+
+	return &land{notes, sdk.Country{Code: "PT", Documents: []sdk.LegalDocument{{Of: sdk.Organization, Format: sdk.Format{
+		Label: id + ".format.vat", Mask: "000", Example: "123",
+		Lookup: &sdk.Lookup{Service: "x", URL: func(string) string { return "https://example.com" }},
+	}}}}}
+}
+
+func registerLands(all ...*land) (*modules.Registry, error) {
+	entries := make([]modules.Entry, len(all))
+	for i, one := range all {
+		entries[i] = modules.Entry{ID: one.Declared.ID, Version: one.Declared.Version, Module: one}
+	}
+
+	return modules.New(entries)
+}
+
+func TestTheApplicationDoesNotStartWithABrokenCountryPack(t *testing.T) {
+	registry, err := registerLands(newLand("lusitania"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	off, on := &auth.Principal{}, &auth.Principal{Modules: []string{"lusitania"}}
+	if registry.PackFor(off, "PT") != nil || registry.PackFor(on, "PT") == nil || registry.PackFor(on, "BR") != nil {
+		t.Error("a pack is only for the agencies that turned it on, and for its own country")
+	}
+	for name, breakIt := range map[string]func(*land){
+		"a country that does not exist":  func(l *land) { l.country.Code = "XX" },
+		"another kind of module":         func(l *land) { l.Declared.Kind, l.Declared.DBSchema = sdk.ModuleKindDomain, "" },
+		"an example that does not check": func(l *land) { l.country.Documents[0].Example = "12" },
+		"the name of another module":     func(l *land) { l.country.Documents[0].Label = "core.clients.document" },
+		"a missing text": func(l *land) {
+			l.country.PostalCode = &sdk.Format{Label: "lusitania.format.code", Mask: "0", Example: "1"}
+		},
+		"a document of no kind of client":  func(l *land) { l.country.Documents[0].Of = "dog" },
+		"two documents of the same client": func(l *land) { l.country.Documents = append(l.country.Documents, l.country.Documents[0]) },
+	} {
+		one := newLand("lusitania")
+		breakIt(one)
+		if _, err := registerLands(one); err == nil {
+			t.Errorf("%s: got no error", name)
+		}
+	}
+	if _, err := registerLands(newLand("lusitania"), newLand("algarve")); err == nil {
+		t.Error("two packs of the same country: got no error")
 	}
 }
 

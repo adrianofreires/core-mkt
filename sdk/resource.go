@@ -759,6 +759,8 @@ const (
 	FieldDecimal FieldKind = "decimal"
 	// FieldPeriod accepts two civil dates, such as 2026-03-01..2026-03-31, or one side of them: see [Period].
 	FieldPeriod FieldKind = "period"
+	// FieldFormat accepts a number of its Format, or the one that it already has.
+	FieldFormat FieldKind = "format"
 	// FieldColor accepts a code such as #0F6B5C.
 	FieldColor FieldKind = "color"
 	// FieldRecord accepts the ID of a record that the person finds at the address Source. Options has the chosen one.
@@ -782,6 +784,8 @@ type Field struct {
 	Decimals int    `json:"decimals,omitzero"`
 	Unit     string `json:"unit,omitempty"`
 	Source   string `json:"source,omitempty"`
+	// Format is that of a FieldFormat.
+	Format *Format `json:"format,omitempty"`
 	// Max is the greatest number of characters of a text.
 	Max     int      `json:"max,omitzero"`
 	Min     int      `json:"min,omitzero"`

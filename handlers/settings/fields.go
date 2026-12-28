@@ -59,6 +59,7 @@ func Fields(r *web.Request) *web.Response {
 		}
 	}
 	props := inertia.Props{
+		"locals": append([]modules.LocalKind{}, registry.LocalKinds(principal)...),
 		"of":     chosen.ListKey(),
 		"limits": map[string]int{"name": custom.MaxName, "help": custom.MaxHelp, "columns": custom.MaxColumns, "options": custom.MaxOptions, "fields": custom.MaxFields},
 	}

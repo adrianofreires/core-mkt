@@ -70,6 +70,8 @@ try {
   const client = await register({
     name: 'Bakery', document: '11.222.333/0001-81', email: 'hello@bakery.test', locale: 'en', currency: 'EUR', timeZone: 'Europe/Lisbon',
   });
+  // One whose document is already wrong when the agency turns the pack of its country on.
+  const mistyped = await register({ name: 'Bakery Sul', document: '33.444.555/0001-18' });
   const KINDS = [
     'choice', 'text', 'long', 'rich', 'email', 'phone', 'link', 'number', 'money', 'percent', 'duration', 'rating',
     'date', 'time', 'moment', 'period', 'check', 'color', 'country', 'person', 'people', 'record',
@@ -98,6 +100,7 @@ try {
   await send(page, `${client}/contacts`, { name: 'Peter', jobTitle: 'Finance', locale: 'pt-BR' });
   await send(page, `${client}/notes`, { body: 'Maria decides.\nPeter pays.' });
   await send(page, '/app/settings/client-groups', { name: 'Monthly' });
+  await send(page, '/app/modules/brazil/activation', {});
   await send(page, '/app/settings/fields', { key: 'core.member', name: 'Shift', kind: 'text', width: 6, after: 'last' });
   await page.goto(`${address}/app/projects/new`);
   const me = await page.getByLabel('Lead', { exact: true }).evaluate((field) => field.value);
@@ -134,7 +137,7 @@ try {
   const paths = [
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
     ...['contacts', 'contacts/new', 'projects', 'projects-tasks', 'comments', 'notes', 'history'].map((tab) => `${client}/${tab}`),
-    '/app/settings/client-groups', '/app/settings/clients',
+    '/app/settings/client-groups', '/app/settings/clients', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
     '/app/projects-tasks', '/app/projects-tasks?tab=all&status=', '/app/projects-tasks?tab=all&status=&view=board',

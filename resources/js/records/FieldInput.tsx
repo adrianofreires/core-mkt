@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import {
   Button,
   CheckboxField,
+  FormatField,
   IconButton,
   IconX,
   PeopleField,
@@ -173,6 +174,8 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
           maxLength={field.max || undefined}
         />
       );
+    case 'format':
+      return <FormatField {...shared} format={field.format!} onChange={(text) => onChange(text ? [text] : [])} />;
     case 'decimal':
       return <DecimalInput {...custom} />;
     case 'period':

@@ -8,6 +8,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
+	"github.com/adrianofreires/core-mkt/internal/core/lookup"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
 )
@@ -25,6 +26,8 @@ type Services struct {
 	Modules *modules.Registry
 	// Live tells the open pages of this server what changed.
 	Live *live.Hub
+	// Lookups asks the services outside that the Country Packs know.
+	Lookups *lookup.Client
 }
 
 func New(env *config.Env, registry *modules.Registry) Services {
@@ -37,6 +40,7 @@ func New(env *config.Env, registry *modules.Registry) Services {
 		VaultKeys:    keys,
 		Modules:      registry,
 		Live:         &live.Hub{},
+		Lookups:      lookup.New(),
 	}
 }
 

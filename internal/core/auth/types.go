@@ -92,6 +92,8 @@ type Principal struct {
 	ExpiresAt          time.Time
 	// Permissions are those of the role, without those of modules that the agency has turned off.
 	Permissions map[string]struct{}
+	// Modules are those that the agency turned on. The fixed ones, which are always on, are not here.
+	Modules []string
 	// HasSecondFactor reports that the person set up a second factor in this agency.
 	HasSecondFactor bool
 	// PassedSecondFactor reports that this session proved it.

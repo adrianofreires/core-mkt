@@ -10,6 +10,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // This file has the settings about clients: their groups, and what a new one needs.
@@ -80,7 +81,7 @@ func Clients(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	rules.Kind, rules.Country = cmp.Or(rules.Kind, string(clients.Organization)), cmp.Or(rules.Country, agency.Country)
+	rules.Kind, rules.Country = cmp.Or(rules.Kind, string(clients.Organization)), cmp.Or(rules.Country, services.From(r.Context()).Modules.Home(principal, agency.Country))
 
 	return page.Settings(r, "SettingsClients", "core.settings.clients", inertia.Props{
 		"rules": rules, "countries": clients.Countries, "lacking": lacking, "grouped": len(groups) > 0,
@@ -99,7 +100,7 @@ func SaveClients(r *web.Request) *web.Response {
 		if err != nil {
 			return err
 		}
-		if fields.Country == agency.Country {
+		if fields.Country == services.From(r.Context()).Modules.Home(p, agency.Country) {
 			fields.Country = "" // It follows that of the agency.
 		}
 

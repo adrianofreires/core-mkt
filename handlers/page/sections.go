@@ -58,6 +58,11 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageAgency(), MessagesPath, "messages", "mail", agency)
 	// Nobody needs an empty page when there is nothing to turn on or off.
 	add(p.CanManageAgency() && registry.Optional(), ModulesPath, "modules", "blocks", agency)
+	if p.CanManageAgency() {
+		for _, pack := range registry.Packs(p) {
+			all = append(all, Section{CountryPath(pack.ID), pack.ID + ".module.name", pack.ID + ".module.settings_about", "globe", agency, pack.ID})
+		}
+	}
 	add(p.CanManageRoles(), RolesPath, "roles", "key", people)
 	add(p.CanManageAgency(), ClientGroupsPath, "client_groups", "folder", clients)
 	add(p.CanManageAgency(), ClientsPath, "clients", "form", clients)
@@ -81,6 +86,9 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 
 	return all
 }
+
+// CountryPath has the settings of a Country Pack.
+func CountryPath(module string) string { return SettingsPath + "/country/" + module }
 
 // LibraryPath is where the agency keeps the templates of a module. It is no part of the path of the records,
 // because the address of a template would be like that of what one does to a record.

@@ -40,6 +40,13 @@ export interface Client extends Ways {
   since: string;
 }
 
+/** What a Country Pack says of the document of a client: keys of texts. */
+export interface Papers {
+  label: string;
+  /** Only when the number does not check. */
+  notice?: string;
+}
+
 export interface Contact {
   id: string;
   name: string;

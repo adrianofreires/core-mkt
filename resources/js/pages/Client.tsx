@@ -7,7 +7,7 @@ import { Contacts } from '../clients/Contacts';
 import { Notes } from '../clients/Notes';
 import { Profile, type Colleague } from '../clients/Profile';
 import { ANCHOR } from '../clients/parts';
-import type { Client, ClientTab, Contact, Ways } from '../clients/types';
+import type { Client, ClientTab, Contact, Papers, Ways } from '../clients/types';
 import { ClientHistory, type History } from '../components/ClientHistory';
 import type { Note } from '../components/PrivateNotes';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
@@ -28,6 +28,8 @@ interface ClientProps {
   main: Contact | null;
   /** The names of the required fields that nobody filled. */
   missing: string[];
+  /** What its country calls the document, or nothing without a Country Pack for it. */
+  papers: Papers | null;
   tabs: ClientTab[];
   tab: string;
   canEdit: boolean;
@@ -49,7 +51,7 @@ interface ClientProps {
 
 /** A client. Above, what the team always needs. Below, one tab at a time, each with an address. */
 export default function ClientPage(props: ClientProps) {
-  const { client, agencyWays, main, missing, tabs, tab, canEdit, tags = [], children } = props;
+  const { client, agencyWays, main, missing, papers, tabs, tab, canEdit, tags = [], children } = props;
   const { errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
   const { notice, bar } = useSaid();
   const create = useCreate(children, 'children');
@@ -58,6 +60,7 @@ export default function ClientPage(props: ClientProps) {
       'client',
       'main',
       'missing',
+      'papers',
       'tabs',
       'custom',
       'workers',
@@ -121,6 +124,16 @@ export default function ClientPage(props: ClientProps) {
             )}
           </p>
         )}
+        {papers?.notice && (
+          <p className={`${CARD} px-4 py-3 text-sm`}>
+            {moduleText(papers.notice)}{' '}
+            {canEdit && (
+              <Link href={`${path}/edit`} className={ANCHOR}>
+                {t('core.clients.fix')}
+              </Link>
+            )}
+          </p>
+        )}
         <div className="grid gap-5 lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:gap-8">
           <ClientTabs tabs={tabs} current={tab} path={path} />
           <div className={`min-w-0 space-y-5 ${children ? '' : 'max-w-4xl'}`}>
@@ -133,6 +146,7 @@ export default function ClientPage(props: ClientProps) {
                 workers={props.workers}
                 team={props.team}
                 missing={missing}
+                papers={papers}
                 path={path}
                 canEdit={canEdit}
               />

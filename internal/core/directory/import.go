@@ -46,7 +46,7 @@ func importClients() *sdk.Import {
 			},
 			sdk.ImportField{
 				Field: sdk.Field{Name: "document", Kind: sdk.FieldText, Label: "core.clients.document", Max: 40},
-				Words: []string{"cnpj", "cpf", "cpf/cnpj", "cnpj/cpf", "documento", "vat number", "tax id", "document"},
+				Words: []string{"documento", "vat number", "tax id", "document"}, By: "country",
 			},
 			emailField, phoneField, tagsField),
 		Known: func(ctx context.Context, tx sdk.Tx, rows []sdk.ImportRow) ([]int, error) {
@@ -55,7 +55,7 @@ func importClients() *sdk.Import {
 		Save: func(ctx context.Context, tx sdk.Tx, rows []sdk.ImportRow) ([]string, error) {
 			return each(rows, func(row sdk.ImportRow) (id string, err error) {
 				err = change(tx, func(raw *sql.Tx, who modules.Who) error {
-					id, err = clients.Create(ctx, raw, who.Principal, clients.Params{
+					params := clients.Params{
 						Kind: clients.Organization, Name: row.Values.Get("name"), Document: row.Values.Get("document"),
 						Email: row.Values.Get("email"), Phone: row.Values.Get("phone"), Website: row.Values.Get("website"),
 						Country: row.Values.Get("country"), Groups: row.Values["groups"], Tags: row.Values["tags"],
@@ -63,7 +63,11 @@ func importClients() *sdk.Import {
 							PostalCode: row.Values.Get("postal_code"), Street: row.Values.Get("street"), Number: row.Values.Get("number"),
 							Extra: row.Values.Get("extra"), District: row.Values.Get("district"), City: row.Values.Get("city"), Region: row.Values.Get("region"),
 						},
-					}, who.IP)
+					}
+					if err := modules.FromFile(ctx, tx, &params); err != nil {
+						return err
+					}
+					id, err = clients.Create(ctx, raw, who.Principal, params, who.IP)
 
 					return err
 				})
@@ -84,6 +88,10 @@ func clientColumns(fields ...sdk.ImportField) func(context.Context, sdk.Tx) ([]s
 			return nil, err
 		}
 		rules, err := clients.ReadRules(ctx, raw, who.Principal)
+		if err != nil {
+			return nil, err
+		}
+		words, documents, postal, err := modules.PackColumns(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
@@ -119,6 +127,14 @@ func clientColumns(fields ...sdk.ImportField) func(context.Context, sdk.Tx) ([]s
 			text("district", "core.clients.district", "bairro", "district", "neighborhood"),
 			text("city", "core.clients.city", "cidade", "city", "municipio", "town"),
 			text("region", "core.clients.region", "estado", "uf", "state", "region", "province"))
+		for i := range all {
+			switch all[i].Name {
+			case "document":
+				all[i].Formats, all[i].Words = documents, append(words, all[i].Words...)
+			case "postal_code":
+				all[i].Formats, all[i].By = postal, "country"
+			}
+		}
 		carried := map[string]bool{}
 		for _, demand := range rules.Asks() {
 			for _, field := range demand.Fields {

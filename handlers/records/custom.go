@@ -45,17 +45,15 @@ func CustomOf(r *web.Request) (sdk.Values, error) {
 	return cleanValues(sent.Custom), err
 }
 
-// SaveWithCustom saves a record of the Core together with its custom fields. save returns its ID. missing has the other
-// fields that the agency requires and nobody filled, so that the person sees everything at once.
-func SaveWithCustom(ctx context.Context, tx sdk.Tx, res *modules.Resource, target sdk.Target, sent sdk.Values, missing []string, save func() (string, error)) (string, error) {
+// SaveWithCustom saves a record of the Core together with its custom fields. save returns its ID. also has what
+// is wrong with the other fields, so that the person sees everything at once.
+func SaveWithCustom(ctx context.Context, tx sdk.Tx, res *modules.Resource, target sdk.Target, sent sdk.Values, also []modules.Invalid, save func() (string, error)) (string, error) {
 	fields, err := modules.CustomForm(ctx, tx, res, target)
 	if err != nil {
 		return "", err
 	}
 	values, invalid := modules.CheckForm(fields, sent)
-	for _, field := range missing {
-		invalid = append(invalid, modules.Invalid{Field: field, Key: "core.form.required"})
-	}
+	invalid = append(invalid, also...)
 	if len(invalid) > 0 {
 		return "", refusal(invalid)
 	}

@@ -53,8 +53,8 @@ func customForm(r *web.Request, kind string, target sdk.Target) (fields []sdk.Fi
 }
 
 // save runs fn, which saves a client or a contact and returns its ID, in the same transaction as the custom fields. The
-// route checks that the person may change them. unmet returns the fields that the agency requires, or is nil.
-func save(r *web.Request, kind string, target sdk.Target, unmet func(context.Context, *sql.Tx, *auth.Principal) ([]string, error), fn func(context.Context, *sql.Tx, *auth.Principal) (string, error), done func() *web.Response) *web.Response {
+// route checks that the person may change them. unmet returns what else is wrong with the form, or is nil.
+func save(r *web.Request, kind string, target sdk.Target, unmet func(context.Context, *sql.Tx, *auth.Principal) ([]modules.Invalid, error), fn func(context.Context, *sql.Tx, *auth.Principal) (string, error), done func() *web.Response) *web.Response {
 	who, err := whoOf(r)
 	if err != nil {
 		return web.Fail(err)
@@ -71,15 +71,15 @@ func save(r *web.Request, kind string, target sdk.Target, unmet func(context.Con
 	// The functions of clients write the audit trail.
 	err = registry.Change(r.Context(), db.From(r).Pool(), who, resource, "", "", &modules.Outcome{}, func(ctx context.Context, tx sdk.Tx) (string, error) {
 		raw, who := modules.Core(tx)
-		var missing []string
+		var also []modules.Invalid
 		if unmet != nil {
 			var err error
-			if missing, err = unmet(ctx, raw, who.Principal); err != nil {
+			if also, err = unmet(ctx, raw, who.Principal); err != nil {
 				return "", err
 			}
 		}
 
-		return records.SaveWithCustom(ctx, tx, resource, target, sent, missing, func() (string, error) {
+		return records.SaveWithCustom(ctx, tx, resource, target, sent, also, func() (string, error) {
 			return fn(ctx, raw, who.Principal)
 		})
 	})

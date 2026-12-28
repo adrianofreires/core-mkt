@@ -10,6 +10,7 @@ import {
   formatDate,
   formatList,
   languageName,
+  moduleText,
   t,
 } from '../../../web/ui-kit';
 import type { DataScope } from '../components/DataScopeField';
@@ -19,7 +20,7 @@ import { CARD, H2, MUTED } from '../records/look';
 import type { CustomValue, Option } from '../records/types';
 import { timeIn, zoneOf } from '../settings/zones';
 import { ANCHOR, Facts, Mail, Phone, Tags } from './parts';
-import { addressLines, type Client, type Ways } from './types';
+import { addressLines, type Client, type Papers, type Ways } from './types';
 
 export interface Colleague {
   id: string;
@@ -40,12 +41,14 @@ interface ProfileProps {
   /** Only for whoever may choose them. */
   team?: Colleague[];
   missing: string[];
+  /** What its country calls the document. */
+  papers: Papers | null;
   path: string;
   canEdit: boolean;
 }
 
 /** The first tab: who the client is. */
-export function Profile({ client, agency, tags, custom, workers, team, missing, path, canEdit }: ProfileProps) {
+export function Profile({ client, agency, tags, custom, workers, team, missing, papers, path, canEdit }: ProfileProps) {
   const [choosing, setChoosing] = useState(false);
   const lines = addressLines(client);
   // Always there, because the team asks for them. Any other empty one shows only when the agency requires it.
@@ -53,7 +56,7 @@ export function Profile({ client, agency, tags, custom, workers, team, missing, 
   const facts: [string, ReactNode][] = [
     [t('core.clients.kind'), t(`core.clients.kind_${client.kind}`)],
     [t('core.clients.legal_name'), client.legalName && <bdi>{client.legalName}</bdi>],
-    [t('core.clients.document'), client.document && <bdi>{client.document}</bdi>],
+    [papers ? moduleText(papers.label) : t('core.clients.document'), client.document && <bdi>{client.document}</bdi>],
     [t('core.clients.email'), client.email && <Mail to={client.email} />],
     [t('core.clients.phone'), client.phone && <Phone number={client.phone} />],
     [
