@@ -45,6 +45,7 @@ export default function SettingsFields({ of, registers, fields, samples, locals,
   const about = (field: CustomField) =>
     [
       kindName(field.kind),
+      field.secret && t('core.fields.secret_short'),
       field.required && t('core.fields.required'),
       field.restricted && t('core.fields.restricted_short'),
       field.inList && t('core.fields.in_list_short'),

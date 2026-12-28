@@ -31,6 +31,7 @@ type Registry struct {
 	migrations []sdk.Migration
 	texts      *i18n.Catalogs
 	resources  []*Resource
+	unlisted   []*Resource
 	packs      []*Pack
 }
 
@@ -85,7 +86,11 @@ func New(entries []Entry, own ...*Resource) (*Registry, error) {
 			return nil, err
 		}
 		resource.customize()
-		r.resources = append(r.resources, resource)
+		if resource.Unlisted {
+			r.unlisted = append(r.unlisted, resource)
+		} else {
+			r.resources = append(r.resources, resource)
+		}
 	}
 
 	return r, nil

@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Notice, moduleText, t } from '../../../web/ui-kit';
 import { ClientTabs } from '../clients/ClientTabs';
+import { ANCHOR } from '../clients/parts';
 import type { DataScope } from '../components/DataScopeField';
 import { useIdentityCheck } from '../components/IdentityCheck';
 import { PrivateNotes, type Note } from '../components/PrivateNotes';
@@ -20,6 +21,9 @@ interface MemberProps {
   tabs: MemberTab[];
   tab: string;
 
+  /** Passwords of clients that the person knows and may no longer see. Without a path, whoever looks may not change them. */
+  exposed?: { count: number; path?: string };
+
   // Each tab brings only what it shows.
   profile?: Terms;
   custom?: CustomValue[];
@@ -38,7 +42,7 @@ export default function MemberPage(props: MemberProps) {
   const { member, tabs, tab, children } = props;
   const { errors, status } = usePage<SharedProps & { errors: { form?: string } }>().props;
   const { attempt, dialog } = useIdentityCheck();
-  useFresh(['member', 'tabs', 'children', 'month'], children?.module ?? 'core');
+  useFresh(['member', 'tabs', 'exposed', 'children', 'month'], children?.module ?? 'core');
   const path = `/app/team/${member.id}`;
 
   return (
@@ -59,6 +63,16 @@ export default function MemberPage(props: MemberProps) {
         {dialog}
         {errors.form && <Notice tone="danger">{errors.form}</Notice>}
         {status && !errors.form && <Notice tone="positive">{status}</Notice>}
+        {props.exposed && (
+          <Notice tone="warning">
+            {t('core.member.exposed', { name: member.name, count: props.exposed.count })}{' '}
+            {props.exposed.path && (
+              <Link href={props.exposed.path} className={ANCHOR}>
+                {t('core.member.see_exposed')}
+              </Link>
+            )}
+          </Notice>
+        )}
         <MemberHead member={member} />
         <div className="grid gap-5 lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:gap-8">
           <ClientTabs tabs={tabs} current={tab} path={path} label={t('core.member.parts')} />

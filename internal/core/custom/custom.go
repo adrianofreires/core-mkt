@@ -22,6 +22,9 @@ import (
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
+// SecretKey is the kind of record whose fields may be secret.
+const SecretKey = "core.access"
+
 // Restricted is the permission to see, fill in, filter, and export the restricted fields.
 const Restricted = "core.fields.restricted"
 
@@ -100,6 +103,9 @@ type Field struct {
 	Required   bool `json:"required"`
 	Restricted bool `json:"restricted"`
 	InList     bool `json:"inList"`
+	// Secret says that the values are encrypted. Only an access has such a field, and only the package accesses reads and
+	// writes its values: core.custom_values never has them (EM-85).
+	Secret bool `json:"secret,omitzero"`
 	// Off hides the field everywhere, and keeps its values.
 	Off bool `json:"off"`
 }
@@ -132,12 +138,12 @@ func Fields(ctx context.Context, tx *sql.Tx, tenant, key string) (fields []Field
 	err = rls.AsSystem(ctx, tx, func() error {
 		rows, err := tx.QueryContext(ctx, `
 			SELECT id::text, record_key, name, kind, options::text, COALESCE(target, ''), COALESCE(currency, ''), help, to_json(default_value)::text, width,
-				required, restricted, in_list, disabled_at IS NOT NULL
+				required, restricted, in_list, secret, disabled_at IS NOT NULL
 			FROM core.custom_fields WHERE tenant_id = $1 AND record_key = $2 ORDER BY position, id`, tenant, key)
 		fields, err = sdk.Collect(rows, err, func(row sdk.Scanner, f *Field) error {
 			var options, usual string
 			if err := row.Scan(&f.ID, &f.Key, &f.Name, &f.Kind, &options, &f.Target, &f.Currency, &f.Help, &usual, &f.Width,
-				&f.Required, &f.Restricted, &f.InList, &f.Off); err != nil {
+				&f.Required, &f.Restricted, &f.InList, &f.Secret, &f.Off); err != nil {
 				return err
 			}
 			if err := json.Unmarshal([]byte(options), &f.Options); err != nil {

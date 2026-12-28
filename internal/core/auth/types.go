@@ -137,6 +137,17 @@ func (p *Principal) CanAssignClients() bool {
 	return p.CanEditClients() && p.DataScope == DataScopeAll
 }
 
+// CanSeeAccesses reports whether the principal may see the passwords of the clients that they see. An access may still
+// be only for some people, and the server may keep the vault off (EM-85).
+func (p *Principal) CanSeeAccesses() bool {
+	return p.CanSeeClients() && p.HasPermission("core.accesses.read")
+}
+
+// CanKeepAccesses reports whether the principal may also save them, choose who sees each one, and read who did.
+func (p *Principal) CanKeepAccesses() bool {
+	return p.CanSeeAccesses() && p.HasPermission("core.accesses.write")
+}
+
 func (p *Principal) isMember() bool {
 	return p != nil && p.ActorType == sdk.ActorAgencyMember && !p.IsPreview
 }

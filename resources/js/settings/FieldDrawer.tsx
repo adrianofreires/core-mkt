@@ -6,6 +6,7 @@ import {
   Drawer,
   IconButton,
   IconTrash,
+  Notice,
   SelectField,
   TextField,
   moduleText,
@@ -19,6 +20,7 @@ import {
   FIELDS,
   WIDTHS,
   asKind,
+  canBeSecret,
   defaultInput,
   fitsInList,
   hasOptions,
@@ -83,7 +85,7 @@ export function FieldDrawer({ field, of, registers, live, samples, locals, limit
   const others = now.key === of ? live.filter((one) => one.id !== field?.id) : [];
   const full = others.filter((one) => one.inList).length >= limits.columns && !field?.inList;
   const kept = now.used > 0;
-  const usual = defaultInput(now, samples, t('core.fields.default'), t('core.fields.default_help'));
+  const usual = !now.secret && defaultInput(now, samples, t('core.fields.default'), t('core.fields.default_help'));
   const set = (part: Partial<CustomField>) => {
     setErrors({});
     setNow({ ...now, ...part });
@@ -125,7 +127,7 @@ export function FieldDrawer({ field, of, registers, live, samples, locals, limit
           disabled={!!field}
           onChange={(event) => {
             setAfter(LAST);
-            set({ key: event.target.value });
+            set({ key: event.target.value, secret: false });
           }}
         >
           {registers.map((one) => (
@@ -230,6 +232,20 @@ export function FieldDrawer({ field, of, registers, live, samples, locals, limit
           </SelectField>
         </div>
         <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
+          {register?.secrets && (
+            <>
+              <CheckboxField
+                label={t('core.fields.secret')}
+                disabled={kept || !canBeSecret(now.kind)}
+                hint={
+                  errors.secret || (canBeSecret(now.kind) ? t('core.fields.secret_help') : t('core.fields.secret_kind'))
+                }
+                checked={!!now.secret}
+                onChange={(event) => set({ secret: event.target.checked, default: [] })}
+              />
+              {!now.secret && <Notice tone="warning">{t('core.fields.not_secret')}</Notice>}
+            </>
+          )}
           <CheckboxField
             label={t('core.fields.required')}
             hint={register?.parts ? t('core.fields.required_parts') : t('core.fields.required_help')}
@@ -242,20 +258,22 @@ export function FieldDrawer({ field, of, registers, live, samples, locals, limit
             checked={now.restricted}
             onChange={(event) => set({ restricted: event.target.checked })}
           />
-          <CheckboxField
-            label={t('core.fields.in_list')}
-            disabled={!fitsInList(now.kind) || (full && !now.inList)}
-            hint={
-              errors.inList ||
-              (!fitsInList(now.kind)
-                ? t('core.fields.in_list_long')
-                : full && !now.inList
-                  ? t('core.fields.in_list_full', { max: limits.columns })
-                  : t('core.fields.in_list_help', { max: limits.columns }))
-            }
-            checked={now.inList}
-            onChange={(event) => set({ inList: event.target.checked })}
-          />
+          {!register?.unlisted && (
+            <CheckboxField
+              label={t('core.fields.in_list')}
+              disabled={!fitsInList(now.kind) || (full && !now.inList)}
+              hint={
+                errors.inList ||
+                (!fitsInList(now.kind)
+                  ? t('core.fields.in_list_long')
+                  : full && !now.inList
+                    ? t('core.fields.in_list_full', { max: limits.columns })
+                    : t('core.fields.in_list_help', { max: limits.columns }))
+              }
+              checked={now.inList}
+              onChange={(event) => set({ inList: event.target.checked })}
+            />
+          )}
           <CheckboxField
             label={t('core.fields.off')}
             hint={t('core.fields.off_help')}

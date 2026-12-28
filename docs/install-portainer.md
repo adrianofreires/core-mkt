@@ -101,7 +101,7 @@ docker exec -i $(docker ps -q -f name=core-mkt_operator) sh -c 'cat > /backups/o
 
 3. Run `core-mkt restore old.dump` in the console, and point the DNS to the new server.
 
-The restore first checks the file and the master key, and changes nothing if something is wrong. It saves what was there before, and everyone has to sign in again. A backup made by the [other installation](./install.md) also works here. If the master key is lost, add `--lost-key`, and then run `core-mkt user:reset-two-factor --domain erp.example.com --email ana@example.com` for each person who has a second factor.
+The restore first checks the file and the master key, and changes nothing if something is wrong. It saves what was there before, and everyone has to sign in again. A backup made by the [other installation](./install.md) also works here. If the master key is lost, add `--lost-key`, and then run `core-mkt user:reset-two-factor --domain erp.example.com --email ana@example.com` for each person who has a second factor. The passwords of the vault of accounts are gone: write each one again.
 
 ### Testing a backup on your computer
 
@@ -143,6 +143,12 @@ On Linux, run `google-chrome` with the same options. Sign in with your password 
 docker compose down --volumes
 cd ~ && rm -rf ~/core-mkt-test /tmp/core-mkt-test
 ```
+
+## The vault of accounts
+
+Each client can have a tab with the passwords that the agency keeps for them, encrypted with the master key. **It comes turned off.** Turn it on for real passwords only after a company from outside reviews the security of the system and no critical or high flaw is left. Until then, use it only on a test server, with invented passwords.
+
+To turn it on, add the variable `CLIENT_VAULT` with the value `true` to the stack and choose **Update the stack**. Whoever controls the server and the master key can open every password, and losing the master key loses all of them.
 
 ## Updating
 

@@ -85,14 +85,17 @@ func tinyPNG(t *testing.T, width, height int) []byte {
 
 // What this delivery promises: a tab is only for whoever may see it, and its address does not exist for anyone else.
 func TestEachTabOfAClientIsOnlyForWhoeverMaySeeIt(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newProjectTeam(t, vaultOn())
 	mine, other := a.newClient(a.owner, "Mine"), a.newClient(a.owner, "Other")
 	a.newProject(a.owner, "Website", url.Values{"client": {idIn(mine)}})
 	a.newProject(a.owner, "Secret", url.Values{"client": {idIn(other)}})
 	bia := a.limited("bia", "assigned_accounts")
 	a.put(a.owner, mine+"/team", url.Values{"team[]": {a.member("bia")}}).AssertPropMissing("errors.form")
 
-	all := []string{"", "contacts", "projects", "projects-tasks", "comments", "notes", "history"}
+	all := []string{"", "contacts", "projects", "projects-tasks", "comments", "notes", "accesses", "history"}
+	without := func(tab string) []string {
+		return slices.DeleteFunc(slices.Clone(all), func(one string) bool { return one == tab })
+	}
 	check := func(who string, browser *laraveltest.Client, client string, want []string) {
 		t.Helper()
 		if len(want) > 0 {
@@ -110,7 +113,7 @@ func TestEachTabOfAClientIsOnlyForWhoeverMaySeeIt(t *testing.T) {
 		}
 	}
 	check("the owner", a.owner, mine, all)
-	check("a member", bia, mine, all)
+	check("a member", bia, mine, without("accesses"))
 	check("a member, at the client of someone else", bia, other, nil)
 
 	a.allowMembers("core.parties.read")

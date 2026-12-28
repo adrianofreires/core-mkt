@@ -29,6 +29,10 @@ type register struct {
 	Parts bool `json:"parts"`
 	// Target says that a field of another record may point to these.
 	Target bool `json:"target"`
+	// Unlisted says that there is no list for a field to be a column of.
+	Unlisted bool `json:"unlisted"`
+	// Secrets says that a field may be encrypted.
+	Secrets bool `json:"secrets"`
 	// Example is the key of a text with fields that such a record could have, when its module wrote one.
 	Example string `json:"example,omitzero"`
 }
@@ -50,7 +54,7 @@ func Fields(r *web.Request) *web.Response {
 	}
 	chosen, registers := resources[0], make([]register, len(resources))
 	for i, res := range resources {
-		registers[i] = register{Key: res.ListKey(), Label: res.Key(res.Module, "title"), Parts: res.Wholes != nil, Target: res.Targets()}
+		registers[i] = register{Key: res.ListKey(), Label: res.Key(res.Module, "title"), Parts: res.Wholes != nil, Target: res.Targets(), Unlisted: res.Unlisted, Secrets: res.ListKey() == custom.SecretKey}
 		if example := res.Key(res.Module, "fields_example"); services.Texts(r.Context()).Has(example) {
 			registers[i].Example = example
 		}

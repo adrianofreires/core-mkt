@@ -28,7 +28,13 @@ type Services struct {
 	Live *live.Hub
 	// Lookups asks the services outside that the Country Packs know.
 	Lookups *lookup.Client
+	// ClientVault says that agencies may keep the passwords of their clients here.
+	ClientVault bool
 }
+
+// VaultOn reports whether the server uses the vault of the clients. It stays off until someone outside reviews the
+// security of the system (EM-85), so there is no button for it: only whoever runs the server turns it on.
+func VaultOn(env *config.Env) bool { return env.Bool("CLIENT_VAULT", false) }
 
 func New(env *config.Env, registry *modules.Registry) Services {
 	// Register refuses keys that do not parse.
@@ -41,6 +47,7 @@ func New(env *config.Env, registry *modules.Registry) Services {
 		Modules:      registry,
 		Live:         &live.Hub{},
 		Lookups:      lookup.New(),
+		ClientVault:  VaultOn(env),
 	}
 }
 

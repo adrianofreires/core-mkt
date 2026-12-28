@@ -22,6 +22,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
+	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
@@ -48,12 +49,15 @@ func Options() laravel.Options { return OptionsWith(declared) }
 // OptionsWith describes the application with other modules, for tests.
 func OptionsWith(entries []modules.Entry) laravel.Options {
 	var proxies []string
+	var vaultOn bool // As proxies, it has its value once the application starts.
 	var registry *modules.Registry
-	registry, registryErr := modules.New(entries, slices.Concat(directory.Resources(), staff.Resources(), hours.Resources(func() *modules.Registry { return registry }))...)
+	registry, registryErr := modules.New(entries, slices.Concat(directory.Resources(), staff.Resources(), hours.Resources(func() *modules.Registry { return registry }),
+		[]*modules.Resource{accesses.Resource(func() bool { return vaultOn })})...)
 
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
 			proxies = env.List("TRUSTED_PROXIES")
+			vaultOn = services.VaultOn(env)
 
 			// The framework would count sign-in attempts in the memory of each process.
 			// Commands such as key:generate run without a database.
@@ -96,6 +100,8 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 			}
 		},
 		Translations: lang.Framework,
+		// The passwords of clients never go to the session, not even for a form with a mistake.
+		Errors: web.Errors{DontFlash: []string{"secrets"}},
 
 		Register: func(app *laravel.Registrar) error {
 			if registryErr != nil {

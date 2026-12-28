@@ -71,6 +71,8 @@ export interface CustomField {
   required: boolean;
   restricted: boolean;
   inList: boolean;
+  /** Encrypted. Only the accesses of clients have such a field. */
+  secret?: boolean;
   off: boolean;
   used: number;
   uses: Record<string, number>;
@@ -83,6 +85,10 @@ export interface Register {
   count: number;
   parts: boolean;
   target: boolean;
+  /** It has no list, so no field is a column. */
+  unlisted: boolean;
+  /** Its fields may be secret. */
+  secrets: boolean;
   example?: string;
 }
 
@@ -104,6 +110,9 @@ export const hasOptions = (kind: CustomKind) => kind === 'choice' || kind === 'c
 export const fitsInList = (kind: CustomKind) => kind !== 'long' && kind !== 'rich';
 export const widthOf = (kind: CustomKind) => (WIDE.includes(kind) ? 12 : 6);
 
+/** Only what people write can be encrypted. */
+export const canBeSecret = (kind: CustomKind) => kind === 'text' || kind === 'long';
+
 /** What a new field of this kind starts with, in place of what does not go with it. */
 export const asKind = (field: CustomField, kind: CustomKind, target: string): CustomField => ({
   ...field,
@@ -112,6 +121,7 @@ export const asKind = (field: CustomField, kind: CustomKind, target: string): Cu
   default: [],
   width: widthOf(kind),
   inList: field.inList && fitsInList(kind),
+  secret: field.secret && canBeSecret(kind),
 });
 
 /** Takes an option away. One that some record has goes out of use instead, and stays there. */

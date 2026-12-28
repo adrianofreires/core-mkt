@@ -85,12 +85,7 @@ func (r *Resource) Imports(p *auth.Principal) bool {
 }
 
 func (r *Registry) byKey(key string) *Resource {
-	at := slices.IndexFunc(r.resources, func(res *Resource) bool { return res.ListKey() == key })
-	if at < 0 {
-		return nil
-	}
-
-	return r.resources[at]
+	return r.which(func(res *Resource) bool { return res.ListKey() == key })
 }
 
 // as is the same transaction for another kind of record, whose module may be another one too.

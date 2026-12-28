@@ -14,7 +14,7 @@ import (
 
 // Registers are the kinds of record that have custom fields, and that the person reads.
 func (r *Registry) Registers(p *auth.Principal) (all []*Resource) {
-	for _, res := range r.Resources() {
+	for _, res := range slices.Concat(r.resources, r.unlisted) {
 		if res.Customs() && res.Allows(p) {
 			all = append(all, res)
 		}

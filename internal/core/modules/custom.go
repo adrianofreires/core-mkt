@@ -171,6 +171,8 @@ func (r *request) customs(ctx context.Context, res *Resource) (*customs, error) 
 		if all, err = custom.Fields(ctx, r.tx, r.tenant(), key); err != nil {
 			return nil, err
 		}
+		// Nothing here may read or write a secret: see SecretFields.
+		all = slices.DeleteFunc(all, func(field custom.Field) bool { return field.Secret })
 		if r.custom == nil {
 			r.custom = map[string][]custom.Field{}
 		}
@@ -181,6 +183,14 @@ func (r *request) customs(ctx context.Context, res *Resource) (*customs, error) 
 		request: r, res: res, all: all, seen: custom.Seen(all, r.Can(custom.Restricted)),
 		people: map[string]sdk.Person{}, records: map[string]map[string]sdk.Brief{},
 	}, nil
+}
+
+// SecretFields returns those of the custom fields that are encrypted, and that the person sees.
+func SecretFields(ctx context.Context, tx sdk.Tx, res *Resource) ([]custom.Field, error) {
+	r := tx.(*request)
+	all, err := custom.Fields(ctx, r.tx, r.tenant(), res.ListKey())
+
+	return slices.DeleteFunc(custom.Seen(all, r.Can(custom.Restricted)), func(field custom.Field) bool { return !field.Secret }), err
 }
 
 // lookUp finds the names that these values need.

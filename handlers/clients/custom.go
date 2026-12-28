@@ -1,11 +1,9 @@
 package clients
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 	"time"
 
 	"go.laravel.com/db"
@@ -159,8 +157,5 @@ func mix(shown *history, changes []modules.PastCustom, client string, contacts [
 		added[i].Custom = append(added[i].Custom, pastCustom{change.Name, change.From, change.To})
 	}
 	shown.Changes = append(shown.Changes, added...)
-	slices.SortStableFunc(shown.Changes, func(a, b past) int { return cmp.Or(b.At.Compare(a.At), cmp.Compare(b.ID, a.ID)) })
-	if len(shown.Changes) > clients.MaxHistory {
-		shown.Changes, shown.Older = shown.Changes[:clients.MaxHistory], true
-	}
+	shown.trim()
 }

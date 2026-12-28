@@ -21,6 +21,8 @@ x-app: &app
 x-environment: &environment
   APP_KEY: ${APP_KEY:?run ./core-mkt install}
   VAULT_KEYS: ${VAULT_KEYS:?run ./core-mkt install}
+  # The passwords of clients: off until the external review of the security. See docs/install.md.
+  CLIENT_VAULT: ${CLIENT_VAULT:-false}
   DATABASE_URL: postgres://erp_app:${APP_PASSWORD:?run ./core-mkt install}@postgres:5432/core_mkt?sslmode=disable&search_path=framework
   # Only containers of these networks reach the application, which publishes no port.
   TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7

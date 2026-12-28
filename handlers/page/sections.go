@@ -22,8 +22,10 @@ const (
 	// ClientGroupsPath has the groups of clients, and ClientsPath what a new client needs.
 	ClientGroupsPath = SettingsPath + "/client-groups"
 	ClientsPath      = SettingsPath + "/clients"
-	RolesPath        = "/app/roles"
-	ModulesPath      = "/app/modules"
+	// AccessesPath has who saw each password of the clients.
+	AccessesPath = SettingsPath + "/accesses"
+	RolesPath    = "/app/roles"
+	ModulesPath  = "/app/modules"
 )
 
 // Section is a page of the settings that a person may open.
@@ -66,6 +68,7 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageRoles(), RolesPath, "roles", "key", people)
 	add(p.CanManageAgency(), ClientGroupsPath, "client_groups", "folder", clients)
 	add(p.CanManageAgency(), ClientsPath, "clients", "form", clients)
+	add(p.CanKeepAccesses(), AccessesPath, "accesses", "lock", clients)
 	for _, resource := range registry.Resources() {
 		if resource.StatusEditor != nil && resource.Allows(p) && p.HasPermission(resource.StatusEditor.Permission) {
 			all = append(all, Section{

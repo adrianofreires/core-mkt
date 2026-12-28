@@ -1,6 +1,7 @@
 package clients
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/records"
+	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
@@ -28,6 +30,7 @@ const (
 	tabContacts = "contacts"
 	tabComments = "comments"
 	tabNotes    = "notes"
+	tabAccesses = "accesses"
 	tabHistory  = "history"
 )
 
@@ -72,6 +75,8 @@ func Tab(r *web.Request) *web.Response {
 			s.props["talk"], err = comments.Of(r, s.who, clients.ClientTags, id)
 		case tabNotes:
 			return s.notes(r)
+		case tabAccesses:
+			return s.accesses(r)
 		case tabHistory:
 			return s.history(r)
 		default:
@@ -113,7 +118,7 @@ func (s *sheet) head(r *web.Request, name string) error {
 	s.client = present(found)
 	registry := services.From(r.Context()).Modules
 	works := records.OfClients(registry, p)
-	known := name == tabProfile || name == tabContacts || name == tabComments || name == tabNotes || name == tabHistory
+	known := name == tabProfile || name == tabContacts || name == tabComments || name == tabNotes || name == tabHistory || name == tabAccesses && seesAccesses(r, p)
 	for _, resource := range works {
 		if resource.Path == name {
 			s.resource, known = resource, true
@@ -182,10 +187,22 @@ func (s *sheet) tabs(r *web.Request, works []*modules.Resource) ([]tab, error) {
 	}
 	kept := len(notes)
 
-	return append(all,
+	all = append(all,
 		tab{Name: tabComments, Label: "core.client.tab_comments", Group: talk, Count: &said},
-		tab{Name: tabNotes, Label: "core.client.tab_notes", Group: talk, Count: &kept},
-		tab{Name: tabHistory, Label: "core.history.title", Group: talk}), nil
+		tab{Name: tabNotes, Label: "core.client.tab_notes", Group: talk, Count: &kept})
+	if seesAccesses(r, s.who.Principal) {
+		var stored int
+		if err := read(r, s.who, func(ctx context.Context, _ sdk.Tx, store *accesses.Store) (err error) {
+			stored, err = store.Count(ctx, id)
+
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		all = append(all, tab{Name: tabAccesses, Label: "core.access.tab", Group: talk, Count: &stored})
+	}
+
+	return append(all, tab{Name: tabHistory, Label: "core.history.title", Group: talk}), nil
 }
 
 func (s *sheet) profile(r *web.Request) (err error) {
@@ -242,7 +259,10 @@ func (s *sheet) history(r *web.Request) error {
 		return err
 	}
 	shown := presentHistory(changes, older)
-	err = addCustom(r, s.who, s.client.ID, s.contacts, &shown)
+	if err := addCustom(r, s.who, s.client.ID, s.contacts, &shown); err != nil {
+		return err
+	}
+	err = addAccesses(r, s.who, s.client.ID, &shown)
 	s.props["history"] = shown
 
 	return err

@@ -140,11 +140,19 @@ The restore first checks the file and the master key, and changes nothing if som
 
 ### When the master key is lost
 
+The passwords of the vault of accounts are gone: write each one again. The rest of the backup works.
+
 Restore with `./core-mkt restore <file> --lost-key`. Then, for each person who has a second factor, run this, and they set up another one at the next sign-in:
 
 ```bash
 ./core-mkt run user:reset-two-factor --domain erp.example.com --email ana@example.com
 ```
+
+## The vault of accounts
+
+Each client can have a tab with the passwords that the agency keeps for them, encrypted with the master key. **It comes turned off.** Turn it on for real passwords only after a company from outside reviews the security of the system and no critical or high flaw is left. Until then, use it only on a test server, with invented passwords.
+
+To turn it on, add the line `CLIENT_VAULT=true` to `deploy/.env` and run `./core-mkt start`. Whoever controls the server and the master key can open every password, and losing the master key loses all of them.
 
 ## Updating
 

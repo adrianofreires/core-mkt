@@ -65,8 +65,13 @@ export interface Past {
     | 'contact_removed'
     | 'main_changed'
     | 'photo_changed'
-    | 'photo_removed';
-  /** Of the contact, which has none once it left, or of who works with the client. */
+    | 'photo_removed'
+    | 'access_stored'
+    | 'access_changed'
+    | 'access_password_changed'
+    | 'access_audience_changed'
+    | 'access_deleted';
+  /** Of the contact, which has none once it left, of who works with the client, or of the access. */
   names?: string[];
   fields?: PastField[];
   /** The custom ones. Those with a long text have no values here. */
@@ -220,6 +225,16 @@ export function sentence({ deed, names }: Past): string {
       return names?.length ? t('core.history.photo_changed', values) : t('core.history.photo_changed_gone');
     case 'photo_removed':
       return names?.length ? t('core.history.photo_removed', values) : t('core.history.photo_removed_gone');
+    case 'access_stored':
+      return t('core.history.access_stored', values);
+    case 'access_changed':
+      return t('core.history.access_changed', values);
+    case 'access_password_changed':
+      return t('core.history.access_password_changed', values);
+    case 'access_audience_changed':
+      return t('core.history.access_audience_changed', values);
+    case 'access_deleted':
+      return t('core.history.access_deleted', values);
   }
 }
 
