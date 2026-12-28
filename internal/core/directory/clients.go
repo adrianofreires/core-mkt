@@ -98,6 +98,7 @@ func whichClients(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where, 
 			return nil, err
 		}
 		document := clients.DocumentKey(search)
+		words, documents := wordsOf(search)
 		where.And(`STRPOS(core.search_text(CONCAT_WS(E'\n', p.display_name, p.legal_name, p.primary_email)), core.search_text(?)) > 0
 			OR (? <> '' AND EXISTS (
 				SELECT 1 FROM core.legal_identifiers i
@@ -106,10 +107,72 @@ func whichClients(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where, 
 				SELECT 1 FROM core.party_relationships r JOIN core.parties c ON c.tenant_id = r.tenant_id AND c.id = r.source_party_id
 				WHERE r.tenant_id = p.tenant_id AND r.target_party_id = p.id AND r.relation_type = 'contact_of' AND c.deleted_at IS NULL
 				  AND STRPOS(core.search_text(CONCAT_WS(E'\n', c.display_name, c.primary_email)), core.search_text(?)) > 0)
-			OR p.id = ANY(?::uuid[])`, search, document, document, search, byTag)
+			OR p.id = ANY(?::uuid[]) OR `+byWords, search, document, document, search, byTag, words, documents)
 	}
 
 	return where, nil
+}
+
+// byWords finds each word, in any order, in a name of the client or at the start of a document.
+const byWords = `NOT EXISTS (
+		SELECT 1 FROM UNNEST(?::text[], ?::text[]) w (word, document)
+		WHERE STRPOS(core.search_text(CONCAT_WS(E'\n', p.display_name, p.legal_name)), core.search_text(w.word)) = 0
+		  AND NOT (w.document <> '' AND EXISTS (
+			SELECT 1 FROM core.legal_identifiers i
+			WHERE i.tenant_id = p.tenant_id AND i.party_id = p.id AND STARTS_WITH(i.value_normalized, w.document))))`
+
+// wordsOf returns the words of a search, and each one as a document.
+func wordsOf(search string) (words, documents []string) {
+	words, documents = sdk.Words(search), []string{}
+	for _, word := range words {
+		documents = append(documents, clients.DocumentKey(word))
+	}
+
+	return words, documents
+}
+
+// searchClients finds clients from any page.
+func searchClients(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (*sdk.SearchResult, error) {
+	words, documents := wordsOf(q.Text)
+	where := sdk.NewWhere()
+	where.And(byWords, words, documents)
+	order := ` ORDER BY p.status <> '` + active + `', STRPOS(core.search_text(p.display_name), core.search_text(` + where.Arg(words[0]) + `)) <> 1, LOWER(p.display_name), p.id`
+	rows, err := tx.Query(ctx, selectClients+where.String()+order+` LIMIT `+where.Arg(q.Limit+1), where.Args...)
+	found, err := sdk.Collect(rows, err, scanClient)
+	if err != nil {
+		return nil, err
+	}
+	result := &sdk.SearchResult{Hits: []sdk.Hit{}}
+	if len(found) > q.Limit {
+		found = found[:q.Limit]
+		all, err := whichClients(ctx, tx, sdk.ListQuery{Search: q.Text, Filters: map[string][]string{"status": {}}})
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*)`+fromClients+all.String(), all.Args...).Scan(&result.Total); err != nil {
+			return nil, err
+		}
+	}
+	ids := []string{}
+	for _, c := range found {
+		ids = append(ids, c.ID)
+	}
+	known, err := tx.ClientsByID(ctx, ids...)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range found {
+		hit := sdk.Hit{ID: c.ID, Title: c.Name, Logo: known[c.ID].Logo}
+		if c.Document != "" {
+			hit.About = []string{c.Document}
+		}
+		if c.Status == archived {
+			hit.Muted, hit.Status = true, &sdk.Status{Value: archived, Label: "core.client.archived_one"}
+		}
+		result.Hits = append(result.Hits, hit)
+	}
+
+	return result, nil
 }
 
 // shownWorks are the works whose numbers the person may read.

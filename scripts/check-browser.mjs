@@ -17,9 +17,16 @@ async function useRecoveryCode(page, code) {
   await page.getByRole('button', { name: 'Verify' }).click();
 }
 
+/** Presses something in the menu of the person, such as 'Sign out'. */
+async function inPersonMenu(page, role, name) {
+  await page.getByRole('button', { name: 'Menu of' }).click();
+  await page.getByRole(role, { name }).click();
+}
+
 /** Opens a section of the settings, or of the account. */
 async function openSection(page, area, section) {
-  await page.getByRole('link', { name: area }).click();
+  if (area === 'My account') await inPersonMenu(page, 'link', area);
+  else await page.getByRole('link', { name: area }).click();
   await page.getByRole('link', { name: section, exact: true }).click();
 }
 
@@ -58,11 +65,11 @@ try {
   await openSection(desk, 'My account', 'My sessions');
   await desk.getByRole('button', { name: 'End the session on' }).click();
   await desk.getByRole('button', { name: 'End the session on' }).waitFor({ state: 'detached' });
-  await phone.getByRole('link', { name: 'My account' }).click();
+  await inPersonMenu(phone, 'link', 'My account');
   await phone.getByRole('button', { name: 'Sign in' }).waitFor();
   console.log('OK: an ended session stops at once');
 
-  await desk.getByRole('button', { name: 'Sign out' }).click();
+  await inPersonMenu(desk, 'button', 'Sign out');
   await desk.getByRole('button', { name: 'Sign in' }).waitFor();
   await desk.goBack();
   await desk.getByRole('button', { name: 'Sign in' }).waitFor();
@@ -155,6 +162,17 @@ try {
   assert.equal((await probe.goto(project)).status(), 404, 'someone whose role lacks projects opens one');
   console.log('OK: projects are there from the start, and the first one keeps what was typed');
 
+  await reader.keyboard.press('Control+k');
+  await reader.getByRole('combobox').fill('website');
+  await reader.getByRole('option', { name: 'New website' }).waitFor();
+  await reader.keyboard.press('Enter');
+  await reader.waitForURL(project);
+  await newcomer.keyboard.press('Control+k');
+  await newcomer.getByRole('combobox').fill('bakery');
+  await newcomer.getByText('Nothing found').waitFor();
+  await newcomer.keyboard.press('Escape');
+  console.log('OK: the search opens what it finds, and hides the clients of others');
+
   await openSection(reader, 'Settings', 'Roles');
   await reader.getByRole('link', { name: 'New role' }).click();
   await reader.getByLabel('Name').fill('Coordinator');
@@ -168,7 +186,7 @@ try {
   await reader.getByLabel('Role').selectOption({ label: 'Coordinator' });
   await reader.getByRole('button', { name: 'Save the access' }).click();
   await reader.getByText('The access changed').waitFor();
-  await newcomer.getByRole('link', { name: 'My account' }).click();
+  await inPersonMenu(newcomer, 'link', 'My account');
   await setUpTwoFactor(newcomer);
   await openSection(newcomer, 'Settings', 'Team');
   await newcomer.getByText(guest).first().waitFor();
@@ -183,7 +201,7 @@ try {
   await reader.getByRole('button', { name: 'Remove from the team' }).click();
   await reader.getByRole('dialog').getByRole('button', { name: 'Remove from the team' }).click();
   await reader.getByText('The person left the team').waitFor();
-  await newcomer.getByRole('link', { name: 'My account' }).click();
+  await inPersonMenu(newcomer, 'link', 'My account');
   await newcomer.getByRole('button', { name: 'Sign in' }).waitFor();
   console.log('OK: whoever is removed is out at once');
 

@@ -15,7 +15,8 @@ const PRODUCT_NAMES = new Set([
 ]);
 
 // Attributes and properties that people read or hear.
-const VISIBLE_NAME = /^(aria-(label|description|placeholder|roledescription|valuetext)|alt|.*(label|title|subtitle|text|message|description|placeholder|heading|caption|tooltip|hint))$/i;
+// The hint of the enter key of a phone is one of a few fixed words, which the phone translates.
+const VISIBLE_NAME = /^(?!enterKeyHint$)(aria-(label|description|placeholder|roledescription|valuetext)|alt|.*(label|title|subtitle|text|message|description|placeholder|heading|caption|tooltip|hint))$/i;
 
 /** Returns the line and the text of each fixed text in a source file. */
 export function findFixedTexts(name, code) {

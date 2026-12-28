@@ -51,6 +51,31 @@ func (s *SessionStore) SaveProfile(ctx context.Context, p *Principal, profile Pr
 	})
 }
 
+// ThemeOfDevice follows the light or the dark theme of the device, whichever it has at the time.
+const ThemeOfDevice = "system"
+
+// Themes are how a person may see the system. Everyone starts with the first one.
+var Themes = []string{"light", "dark", ThemeOfDevice}
+
+// SaveTheme changes how p sees the system, on every device and in every agency.
+func (s *SessionStore) SaveTheme(ctx context.Context, p *Principal, theme, ip string) error {
+	switch {
+	case !p.isMember():
+		return ErrForbidden
+	case !slices.Contains(Themes, theme):
+		return &sdk.FieldError{Field: "theme", Key: "core.form.choose"}
+	}
+
+	// The policies let only the system change a user, who may also be of other agencies.
+	return rls.WithSystemTx(ctx, s.db, p.TenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE core.users SET preferred_theme = $2, updated_at = NOW() WHERE id = $1`, p.UserID, theme); err != nil {
+			return fmt.Errorf("auth: save the theme: %w", err)
+		}
+
+		return AuditChange(ctx, tx, p, "core.account.changed", "user", p.UserID, ip, map[string]any{"theme": Change{p.Theme, theme}})
+	})
+}
+
 // CheckTimeZone refuses a time zone that the database does not know, because the queries about dates use it.
 func CheckTimeZone(ctx context.Context, tx *sql.Tx, zone string) error {
 	var known bool

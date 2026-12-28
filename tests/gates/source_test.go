@@ -116,7 +116,7 @@ var (
 	// refuses the rest: here the author learns it before.
 	coreNameRe    = regexp.MustCompile(`(?i)\bcore"?\s*\.\s*"?(\w+)"?(\s*\()?`)
 	coreTables    = []string{"tenants", "users", "memberships", "roles", "parties", "party_roles", "party_relationships", "party_assignments"}
-	coreFunctions = regexp.MustCompile(`^(?:rls_[a-z_]+|search_text)$`)
+	coreFunctions = regexp.MustCompile(`^(?:rls_[a-z_]+|search_(?:text|rich))$`)
 	onCoreRe      = regexp.MustCompile(`(?i)\b(?:GRANT|REVOKE|COMMENT|INDEX|TRIGGER|POLICY|RULE)\b[^;]*?\bON\s+(?:TABLE\s+|COLUMN\s+|FUNCTION\s+|SCHEMA\s+|ALL\s+\w+\s+IN\s+SCHEMA\s+)?(?:ONLY\s+)?"?core\b|\b(?:ALTER|DROP)\s+SCHEMA\s+"?core\b|\bSET\s+SCHEMA\b`)
 	rolesRe       = regexp.MustCompile(`(?i)\b(?:CREATE|ALTER|DROP)\s+(?:ROLE|USER|GROUP)\b|\bALTER\s+DEFAULT\s+PRIVILEGES\b`)
 	granteeRe     = regexp.MustCompile(`(?is)\bGRANT\b[^;]*?\bTO\s+([^;]*)`)

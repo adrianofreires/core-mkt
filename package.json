@@ -37,6 +37,7 @@
     },
     "devDependencies": {
         "@types/node": "^22.20.8",
+        "axe-core": "4.14.1",
         "concurrently": "^10.1.0",
         "happy-dom": "^21.0.4",
         "laravel-vite-plugin": "^3.2.0",

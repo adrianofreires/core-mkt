@@ -323,6 +323,12 @@ export const IconArchive = lucide(
   'M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8',
   'M10 12h4',
 );
+export const IconChevronsUpDown = lucide('m7 15 5 5 5-5', 'm7 9 5-5 5 5');
+export const IconMenu = lucide('M4 6h16', 'M4 12h16', 'M4 18h16');
+export const IconPanel = lucide(
+  'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2',
+  'M9 3v18',
+);
 export const IconChevronRight = lucide('m9 18 6-6-6-6');
 export const IconChevronLeft = lucide('m15 18-6-6 6-6');
 export const IconKanban = lucide('M5 3v14', 'M12 3v8', 'M19 3v18');

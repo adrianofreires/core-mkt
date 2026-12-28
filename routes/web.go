@@ -20,6 +20,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/roles"
+	"github.com/adrianofreires/core-mkt/handlers/search"
 	"github.com/adrianofreires/core-mkt/handlers/secondfactor"
 	"github.com/adrianofreires/core-mkt/handlers/sessions"
 	"github.com/adrianofreires/core-mkt/handlers/settings"
@@ -71,6 +72,8 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Get(account.ProfilePath, account.Show)
 		route.Put(account.ProfilePath, account.Update)
 		route.Post(account.Path+"/password", account.SendPassword)
+		route.Get(account.AppearancePath, account.Appearance)
+		route.Put(account.AppearancePath, account.SaveAppearance)
 		route.Get("/app/sessions", sessions.Index)
 		route.Delete("/app/sessions", sessions.DestroyOthers)
 		route.Delete("/app/sessions/{session}", sessions.Destroy)
@@ -85,6 +88,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		})
 
 		route.Get(live.Path, live.Show)
+		route.Get(search.Path, search.Index)
 		route.Get(notices.Path, notices.Index)
 		route.Get(notices.Path+"/latest", notices.Latest)
 		route.Post(notices.Path+"/read", notices.MarkAll)

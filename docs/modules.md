@@ -49,7 +49,7 @@ A module from another repository has the path of its Go package in `source`, aft
 
 ## 3. The files
 
-**`module.json`** says what the module is. The `id` also names the schema, and starts every permission, text, and address. `core_sdk_version` is the version of the SDK that it was written for (`sdk.Version`). Until 1.0.0, a module runs only on the same minor version: one written for 0.2.0 needs a new version of itself for 0.3.0.
+**`module.json`** says what the module is. The `id` also names the schema, and starts every permission, text, and address. `core_sdk_version` is the version of the SDK that it was written for (`sdk.Version`). Until 1.0.0, a module runs only on the same minor version: one written for 0.3.0 needs a new version of itself for 0.4.0.
 
 **`migrations/`** has the tables. A migration that left in a version never changes again: a correction is a new one, at the end of `Migrations()`. Every table needs:
 
@@ -61,7 +61,7 @@ A module from another repository has the path of its Go package in `source`, aft
 
 **`example.go`** puts the module together, and `Resources()` describes the records.
 
-**`ideas.go`** has the functions of the records: `List`, `Show`, `Form`, `Save`, `SetStatus`, and `Delete`. Each one receives an `sdk.Tx`, which is already inside the transaction of the person who asked.
+**`ideas.go`** has the functions of the records: `List`, `Show`, `Form`, `Save`, `SetStatus`, `Delete`, `Search`, and `SearchTexts`. Each one receives an `sdk.Tx`, which is already inside the transaction of the person who asked.
 
 ## 4. Rules that save you trouble
 
@@ -73,6 +73,7 @@ A module from another repository has the path of its Go package in `source`, aft
 - **An approval is a record of its own**, which nobody changes, with a copy of what was approved.
 - **`WholeAgency` reaches what the person does not see.** Use it to decide, and never show what it reads.
 - **IDs come from `sdk.NewID`,** dates without a time are `DATE`, and a long list goes page by page after the last record, as in the example.
+- **Search only what the person reads.** `Search` puts the records in the search of the top bar. It runs as the person, in a read-only transaction, for 3 seconds at most. Do not find a record by a name that they may not see, because the answer alone would tell them that it exists. `SearchTexts` does the same inside the texts, and gives the part that it found. With many long texts, keep their words in a column, as `sdk.InWords` explains. The Core already searches the comments.
 
 The SDK has much more than the example uses: boards, filters, changes to many records, import, checklists, comments, hours, templates, and workflows. [`modules/projects`](../modules/projects) uses all of it, and the comments of [`sdk/resource.go`](../sdk/resource.go) explain each part.
 
@@ -82,10 +83,10 @@ The SDK has much more than the example uses: boards, filters, changes to many re
 
 | Gate | What it refuses |
 | --- | --- |
-| 1. `contract` | A `module.json` that does not match the code, a missing dependency, a license that the AGPL does not accept, a form that does not save its own values, a list that does not show a new record |
+| 1. `contract` | A `module.json` that does not match the code, a missing dependency, a license that the AGPL does not accept, a form that does not save its own values, a list or a search that does not show a new record |
 | 2. `again` | A module that fails when it starts, migrates, or is turned on for the second time |
 | 3. `database` | Anything outside of its own schema, a table of the Core that is closed to modules, a grant to anyone but `erp_app`, a table without forced Row-Level Security, a view or a function that reads as the owner, `FLOAT` columns, imports out of the list |
-| 4. `isolation` | A record that shows to another agency, or to a colleague whose data scope does not reach it, in any list, page, export, or action |
+| 4. `isolation` | A record that shows to another agency, or to a colleague whose data scope does not reach it, in any list, search, page, export, or action |
 | 5. `portal` | A new record that shows to a client or to a guest, and any change in a Portal Preview |
 | 6. `texts` | A missing language, a missing text, a fixed text |
 | 7. `design` | Files of screens, HTML, and icons or tones that the Core does not have |

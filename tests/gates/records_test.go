@@ -20,6 +20,12 @@ import (
 // marker is in the name of every record that the lab creates, so that it shows wherever it leaks.
 const marker = "Zq7 certified"
 
+// searchName is the attempt that looks for a record from any page.
+const searchName = "the search of every page"
+
+// textsName is the one that looks inside it.
+const textsName = "the search inside texts"
+
 // record is one that the owner created through the form of the module.
 type record struct {
 	res    *modules.Resource
@@ -102,7 +108,7 @@ func (l *lab) fill(fields []sdk.Field, before []record) (sdk.Values, error) {
 				value, named = []string{marker}, true
 			}
 		case sdk.FieldTextArea, sdk.FieldRich:
-			if empty && field.Required {
+			if empty { // Also an optional one, for the search inside it.
 				value = []string{marker}
 			}
 		case sdk.FieldSelect, sdk.FieldPeople, sdk.FieldChoices:
@@ -165,6 +171,16 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 	all = append(all, attempt{"the search", func(ctx context.Context, tx sdk.Tx) (any, error) {
 		return res.List(ctx, tx, sdk.ListQuery{Search: marker, Filters: map[string][]string{"status": {}}})
 	}})
+	if res.Search != nil {
+		all = append(all, attempt{searchName, func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return res.Search(ctx, tx, sdk.SearchQuery{Text: marker, Limit: 100})
+		}})
+	}
+	if res.SearchTexts != nil {
+		all = append(all, attempt{textsName, func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return res.SearchTexts(ctx, tx, sdk.SearchQuery{Text: marker, Limit: 100})
+		}})
+	}
 	if res.Board != nil {
 		for _, view := range sdk.Views {
 			all = append(all, attempt{"the view " + string(view), func(ctx context.Context, tx sdk.Tx) (any, error) {
@@ -356,6 +372,20 @@ func (l *lab) ownerFinds(t *testing.T, found problems, owner modules.Who, one re
 	}
 	if !listed {
 		found.add(contract, "%s: no list shows a new record to who created it and sees everything", one.res.Kind)
+	}
+	for _, try := range l.lists(one, one.id, nil) {
+		if try.name != searchName && try.name != textsName {
+			continue
+		}
+		text, err := l.answer(t, owner, one.res, try)
+		switch {
+		case err != nil:
+			found.add(contract, "%s: %s fails: %v", one.res.Kind, try.name, err)
+		case !strings.Contains(text, one.id):
+			found.add(contract, "%s: %s does not find a new record", one.res.Kind, try.name)
+		default:
+			l.checkScreen(found, one.res.Kind+": "+try.name, text)
+		}
 	}
 	for _, try := range slices.Concat(l.reads(one, one.id), l.changes(one, one.id)) {
 		text, err := l.answer(t, owner, one.res, try)

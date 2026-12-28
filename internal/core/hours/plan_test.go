@@ -102,7 +102,7 @@ func TestDecimal(t *testing.T) {
 }
 
 func TestPlain(t *testing.T) {
-	if got := plain("Reunião de PAUTA às 9h"); got != "reuniao de pauta as 9h" {
+	if got := sdk.Plain("Reunião de PAUTA às 9h"); got != "reuniao de pauta as 9h" {
 		t.Errorf("got %q", got)
 	}
 }

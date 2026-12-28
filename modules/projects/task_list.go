@@ -44,8 +44,8 @@ func scopeOf(q sdk.ListQuery) string {
 	return mine
 }
 
-// inScope keeps the tasks of a list.
-func inScope(where *sdk.Where, scope string) {
+// inScope keeps the tasks of a list. A search also finds the tasks that a project keeps out of the list of all.
+func inScope(where *sdk.Where, scope string, searching bool) {
 	where.And(`t.tenant_id = core.rls_tenant_id()`)
 	switch scope {
 	case mine:
@@ -53,6 +53,9 @@ func inScope(where *sdk.Where, scope string) {
 	case following:
 		where.And(`core.rls_membership_id() = ANY(t.followers)`)
 	case everyone:
+		if searching {
+			return
+		}
 		where.And(`NOT EXISTS (SELECT 1 FROM mod_projects.projects p WHERE p.id = t.project_id AND p.hides_tasks)`)
 	default:
 		where.And(`t.project_id = ?::uuid`, scope)
@@ -63,7 +66,7 @@ func inScope(where *sdk.Where, scope string) {
 func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (*sdk.Where, error) {
 	where := sdk.NewWhere(today)
 	where.And(`$1::date IS NOT NULL`) // PostgreSQL refuses a value that nothing uses.
-	inScope(where, scopeOf(q))
+	inScope(where, scopeOf(q), q.Search != "")
 	if chosen := q.Chosen("status", open); len(chosen) > 0 {
 		where.And(`t.status = ANY(?::text[]) OR '`+open+`' = ANY(?::text[]) AND t.done_at IS NULL`, chosen, chosen)
 	}
@@ -107,11 +110,11 @@ func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (
 		if err != nil {
 			return nil, err
 		}
-		where.And(`STRPOS(core.search_text(CONCAT_WS(' ', t.title, t.parent_title) || ' ' || REGEXP_REPLACE(t.description, '<[^>]*>', ' ', 'g')), core.search_text(?)) > 0
+		where.And(`STRPOS(core.search_text(CONCAT_WS(' ', t.title, t.parent_title)) || ' ' || t.words, core.search_text(?)) > 0
 			OR t.id = ANY(?::uuid[]) OR t.client_id = ANY(?::uuid[]) OR t.project_id IN (
 				SELECT p.id FROM mod_projects.projects p
-				WHERE p.client_id = ANY(?::uuid[]) OR STRPOS(core.search_text(p.name), core.search_text(?)) > 0)`,
-			search, byTag, byClient, byClient, search)
+				WHERE p.client_id = ANY(?::uuid[]) OR STRPOS(core.search_text(p.name), core.search_text(?)) > 0)
+			OR `+sdk.InName("t.title"), search, byTag, byClient, byClient, search, sdk.Words(search))
 	}
 
 	return where, nil
@@ -241,7 +244,7 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 		}
 		page.Rows = append(page.Rows, line)
 	}
-	if scope == everyone {
+	if scope == everyone && q.Search == "" {
 		var hiding int
 		if err := tx.QueryRow(ctx, `
 			SELECT count(*) FROM mod_projects.projects p WHERE p.tenant_id = core.rls_tenant_id() AND p.hides_tasks
@@ -289,7 +292,7 @@ func taskGroups(ctx context.Context, tx sdk.Tx, where *sdk.Where) ([]sdk.Group, 
 // taskFilters offers only what the tasks of this list have.
 func taskFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, scope string) ([]sdk.Filter, error) {
 	among := sdk.NewWhere()
-	inScope(among, scope)
+	inScope(among, scope, false)
 	ids := func(column string) ([]string, error) {
 		return idsIn(ctx, tx, `SELECT id FROM (SELECT DISTINCT `+column+` AS id`+fromTasks+among.String()+`) i WHERE id IS NOT NULL`, among.Args...)
 	}

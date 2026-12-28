@@ -61,6 +61,13 @@ type Resource struct {
 	// Matching returns the IDs of every record that List finds for q, on any page, up to limit. It goes with
 	// Bulk and with ExportMany, for "select all".
 	Matching func(ctx context.Context, tx Tx, q ListQuery, limit int) (ids []string, err error)
+	// Search finds these records from any page, or is nil. The list opens with the same text, so its own search
+	// also has to find them.
+	Search Search
+	// SearchTexts finds these records by what is written in them, such as a description, or is nil. It is apart from
+	// Search, which shows at once what has the words in its name. Limit is for each place where it looks, and the
+	// Core looks in the comments.
+	SearchTexts Search
 	// ExportMany returns those of the records that may leave, or is nil. Paper asks for a document in place
 	// of the tables.
 	ExportMany func(ctx context.Context, tx Tx, ids []string, paper bool) (*Exported, error)

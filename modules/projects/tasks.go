@@ -72,7 +72,7 @@ func tasks() sdk.Resource {
 		Briefs: taskBriefs, Day: taskDay,
 		Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeStatus, sdk.NoticeDue, sdk.NoticeDone},
 		List:    listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
-		Matching: matchingTasks, Bulk: taskBulk(), ExportMany: exportTasks, ExportHelp: "projects.bulk.export_help",
+		Matching: matchingTasks, Search: searchTasks, SearchTexts: searchInTasks, Bulk: taskBulk(), ExportMany: exportTasks, ExportHelp: "projects.bulk.export_help",
 		Wholes: findWholes, Import: importTasks(),
 	}
 }

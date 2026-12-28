@@ -1,4 +1,5 @@
-export { AgencyShell } from './shells/AgencyShell';
+export { AgencyShell, KEY, NavIcon } from './shells/AgencyShell';
+export type { AgencyPerson } from './shells/PersonMenu';
 export type { AgencyNavItem, AgencyShellProps } from './shells/AgencyShell';
 
 export { ClientPortalShell } from './shells/ClientPortalShell';

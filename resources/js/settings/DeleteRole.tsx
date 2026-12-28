@@ -52,7 +52,7 @@ export function DeleteRole({ role, attempt, onClose }: DeleteRoleProps) {
       <p className="text-sm break-words">{t('core.roles.used_help', { names })}</p>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>
-          {t('core.shell.close_menu')}
+          {t('core.records.close')}
         </Button>
         <Link href="/app/team" className={LINK}>
           {t('core.roles.open_team')}

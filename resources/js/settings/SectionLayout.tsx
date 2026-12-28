@@ -58,6 +58,7 @@ const own = (path: string, label: MessageKey, about: MessageKey, icon: string): 
 
 const ACCOUNT_SECTIONS = [
   own(`${ACCOUNT}/profile`, 'core.account.profile', 'core.account.profile_about', 'user'),
+  own(`${ACCOUNT}/appearance`, 'core.account.appearance', 'core.account.appearance_about', 'palette'),
   own('/app/notices/preferences', 'core.account.notices', 'core.account.notices_about', 'bell'),
   own('/app/two-factor', 'core.account.two_factor', 'core.account.two_factor_about', 'lock'),
   own('/app/sessions', 'core.account.sessions', 'core.account.sessions_about', 'shield'),
@@ -116,7 +117,7 @@ function SectionLayout({ home, name, sections, title, help, action, children }: 
       <div className="text-start lg:grid lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-10">
         <nav
           aria-label={name}
-          className={`space-y-5 lg:sticky lg:top-6 lg:self-start ${atHome ? '' : 'max-lg:hidden'}`}
+          className={`space-y-5 lg:sticky lg:top-19 lg:self-start ${atHome ? '' : 'max-lg:hidden'}`}
         >
           {groups.map((group) => (
             <div key={group}>
@@ -129,10 +130,10 @@ function SectionLayout({ home, name, sections, title, help, action, children }: 
                       <Link
                         href={section.path}
                         aria-current={section === open ? 'page' : undefined}
-                        className={`flex items-center gap-3 px-3 text-sm max-lg:min-h-16 max-lg:py-2 lg:min-h-9 lg:rounded-md lg:hover:bg-[var(--surface-subtle)] ${
+                        className={`flex items-center gap-3 px-3 text-sm max-lg:min-h-16 max-lg:py-2 lg:min-h-9 lg:rounded-md ${
                           section === open
-                            ? 'font-medium lg:bg-[var(--surface-subtle)]'
-                            : 'lg:text-[var(--text-secondary)]'
+                            ? 'font-medium lg:bg-[var(--accent-soft)]'
+                            : 'lg:text-[var(--text-secondary)] lg:hover:bg-[var(--surface-subtle)]'
                         }`}
                       >
                         <SectionIcon name={section.icon} className={`size-4 shrink-0 lg:hidden ${MUTED}`} />

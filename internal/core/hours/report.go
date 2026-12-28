@@ -8,12 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"golang.org/x/text/currency"
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
@@ -100,7 +96,7 @@ func (r report) passes(q sdk.ListQuery, names map[string]string) func(entry) boo
 
 		return len(chosen) == 0 || slices.Contains(chosen, value)
 	}
-	words := strings.Fields(plain(q.Search))
+	words := strings.Fields(sdk.Plain(q.Search))
 
 	return func(e entry) bool {
 		billable := "no"
@@ -110,7 +106,7 @@ func (r report) passes(q sdk.ListQuery, names map[string]string) func(entry) boo
 		if r.team && !has("person", e.Member) || !has("client", clientOf(e)) || !has("project", e.record.GroupID) || !has("billable", billable) {
 			return false
 		}
-		text := plain(strings.Join([]string{e.record.Title, e.record.WholeTitle, e.Note, e.record.ClientTitle, e.record.GroupTitle, names[e.Member]}, "\n"))
+		text := sdk.Plain(strings.Join([]string{e.record.Title, e.record.WholeTitle, e.Note, e.record.ClientTitle, e.record.GroupTitle, names[e.Member]}, "\n"))
 
 		return !slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(text, word) })
 	}
@@ -557,14 +553,4 @@ func decimal(minor int64, unit string) string {
 	whole := int64(math.Pow10(digits))
 
 	return fmt.Sprintf("%d.%0*d", minor/whole, digits, minor%whole)
-}
-
-// plain writes a text without accents and in lower case, as core.search_text does.
-func plain(text string) string {
-	bare, _, err := transform.String(transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn))), text)
-	if err != nil {
-		bare = text
-	}
-
-	return strings.ToLower(bare)
 }
