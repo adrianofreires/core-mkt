@@ -20,7 +20,7 @@ try {
     await page.getByRole('link', { name: 'Clients', exact: true }).click();
     await page.getByRole('link', { name: 'New client' }).click();
     await page.getByLabel('Name', { exact: true }).fill('Acme');
-    await page.getByRole('button', { name: 'Save the client' }).click();
+    await page.getByRole('button', { name: 'Create the client' }).click();
     await page.getByText('The client was created').waitFor();
     writeFileSync(file, secret);
     console.log('OK: signed in over HTTPS, turned on the second factor, and registered a client');
