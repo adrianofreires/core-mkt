@@ -2,6 +2,7 @@ package clients
 
 import (
 	"errors"
+	"io"
 
 	"go.laravel.com/web"
 
@@ -33,10 +34,14 @@ func StoreLogo(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	defer file.Close()
+	image, err := io.ReadAll(file) // The size is known by now.
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	return with(r, func(p *auth.Principal) *web.Response {
 		id := r.PathValue("client")
-		err := store(r).SetLogo(r, p, id, file, r.IP())
+		err := store(r).SetLogo(r, p, id, image, r.IP())
 		if errors.Is(err, picture.ErrInvalid) {
 			return invalid()
 		}

@@ -67,6 +67,10 @@ func whichClients(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where, 
 		})
 		where.And(`p.id = ANY(?::uuid[])`, ids)
 	}
+	if chosen := q.Chosen("group"); len(chosen) > 0 {
+		const link = `EXISTS (SELECT 1 FROM core.client_group_links l WHERE l.tenant_id = p.tenant_id AND l.party_id = p.id`
+		where.And(link+` AND l.group_id::text = ANY(?::text[])) OR ?::boolean AND NOT `+link+`)`, chosen, slices.Contains(chosen, nobody))
+	}
 	where.Narrow(q, "p.id", "")
 	works, err := shownWorks(ctx, tx)
 	if err != nil {
@@ -194,7 +198,9 @@ func matchingClients(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, limit int)
 
 func listClients(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 	limited := tx.Person().DataScope != sdk.DataScopeAll
-	page := &sdk.List{Rows: []sdk.Row{}, Columns: []sdk.Column{{Label: "core.client.team", Wide: true}}}
+	page := &sdk.List{Rows: []sdk.Row{}, Columns: []sdk.Column{
+		{Label: "core.client.main_contact", Wide: true}, {Label: "core.client.groups", Wide: true}, {Label: "core.client.team", Wide: true},
+	}}
 	page.Empty = emptyText(q, "core.clients.empty", "core.client.no_match")
 	if limited {
 		page.Description = "core.clients.description_limited"
@@ -235,9 +241,16 @@ func listClients(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, er
 	page.Columns = append(page.Columns, sdk.Column{Label: "core.client.since", Wide: true, Extra: true})
 	for _, c := range found {
 		picture := sdk.ClientCell(show.known[c.ID])
+		main, groups := sdk.NoValue("core.records.none"), sdk.NoValue("core.records.none")
+		if person, ok := show.main[c.ID]; ok {
+			main = sdk.Cell{Kind: "person", Text: person.Name, Image: person.Face}
+		}
+		if names := groupNames(show.groups[c.ID]); len(names) > 0 {
+			groups = sdk.TextCell(strings.Join(names, ", "))
+		}
 		row := sdk.Row{
 			ID: c.ID, Title: c.Name, Picture: &picture, Tags: show.tags[c.ID], State: c.Status, Muted: c.Status == archived,
-			Cells: []sdk.Cell{sdk.PeopleCell(namesOf(show.people, show.team[c.ID]))},
+			Cells: []sdk.Cell{main, groups, sdk.PeopleCell(namesOf(show.people, show.team[c.ID]))},
 		}
 		if c.Email != "" {
 			row.Marks = append(row.Marks, sdk.Mark{Text: c.Email})
@@ -265,6 +278,17 @@ type clientLookup struct {
 	team   map[string][]string
 	people map[string]sdk.Person
 	tags   map[string][]sdk.Tag
+	groups map[string][]clients.Group
+	main   map[string]clients.Contact
+}
+
+func groupNames(groups []clients.Group) []string {
+	names := []string{}
+	for _, group := range groups {
+		names = append(names, group.Name)
+	}
+
+	return names
 }
 
 func lookUpClients(ctx context.Context, tx sdk.Tx, found []client) (show clientLookup, err error) {
@@ -283,6 +307,13 @@ func lookUpClients(ctx context.Context, tx sdk.Tx, found []client) (show clientL
 		members = append(members, team...)
 	}
 	if show.people, err = tx.People(ctx, members...); err != nil {
+		return show, err
+	}
+	raw, who := modules.Core(tx)
+	if show.groups, err = clients.GroupsOf(ctx, raw, who.Principal, ids...); err != nil {
+		return show, err
+	}
+	if show.main, err = clients.MainContacts(ctx, raw, who.Principal, ids...); err != nil {
 		return show, err
 	}
 	show.tags, err = tx.TagsOf(ctx, Client, ids...)
@@ -319,6 +350,17 @@ func clientFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, works []modu
 		}},
 		{Name: "team", Label: "core.client.team", Value: q.Chosen("team"), Options: append(people, sdk.Option{Value: nobody, Label: "core.records.nobody"})},
 	}
+	raw, who := modules.Core(tx)
+	groups, err := clients.AllGroups(ctx, raw, who.Principal)
+	if err != nil {
+		return nil, err
+	}
+	if len(groups) > 0 {
+		filters = append(filters, sdk.Filter{
+			Name: "group", Label: "core.client.groups", Value: q.Chosen("group"),
+			Options: append(groupOptions(groups), sdk.Option{Value: nobody, Label: "core.client.no_group"}),
+		})
+	}
 	for _, work := range works {
 		filters = append(filters, sdk.Filter{Name: work.Module, Label: work.Label, Value: q.Chosen(work.Module), Options: []sdk.Option{
 			{Value: "with", Label: work.With}, {Value: "without", Label: work.Without},
@@ -331,6 +373,49 @@ func clientFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, works []modu
 	}
 
 	return append(filters, tags, day), err
+}
+
+func groupOptions(groups []clients.Group) []sdk.Option {
+	options := []sdk.Option{}
+	for _, group := range groups {
+		options = append(options, sdk.Option{Value: group.ID, Text: group.Name})
+	}
+
+	return options
+}
+
+// groupFields offers every group to put clients in, and only those that some of the clients have to take them out.
+func groupFields(ctx context.Context, tx sdk.Tx, ids []string) ([]sdk.Field, error) {
+	raw, who := modules.Core(tx)
+	all, err := clients.AllGroups(ctx, raw, who.Principal)
+	if err != nil {
+		return nil, err
+	}
+	used, err := clients.GroupsOf(ctx, raw, who.Principal, ids...)
+	if err != nil {
+		return nil, err
+	}
+	some := slices.DeleteFunc(slices.Clone(all), func(group clients.Group) bool {
+		for _, has := range used {
+			if slices.ContainsFunc(has, func(one clients.Group) bool { return one.ID == group.ID }) {
+				return false
+			}
+		}
+
+		return true
+	})
+	hint := ""
+	if len(all) == 0 {
+		hint = "core.client.groups_none"
+	}
+
+	return []sdk.Field{
+		{Name: "mode", Kind: sdk.FieldSelect, Label: "core.bulk.mode", Required: true, Value: []string{"add"}, Options: []sdk.Option{
+			{Value: "add", Label: "core.client.groups_add"}, {Value: "remove", Label: "core.client.groups_remove"},
+		}},
+		{Name: "added", Kind: sdk.FieldChoices, Label: "core.client.groups", Hint: hint, Required: true, Options: groupOptions(all), When: "mode", Is: []string{"add"}},
+		{Name: "removed", Kind: sdk.FieldChoices, Label: "core.client.groups", Required: true, Options: groupOptions(some), When: "mode", Is: []string{"remove"}},
+	}, nil
 }
 
 func clientName(ctx context.Context, tx sdk.Tx, id string) (name string, err error) {
@@ -390,6 +475,33 @@ func clientBulk() []sdk.Bulk {
 				})
 			},
 		},
+		{
+			Name: "groups", Label: "core.client.groups", Title: "core.client.groups_title", Help: "core.client.groups_help", Icon: sdk.IconFolder, Fields: groupFields,
+			Each: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (string, error) {
+				name, err := clientName(ctx, tx, id)
+				if err != nil {
+					return "", err
+				}
+
+				return name, change(tx, func(raw *sql.Tx, who modules.Who) error {
+					before, err := clients.GroupsOf(ctx, raw, who.Principal, id)
+					if err != nil {
+						return err
+					}
+					in := func(group string) bool {
+						return slices.ContainsFunc(before[id], func(one clients.Group) bool { return one.ID == group })
+					}
+					if !slices.ContainsFunc(values["added"], func(group string) bool { return !in(group) }) && !slices.ContainsFunc(values["removed"], in) {
+						return sdk.ErrUnchanged
+					}
+
+					return clients.ChangeGroups(ctx, raw, who.Principal, id, values["added"], values["removed"], who.IP)
+				})
+			},
+			Done: func(_ context.Context, _ sdk.Tx, values sdk.Values) (sdk.Notice, error) {
+				return sdk.Notice{Key: "core.client.groups_done_" + values.Get("mode")}, nil
+			},
+		},
 		tagBulk(Client, fromClients, func(ctx context.Context, tx sdk.Tx, id string, names []string) error {
 			return change(tx, func(raw *sql.Tx, who modules.Who) error {
 				return clients.SetTags(ctx, raw, who.Principal, id, names, who.IP)
@@ -433,9 +545,16 @@ func exportClients(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*s
 	if err != nil {
 		return nil, err
 	}
+	raw, who := modules.Core(tx)
+	details, err := clients.Details(ctx, raw, who.Principal, ids...)
+	if err != nil {
+		return nil, err
+	}
 	say := &texts{tx: tx}
 	table := sdk.Table{Name: "clients", Columns: []string{
-		"name", "type", "legal_name", "country", "document", "email", "phone", "status", "since", "team", "tags",
+		"name", "type", "legal_name", "document", "email", "phone", "website", "groups", "main_contact", "main_contact_email", "main_contact_phone",
+		"country", "postal_code", "street", "number", "extra", "district", "city", "region", "language", "currency", "time_zone",
+		"status", "since", "team", "tags",
 	}}
 	doc := &sdk.Document{Title: say.of("core.client.title")}
 	for _, c := range found {
@@ -445,7 +564,13 @@ func exportClients(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*s
 		}
 		team, tags := strings.Join(namesOf(show.people, show.team[c.ID]), ", "), strings.Join(tagNames(show.tags[c.ID]), ", ")
 		table.IDs = append(table.IDs, c.ID)
-		table.Rows = append(table.Rows, []string{c.Name, kind, c.LegalName, c.Country, c.Document, c.Email, c.Phone, status, c.Since, team, tags})
+		more, main := details[c.ID], show.main[c.ID]
+		at, groups := more.Address, strings.Join(groupNames(show.groups[c.ID]), ", ")
+		table.Rows = append(table.Rows, []string{
+			c.Name, kind, c.LegalName, c.Document, c.Email, c.Phone, more.Website, groups, main.Name, main.Email, main.Phone,
+			c.Country, at.PostalCode, at.Street, at.Number, at.Extra, at.District, at.City, at.Region, more.Locale, more.Currency, more.TimeZone,
+			status, c.Since, team, tags,
+		})
 		if !paper {
 			continue
 		}
@@ -455,7 +580,8 @@ func exportClients(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*s
 		}
 		doc.Parts = append(doc.Parts, sdk.DocumentPart{ID: c.ID, Title: c.Name, Facts: say.facts(
 			"core.clients.kind", kind, "core.clients.legal_name", c.LegalName, "core.clients.document", c.Document, "core.clients.email", c.Email,
-			"core.clients.phone", c.Phone, "core.client.status", status, "core.client.since", day, "core.client.team", team, "core.bulk.tags", tags)})
+			"core.clients.phone", c.Phone, "core.clients.website", more.Website, "core.clients.address", at.Line(), "core.client.groups", groups,
+			"core.client.main_contact", main.Name, "core.client.status", status, "core.client.since", day, "core.client.team", team, "core.bulk.tags", tags)})
 	}
 	if paper {
 		return &sdk.Exported{Document: doc}, say.err

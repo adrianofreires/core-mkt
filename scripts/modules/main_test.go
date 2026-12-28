@@ -27,7 +27,7 @@ func TestTheGeneratedFileMatchesModulesYAML(t *testing.T) {
 func TestGenerateImportsEachModule(t *testing.T) {
 	code, err := generate([]byte(`
 schema_version: 1
-core_sdk_version: "0.8.0"
+core_sdk_version: "0.9.0"
 modules:
   - {id: projects, source: ./modules/projects, version: 0.2.0, fixed: true}
   - {id: seo, source: example.com/seo, version: 1.0.0}
@@ -46,11 +46,11 @@ modules:
 }
 
 func TestGenerateRefusesAFileThatItDoesNotUnderstand(t *testing.T) {
-	const header = "schema_version: 1\ncore_sdk_version: \"0.8.0\"\n"
+	const header = "schema_version: 1\ncore_sdk_version: \"0.9.0\"\n"
 	for _, raw := range []string{
 		"",
-		"schema_version: 2\ncore_sdk_version: \"0.8.0\"\n",
-		"schema_version: 1\ncore_sdk_version: \"0.9.0\"\n",
+		"schema_version: 2\ncore_sdk_version: \"0.9.0\"\n",
+		"schema_version: 1\ncore_sdk_version: \"0.10.0\"\n",
 		header + "module: []\n",
 		header + "modules: [{id: projects, version: 0.2.0}]\n",
 		header + "modules: [{id: projects, source: ../elsewhere, version: 0.2.0}]\n",

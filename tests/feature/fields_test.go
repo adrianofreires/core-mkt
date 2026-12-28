@@ -248,11 +248,11 @@ func TestEveryKindOfField(t *testing.T) {
 	if len(fields) != len(custom.Kinds) {
 		t.Fatalf("this test has %d kinds of %d", len(fields), len(custom.Kinds))
 	}
-	page := a.customer(a.owner, "Completo", sent).AssertInertia("Client").AssertPropCount("custom.values", len(custom.Kinds))
+	id := a.customer(a.owner, "Completo", sent).AssertInertia("Client").Prop[string]("client.id")
+	a.open(a.owner, clientsPath+"/"+id).AssertPropCount("custom", len(custom.Kinds))
 	if n := len(a.list(a.owner, "?search=Errado")); n > 0 {
 		t.Errorf("%d wrong values were saved", n)
 	}
-	id := page.Prop[string]("client.id")
 	sheet := exported(a, a.owner, clientsPath, id)
 	for _, text := range want {
 		if !strings.Contains(sheet, text) {
@@ -287,9 +287,9 @@ func TestARequiredFieldStopsNothingThatExists(t *testing.T) {
 	old := a.newClient(a.owner, "Antigo")
 	field := a.newField("core.client", "Segmento", custom.Text, func(f *custom.Field) { f.Required = true })
 	a.customer(a.owner, "Novo", nil).AssertInertia("RecordList")
-	a.open(a.owner, old).AssertProp("custom.missing", []any{"Segmento"})
+	a.open(a.owner, old).AssertProp("missing", []any{"Segmento"})
 	a.put(a.owner, old, url.Values{"kind": {"organization"}, "name": {"Antigo e corrigido"}}).AssertInertia("Client")
-	a.customer(a.owner, "Completo", map[string][]string{field.Input(): {"Moda"}}).AssertInertia("Client").AssertPropCount("custom.missing", 0)
+	a.customer(a.owner, "Completo", map[string][]string{field.Input(): {"Moda"}}).AssertInertia("Client").AssertPropCount("missing", 0)
 	a.assertList(a.owner, "?incomplete=yes", "Antigo e corrigido")
 	if got, _ := a.bring(a.owner, clientsPath, nil, importRow{Values: sdk.Values{"name": {"Importado"}}}); len(got.Errors) > 0 {
 		t.Errorf("the import stopped: %+v", got.Errors)

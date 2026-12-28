@@ -183,6 +183,13 @@ func remove(ctx context.Context, tx *sql.Tx, p *auth.Principal, id, next string)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM core.tags WHERE tenant_id = $1 AND id = $2`, p.TenantID, id); err != nil {
 		return fmt.Errorf("tags: delete: %w", err)
 	}
+
+	return Unsave(ctx, tx, p.TenantID, id, next)
+}
+
+// Unsave writes next in place of an ID that no longer exists in the filters that anyone saved, or takes it away
+// when next is empty.
+func Unsave(ctx context.Context, tx *sql.Tx, tenantID, id, next string) error {
 	type saved struct {
 		id     string
 		values map[string][]string
@@ -190,7 +197,7 @@ func remove(ctx context.Context, tx *sql.Tx, p *auth.Principal, id, next string)
 
 	return rls.AsSystem(ctx, tx, func() error {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT id::text, filters::text FROM core.saved_filters WHERE tenant_id = $1 AND STRPOS(filters::text, $2) > 0 FOR UPDATE`, p.TenantID, id)
+			SELECT id::text, filters::text FROM core.saved_filters WHERE tenant_id = $1 AND STRPOS(filters::text, $2) > 0 FOR UPDATE`, tenantID, id)
 		filters, err := sdk.Collect(rows, err, func(row sdk.Scanner, f *saved) error {
 			var text string
 			if err := row.Scan(&f.id, &text); err != nil {
@@ -211,7 +218,7 @@ func remove(ctx context.Context, tx *sql.Tx, p *auth.Principal, id, next string)
 			}
 			// Without anything left it would show every record under a name that promises something else.
 			if len(f.values) == 0 {
-				if _, err := tx.ExecContext(ctx, `DELETE FROM core.saved_filters WHERE tenant_id = $1 AND id = $2`, p.TenantID, f.id); err != nil {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM core.saved_filters WHERE tenant_id = $1 AND id = $2`, tenantID, f.id); err != nil {
 					return err
 				}
 
@@ -221,7 +228,7 @@ func remove(ctx context.Context, tx *sql.Tx, p *auth.Principal, id, next string)
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE core.saved_filters SET filters = $3 WHERE tenant_id = $1 AND id = $2`, p.TenantID, f.id, string(text)); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE core.saved_filters SET filters = $3 WHERE tenant_id = $1 AND id = $2`, tenantID, f.id, string(text)); err != nil {
 				return err
 			}
 		}

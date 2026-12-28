@@ -20,6 +20,13 @@ test('a contact who left has no name in the sentence', () => {
   expect(sentence(past('contact_created'))).toBe('created a contact who is no longer here');
 });
 
+test('a new main contact and a photo say of whom they are', () => {
+  expect(sentence(past('main_changed', ['Zoé']))).toContain('\u0000');
+  expect(sentence(past('main_changed'))).not.toContain('\u0000');
+  expect(sentence(past('photo_changed', ['Zoé']))).toContain('\u0000');
+  expect(sentence(past('created'))).toBe('created this client');
+});
+
 test('codes become words', () => {
   expect(valueText('country', ['BR'])).toBe('Brazil');
   expect(valueText('kind', ['person'])).toBe('Person');

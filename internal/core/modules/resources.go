@@ -33,6 +33,10 @@ type Resource struct {
 	// Listed takes the place of List, or is nil. It also returns what the page shows beside the records, which
 	// the browser knows by the kind of record.
 	Listed func(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, any, error)
+	// Lacks returns the keys of what each of these records should have and does not, by ID, or nil when the agency asks
+	// for nothing. Without IDs, it looks at every one that the person sees. The list shows it with the required custom
+	// fields.
+	Lacks func(ctx context.Context, tx sdk.Tx, ids ...string) (map[string][]string, error)
 	// Audits reports that Bulk records its own changes in the audit trail.
 	Audits bool
 	base   base
@@ -79,7 +83,7 @@ type Who struct {
 
 // corePaths are the pages of the Core below /app, which no module may take.
 var corePaths = []string{
-	"account", "clients", "comments", "contacts", "fields", "filters", "hours", "invitations", "live", "logos", "modules", "notices", "reminders", "roles", "search", "sessions",
+	"account", "clients", "comments", "contacts", "fields", "edit", "filters", "history", "hours", "invitations", "live", "logos", "modules", "notes", "notices", "reminders", "roles", "search", "sessions",
 	"settings", "team", "two-factor",
 }
 

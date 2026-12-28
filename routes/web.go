@@ -133,6 +133,9 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		// Which clients each person sees is up to the database (EM-41). The others answer 404.
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanSeeClients}).Group(func(route *routing.Router) {
 			route.Get(clients.Path+"/{client}", clients.Show)
+			route.Get(clients.Path+"/{client}/{tab}", clients.Tab) // Each one asks whether the person may see it.
+			route.Post(clients.Path+"/{client}/notes", clients.StoreNote)
+			route.Delete(clients.Path+"/{client}/notes/{note}", clients.DestroyNote)
 			route.Middleware(middleware.Allow{If: (*auth.Principal).CanEditClients}).Group(func(route *routing.Router) {
 				route.Get(clients.Path+"/new", clients.Create)
 				route.Post(clients.Path, clients.Store)
@@ -148,6 +151,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Get(clients.Path+"/{client}/contacts/{contact}", clients.EditContact)
 				route.Put(clients.Path+"/{client}/contacts/{contact}", clients.UpdateContact)
 				route.Delete(clients.Path+"/{client}/contacts/{contact}", clients.DestroyContact)
+				route.Post(clients.Path+"/{client}/contacts/{contact}/main", clients.MainContact)
 			})
 			route.Middleware(middleware.Allow{If: (*auth.Principal).CanAssignClients}).Group(func(route *routing.Router) {
 				route.Put(clients.Path+"/{client}/team", clients.Assign)
@@ -184,6 +188,12 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Get(page.TagsPath, settings.Tags)
 			route.Post(page.TagsPath, settings.StoreTag)
 			route.Put(page.TagsPath+"/{tag}", settings.UpdateTag)
+			route.Get(page.ClientGroupsPath, settings.ClientGroups)
+			route.Post(page.ClientGroupsPath, settings.StoreClientGroup)
+			route.Put(page.ClientGroupsPath+"/{group}", settings.UpdateClientGroup)
+			route.Delete(page.ClientGroupsPath+"/{group}", settings.DestroyClientGroup)
+			route.Get(page.ClientsPath, settings.Clients)
+			route.Put(page.ClientsPath, settings.SaveClients)
 			route.Get(page.FieldsPath, settings.Fields)
 			route.Post(page.FieldsPath, settings.StoreField)
 			route.Put(page.FieldsPath+"/{field}", settings.UpdateField)

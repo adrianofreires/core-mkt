@@ -29,6 +29,29 @@ var ErrInvalid = errors.New("picture: not a PNG or a JPEG, or too large")
 // Draw returns the image of a file as a small PNG, and its SHA-256. Drawing it again drops everything else
 // that the file had, such as the place where a photo was taken or a script in disguise.
 func Draw(file io.Reader) (drawn []byte, checksum string, err error) {
+	return draw(file, func(from image.Image) image.Image { return from })
+}
+
+// DrawFace is [Draw] for the photo of a person: it keeps the square in the middle.
+func DrawFace(file io.Reader) (drawn []byte, checksum string, err error) {
+	return draw(file, func(from image.Image) image.Image {
+		all := from.Bounds()
+		side := min(all.Dx(), all.Dy())
+		corner := image.Pt(all.Min.X+(all.Dx()-side)/2, all.Min.Y+(all.Dy()-side)/2)
+
+		return part{from, image.Rectangle{Min: corner, Max: corner.Add(image.Pt(side, side))}}
+	})
+}
+
+// part is a piece of an image.
+type part struct {
+	image.Image
+	bounds image.Rectangle
+}
+
+func (p part) Bounds() image.Rectangle { return p.bounds }
+
+func draw(file io.Reader, crop func(image.Image) image.Image) (drawn []byte, checksum string, err error) {
 	raw, err := io.ReadAll(io.LimitReader(file, MaxBytes+1))
 	if err != nil {
 		return nil, "", fmt.Errorf("picture: read: %w", err)
@@ -43,7 +66,7 @@ func Draw(file io.Reader) (drawn []byte, checksum string, err error) {
 	}
 
 	var out bytes.Buffer
-	if err := png.Encode(&out, shrink(from)); err != nil {
+	if err := png.Encode(&out, shrink(crop(from))); err != nil {
 		return nil, "", fmt.Errorf("picture: draw: %w", err)
 	}
 	sum := sha256.Sum256(out.Bytes())

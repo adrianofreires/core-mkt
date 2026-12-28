@@ -150,11 +150,11 @@ func searchContacts(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (*sdk.Sea
 	return result, nil
 }
 
-// pageOf returns where a contact opens: its form, or its client for whoever may not change it.
+// pageOf returns where a contact opens: its form, or the contacts of its client for whoever may not change it.
 func pageOf(tx sdk.Tx, c contact) string {
-	page := clients.Path + "/" + c.Client
+	page := clients.Path + "/" + c.Client + "/contacts"
 	if tx.Can(write) {
-		page += "/contacts/" + c.ID
+		page += "/" + c.ID
 	}
 
 	return page

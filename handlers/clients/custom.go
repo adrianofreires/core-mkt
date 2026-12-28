@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"go.laravel.com/db"
-	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/records"
@@ -17,6 +16,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/picture"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/services"
@@ -53,8 +53,8 @@ func customForm(r *web.Request, kind string, target sdk.Target) (fields []sdk.Fi
 }
 
 // save runs fn, which saves a client or a contact and returns its ID, in the same transaction as the custom fields. The
-// route checks that the person may change them.
-func save(r *web.Request, kind string, target sdk.Target, fn func(context.Context, *sql.Tx, *auth.Principal) (string, error), done func() *web.Response) *web.Response {
+// route checks that the person may change them. unmet returns the fields that the agency requires, or is nil.
+func save(r *web.Request, kind string, target sdk.Target, unmet func(context.Context, *sql.Tx, *auth.Principal) ([]string, error), fn func(context.Context, *sql.Tx, *auth.Principal) (string, error), done func() *web.Response) *web.Response {
 	who, err := whoOf(r)
 	if err != nil {
 		return web.Fail(err)
@@ -70,14 +70,24 @@ func save(r *web.Request, kind string, target sdk.Target, fn func(context.Contex
 	resource := registry.Core(kind)
 	// The functions of clients write the audit trail.
 	err = registry.Change(r.Context(), db.From(r).Pool(), who, resource, "", "", &modules.Outcome{}, func(ctx context.Context, tx sdk.Tx) (string, error) {
-		return records.SaveWithCustom(ctx, tx, resource, target, sent, func() (string, error) {
-			raw, who := modules.Core(tx)
+		raw, who := modules.Core(tx)
+		var missing []string
+		if unmet != nil {
+			var err error
+			if missing, err = unmet(ctx, raw, who.Principal); err != nil {
+				return "", err
+			}
+		}
 
+		return records.SaveWithCustom(ctx, tx, resource, target, sent, missing, func() (string, error) {
 			return fn(ctx, raw, who.Principal)
 		})
 	})
 	if errors.Is(err, auth.ErrNotFound) {
 		return failure(err)
+	}
+	if errors.Is(err, picture.ErrInvalid) {
+		return photoInvalid(r)
 	}
 	if err != nil {
 		return records.Failure(r, err)
@@ -86,19 +96,23 @@ func save(r *web.Request, kind string, target sdk.Target, fn func(context.Contex
 	return done()
 }
 
-// addCustom puts the custom fields of a client on its page, and their changes in its history.
-func addCustom(r *web.Request, id string, contacts []contact, shown *history, props inertia.Props) error {
-	who, err := whoOf(r)
-	if err != nil {
-		return err
-	}
+// customOf has the custom fields of a client, and the names of what it lacks.
+func customOf(r *web.Request, who modules.Who, id string) (values []sdk.CustomValue, missing []string, err error) {
 	registry := services.From(r.Context()).Modules
-	var values []sdk.CustomValue
-	var missing []string
-	if err := registry.Within(r.Context(), db.From(r).Pool(), who, func(ctx context.Context, tx sdk.Tx) (err error) {
-		if values, missing, err = modules.CustomValues(ctx, tx, registry.Core(directory.Client), id); err != nil {
-			return err
-		}
+	err = registry.Within(r.Context(), db.From(r).Pool(), who, func(ctx context.Context, tx sdk.Tx) (err error) {
+		values, missing, err = modules.CustomValues(ctx, tx, registry.Core(directory.Client), id)
+
+		return err
+	})
+
+	return append([]sdk.CustomValue{}, values...), append([]string{}, missing...), err
+}
+
+// addCustom puts the changes to the custom fields of a client and of its contacts in the history.
+func addCustom(r *web.Request, who modules.Who, id string, contacts []contact, shown *history) error {
+	registry := services.From(r.Context()).Modules
+
+	return registry.Within(r.Context(), db.From(r).Pool(), who, func(ctx context.Context, tx sdk.Tx) error {
 		ofClient, err := modules.CustomHistory(ctx, tx, registry.Core(directory.Client), id)
 		if err != nil {
 			return err
@@ -114,12 +128,7 @@ func addCustom(r *web.Request, id string, contacts []contact, shown *history, pr
 		mix(shown, append(ofClient, ofContacts...), id, contacts)
 
 		return nil
-	}); err != nil {
-		return err
-	}
-	props["custom"] = map[string]any{"values": append([]sdk.CustomValue{}, values...), "missing": append([]string{}, missing...)}
-
-	return nil
+	})
 }
 
 // mix joins the changes that somebody made at once, and puts them in their place.

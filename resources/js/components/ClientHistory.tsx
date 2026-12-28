@@ -5,19 +5,43 @@ import {
   Button,
   IconArrow,
   countryName,
+  currencyName,
   currentLocale,
   formatDateTime,
   formatList,
+  languageName,
   t,
 } from '../../../web/ui-kit';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { MUTED } from '../records/look';
 import { RecordCell } from '../records/RecordCell';
 import type { Cell } from '../records/types';
+import { zoneOf } from '../settings/zones';
 
 /** A field before and after. An empty one has no values, and only tags have more than one. */
 export interface PastField {
-  field: 'kind' | 'name' | 'legal_name' | 'country' | 'document' | 'job_title' | 'email' | 'phone' | 'tags';
+  field:
+    | 'kind'
+    | 'name'
+    | 'legal_name'
+    | 'document'
+    | 'job_title'
+    | 'email'
+    | 'phone'
+    | 'website'
+    | 'groups'
+    | 'country'
+    | 'postal_code'
+    | 'street'
+    | 'number'
+    | 'extra'
+    | 'district'
+    | 'city'
+    | 'region'
+    | 'locale'
+    | 'currency'
+    | 'time_zone'
+    | 'tags';
   from: string[];
   to: string[];
 }
@@ -28,6 +52,7 @@ export interface Past {
   /** Empty when their user no longer exists. */
   person: string;
   deed:
+    | 'created'
     | 'changed'
     | 'archived'
     | 'restored'
@@ -37,7 +62,10 @@ export interface Past {
     | 'unassigned'
     | 'contact_created'
     | 'contact_changed'
-    | 'contact_removed';
+    | 'contact_removed'
+    | 'main_changed'
+    | 'photo_changed'
+    | 'photo_removed';
   /** Of the contact, which has none once it left, or of who works with the client. */
   names?: string[];
   fields?: PastField[];
@@ -164,6 +192,8 @@ function Value({ field, values, old = false }: { field: PastField['field']; valu
 export function sentence({ deed, names }: Past): string {
   const values = { names: NAMES };
   switch (deed) {
+    case 'created':
+      return t('core.history.created');
     case 'changed':
       return t('core.history.changed');
     case 'archived':
@@ -184,6 +214,12 @@ export function sentence({ deed, names }: Past): string {
       return names?.length ? t('core.history.contact_created', values) : t('core.history.contact_created_gone');
     case 'contact_removed':
       return t('core.history.contact_removed');
+    case 'main_changed':
+      return names?.length ? t('core.history.main_changed', values) : t('core.history.main_changed_gone');
+    case 'photo_changed':
+      return names?.length ? t('core.history.photo_changed', values) : t('core.history.photo_changed_gone');
+    case 'photo_removed':
+      return names?.length ? t('core.history.photo_removed', values) : t('core.history.photo_removed_gone');
   }
 }
 
@@ -193,6 +229,8 @@ function fieldName(field: PastField['field']): string {
       return t('core.contacts.job_title');
     case 'tags':
       return t('core.settings.tags');
+    case 'groups':
+      return t('core.client.groups');
     default:
       return t(`core.clients.${field}`);
   }
@@ -200,6 +238,9 @@ function fieldName(field: PastField['field']): string {
 
 export function valueText(field: PastField['field'], values: string[]): string {
   if (field === 'country') return countryName(values[0]);
+  if (field === 'locale') return languageName(values[0]);
+  if (field === 'currency') return currencyName(values[0]);
+  if (field === 'time_zone') return zoneOf(values[0]).city;
   if (field === 'kind')
     return t(values[0] === 'person' ? 'core.clients.kind_person' : 'core.clients.kind_organization');
 

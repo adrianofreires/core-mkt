@@ -49,7 +49,11 @@ func undo(ctx context.Context, tx *sql.Tx, p *auth.Principal, key, action string
 		if err != nil {
 			return nil, err
 		}
-		if changed = changed || len(talked) > 0; changed || used {
+		noted, err := hasNotes(ctx, tx, p, id)
+		if err != nil {
+			return nil, err
+		}
+		if changed = changed || noted || len(talked) > 0; changed || used {
 			why := sdk.ErrChangedSince
 			if !changed {
 				why = ErrInUse

@@ -90,6 +90,9 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 				return list(ctx, tx, q)
 			}
 		}},
+		{name: "a tab with the records of every client", gate: contract, says: "the list of a client shows the records of another one", make: func(b *broken) {
+			b.resource.OfClient = true
+		}},
 		{name: "a file without the custom fields", gate: contract, says: "ExportMany as a file leaves out the custom fields", make: func(b *broken) {
 			b.resource.Matching = func(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, _ int) (ids []string, err error) {
 				page, err := b.resource.List(ctx, tx, q)

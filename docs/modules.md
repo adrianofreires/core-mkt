@@ -49,7 +49,7 @@ A module from another repository has the path of its Go package in `source`, aft
 
 ## 3. The files
 
-**`module.json`** says what the module is. The `id` also names the schema, and starts every permission, text, and address. `core_sdk_version` is the version of the SDK that it was written for (`sdk.Version`). Until 1.0.0, a module runs only on the same minor version: one written for 0.7.0 needs a new version of itself for 0.8.0.
+**`module.json`** says what the module is. The `id` also names the schema, and starts every permission, text, and address. `core_sdk_version` is the version of the SDK that it was written for (`sdk.Version`). Until 1.0.0, a module runs only on the same minor version: one written for 0.8.0 needs a new version of itself for 0.9.0.
 
 **`migrations/`** has the tables. A migration that left in a version never changes again: a correction is a new one, at the end of `Migrations()`. Every table needs:
 
@@ -74,6 +74,7 @@ A module from another repository has the path of its Go package in `source`, aft
 - **`WholeAgency` reaches what the person does not see.** Use it to decide, and never show what it reads.
 - **IDs come from `sdk.NewID`,** dates without a time are `DATE`, and a long list goes page by page after the last record, as in the example.
 - **Count days with `Tx.Calendar`.** It has the days of the week with work and the holidays of the agency: `Later`, `Earlier`, `Workday`, and `Works` do the counting. Never assume a weekend, because each agency chooses its days. The table of holidays is closed to modules.
+- **The page of a client has a tab for your records** when you set `Resource.OfClient`. The Core draws the tab, with the same list, filters, and views, for whoever may read the records, while the module is on. It sends you the ID of the client in `ListQuery.With["client"]`, and `List`, `Matching`, and `Board` return only the records of that client. For a new record, `Form` receives it in `Target.With["client"]`, to choose the client before the person does. The Core has already checked that the person sees the client.
 - **Whatever someone registers has custom fields.** The agency creates them in the settings, and each kind of record of your module has them from the start: the Core keeps the values, and puts them in the form, on the page, in the list, in the filters, in an import, and in an export. Your part is small. Call `sdk.Where.Narrow` in `List`, `Board`, and `Matching`. Put the ID of each record in `sdk.Table.IDs` and `sdk.DocumentPart.ID` of what you export. Call `Tx.CopyFields` where you create a record from another one, outside of `Save`. So make each thing that people register a `sdk.Resource` of its own, and not a list inside another record. The text `fields_example` of the kind, which is optional, suggests what to create.
 - **Name new work in `notice_new`.** A kind of record that tells `NoticeAssigned` needs this text, such as "2 new tasks", because the e-mail about it uses it on its own.
 - **Say what happened with `Tx.Publish`,** in the transaction of the change, for each `sdk.Topic` of `Resource.Topics`. Give IDs, dates, and values of a list, and never a name or a text. A topic has a version: a new detail may enter, but one that leaves or changes its meaning takes the next version. Nothing listens to them yet, and the automations of the agency will. A `sdk.Bulk` with a `Version` is what they may do to a record, so do not give one to what cannot be undone.
@@ -88,7 +89,7 @@ The SDK has much more than the example uses: boards, filters, changes to many re
 
 | Gate | What it refuses |
 | --- | --- |
-| 1. `contract` | A `module.json` that does not match the code, a missing dependency, a license that the Core does not accept, a form that does not save its own values, a list or a search that does not show a new record, a list or a file that ignores the custom fields |
+| 1. `contract` | A `module.json` that does not match the code, a missing dependency, a license that the Core does not accept, a form that does not save its own values, a list or a search that does not show a new record, a list or a file that ignores the custom fields, a tab of a client that shows the records of another one |
 | 2. `again` | A module that fails when it starts, migrates, or is turned on for the second time |
 | 3. `database` | Anything outside of its own schema, a table of the Core that is closed to modules, a grant to anyone but `erp_app`, a table without forced Row-Level Security, a view or a function that reads as the owner, `FLOAT` columns, imports out of the list |
 | 4. `isolation` | A record that shows to another agency, or to a colleague whose data scope does not reach it, in any list, search, page, export, or action |

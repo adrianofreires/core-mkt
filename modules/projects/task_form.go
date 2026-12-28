@@ -29,6 +29,9 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 				return nil, err
 			}
 		}
+		if id := target.With["client"]; id != "" && tx.Can(write) {
+			t.relate("client:" + id)
+		}
 	}
 
 	var chooser, flow *sdk.Field

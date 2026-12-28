@@ -31,6 +31,9 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 			return nil, err
 		}
 	}
+	if p.ClientID == "" && target.Operation == sdk.Create {
+		p.ClientID = target.With["client"]
+	}
 	started := today
 	known, err := lookUp(ctx, tx, p)
 	if err != nil {

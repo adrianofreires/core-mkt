@@ -827,8 +827,15 @@ func CustomValues(ctx context.Context, tx sdk.Tx, res *Resource, id string) ([]s
 
 func (r *request) customValues(ctx context.Context, res *Resource, id string) (values []sdk.CustomValue, missing []string, err error) {
 	c, err := r.customs(ctx, res)
-	if err != nil || len(c.seen) == 0 {
+	if err != nil {
 		return nil, nil, err
+	}
+	lacks, err := c.lacks(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if missing, err = c.namesOf(lacks[id]); err != nil || len(c.seen) == 0 {
+		return nil, missing, err
 	}
 	found, err := custom.Read(ctx, r.tx, r.tenant(), res.ListKey(), id)
 	if err != nil {
@@ -846,6 +853,27 @@ func (r *request) customValues(ctx context.Context, res *Resource, id string) (v
 	}
 
 	return values, missing, nil
+}
+
+// lacks is what records should have besides the custom fields, or nil when the agency asks for nothing.
+func (c *customs) lacks(ctx context.Context, ids ...string) (map[string][]string, error) {
+	if c.res.Lacks == nil {
+		return nil, nil
+	}
+
+	return c.res.Lacks(ctx, c.request, ids...)
+}
+
+func (c *customs) namesOf(keys []string) (names []string, err error) {
+	for _, key := range keys {
+		name, err := c.Text(key, nil)
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+
+	return names, nil
 }
 
 // inHistory puts the changes to custom fields among the others, the newest first. cut reports that older ones are not
@@ -932,25 +960,42 @@ func (c *customs) narrow(ctx context.Context, q *sdk.ListQuery) error {
 			required = append(required, field)
 		}
 	}
-	if !slices.Contains(q.Filters[custom.Incomplete], custom.Lacking) {
+	var lacks map[string][]string
+	if slices.Contains(q.Filters[custom.Incomplete], custom.Lacking) {
+		var err error
+		if lacks, err = c.lacks(ctx); err != nil {
+			return err
+		}
+	} else {
 		required = nil
 	}
-	if len(asked)+len(required) == 0 {
+	if len(asked)+len(required) == 0 && lacks == nil {
 		return nil
 	}
 	today, err := c.Today(ctx)
 	if err != nil {
 		return err
 	}
-	q.Narrow, err = custom.Narrowed(ctx, c.tx, c.tenant(), c.res.ListKey(), today, asked, required)
+	q.Narrow, err = custom.Narrowed(ctx, c.tx, c.tenant(), c.res.ListKey(), today, asked, required, lacks)
 
 	return err
 }
 
 // inList adds the filters, the columns, and what is missing.
 func (c *customs) inList(ctx context.Context, q sdk.ListQuery, page *sdk.List) error {
-	if len(c.seen) == 0 {
-		return nil
+	ids, rows := []string{}, []*sdk.Row{}
+	for i := range page.Rows {
+		row := &page.Rows[i]
+		ids, rows = append(ids, row.ID), append(rows, row)
+		for j := range row.Parts {
+			if part := &row.Parts[j].Row; page.Nested && len(part.Cells) > 0 {
+				ids, rows = append(ids, part.ID), append(rows, part)
+			}
+		}
+	}
+	lacks, err := c.lacks(ctx, ids...)
+	if err != nil || len(c.seen) == 0 && lacks == nil {
+		return err
 	}
 	columns, required := []custom.Field{}, []custom.Field{}
 	for _, field := range c.seen {
@@ -966,26 +1011,16 @@ func (c *customs) inList(ctx context.Context, q sdk.ListQuery, page *sdk.List) e
 			required = append(required, field)
 		}
 	}
-	if len(required) > 0 {
+	if len(required) > 0 || lacks != nil {
 		page.Filters = append(page.Filters, sdk.Filter{
 			Name: custom.Incomplete, Label: "core.fields.register", Value: q.Chosen(custom.Incomplete),
 			Options: []sdk.Option{{Value: custom.Lacking, Label: "core.fields.incomplete"}},
 		})
 	}
-	ids, rows := []string{}, []*sdk.Row{}
-	for i := range page.Rows {
-		row := &page.Rows[i]
-		ids, rows = append(ids, row.ID), append(rows, row)
-		for j := range row.Parts {
-			if part := &row.Parts[j].Row; page.Nested && len(part.Cells) > 0 {
-				ids, rows = append(ids, part.ID), append(rows, part)
-			}
-		}
-	}
 	for i, field := range columns {
 		page.Columns = append(page.Columns, sdk.Column{Text: field.Name, Wide: true, Extra: i > 0})
 	}
-	if len(columns)+len(required) == 0 {
+	if len(columns)+len(required)+len(lacks) == 0 {
 		return nil
 	}
 	values, err := custom.Read(ctx, c.tx, c.tenant(), c.res.ListKey(), ids...)
@@ -1009,7 +1044,10 @@ func (c *customs) inList(ctx context.Context, q sdk.ListQuery, page *sdk.List) e
 		for _, field := range columns {
 			row.Cells = append(row.Cells, c.cell(field, values[row.ID][field.ID]))
 		}
-		missing := []string{}
+		missing, err := c.namesOf(lacks[row.ID])
+		if err != nil {
+			return err
+		}
 		for _, field := range required {
 			if len(values[row.ID][field.ID]) == 0 {
 				missing = append(missing, field.Name)

@@ -19,9 +19,12 @@ const (
 	AutomationsPath = SettingsPath + "/automations"
 	// MessagesPath has the e-mails of the agency, and below it the page of each one.
 	MessagesPath = SettingsPath + "/messages"
-	TeamPath     = "/app/team"
-	RolesPath    = "/app/roles"
-	ModulesPath  = "/app/modules"
+	// ClientGroupsPath has the groups of clients, and ClientsPath what a new client needs.
+	ClientGroupsPath = SettingsPath + "/client-groups"
+	ClientsPath      = SettingsPath + "/clients"
+	TeamPath         = "/app/team"
+	RolesPath        = "/app/roles"
+	ModulesPath      = "/app/modules"
 )
 
 // Section is a page of the settings that a person may open.
@@ -40,7 +43,7 @@ type Section struct {
 // Sections lists the settings that a person may change: those of the Core, and those of each module that the
 // agency uses, under its name. Each page checks the permission again.
 func Sections(registry *modules.Registry, p *auth.Principal) []Section {
-	const agency, people = "core.settings.group_agency", "core.settings.group_people"
+	const agency, people, clients = "core.settings.group_agency", "core.settings.group_people", "core.settings.group_clients"
 	all := []Section{}
 	add := func(allowed bool, path, name string, icon sdk.Icon, group string) {
 		if allowed {
@@ -58,6 +61,8 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageAgency() && registry.Optional(), ModulesPath, "modules", "blocks", agency)
 	add(p.CanManageTeam(), TeamPath, "team", "users", people)
 	add(p.CanManageRoles(), RolesPath, "roles", "key", people)
+	add(p.CanManageAgency(), ClientGroupsPath, "client_groups", "folder", clients)
+	add(p.CanManageAgency(), ClientsPath, "clients", "form", clients)
 	for _, resource := range registry.Resources() {
 		if resource.StatusEditor != nil && resource.Allows(p) && p.HasPermission(resource.StatusEditor.Permission) {
 			all = append(all, Section{

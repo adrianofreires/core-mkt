@@ -202,7 +202,8 @@ func TestOnlyTheAssignedClientsExist(t *testing.T) {
 	a.assertList(bia, "?search=oscar")
 	a.assertList(bia, "?search=other")
 	a.assertList(bia, "?after="+idIn(other))
-	a.open(bia, mine).AssertInertia("Client").AssertPropCount("contacts", 1).AssertPropMissing("team")
+	a.open(bia, mine).AssertInertia("Client").AssertPropMissing("team")
+	a.open(bia, mine+"/contacts").AssertPropCount("contacts", 1)
 
 	fields := url.Values{"kind": {"organization"}, "name": {"Taken"}}
 	refused := func(when, client, contact string) {
@@ -235,8 +236,8 @@ func TestOnlyTheAssignedClientsExist(t *testing.T) {
 	a.put(a.owner, mine+"/team", nil).AssertProp("team.1.assigned", false)
 	a.assertList(bia, "")
 	refused("no longer assigned", mine, myContact)
-	a.open(a.owner, other).AssertProp("client.name", "Other").AssertProp("contacts.0.name", "Oscar")
-	a.open(a.owner, mine).AssertProp("client.name", "Mine too").AssertProp("client.archived", false).AssertProp("contacts.0.name", "Mia")
+	a.open(a.owner, other+"/contacts").AssertProp("client.name", "Other").AssertProp("contacts.0.name", "Oscar")
+	a.open(a.owner, mine+"/contacts").AssertProp("client.name", "Mine too").AssertProp("client.archived", false).AssertProp("contacts.0.name", "Mia")
 	assertAudited(t, a.domain, "core.clients.assigned")
 }
 
@@ -337,7 +338,7 @@ func TestDeletingAContactKeepsThemAtAnotherClient(t *testing.T) {
 		VALUES ('%s', '%s', '%s', 'contact_of')`, tenantOf(t, a.domain), id, strings.TrimPrefix(bakery, clientsPath+"/")))
 
 	a.remove(a.owner, contact).AssertPropCount("contacts", 0)
-	a.open(a.owner, bakery).AssertProp("contacts.0.name", "Zoé")
+	a.open(a.owner, bakery+"/contacts").AssertProp("contacts.0.name", "Zoé")
 	a.remove(a.owner, bakery+"/contacts/"+id).AssertPropCount("contacts", 0)
 	if n := countRows(t, a.domain, `SELECT count(*) FROM core.parties WHERE kind = 'person'`); n != 0 {
 		t.Error("the contact was not deleted")

@@ -2,6 +2,7 @@
 package clients
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -13,15 +14,15 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"github.com/adrianofreires/core-mkt/handlers/comments"
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
+	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
-	"github.com/adrianofreires/core-mkt/internal/core/notices"
+	"github.com/adrianofreires/core-mkt/internal/core/settings"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/services"
@@ -36,6 +37,7 @@ const (
 	maxDocument = 40
 	maxEmail    = 254
 	maxPhone    = 40
+	maxZone     = 80
 )
 
 type client struct {
@@ -47,10 +49,20 @@ type client struct {
 	Document  string `json:"document"`
 	Email     string `json:"email"`
 	Phone     string `json:"phone"`
-	Archived  bool   `json:"archived"`
+	Website   string `json:"website"`
+	// Address is in Country. Locale, Currency, and TimeZone are empty when they are those of the agency.
+	Address  clients.Address `json:"address"`
+	Locale   string          `json:"locale"`
+	Currency string          `json:"currency"`
+	TimeZone string          `json:"timeZone"`
+	Archived bool            `json:"archived"`
 	// Logo is the address of the image, or empty.
-	Logo string   `json:"logo"`
-	Tags []string `json:"tags"`
+	Logo string `json:"logo"`
+	// Groups are IDs, and GroupNames their names.
+	Groups     []string  `json:"groups"`
+	GroupNames []string  `json:"groupNames"`
+	Tags       []string  `json:"tags"`
+	Since      time.Time `json:"since"`
 }
 
 type contact struct {
@@ -59,7 +71,11 @@ type contact struct {
 	JobTitle string   `json:"jobTitle"`
 	Email    string   `json:"email"`
 	Phone    string   `json:"phone"`
+	Locale   string   `json:"locale"`
 	Tags     []string `json:"tags"`
+	// Main is who speaks for the client, and Photo the address of the image, or empty.
+	Main  bool   `json:"main"`
+	Photo string `json:"photo"`
 }
 
 // past is a change to the client, or to one of its contacts.
@@ -93,69 +109,9 @@ type colleague struct {
 	Assigned  bool   `json:"assigned"`
 }
 
-// Show has a client, its contacts, who works with it, and its history.
-func Show(r *web.Request) *web.Response {
-	return with(r, func(p *auth.Principal) *web.Response {
-		id := r.PathValue("client")
-		found, err := store(r).Find(r, p, id)
-		if err != nil {
-			return failure(err)
-		}
-		people, err := store(r).Contacts(r, p, id)
-		if err != nil {
-			return failure(err)
-		}
-		contacts := make([]contact, len(people))
-		for i := range people {
-			contacts[i] = presentContact(&people[i])
-		}
-		tags, err := tagChoices(r)
-		if err != nil {
-			return web.Fail(err)
-		}
-		props := inertia.Props{"client": present(found), "contacts": contacts, "tags": tags, "canEdit": p.CanEditClients()}
-		who := modules.Who{Principal: p, Locale: middleware.CurrentLocale(r.Context())}
-		if props["about"], err = notices.Of(r.Context(), db.From(r).Pool(), services.From(r.Context()).Modules, who, clients.ClientTags, id); err != nil {
-			return web.Fail(err)
-		}
-		if props["talk"], err = comments.Of(r, who, clients.ClientTags, id); err != nil {
-			return web.Fail(err)
-		}
-		changes, older, err := store(r).History(r, p, id)
-		if err != nil {
-			return failure(err)
-		}
-		shown := presentHistory(changes, older)
-		if err := addCustom(r, id, contacts, &shown, props); err != nil {
-			return records.Failure(r, err)
-		}
-		props["history"] = shown
-		if p.CanAssignClients() {
-			team, err := store(r).Colleagues(r, p, id)
-			if err != nil {
-				return web.Fail(err)
-			}
-			colleagues := make([]colleague, len(team))
-			for i, c := range team {
-				colleagues[i] = colleague{c.MembershipID, c.Name, c.Email, string(c.DataScope), c.Assigned}
-			}
-			props["team"] = colleagues
-		}
-
-		return page.Render(r, "Client", "core.nav.clients", props)
-	})
-}
-
-// Create has the form for a new client.
+// Create has the form for a new client, which starts as the agency chose.
 func Create(r *web.Request) *web.Response {
-	return with(r, func(p *auth.Principal) *web.Response {
-		country, err := store(r).AgencyCountry(r, p)
-		if err != nil {
-			return web.Fail(err)
-		}
-
-		return edit(r, nil, country)
-	})
+	return with(r, func(p *auth.Principal) *web.Response { return edit(r, p, nil) })
 }
 
 // Edit has the form of a client.
@@ -167,12 +123,20 @@ func Edit(r *web.Request) *web.Response {
 		}
 		shown := present(found)
 
-		return edit(r, &shown, found.Country)
+		return edit(r, p, &shown)
 	})
 }
 
-func edit(r *web.Request, c *client, country string) *web.Response {
+func edit(r *web.Request, p *auth.Principal, c *client) *web.Response {
 	tags, err := tagChoices(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	agency, err := settings.NewStore(db.From(r).Pool()).Agency(r, p)
+	if err != nil {
+		return web.Fail(err)
+	}
+	rules, groups, err := store(r).FormChoices(r, p)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -187,7 +151,10 @@ func edit(r *web.Request, c *client, country string) *web.Response {
 	}
 
 	return page.Render(r, "ClientForm", "core.nav.clients", inertia.Props{
-		"client": c, "country": country, "countries": clients.Countries, "tags": tags, "custom": custom,
+		"client": c, "countries": clients.Countries, "tags": tags, "custom": custom, "groups": groups,
+		"start":    map[string]string{"kind": cmp.Or(rules.Kind, string(clients.Organization)), "country": cmp.Or(rules.Country, agency.Country)},
+		"required": rules.Required, "agencyWays": agency, "currencies": clients.Currencies, "locales": i18n.Core().Locales(),
+		"mayManage": p.CanManageAgency(),
 	})
 }
 
@@ -199,11 +166,13 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	var id string
-	return save(r, directory.Client, sdk.Target{Operation: sdk.Create}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) (_ string, err error) {
+	return save(r, directory.Client, sdk.Target{Operation: sdk.Create}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) ([]string, error) {
+		return clients.Unmet(ctx, tx, p, "", params)
+	}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) (_ string, err error) {
 		id, err = clients.Create(ctx, tx, p, params, r.IP())
 
 		return id, err
-	}, func() *web.Response { return form.Done(r, Path+"/"+id, "core.clients.created", nil) })
+	}, func() *web.Response { return form.Done(r, Path+"/"+id+"/"+tabContacts, "core.clients.created", nil) })
 }
 
 // Update changes a client.
@@ -214,7 +183,9 @@ func Update(r *web.Request) *web.Response {
 	}
 
 	id := r.PathValue("client")
-	return save(r, directory.Client, sdk.Target{Operation: sdk.Edit, ID: id}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) (string, error) {
+	return save(r, directory.Client, sdk.Target{Operation: sdk.Edit, ID: id}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) ([]string, error) {
+		return clients.Unmet(ctx, tx, p, id, params)
+	}, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) (string, error) {
 		return id, clients.Update(ctx, tx, p, id, params, r.IP())
 	}, func() *web.Response { return form.Done(r, Path+"/"+id, "core.clients.saved", nil) })
 }
@@ -277,8 +248,15 @@ func input(r *web.Request) (clients.Params, error) {
 		Document  string   `json:"document"`
 		Email     string   `json:"email"`
 		Phone     string   `json:"phone"`
+		Website   string   `json:"website"`
+		Locale    string   `json:"locale"`
+		Currency  string   `json:"currency"`
+		TimeZone  string   `json:"timeZone"`
+		Groups    []string `json:"groups"`
 		Tags      []string `json:"tags"`
+		clients.Address
 	}
+	at := &fields.Address
 	err := r.ValidateInto(&fields,
 		rule.Field(&fields.Kind, rule.Required, rule.In(string(clients.Organization), string(clients.Person))),
 		rule.Field(&fields.Name, rule.Required, rule.Max(maxName)),
@@ -287,24 +265,38 @@ func input(r *web.Request) (clients.Params, error) {
 		rule.Field(&fields.Document, rule.Max(maxDocument)),
 		rule.Field(&fields.Email, rule.Email, rule.Max(maxEmail)),
 		rule.Field(&fields.Phone, rule.Max(maxPhone)),
+		rule.Field(&fields.Website, rule.Max(clients.MaxWebsite)),
+		rule.Field(&fields.TimeZone, rule.Max(maxZone)),
+		rule.Field(&at.Street, rule.Max(clients.MaxAddress)),
+		rule.Field(&at.Number, rule.Max(clients.MaxAddress)),
+		rule.Field(&at.Extra, rule.Max(clients.MaxAddress)),
+		rule.Field(&at.District, rule.Max(clients.MaxAddress)),
+		rule.Field(&at.City, rule.Max(clients.MaxAddress)),
+		rule.Field(&at.Region, rule.Max(clients.MaxAddress)),
+		rule.Field(&at.PostalCode, rule.Max(clients.MaxAddress)),
 		rule.Field(&fields.Tags, rule.Max(sdk.MaxTags), rule.Each(rule.Required, rule.Max(sdk.MaxTagName))),
 	)
 
 	return clients.Params{
 		Kind: clients.Kind(fields.Kind), Name: fields.Name, LegalName: fields.LegalName, Country: fields.Country,
-		Document: fields.Document, Email: fields.Email, Phone: fields.Phone, Tags: fields.Tags,
+		Document: fields.Document, Email: fields.Email, Phone: fields.Phone, Website: fields.Website, Address: fields.Address,
+		Locale: fields.Locale, Currency: fields.Currency, TimeZone: fields.TimeZone, Groups: fields.Groups, Tags: fields.Tags,
 	}, err
 }
 
 // change runs fn on the client of the route and goes back to its page with the message done.
 func change(r *web.Request, done string, fn func(p *auth.Principal, id string) error) *web.Response {
+	return changeTab(r, "", done, fn)
+}
+
+func changeTab(r *web.Request, tab, done string, fn func(p *auth.Principal, id string) error) *web.Response {
 	return with(r, func(p *auth.Principal) *web.Response {
 		id := r.PathValue("client")
 		if err := fn(p, id); err != nil {
 			return failure(err)
 		}
 
-		return form.Done(r, Path+"/"+id, done, nil)
+		return form.Done(r, Path+"/"+id+tab, done, nil)
 	})
 }
 
@@ -327,11 +319,15 @@ func failure(err error) *web.Response {
 }
 
 func present(c *clients.Client) client {
-	return client{c.ID, string(c.Kind), c.Name, c.LegalName, c.Country, c.Document, c.Email, c.Phone, c.Archived, c.Logo, c.Tags}
+	return client{
+		ID: c.ID, Kind: string(c.Kind), Name: c.Name, LegalName: c.LegalName, Country: c.Country, Document: c.Document, Email: c.Email, Phone: c.Phone,
+		Website: c.Website, Address: c.Address, Locale: c.Locale, Currency: c.Currency, TimeZone: c.TimeZone, Archived: c.Archived, Logo: c.Logo,
+		Groups: c.Groups, GroupNames: c.GroupNames, Tags: c.Tags, Since: c.Since,
+	}
 }
 
 func presentContact(c *clients.Contact) contact {
-	return contact{c.ID, c.Name, c.JobTitle, c.Email, c.Phone, c.Tags}
+	return contact{c.ID, c.Name, c.JobTitle, c.Email, c.Phone, c.Locale, c.Tags, c.Main, c.Face}
 }
 
 func presentHistory(changes []clients.Past, older bool) history {

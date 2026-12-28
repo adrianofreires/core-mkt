@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
@@ -51,7 +52,48 @@ type Params struct {
 	Document string
 	Email    string
 	Phone    string
-	Tags     []string
+	// Website is an address such as https://example.com.
+	Website string
+	// Address is in Country.
+	Address Address
+	// Locale, Currency, and TimeZone are for what the client receives. Empty means those of the agency.
+	Locale   string
+	Currency string
+	TimeZone string
+	// Groups are IDs.
+	Groups []string
+	Tags   []string
+}
+
+// Address is a place in any country, and each part may be empty.
+type Address struct {
+	Street     string `json:"street"`
+	Number     string `json:"number"`
+	Extra      string `json:"extra"`
+	District   string `json:"district"`
+	City       string `json:"city"`
+	Region     string `json:"region"`
+	PostalCode string `json:"postalCode"`
+}
+
+// parts are the texts of the address, by the names that the history knows.
+func (a *Address) parts() []addressPart {
+	return []addressPart{
+		{"postal_code", &a.PostalCode}, {"street", &a.Street}, {"number", &a.Number}, {"extra", &a.Extra},
+		{"district", &a.District}, {"city", &a.City}, {"region", &a.Region},
+	}
+}
+
+// Line is the address in one line, from the street to the postal code, without the country.
+func (a Address) Line() string {
+	parts := []string{strings.TrimSpace(a.Street + " " + a.Number), a.Extra, a.District, a.City, a.Region, a.PostalCode}
+
+	return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), ", ")
+}
+
+type addressPart struct {
+	name string
+	text *string
 }
 
 // Client is a client account.
@@ -61,6 +103,10 @@ type Client struct {
 	Archived bool
 	// Logo is the address of its image, or empty.
 	Logo string
+	// GroupNames are those of Groups.
+	GroupNames []string
+	// Since is when the agency added it.
+	Since time.Time
 }
 
 // Store reads and writes clients.
@@ -72,20 +118,38 @@ func NewStore(db *sql.DB) *Store { return &Store{db} }
 const selectClients = `
 	SELECT p.id::text, p.kind, p.display_name, COALESCE(p.legal_name, ''), COALESCE(p.country_code, ''),
 		COALESCE(d.value, ''), COALESCE(p.primary_email, ''), COALESCE(p.primary_phone, ''), p.status = 'inactive',
-		COALESCE(g.checksum, '')
+		COALESCE(g.checksum, ''), COALESCE(p.website, ''), COALESCE(p.locale, ''), COALESCE(p.default_currency, ''), COALESCE(p.timezone, ''),
+		COALESCE(a.postal_code, ''), COALESCE(a.street, ''), COALESCE(a.number, ''), COALESCE(a.extra, ''), COALESCE(a.district, ''),
+		COALESCE(a.city, ''), COALESCE(a.region, ''), pr.created_at
 	FROM core.parties p
 	JOIN core.party_roles pr ON pr.tenant_id = p.tenant_id AND pr.party_id = p.id AND pr.role_type = 'client'
 	LEFT JOIN core.legal_identifiers d ON d.tenant_id = p.tenant_id AND d.party_id = p.id AND d.is_primary
 		AND d.country_code = COALESCE(p.country_code, '` + unknownCountry + `')
 	LEFT JOIN core.party_logos g ON g.tenant_id = p.tenant_id AND g.party_id = p.id
+	LEFT JOIN core.party_addresses a ON a.tenant_id = p.tenant_id AND a.party_id = p.id AND a.label = 'main'
 	WHERE p.tenant_id = $1 AND p.deleted_at IS NULL`
 
 func (c *Client) scan(row interface{ Scan(...any) error }) error {
 	var checksum string
-	err := row.Scan(&c.ID, &c.Kind, &c.Name, &c.LegalName, &c.Country, &c.Document, &c.Email, &c.Phone, &c.Archived, &checksum)
+	at := &c.Address
+	err := row.Scan(&c.ID, &c.Kind, &c.Name, &c.LegalName, &c.Country, &c.Document, &c.Email, &c.Phone, &c.Archived, &checksum,
+		&c.Website, &c.Locale, &c.Currency, &c.TimeZone,
+		&at.PostalCode, &at.Street, &at.Number, &at.Extra, &at.District, &at.City, &at.Region, &c.Since)
 	c.Logo = LogoPath(c.ID, checksum)
 
 	return err
+}
+
+// Details returns these clients, without their tags and groups. Those that p does not see are missing.
+func Details(ctx context.Context, tx *sql.Tx, p *auth.Principal, ids ...string) (map[string]*Client, error) {
+	rows, err := tx.QueryContext(ctx, selectClients+` AND p.id = ANY($2::uuid[])`, p.TenantID, ids)
+	found, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *Client) error { return c.scan(row) })
+	byID := map[string]*Client{}
+	for i := range found {
+		byID[found[i].ID] = &found[i]
+	}
+
+	return byID, err
 }
 
 // Find returns a client, archived or not.
@@ -97,16 +161,6 @@ func (s *Store) Find(ctx context.Context, p *auth.Principal, id string) (*Client
 	}
 
 	return &c, nil
-}
-
-// AgencyCountry returns the country of the agency, where most of its clients probably are too. It is
-// empty when nobody informed it.
-func (s *Store) AgencyCountry(ctx context.Context, p *auth.Principal) (country string, err error) {
-	err = s.read(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT COALESCE(country_code, '') FROM core.tenants WHERE id = $1`, p.TenantID).Scan(&country)
-	})
-
-	return country, err
 }
 
 // Tags lists the tags of the agency.
@@ -131,7 +185,14 @@ func (c *Client) find(ctx context.Context, tx *sql.Tx, p *auth.Principal, id str
 	if err != nil {
 		return err
 	}
-	c.Tags, err = tagsOf(ctx, tx, p, ClientTags, id)
+	if c.Tags, err = tagsOf(ctx, tx, p, ClientTags, id); err != nil {
+		return err
+	}
+	groups, err := groupsOf(ctx, tx, p, id)
+	c.Groups, c.GroupNames = []string{}, []string{}
+	for _, group := range groups {
+		c.Groups, c.GroupNames = append(c.Groups, group.ID), append(c.GroupNames, group.Name)
+	}
 
 	return err
 }
@@ -165,6 +226,9 @@ func (s *Store) Create(ctx context.Context, p *auth.Principal, params Params, ip
 // to work with the one that they create, or they could not open it. The caller checks CanEditClients.
 func Create(ctx context.Context, tx *sql.Tx, p *auth.Principal, params Params, ip string) (string, error) {
 	params = params.clean()
+	if err := params.check(ctx, tx, p); err != nil {
+		return "", err
+	}
 	id := sdk.NewID()
 	// The client is out of their scope until it is assigned, so the system creates it.
 	if err := rls.AsSystem(ctx, tx, func() error {
@@ -184,7 +248,14 @@ func Create(ctx context.Context, tx *sql.Tx, p *auth.Principal, params Params, i
 			}
 		}
 
-		return saveDocument(ctx, tx, p, id, "", params)
+		if err := saveDocument(ctx, tx, p, id, "", params); err != nil {
+			return err
+		}
+		if err := saveAddress(ctx, tx, p, id, params.Address); err != nil {
+			return err
+		}
+
+		return setGroups(ctx, tx, p, id, params.Groups)
 	}); err != nil {
 		return "", fmt.Errorf("clients: create: %w", err)
 	}
@@ -211,9 +282,27 @@ func Update(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, param
 	if err != nil {
 		return err
 	}
+	if err := params.check(ctx, tx, p); err != nil {
+		return err
+	}
 	changed := before.changes(params)
+	if !sameSet(before.Groups, params.Groups) {
+		names, err := namesOfGroups(ctx, tx, p, params.Groups)
+		if err != nil {
+			return err
+		}
+		changed["groups"] = auth.Change{From: before.GroupNames, To: names}
+		if err := setGroups(ctx, tx, p, id, params.Groups); err != nil {
+			return err
+		}
+	}
 	if len(changed) == 0 {
 		return nil
+	}
+	if before.Address != params.Address {
+		if err := saveAddress(ctx, tx, p, id, params.Address); err != nil {
+			return err
+		}
 	}
 	if err := updateParty(ctx, tx, p, id, params); err != nil {
 		return err
@@ -297,9 +386,17 @@ func (s *Store) write(ctx context.Context, p *auth.Principal, fn rls.TxFunc) err
 }
 
 func (params Params) clean() Params {
-	for _, field := range []*string{&params.Name, &params.LegalName, &params.Country, &params.Document, &params.Email, &params.Phone} {
+	for _, field := range []*string{
+		&params.Name, &params.LegalName, &params.Country, &params.Document, &params.Email, &params.Phone, &params.Website,
+		&params.Locale, &params.Currency, &params.TimeZone,
+	} {
 		*field = strings.TrimSpace(*field)
 	}
+	for _, part := range params.Address.parts() {
+		*part.text = strings.TrimSpace(*part.text)
+	}
+	params.Website = CleanWebsite(params.Website)
+	params.Groups = slices.Compact(slices.Sorted(slices.Values(params.Groups)))
 	if params.Kind == Person {
 		params.LegalName = ""
 	}
@@ -371,9 +468,19 @@ func (params Params) changes(to Params) changes {
 		{"document", params.Document, to.Document},
 		{"email", params.Email, to.Email},
 		{"phone", params.Phone, to.Phone},
+		{"website", params.Website, to.Website},
+		{"locale", params.Locale, to.Locale},
+		{"currency", params.Currency, to.Currency},
+		{"time_zone", params.TimeZone, to.TimeZone},
 	} {
 		if field.from != field.to {
 			changed[field.name] = auth.Change{From: field.from, To: field.to}
+		}
+	}
+	theirs := to.Address.parts()
+	for i, part := range params.Address.parts() {
+		if *part.text != *theirs[i].text {
+			changed[part.name] = auth.Change{From: *part.text, To: *theirs[i].text}
 		}
 	}
 	if !sameTags(params.Tags, to.Tags) {
@@ -385,9 +492,12 @@ func (params Params) changes(to Params) changes {
 
 func insertParty(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, params Params) error {
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO core.parties (id, tenant_id, kind, display_name, legal_name, country_code, primary_email, primary_phone, created_by, updated_by)
-		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), $9, $9)`,
-		id, p.TenantID, params.Kind, params.Name, params.LegalName, params.Country, params.Email, params.Phone, p.UserID)
+		INSERT INTO core.parties (id, tenant_id, kind, display_name, legal_name, country_code, primary_email, primary_phone,
+			website, locale, default_currency, timezone, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''),
+			NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), $13, $13)`,
+		id, p.TenantID, params.Kind, params.Name, params.LegalName, params.Country, params.Email, params.Phone,
+		params.Website, params.Locale, params.Currency, params.TimeZone, p.UserID)
 
 	return err
 }
@@ -395,9 +505,29 @@ func insertParty(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, 
 func updateParty(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, params Params) error {
 	_, err := tx.ExecContext(ctx, `
 		UPDATE core.parties SET kind = $3, display_name = $4, legal_name = NULLIF($5, ''), country_code = NULLIF($6, ''),
-			primary_email = NULLIF($7, ''), primary_phone = NULLIF($8, ''), updated_at = NOW(), updated_by = $9
+			primary_email = NULLIF($7, ''), primary_phone = NULLIF($8, ''), website = NULLIF($9, ''), locale = NULLIF($10, ''),
+			default_currency = NULLIF($11, ''), timezone = NULLIF($12, ''), updated_at = NOW(), updated_by = $13
 		WHERE tenant_id = $1 AND id = $2`,
-		p.TenantID, id, params.Kind, params.Name, params.LegalName, params.Country, params.Email, params.Phone, p.UserID)
+		p.TenantID, id, params.Kind, params.Name, params.LegalName, params.Country, params.Email, params.Phone,
+		params.Website, params.Locale, params.Currency, params.TimeZone, p.UserID)
+
+	return err
+}
+
+// saveAddress keeps the main address of a client, or takes it away when every part is empty.
+func saveAddress(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, at Address) error {
+	if at == (Address{}) {
+		_, err := tx.ExecContext(ctx, `
+			DELETE FROM core.party_addresses WHERE tenant_id = $1 AND party_id = $2 AND label = 'main'`, p.TenantID, id)
+
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO core.party_addresses (tenant_id, party_id, postal_code, street, number, extra, district, city, region, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (tenant_id, party_id, label) DO UPDATE SET postal_code = $3, street = $4, number = $5, extra = $6, district = $7,
+			city = $8, region = $9, updated_by = $10, updated_at = NOW()`,
+		p.TenantID, id, at.PostalCode, at.Street, at.Number, at.Extra, at.District, at.City, at.Region, p.UserID)
 
 	return err
 }
