@@ -1661,7 +1661,6 @@
     "core.shell.person_menu": "Menu de {name}",
     "core.shell.preview_as": "Você vê o que {client} vê. Alterações e notificações estão desligadas.",
     "core.shell.preview_title": "Visualização do portal (somente leitura)",
-    "core.shell.source_code": "Código-fonte",
     "core.stages.about": "Descrição",
     "core.stages.actions": "O que fazer com “{name}”",
     "core.stages.after": "Mover para depois",

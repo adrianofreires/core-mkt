@@ -139,7 +139,7 @@ Todos os Shells adotam posicionamento lógico (`inline-start` / `inline-end`), p
 ## 6. Iconografia, Avatares, Paleta de Tags e Primitivos
 
 ### 6.1 Iconografia e Avatares
-- **Biblioteca oficial:** **Lucide** (`stroke-width: 1.5`, licença ISC/MIT compatível com AGPL-3.0). Escala fixa: `14px` (inline), `16px` (UI padrão), `20px` (topbar), `24px` (estados vazios), herdando `currentColor`.
+- **Biblioteca oficial:** **Lucide** (`stroke-width: 1.5`, licença ISC/MIT). Escala fixa: `14px` (inline), `16px` (UI padrão), `20px` (topbar), `24px` (estados vazios), herdando `currentColor`.
 - **Avatares:** círculo (`9999px`) para pessoas; quadrado arredondado (`6px–8px`) para empresas (`core.parties`). Fallback neutro em `--surface-subtle` + `--text-secondary` (pilhas limitadas a 3 + `+N`).
 
 ### 6.2 Tags e Paleta de Gráficos

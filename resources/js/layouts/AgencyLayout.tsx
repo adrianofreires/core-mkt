@@ -3,14 +3,13 @@ import { useState, type ReactNode } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
   AgencyShell,
+  AppVersion,
   IconPalette,
   IconUser,
-  SourceLink,
   moduleText,
   t,
   type AgencyNavItem,
   type ModuleIconName,
-  type SourceLinkProps,
 } from '../../../web/ui-kit';
 import { HoursProvider } from '../hours/Hours';
 import type { Clocked, HourRights, Running } from '../hours/types';
@@ -49,7 +48,7 @@ export interface SharedProps {
   /** The names of what the person may search for. */
   searched: string[];
   /** What is running, for the footer. */
-  source: SourceLinkProps;
+  version: string;
   /** A message from the page before, shown once. */
   status?: string | null;
   /** What often comes after the change that the message is about. */
@@ -138,7 +137,7 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
           linkComponent={Link}
           bell={<Bell />}
           navItems={pages}
-          footer={<SourceLink {...props.source} />}
+          footer={<AppVersion version={props.version} />}
           person={{
             name: props.user.name,
             links: [

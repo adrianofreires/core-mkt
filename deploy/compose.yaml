@@ -24,7 +24,6 @@ x-environment: &environment
   DATABASE_URL: postgres://erp_app:${APP_PASSWORD:?run ./core-mkt install}@postgres:5432/core_mkt?sslmode=disable&search_path=framework
   # Only containers of these networks reach the application, which publishes no port.
   TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
-  SOURCE_URL: ${SOURCE_URL:-}
   MAIL_MAILER: ${MAIL_MAILER:-log}
   MAIL_HOST: ${MAIL_HOST:-}
   MAIL_PORT: ${MAIL_PORT:-587}

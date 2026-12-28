@@ -4,11 +4,11 @@
 - **Date:** 2026-12-21
 - **Scope:** Public API (`/api/v1/*`), Machine-to-Machine Auth (`api_client`), Outbound & Inbound Webhooks, External Apps (`iframe sandbox`)
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-24`, `EM-25`, `EM-26`, `EM-27`, `EM-31`, `EM-33`, `EM-34`
+- **Incorporated Amendments:** `EM-24`, `EM-25`, `EM-26`, `EM-27`, `EM-31`, `EM-33`, `EM-34`, `EM-80`
 
 ## Context
 
-Sob a licença **AGPL-3.0**, **Apps Externos** executando em processos independentes são a fronteira oficial que permite a agências e parceiros criarem conectores proprietários, integrações de mídia paga (Meta/Google Ads), automações (n8n/Zapier) e extensões comerciais sem precisar abrir o código da integração nem recompilar a imagem Docker do ERP. Este ADR define o contrato dessa camada de borda.
+Sob a licença proprietária do Core (`EM-80`), **Apps Externos** executando em processos independentes são a fronteira oficial que permite a agências e parceiros criarem conectores proprietários, integrações de mídia paga (Meta/Google Ads), automações (n8n/Zapier) e extensões comerciais sem depender da licença do Core nem recompilar a imagem Docker do ERP. Este ADR define o contrato dessa camada de borda.
 
 ## Decisions
 

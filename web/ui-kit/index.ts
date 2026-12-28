@@ -59,8 +59,7 @@ export type { QRCodeProps } from './QRCode';
 export { SelectField } from './SelectField';
 export type { SelectFieldProps } from './SelectField';
 
-export { SourceLink } from './SourceLink';
-export type { SourceLinkProps } from './SourceLink';
+export { AppVersion } from './AppVersion';
 
 export { TabLinks } from './TabLinks';
 export type { TabLink, TabLinksProps } from './TabLinks';

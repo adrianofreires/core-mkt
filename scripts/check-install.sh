@@ -18,6 +18,7 @@ fi
 KEPT=$(mktemp -d) # What the operator keeps outside the server.
 DOMAIN=demo.localhost
 OWNER=owner@demo.test
+VERSION=$(git describe --tags --always --dirty)
 
 # In its folder, like deploy/core-mkt, so that COMPOSE_FILE of .env counts.
 compose() { (cd deploy && docker compose "$@"); }
@@ -184,7 +185,7 @@ browse() {
 }
 
 if [ "$MODE" = stack ]; then
-  docker build --tag core-mkt:check --build-arg "COMMIT=$(git rev-parse HEAD)" .
+  docker build --tag core-mkt:check --build-arg "VERSION=$VERSION" .
   docker build --tag core-mkt:check-operator --target operator --build-arg "COMMIT=$(git rev-parse HEAD)" .
 fi
 
@@ -219,7 +220,7 @@ grep -q 'password authentication failed' "$KEPT/refusal" || { cat "$KEPT/refusal
 echo "OK: the database refuses the password of development"
 
 echo "[3/6] Working, and making a backup..."
-browse before "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app" "$(git rev-parse HEAD)"
+browse before "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app" "$VERSION"
 save_backup
 grep '^VAULT_KEYS=' deploy/.env | tr -d "'" >"$KEPT/vault-keys"
 

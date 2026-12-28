@@ -38,7 +38,7 @@ export interface AgencyShellProps {
   /** Renders the links, such as the router's. A plain link by default. */
   linkComponent?: ElementType;
   person: AgencyPerson;
-  /** The version and its source code. */
+  /** The version. */
   footer?: ReactNode;
   /** The search of the whole system: what it finds, in words, and how to open it. */
   search: { hint: string; open: () => void };

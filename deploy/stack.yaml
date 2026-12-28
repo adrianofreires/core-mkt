@@ -32,7 +32,6 @@ x-environment: &environment
   VAULT_KEYS: ${VAULT_KEYS:?missing in the variables of the stack}
   # Only the proxy reaches the application, which publishes no port.
   TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
-  SOURCE_URL: ${SOURCE_URL:-}
   MAIL_MAILER: ${MAIL_MAILER:-log}
   MAIL_HOST: ${MAIL_HOST:-}
   MAIL_PORT: ${MAIL_PORT:-587}

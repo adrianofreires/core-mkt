@@ -142,10 +142,7 @@ func share(r *web.Request) (inertia.Props, error) {
 		"offer":  r.Session().Get("offer"),
 		// What changed in the hours, with what the person may do next.
 		"clocked": r.Session().Get("clocked"),
-		"source": map[string]string{
-			"version": version.Name,
-			"url":     services.From(r.Context()).SourceURL,
-		},
+		"version": version.Name,
 	}
 	if tenant, ok := tenancy.FromContext(r.Context()); ok {
 		props["agency"] = map[string]string{

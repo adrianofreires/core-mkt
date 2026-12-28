@@ -56,16 +56,6 @@ func TestCertificatesAreOnlyForDomainsOfActiveAgencies(t *testing.T) {
 	ask(domain).AssertNotFound()
 }
 
-func TestScreensLinkToTheSourceCode(t *testing.T) {
-	official := tests.New(t)
-	official.Do(tests.Request(tests.NewAgency(t, official), "/auth/agency/login")).AssertOK().
-		AssertSeeHTML("https://github.com/adrianofreires/core-mkt")
-
-	changed := tests.New(t, laraveltest.Env(map[string]string{"SOURCE_URL": "https://git.example.com/our-core"}))
-	changed.Do(tests.Request(tests.NewAgency(t, changed), "/auth/agency/login")).AssertOK().
-		AssertSeeHTML("https://git.example.com/our-core")
-}
-
 func TestTheForwardedHostNeedsATrustedProxy(t *testing.T) {
 	domain := tests.NewAgency(t, tests.New(t))
 	forwarded := func(client *laraveltest.Client) *http.Request {

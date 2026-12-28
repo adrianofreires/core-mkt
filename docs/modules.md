@@ -87,7 +87,7 @@ The SDK has much more than the example uses: boards, filters, changes to many re
 
 | Gate | What it refuses |
 | --- | --- |
-| 1. `contract` | A `module.json` that does not match the code, a missing dependency, a license that the AGPL does not accept, a form that does not save its own values, a list or a search that does not show a new record |
+| 1. `contract` | A `module.json` that does not match the code, a missing dependency, a license that the Core does not accept, a form that does not save its own values, a list or a search that does not show a new record |
 | 2. `again` | A module that fails when it starts, migrates, or is turned on for the second time |
 | 3. `database` | Anything outside of its own schema, a table of the Core that is closed to modules, a grant to anyone but `erp_app`, a table without forced Row-Level Security, a view or a function that reads as the owner, `FLOAT` columns, imports out of the list |
 | 4. `isolation` | A record that shows to another agency, or to a colleague whose data scope does not reach it, in any list, search, page, export, or action |
@@ -108,4 +108,4 @@ Gates 4 and 5 create a record through the form of the module and then look for i
 
 ## 6. Contribute it
 
-Read [`CONTRIBUTING.md`](../CONTRIBUTING.md) and [`GOVERNANCE.md`](../GOVERNANCE.md). The license has to be one that the AGPL-3.0 accepts, because the module and the Core become one program. The names in the code, the comments, and the commits are in English.
+Read [`CONTRIBUTING.md`](../CONTRIBUTING.md) and [`GOVERNANCE.md`](../GOVERNANCE.md). Core MKT is proprietary, so a module needs written permission of the owner, also to run it with the Core. Its license is `LicenseRef-Core-MKT`, or a permissive one such as `MIT`. One such as the GPL is refused, because the module and the Core become one program. The names in the code, the comments, and the commits are in English.

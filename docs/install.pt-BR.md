@@ -166,5 +166,3 @@ O comando faz um backup antes de tudo. O sistema fica fora do ar por alguns segu
 | Os e-mails não chegam | Rode `mail:test` de novo e veja `./core-mkt logs worker` e o registro do próprio provedor |
 | O `deploy/.env` foi apagado, mas o banco continua lá | Não pare os contêineres: `docker inspect core-mkt-server-app-1 core-mkt-server-postgres-1` ainda mostra os valores. Escreva o arquivo de novo com eles, no formato de outra instalação |
 | O disco encheu | Imagens antigas ocupam espaço depois das atualizações: `docker image prune` remove as que ficaram sem nome. Veja também o tamanho de `deploy/backups` |
-
-Se você mudar o código do Core MKT, a AGPL pede que ofereça a sua versão a quem usa o sistema. Publique o código e coloque o endereço em `SOURCE_URL`, no `deploy/.env`: todas as telas passam a apontar para ele.
