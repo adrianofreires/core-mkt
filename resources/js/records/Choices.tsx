@@ -61,7 +61,9 @@ function Look({ option }: { option: Option }) {
 
   return (
     <>
-      {option.as && <Avatar name={text} image={option.image} square={option.as === 'client'} />}
+      {option.as && option.as !== 'country' && (
+        <Avatar name={text} image={option.image} square={option.as === 'client'} />
+      )}
       {option.icon && <ModuleIcon name={option.icon} className={`size-[18px] shrink-0 ${TONES[option.tone ?? '']}`} />}
       <bdi className="min-w-0 break-words">{text}</bdi>
     </>

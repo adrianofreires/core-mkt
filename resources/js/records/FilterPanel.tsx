@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import {
   Button,
@@ -15,9 +15,11 @@ import {
   t,
 } from '../../../web/ui-kit';
 import { CHECK, CHOICE, Choices } from './Choices';
-import { DAYS, chosenText, dayText, rangeOf, sameChosen, usedOf, type Chosen } from './filters';
+import { CONTAINS, DAYS, NO_VALUE, chosenText, dayText, rangeOf, sameChosen, usedOf, type Chosen } from './filters';
 import { MUTED } from './look';
-import type { Filter, SavedFilter } from './types';
+import { nameOf, type Filter, type SavedFilter } from './types';
+import { decimalOf, decimalText } from './numbers';
+import { byName } from './Options';
 
 /** The part of the panel with the filters that the person saved. */
 export const SAVED = '*';
@@ -45,7 +47,7 @@ export function FilterPanel(props: FilterPanelProps) {
   const now = at === SAVED && saved.length === 0 ? '' : at || filters[0].name;
   const filter = filters.find((one) => one.name === now) ?? (now === SAVED ? undefined : filters[0]);
   const used = usedOf(filters, chosen);
-  const title = filter ? moduleText(filter.label) : t('core.filters.saved');
+  const title = filter ? nameOf(filter) : t('core.filters.saved');
 
   const save = () => {
     if (!name?.trim()) return;
@@ -105,20 +107,30 @@ export function FilterPanel(props: FilterPanelProps) {
               <hr className="my-1.5 border-[var(--border-subtle)]" />
             </>
           )}
-          {filters.map((one) => {
+          {filters.map((one, at) => {
             const count = chosen[one.name]?.length ?? 0;
+            const first = one.text && !filters[at - 1]?.text;
 
             return (
-              <button key={one.name} {...entry(one.name)}>
-                <span className="flex-1">{moduleText(one.label)}</span>
-                {count > 0 && (
-                  <span className="text-xs font-medium tabular-nums">
-                    <span className="sr-only">{t('core.filters.chosen')} </span>
-                    {one.dates ? <IconCheck className="size-4" /> : formatNumber(count)}
-                  </span>
+              <Fragment key={one.name}>
+                {first && (
+                  <p
+                    className={`mt-1.5 border-t border-[var(--border-subtle)] px-2.5 pt-3 pb-1 text-xs font-medium ${MUTED}`}
+                  >
+                    {t('core.fields.title')}
+                  </p>
                 )}
-                {further}
-              </button>
+                <button {...entry(one.name)}>
+                  <span className="min-w-0 flex-1 break-words">{nameOf(one)}</span>
+                  {count > 0 && (
+                    <span className="text-xs font-medium tabular-nums">
+                      <span className="sr-only">{t('core.filters.chosen')} </span>
+                      {one.dates || one.kind ? <IconCheck className="size-4" /> : formatNumber(count)}
+                    </span>
+                  )}
+                  {further}
+                </button>
+              </Fragment>
             );
           })}
         </div>
@@ -141,11 +153,18 @@ export function FilterPanel(props: FilterPanelProps) {
               choice={chosen[filter.name]?.[0]}
               onChange={(choice) => onChange({ ...chosen, [filter.name]: choice ? [choice] : [] })}
             />
+          ) : filter.kind ? (
+            <Written
+              key={filter.name}
+              filter={filter}
+              value={chosen[filter.name] ?? []}
+              onChange={(values) => onChange({ ...chosen, [filter.name]: values })}
+            />
           ) : (
             <Choices
               key={filter.name}
               label={title}
-              options={filter.options ?? []}
+              options={byName(filter.options ?? [])}
               value={chosen[filter.name] ?? []}
               onChange={(values) => onChange({ ...chosen, [filter.name]: values })}
             />
@@ -233,7 +252,7 @@ function Saved({ filters, chosen, saved, onChoose }: SavedProps) {
             <bdi className="block break-words">{one.name}</bdi>
             <span className={`block text-xs font-normal break-words ${MUTED}`}>
               {usedOf(filters, one.values)
-                .map((filter) => `${moduleText(filter.label)}: ${chosenText(filter, one.values[filter.name])}`)
+                .map((filter) => `${nameOf(filter)}: ${chosenText(filter, one.values[filter.name])}`)
                 .join(' · ')}
             </span>
           </span>
@@ -284,6 +303,88 @@ function Days({ filter, choice, onChange }: { filter: Filter; choice?: string; o
           min={from || undefined}
           onChange={(event) => range(from, event.target.value)}
         />
+      </div>
+    </>
+  );
+}
+
+interface WrittenProps {
+  filter: Filter;
+  value: string[];
+  onChange: (value: string[]) => void;
+}
+
+/** A range of numbers or of hours, or a part of a text, and those without any. The list waits for the person to stop. */
+function Written({ filter, value, onChange }: WrittenProps) {
+  const none = value.includes(NO_VALUE);
+  const kept = value.find((one) => one !== NO_VALUE) ?? '';
+  const ends = rangeOf(kept);
+  const number = filter.kind === 'number';
+  const [text, setText] = useState(kept.replace(CONTAINS, ''));
+  const [from, setFrom] = useState(number ? decimalText(ends[0], false) : ends[0]);
+  const [to, setTo] = useState(number ? decimalText(ends[1], false) : ends[1]);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const put = (now: string, without = none) => {
+    clearTimeout(timer.current);
+    onChange([...(now ? [now] : []), ...(without ? [NO_VALUE] : [])]);
+  };
+  const later = (now: string) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => put(now), 400);
+  };
+  const range = (start: string, end: string) => {
+    const read = (one: string) => (number && one.trim() ? decimalOf(one) : one.trim());
+    const [first, last] = [read(start), read(end)];
+    if (first !== null && last !== null) later(first || last ? `${first}..${last}` : '');
+  };
+  const wrong = (one: string) =>
+    number && one.trim() && decimalOf(one) === null ? t('core.fields.not_a_number') : undefined;
+  const shared = number ? { inputMode: 'decimal' as const } : { type: 'time' };
+
+  return (
+    <>
+      <label className={`${CHOICE} cursor-pointer`}>
+        <input type="checkbox" className={CHECK} checked={none} onChange={(event) => put(kept, event.target.checked)} />
+        {moduleText(filter.none ?? '')}
+      </label>
+      <div className="mt-2 border-t border-[var(--border-subtle)] px-2.5 pt-3">
+        {filter.kind === 'text' ? (
+          <TextField
+            label={t('core.fields.contains')}
+            autoComplete="off"
+            maxLength={100}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              later(event.target.value.trim() && CONTAINS + event.target.value.trim());
+            }}
+          />
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            <TextField
+              {...shared}
+              label={t('core.filters.from')}
+              value={from}
+              error={wrong(from)}
+              onChange={(event) => {
+                setFrom(event.target.value);
+                range(event.target.value, to);
+              }}
+            />
+            <TextField
+              {...shared}
+              label={t('core.filters.to')}
+              value={to}
+              error={wrong(to)}
+              onChange={(event) => {
+                setTo(event.target.value);
+                range(from, event.target.value);
+              }}
+            />
+          </div>
+        )}
       </div>
     </>
   );

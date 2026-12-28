@@ -39,7 +39,8 @@ export function useRefill(
       preserveUrl: true,
       onSuccess: ({ props }) => {
         const said = (prop === 'children' ? (props.children as { form?: Field[] })?.form : props[prop]) as
-          Field[] | undefined;
+          | Field[]
+          | undefined;
         if (!said) return;
         const values = refill(known.said, said, latest.current, names, name);
         latest.current = values;

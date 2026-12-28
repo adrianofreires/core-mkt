@@ -201,25 +201,31 @@ func Create(ctx context.Context, tx *sql.Tx, p *auth.Principal, params Params, i
 
 // Update changes a client.
 func (s *Store) Update(ctx context.Context, p *auth.Principal, id string, params Params, ip string) error {
+	return s.write(ctx, p, func(ctx context.Context, tx *sql.Tx) error { return Update(ctx, tx, p, id, params, ip) })
+}
+
+// Update is [Store.Update] in a transaction of the caller, who checks CanEditClients.
+func Update(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, params Params, ip string) error {
 	params = params.clean()
+	before, err := lock(ctx, tx, p, id)
+	if err != nil {
+		return err
+	}
+	changed := before.changes(params)
+	if len(changed) == 0 {
+		return nil
+	}
+	if err := updateParty(ctx, tx, p, id, params); err != nil {
+		return err
+	}
+	if err := saveDocument(ctx, tx, p, id, before.Country, params); err != nil {
+		return err
+	}
+	if err := tagged(p, ClientTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
+		return err
+	}
 
-	return s.change(ctx, p, id, func(ctx context.Context, tx *sql.Tx, before *Client) error {
-		changed := before.changes(params)
-		if len(changed) == 0 {
-			return nil
-		}
-		if err := updateParty(ctx, tx, p, id, params); err != nil {
-			return err
-		}
-		if err := saveDocument(ctx, tx, p, id, before.Country, params); err != nil {
-			return err
-		}
-		if err := tagged(p, ClientTags).Set(ctx, tx, p.UserID, id, params.Tags); err != nil {
-			return err
-		}
-
-		return changed.record(ctx, tx, p, changedClient, id, "", ip)
-	})
+	return changed.record(ctx, tx, p, changedClient, id, "", ip)
 }
 
 // SetArchived takes a client out of the list of active ones, or brings it back. It answers

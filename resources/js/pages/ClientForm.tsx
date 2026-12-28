@@ -3,8 +3,10 @@ import { Link, useForm } from '@inertiajs/react';
 import { Button, SelectField, TextField, countryName, currentLocale, t } from '../../../web/ui-kit';
 import { AgencyLayout } from '../layouts/AgencyLayout';
 import type { Client } from './Client';
-import { TagsInput } from '../records/FieldInput';
-import type { Option } from '../records/types';
+import { FieldsLink } from '../records/CustomInputs';
+import { FormFields, TagsInput } from '../records/FieldInput';
+import { valuesOf } from '../records/fields';
+import type { Field, Option } from '../records/types';
 
 const PATH = '/app/clients';
 
@@ -14,9 +16,11 @@ interface ClientFormProps {
   country: string;
   countries: string[];
   tags: Option[];
+  /** The fields that the agency created. */
+  custom: Field[];
 }
 
-export default function ClientForm({ client, country, countries, tags }: ClientFormProps) {
+export default function ClientForm({ client, country, countries, tags, custom }: ClientFormProps) {
   const form = useForm({
     kind: client?.kind ?? 'organization',
     name: client?.name ?? '',
@@ -26,8 +30,9 @@ export default function ClientForm({ client, country, countries, tags }: ClientF
     email: client?.email ?? '',
     phone: client?.phone ?? '',
     tags: client?.tags ?? [],
+    custom: valuesOf(custom),
   });
-  const field = (name: Exclude<keyof typeof form.data, 'tags'>) => ({
+  const field = (name: Exclude<keyof typeof form.data, 'tags' | 'custom'>) => ({
     name,
     value: form.data[name],
     error: form.errors[name],
@@ -119,6 +124,20 @@ export default function ClientForm({ client, country, countries, tags }: ClientF
             error={form.errors.tags}
             onChange={(value) => form.setData('tags', value)}
           />
+          {custom.length > 0 && (
+            <div className="grid sm:grid-cols-2">
+              <FormFields
+                form={custom}
+                fields={custom}
+                values={form.data.custom}
+                errors={form.errors as Record<string, string>}
+                onChange={(name, value) =>
+                  form.setData((now) => ({ ...now, custom: { ...now.custom, [name]: value } }))
+                }
+              />
+            </div>
+          )}
+          <FieldsLink kind="core.client" fields={custom} />
           <Button type="submit" variant="primary" disabled={form.processing}>
             {t('core.clients.save')}
           </Button>

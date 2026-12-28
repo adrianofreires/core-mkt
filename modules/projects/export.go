@@ -141,6 +141,7 @@ func (l lookup) projectTable(tx sdk.Tx, name string, projects ...project) (sdk.T
 		if err != nil {
 			return table, err
 		}
+		table.IDs = append(table.IDs, p.ID)
 		table.Rows = append(table.Rows, []string{
 			p.Code, p.Name, l.clients[p.ClientID].Name, status, p.StartsOn, p.DueOn, l.people[p.LeadID].Name,
 			strings.Join(namesOf(l.people, p.Team), ", "), plainHours(p.Minutes), strings.Join(tagNames(l.tags[p.ID]), ", "),
@@ -152,7 +153,7 @@ func (l lookup) projectTable(tx sdk.Tx, name string, projects ...project) (sdk.T
 
 // table has one line for each task. Those of one project do not repeat it.
 func (l taskLookup) table(tx sdk.Tx, tasks []task, alone bool) (sdk.Table, error) {
-	table := sdk.Table{Name: "tasks", Rows: [][]string{}, Columns: []string{
+	table := sdk.Table{Name: "tasks", Kind: taskKind, Rows: [][]string{}, Columns: []string{
 		"name", "part_of", "stage", "status", "priority", "people", "followers", "start", "due", "estimated_hours", "subtasks_hours", "channels", "airs_at", "tags", "description",
 	}}
 	if alone {
@@ -183,7 +184,7 @@ func (l taskLookup) table(tx sdk.Tx, tasks []task, alone bool) (sdk.Table, error
 		if alone {
 			row = append([]string{l.forWhom(t).Text, l.projects[t.ProjectID].Name}, row...)
 		}
-		table.Rows = append(table.Rows, row)
+		table.IDs, table.Rows = append(table.IDs, t.ID), append(table.Rows, row)
 	}
 
 	return table, nil
@@ -300,7 +301,7 @@ func document(ctx context.Context, tx sdk.Tx, id string, parts []string) (string
 		for _, t := range c.tasks {
 			entry := sdk.DocumentEntry{Title: t.Title, Checklists: c.ofTasks[t.ID]}
 			if withTasks {
-				entry.Detail = c.show.onPaper(write, t)
+				entry.ID, entry.Kind, entry.Detail = t.ID, taskKind, c.show.onPaper(write, t)
 			}
 			if withTasks || len(entry.Checklists) > 0 {
 				part.Entries = append(part.Entries, entry)

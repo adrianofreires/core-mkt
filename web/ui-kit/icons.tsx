@@ -325,10 +325,7 @@ export const IconArchive = lucide(
 );
 export const IconChevronsUpDown = lucide('m7 15 5 5 5-5', 'm7 9 5-5 5 5');
 export const IconMenu = lucide('M4 6h16', 'M4 12h16', 'M4 18h16');
-export const IconPanel = lucide(
-  'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2',
-  'M9 3v18',
-);
+export const IconPanel = lucide('M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2', 'M9 3v18');
 export const IconChevronRight = lucide('m9 18 6-6-6-6');
 export const IconChevronLeft = lucide('m15 18-6-6 6-6');
 export const IconKanban = lucide('M5 3v14', 'M12 3v8', 'M19 3v18');
@@ -427,6 +424,12 @@ export const IconWorkflow = lucide(
   'M5 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2',
   'M7 11v4a2 2 0 0 0 2 2h4',
   'M15 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2',
+);
+export const IconForm = lucide(
+  'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2',
+  'M7 12h.01',
+  'M12 12h.01',
+  'M17 12h.01',
 );
 export const IconPlus = lucide('M5 12h14', 'M12 5v14');
 export const IconPlay = lucide('M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z');

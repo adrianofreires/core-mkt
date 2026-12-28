@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/custom"
 	"github.com/adrianofreires/core-mkt/internal/core/entity"
 	"github.com/adrianofreires/core-mkt/internal/core/migrator"
 	"github.com/adrianofreires/core-mkt/internal/core/outbox"
@@ -37,6 +38,11 @@ type request struct {
 	told *[]Event
 	// chore reports that nobody asked: the Core does what someone set up before (sdk.Chore).
 	chore bool
+	// custom are the custom fields of each kind of record, by its key, and team and parts what their forms ask for
+	// more than once.
+	custom map[string][]custom.Field
+	team   []sdk.Person
+	parts  map[string]bool
 	*Outcome
 }
 

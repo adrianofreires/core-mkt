@@ -8,6 +8,8 @@ export interface Table {
   rows: string[][];
   /** The line of each row in the file, for the person to find it. */
   lines: number[];
+  /** A program wrote the values, as Excel does: 2.345 is never two thousand. */
+  exact?: boolean;
 }
 
 export interface Found {
@@ -398,6 +400,7 @@ function json(source: string): Found {
       headers,
       rows: list.map((one) => headers.map((name) => cellOf(name, one[name]).trim())),
       lines: list.map((_, at) => at + 1),
+      exact: true,
     },
   };
 }
@@ -458,8 +461,12 @@ export async function read(file: string, bytes: Uint8Array, known: Set<string>):
   const starts = (...all: number[]) => all.every((byte, at) => bytes[at] === byte);
   if (starts(0x50, 0x4b)) {
     const zip = unzip(bytes);
-    if (zip.files.some((one) => one.name === '[Content_Types].xml'))
-      return named(await xlsx(zip), t('core.import.from_excel'), file, known);
+    if (zip.files.some((one) => one.name === '[Content_Types].xml')) {
+      const found = named(await xlsx(zip), t('core.import.from_excel'), file, known);
+      found.table.exact = true;
+
+      return found;
+    }
 
     return notion(zip, file, known);
   }

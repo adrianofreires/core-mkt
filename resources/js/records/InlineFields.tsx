@@ -16,7 +16,24 @@ import { settle, shown, valuesOf, type Values } from './fields';
 import { CARD, H2, MUTED } from './look';
 import { inTurn } from './queue';
 import { RecordCell, TONES } from './RecordCell';
-import type { Field } from './types';
+import { nameOf, type Field } from './types';
+
+// Those that wait until the person leaves them. The others save at each choice.
+const WRITTEN: Field['kind'][] = [
+  'text',
+  'textarea',
+  'date',
+  'moment',
+  'time',
+  'hours',
+  'people',
+  'email',
+  'phone',
+  'link',
+  'decimal',
+  'period',
+  'color',
+];
 
 interface Saving {
   /** The person knows of the change of someone else, and wants this one. */
@@ -146,7 +163,7 @@ export function InlineFields({ inline, fields }: { inline: Inline; fields: Field
   return (
     <div className="grid grid-cols-2 gap-4">
       {fields.map((field, at) => {
-        const written = ['text', 'textarea', 'date', 'moment', 'hours', 'people'].includes(field.kind);
+        const written = WRITTEN.includes(field.kind);
         const short = isShort(field) && (pairs || isShort(fields[at + 1]));
         pairs = short && !pairs;
 
@@ -197,7 +214,7 @@ export function InlineFields({ inline, fields }: { inline: Inline; fields: Field
 /** A value that nobody changes here. */
 const ShownField = ({ field }: { field: Field }) => (
   <div className="space-y-1.5 text-start text-sm">
-    <p className="font-medium">{moduleText(field.label)}</p>
+    <p className="font-medium">{nameOf(field)}</p>
     {field.shown && <RecordCell cell={field.shown} statuses={[]} />}
   </div>
 );
@@ -222,7 +239,7 @@ export function InlineText({ inline, field }: { inline: Inline; field: Field }) 
   return (
     <section className={`${CARD} space-y-3 p-5`}>
       <div className="flex min-h-9 items-center justify-between gap-3">
-        <h2 className={H2}>{moduleText(field.label)}</h2>
+        <h2 className={H2}>{nameOf(field)}</h2>
         {draft === undefined && value && (
           <Button variant="ghost" onClick={start}>
             {t('core.records.edit')}
@@ -232,7 +249,7 @@ export function InlineText({ inline, field }: { inline: Inline; field: Field }) 
       {draft !== undefined ? (
         <>
           <RichField
-            label={moduleText(field.label)}
+            label={nameOf(field)}
             labelHidden
             autoFocus
             value={value}
@@ -265,7 +282,7 @@ export function InlineText({ inline, field }: { inline: Inline; field: Field }) 
           onClick={start}
           className={`min-h-9 rounded text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] ${MUTED}`}
         >
-          {t('core.records.write')}
+          {field.text ? t('core.fields.fill') : t('core.records.write')}
         </button>
       )}
     </section>
@@ -295,7 +312,7 @@ export function RenameDialog({ inline, field, onClose }: { inline: Inline; field
         }}
       >
         <TextField
-          label={moduleText(field.label)}
+          label={nameOf(field)}
           autoFocus
           autoComplete="off"
           maxLength={field.max || undefined}

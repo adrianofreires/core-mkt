@@ -126,6 +126,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Post(hours.EntriesPath+"/{entry}/restore", hours.Restore)
 
 		// Also for whoever sees only the projects of a client. Its checksum gives access.
+		route.Get(records.FieldsPath+"/{field}/records", records.Offered)
 		route.Get(clients.LogosPath+"/{client}/{checksum}", clients.Logo)
 		records.Routes(route, registry)
 
@@ -183,6 +184,11 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Get(page.TagsPath, settings.Tags)
 			route.Post(page.TagsPath, settings.StoreTag)
 			route.Put(page.TagsPath+"/{tag}", settings.UpdateTag)
+			route.Get(page.FieldsPath, settings.Fields)
+			route.Post(page.FieldsPath, settings.StoreField)
+			route.Put(page.FieldsPath+"/{field}", settings.UpdateField)
+			route.Put(page.FieldsPath+"/{field}/place", settings.MoveField)
+			route.Put(page.FieldsPath+"/{field}/enabled", settings.TurnField)
 			route.Get(page.HolidaysPath, settings.Holidays)
 			route.Post(page.HolidaysPath, settings.StoreHoliday)
 			route.Put(page.HolidaysPath+"/{holiday}", settings.UpdateHoliday)
@@ -201,6 +207,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Delete(page.MessagesPath+"/{template}/{locale}", settings.ResetMessage)
 			// Nobody can take these back.
 			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+				route.Delete(page.FieldsPath+"/{field}", settings.DestroyField)
 				route.Post(page.TagsPath+"/{tag}/join", settings.JoinTag)
 				route.Delete(page.TagsPath+"/{tag}", settings.DestroyTag)
 			})

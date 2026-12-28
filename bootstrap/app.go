@@ -184,6 +184,7 @@ func share(r *web.Request) (inertia.Props, error) {
 			"theme":           principal.Theme,
 			"canSeeClients":   principal.CanSeeClients(),
 			"hasSettings":     len(page.Sections(services.From(r.Context()).Modules, principal)) > 0,
+			"changesFields":   principal.CanManageAgency(),
 			"hasSecondFactor": principal.HasSecondFactor,
 		}
 	}

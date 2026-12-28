@@ -14,8 +14,9 @@ import {
   type ImportField,
   type Kind,
 } from './convert';
-import { batchOf, prepare, richOf, type Answers } from './prepare';
+import { batchOf, prepare, type Answers } from './prepare';
 import { plain, read, type Found } from './read';
+import { richOf } from './rich';
 
 beforeAll(() => {
   vi.stubGlobal('document', { documentElement: { lang: 'en' } });

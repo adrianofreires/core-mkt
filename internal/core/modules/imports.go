@@ -8,12 +8,10 @@ import (
 	"net/mail"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
-	"golang.org/x/text/unicode/norm"
-
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/custom"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -100,18 +98,6 @@ func (r *request) as(res *Resource) *request {
 	return &request{tx: r.tx, reg: r.reg, module: res.Module, who: r.who, told: r.told, chore: r.chore, Outcome: &Outcome{}}
 }
 
-func fold(text string) string {
-	text = strings.Map(func(c rune) rune {
-		if unicode.Is(unicode.Mn, c) {
-			return -1
-		}
-
-		return unicode.ToLower(c)
-	}, norm.NFD.String(text))
-
-	return strings.Join(strings.Fields(text), " ")
-}
-
 // KnownRows returns the positions of the rows that are already in the system, as far as the person sees.
 func (r *Registry) KnownRows(ctx context.Context, db *sql.DB, who Who, res *Resource, batch ImportBatch) (known []int, err error) {
 	if !res.Imports(who.Principal) || tooLarge(batch) {
@@ -167,7 +153,7 @@ func (r *request) takers(ctx context.Context, res *Resource, sent []ImportInto) 
 	}
 	for i, one := range sent {
 		at := slices.IndexFunc(options, func(option sdk.Option) bool {
-			return option.Value == one.ID || one.ID == "" && fold(option.Text) == fold(one.Name)
+			return option.Value == one.ID || one.ID == "" && custom.Fold(option.Text) == custom.Fold(one.Name)
 		})
 		if at >= 0 {
 			ids[i] = options[at].Value
@@ -237,7 +223,7 @@ func (r *importing) all(ctx context.Context) (err error) {
 	if err := r.begin(ctx); err != nil {
 		return err
 	}
-	if r.fields, err = r.res.Import.Fields(ctx, r); err != nil {
+	if r.fields, err = r.res.Import.Fields(ctx, r.request); err != nil {
 		return err
 	}
 	rows := r.check()
@@ -258,7 +244,7 @@ func (r *importing) all(ctx context.Context) (err error) {
 		if sent.Into != nil {
 			rows[i].Into = into[*sent.Into]
 		} else {
-			rows[i].Client = r.clients[fold(sent.Client)]
+			rows[i].Client = r.clients[custom.Fold(sent.Client)]
 		}
 	}
 
@@ -355,13 +341,13 @@ func (r *importing) findClients(ctx context.Context, into []string) error {
 		return err
 	}
 	for _, client := range slices.Backward(known) { // The first of two with the same name stays.
-		r.clients[fold(client.Name)] = client.ID
+		r.clients[custom.Fold(client.Name)] = client.ID
 	}
 	resource := r.reg.Core("client")
 	may := resource != nil && resource.Imports(r.who.Principal)
 	created := []sdk.ImportRow{}
 	need := func(name string, row int) {
-		key := fold(name)
+		key := custom.Fold(name)
 		if _, ok := r.clients[key]; ok || key == "" || !may {
 			return
 		}
@@ -383,7 +369,7 @@ func (r *importing) findClients(ctx context.Context, into []string) error {
 	}
 	ids, err := r.save(ctx, resource, created)
 	for i, id := range ids {
-		r.clients[fold(created[i].Values.Get("name"))] = id
+		r.clients[custom.Fold(created[i].Values.Get("name"))] = id
 	}
 
 	return err
@@ -399,7 +385,7 @@ func (r *importing) createInto(ctx context.Context, into []string) error {
 			continue
 		}
 		created = append(created, sdk.ImportRow{
-			Values: sdk.Values{"name": {strings.TrimSpace(r.batch.Into[i].Name)}}, Client: r.clients[fold(r.batch.Into[i].Client)],
+			Values: sdk.Values{"name": {strings.TrimSpace(r.batch.Into[i].Name)}}, Client: r.clients[custom.Fold(r.batch.Into[i].Client)],
 		})
 		at = append(at, i)
 	}
@@ -465,7 +451,9 @@ func (r *request) importCounts(ctx context.Context, ids ...string) (counts []Imp
 
 // PastImports lists what the person may still take back, or took back in the same days. The most recent is
 // the first.
-func PastImports(ctx context.Context, tx sdk.Tx) ([]PastImport, error) { return tx.(*request).imports(ctx, nil) }
+func PastImports(ctx context.Context, tx sdk.Tx) ([]PastImport, error) {
+	return tx.(*request).imports(ctx, nil)
+}
 
 func (r *request) imports(ctx context.Context, ids []string) ([]PastImport, error) {
 	type line struct {

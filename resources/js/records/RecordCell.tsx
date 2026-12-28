@@ -6,8 +6,10 @@ import {
   IconRepeat,
   ModuleIcon,
   ProgressBar,
+  RichText,
   Tag,
   Tooltip,
+  countryName,
   formatDate,
   formatMoment,
   formatMoney,
@@ -16,6 +18,7 @@ import {
   t,
 } from '../../../web/ui-kit';
 import { clock } from '../hours/time';
+import { decimalText } from './numbers';
 import { optionText, type Amount, type Cell, type Mark, type Status, type TimeMark } from './types';
 
 export const TONES = {
@@ -149,8 +152,36 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
           <ProgressBar value={((cell.number ?? 0) / cell.total) * 100} />
         </span>
       ) : null;
+    case 'rich':
+      return <RichText html={cell.text ?? ''} />;
+    case 'link':
+      return <Address cell={cell} />;
+    case 'decimal': {
+      const number = decimalText(cell.text ?? '');
+
+      return <span className="tabular-nums">{cell.label ? moduleText(cell.label, { number }) : number}</span>;
+    }
+    case 'period':
+      return <span className="tabular-nums">{periodText(cell.text ?? '')}</span>;
+    case 'color':
+      return (
+        <span className="inline-flex items-center gap-2 font-mono">
+          <span
+            aria-hidden="true"
+            className="size-4 shrink-0 rounded border border-[var(--border-strong)]"
+            style={{ backgroundColor: cell.text }}
+          />
+          {cell.text}
+        </span>
+      );
+    case 'country':
+      return <span>{countryName(cell.text ?? '')}</span>;
     case 'text':
-      return <bdi className="break-words">{cell.text || (cell.label ? moduleText(cell.label, cell.values) : '')}</bdi>;
+      return (
+        <bdi className={`break-words ${compact ? '' : 'whitespace-pre-line'}`}>
+          {cell.text || (cell.label ? moduleText(cell.label, cell.values) : '')}
+        </bdi>
+      );
     case 'number':
       return <span className="tabular-nums">{formatNumber(cell.number ?? 0)}</span>;
     case 'hours':
@@ -188,6 +219,39 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
         </span>
       );
   }
+}
+
+/** Two dates, of which one may be missing. */
+export function periodText(text: string): string {
+  const [from = '', to = ''] = text.split('..').map((day) => day && formatDate(day));
+  if (from && to) return t('core.fields.period', { from, to });
+
+  return from ? t('core.fields.period_from', { from }) : t('core.fields.period_until', { to });
+}
+
+/** A page here opens in place, and one elsewhere in another tab. In a list, the line itself opens its record. */
+function Address({ cell: { text, href } }: { cell: Cell }) {
+  const name = <bdi className="break-words">{text}</bdi>;
+  const look = 'underline underline-offset-4';
+  const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
+  if (!href) return name;
+  if (href.startsWith('/'))
+    return (
+      <Link href={href} className={look} onClick={stop}>
+        {name}
+      </Link>
+    );
+
+  return (
+    <a
+      href={href}
+      className={`${look} break-all`}
+      onClick={stop}
+      {...(href.startsWith('http') && { target: '_blank', rel: 'noreferrer noopener' })}
+    >
+      {name}
+    </a>
+  );
 }
 
 function Amounts({ list }: { list: Amount[] }) {

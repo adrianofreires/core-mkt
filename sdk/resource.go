@@ -217,7 +217,8 @@ type Option struct {
 	// Without any, it offers all.
 	Members []string `json:"members,omitempty"`
 	// Icon, with its Tone, Image, and Color show the choice in a filter and in a FieldChoices. As says that
-	// it is a "person", a "client", or a "tag". Use the functions below.
+	// it is a "person", a "client", or a "tag". Use the functions below. A "country" has a code, which the
+	// browser names.
 	Icon  Icon     `json:"icon,omitempty"`
 	Tone  Tone     `json:"tone,omitempty"`
 	As    CellKind `json:"as,omitempty"`
@@ -370,6 +371,8 @@ type ListQuery struct {
 	// calendar shows.
 	View     View
 	From, To string
+	// Narrow is about the custom fields, or nil. Pass the query to [Where.Narrow].
+	Narrow *Narrow
 }
 
 // Chosen returns the values of a filter. While the address says nothing of the filter, they are the usual
@@ -417,8 +420,12 @@ type Group struct {
 
 // Filter narrows a list. A record passes with any of the values of a filter, and has to pass every filter.
 type Filter struct {
-	Name    string   `json:"name"`
-	Label   string   `json:"label"`
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	// Text takes the place of Label in a filter of a custom field. Kind says how the Core draws one without Options
+	// that is not of dates: "number", "time", or "text".
+	Text    string   `json:"text,omitempty"`
+	Kind    string   `json:"kind,omitempty"`
 	Options []Option `json:"options"`
 	// Dates makes it a filter of a civil date, without Options: see [DayChoice].
 	Dates bool `json:"dates,omitzero"`
@@ -433,6 +440,8 @@ type Filter struct {
 // Column is a column after the name of the record.
 type Column struct {
 	Label string `json:"label"`
+	// Text takes the place of Label in the column of a custom field.
+	Text string `json:"text,omitempty"`
 	// Wide columns hide on small screens, and Extra ones on all but the largest.
 	Wide  bool `json:"wide,omitzero"`
 	Extra bool `json:"extra,omitzero"`
@@ -529,6 +538,9 @@ type Record struct {
 	Following *Following `json:"following,omitempty"`
 	// Step is about its place in a workflow, or nil.
 	Step *Step `json:"step,omitempty"`
+	// Custom has the custom fields, and Missing the names of the required ones that it lacks. The Core fills them in.
+	Custom  []CustomValue `json:"custom,omitempty"`
+	Missing []string      `json:"missing,omitempty"`
 }
 
 // Following says why a person receives the notices of a record: they work on it (Takes) or follow it. Can
@@ -729,6 +741,20 @@ const (
 	// FieldShown has no input: the person reads Shown, with a text below it, and may run Button. Nothing that
 	// someone sends for it arrives.
 	FieldShown FieldKind = "shown"
+	// FieldEmail, FieldPhone, and FieldLink are texts that open a message, a call, or a page.
+	FieldEmail FieldKind = "email"
+	FieldPhone FieldKind = "phone"
+	FieldLink  FieldKind = "link"
+	// FieldDecimal accepts a number such as 1500.5, with up to Decimals places. Unit is a currency, "%", or empty.
+	FieldDecimal FieldKind = "decimal"
+	// FieldPeriod accepts two civil dates, such as 2026-03-01..2026-03-31, or one side of them: see [Period].
+	FieldPeriod FieldKind = "period"
+	// FieldColor accepts a code such as #0F6B5C.
+	FieldColor FieldKind = "color"
+	// FieldRecord accepts the ID of a record that the person finds at the address Source. Options has the chosen one.
+	FieldRecord FieldKind = "record"
+	// FieldCustom is the place of the custom fields: see [CustomFields]. It never reaches the screen.
+	FieldCustom FieldKind = "custom"
 )
 
 // Field is a field of a form. Label and Hint are keys of texts.
@@ -738,6 +764,14 @@ type Field struct {
 	Label    string    `json:"label"`
 	Hint     string    `json:"hint,omitempty"`
 	Required bool      `json:"required,omitzero"`
+	// Text and About take the place of Label and Hint in a custom field, whose name is data.
+	Text  string `json:"text,omitempty"`
+	About string `json:"about,omitempty"`
+	// Width is how many of the 12 columns of the form a custom field takes, or 0.
+	Width    int    `json:"width,omitzero"`
+	Decimals int    `json:"decimals,omitzero"`
+	Unit     string `json:"unit,omitempty"`
+	Source   string `json:"source,omitempty"`
 	// Max is the greatest number of characters of a text.
 	Max     int      `json:"max,omitzero"`
 	Min     int      `json:"min,omitzero"`
@@ -853,6 +887,10 @@ type Table struct {
 	Name    string
 	Columns []string
 	Rows    [][]string
+	// IDs has the record of each row, of the kind Kind, or of the kind of the resource when that is empty. The Core
+	// adds the custom fields to a table that has them.
+	IDs  []string
+	Kind string
 }
 
 var (
@@ -867,6 +905,8 @@ var (
 type FieldError struct {
 	Field string
 	Key   string
+	// Values fill the text of Key.
+	Values map[string]any
 }
 
 func (e *FieldError) Error() string { return "sdk: " + e.Field + ": " + e.Key }
@@ -945,6 +985,13 @@ type Tx interface {
 	// Forget takes away what the Core keeps about records that no longer exist: their tags, notices, reminders,
 	// comments, and hours. It also publishes [TopicDeleted] for a kind of record that has it.
 	Forget(ctx context.Context, kind string, ids ...string) error
+	// CopyFields gives new records the values that the custom fields have in others: copies has the ID of the
+	// original by that of the new one. [Resource.Save] does it on its own for a [Copy].
+	CopyFields(ctx context.Context, kind string, copies map[string]string) error
+	// FieldsOf returns the values of the custom fields of each record as one text, for a template, and SetFields
+	// gives them to new records. It leaves out those without any, and what only some people may see.
+	FieldsOf(ctx context.Context, kind string, ids ...string) (map[string]string, error)
+	SetFields(ctx context.Context, kind string, values map[string]string) error
 	// CopyRate charges the hours of a record as those of another one, for a copy or for a part that becomes a
 	// record of its own.
 	CopyRate(ctx context.Context, kind, from, to string) error

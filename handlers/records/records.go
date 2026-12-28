@@ -789,7 +789,7 @@ func failure(r *web.Request, err error) *web.Response {
 		return web.InvalidErrors(messages)
 	}
 	if refused, ok := errors.AsType[*sdk.FieldError](err); ok {
-		return form.RefuseField(r, refused.Field, refused.Key, nil)
+		return form.RefuseField(r, refused.Field, refused.Key, refused.Values)
 	}
 	if changed, ok := errors.AsType[*sdk.Changed](err); ok {
 		return form.RefuseField(r, "conflict", changed.Key, changed.Values)

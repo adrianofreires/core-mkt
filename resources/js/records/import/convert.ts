@@ -1,14 +1,18 @@
-import { moduleText, t } from '../../../../web/ui-kit';
-import { optionText, type Field, type Option, type Status } from '../types';
+import { t, typedColor } from '../../../../web/ui-kit';
+import { nameOf, optionText, type Field, type Option, type Status } from '../types';
+import { decimalOf } from '../numbers';
 import { plain, type Table } from './read';
+import { richOf } from './rich';
 
 // Turns the table of a file into rows of a kind of record, as sdk/import.go describes them.
 
 export interface ImportField extends Field {
-  role?: 'status' | 'rank' | 'email' | 'note' | 'finished' | 'client' | 'into' | 'part' | 'archived';
+  role?: 'status' | 'rank' | 'email' | 'note' | 'finished' | 'client' | 'into' | 'part' | 'archived' | 'record';
   /** The names that other tools give to the column, in their plain form and in order of preference. */
   words: string[] | null;
   many?: boolean;
+  /** A record without it is incomplete. */
+  wanted?: boolean;
 }
 
 export interface Kind {
@@ -26,7 +30,7 @@ export interface Kind {
 export const byRole = (kind: Kind, role: ImportField['role']) => kind.fields.find((field) => field.role === role);
 export const byKind = (kind: Kind, name: Field['kind']) => kind.fields.find((field) => field.kind === name);
 
-const labelOf = (field: ImportField) => plain(moduleText(field.label));
+const labelOf = (field: ImportField) => plain(nameOf(field));
 
 /** Every name of a column that some kind recognizes. */
 export const knownNames = (kinds: Kind[]) =>
@@ -225,6 +229,83 @@ export function personFor(text: string, people: Option[], emails: Record<string,
   return { id: near.length === 1 && first ? near[0].value : '', sure: false };
 }
 
+/** A time such as 09:30, from 9:30, 9h30, 9h, 9:30 PM, or the part of a day that Excel keeps. */
+export function timeOf(text: string, exact = false): string | null {
+  const value = plain(text);
+  const pad = (number: number) => String(number).padStart(2, '0');
+  if (exact && /^0?\.\d+$|^0$/.test(value)) {
+    const minutes = Math.round(Number(value) * 24 * 60);
+
+    return `${pad(Math.floor(minutes / 60) % 24)}:${pad(minutes % 60)}`;
+  }
+  const part = /^(\d{1,2})(?:[:h](\d{2})?(?:[:m]\d{0,2}(?:\.\d+)?s?)?)?\s*([ap])?\.?m?\.?$/.exec(value);
+  if (!part || (!part[3] && !/[:h]/.test(value))) return null;
+  const hour = (Number(part[1]) % (part[3] ? 12 : 24)) + (part[3] === 'p' ? 12 : 0);
+  if (Number(part[1]) > (part[3] ? 12 : 23) || Number(part[2] ?? 0) > 59) return null;
+
+  return `${pad(hour)}:${part[2] ?? '00'}`;
+}
+
+/** A date with its time, on the clock of the agency. A date alone starts the day. */
+export function momentOf(text: string, order: Order, zone: string, exact = false): string | null {
+  const value = text.trim();
+  if (/^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:?\d\d)$/.test(value)) {
+    const at = new Date(value);
+    if (Number.isNaN(at.getTime())) return null;
+    const time = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(at);
+
+    return `${dayOf(at, zone)}T${time}`;
+  }
+  const day = date(value, order, zone);
+  if (!day) return day;
+  const serial = /^\d{5}(\.\d+)$/.exec(value);
+  const rest = serial ? `0${serial[1]}` : (/^\S+?(?:T|,?\s+)(.+)$/.exec(value)?.[1] ?? '');
+  const time = rest ? timeOf(rest.replace(/^(as|at|às)\s+/i, ''), exact || !!serial) : '00:00';
+
+  return time && `${day}T${time}`;
+}
+
+/** Two dates, from "2026-03-01/2026-03-31" or "01/03/2026 a 31/03/2026". */
+export function periodOf(text: string, order: Order, zone = 'UTC'): string | null {
+  const value = text.trim();
+  const iso = /^(\d{4}-\d\d-\d\d)?(?:\/|\.\.)(\d{4}-\d\d-\d\d)?$/.exec(value);
+  const ends = iso ? [iso[1] ?? '', iso[2] ?? ''] : value.split(/\s+(?:a|à|até|ate|to|until|-|–|—)\s+/i);
+  const days = ends.map((end) => date(end, order, zone));
+  if (days.length > 2 || days.includes(null) || !days.some(Boolean)) return null;
+
+  return `${days[0]}..${days[1] ?? days[0]}`;
+}
+
+interface Choosing {
+  field: ImportField;
+  emails: Record<string, string>;
+  picked: Record<string, string>;
+}
+
+/** The name of what the person says that a choice of the file is, in "picked". */
+export const optionKey = (field: string, name: string) => `option:${field}:${plain(name)}`;
+
+/** The choice of a custom field that a text of the file means, or nothing when the person has to say it. */
+export function choiceOf(text: string, { field, emails, picked }: Choosing): string | undefined {
+  const options = (field.options ?? []).filter((one) => one.value);
+  const said = picked[optionKey(field.name, text)];
+  if (said !== undefined) return said;
+  const word = plain(text);
+  const same = options.find((one) => plain(optionText(one)) === word || plain(one.value) === word);
+  if (same) return same.value;
+  if (options.some((one) => one.as === 'person')) {
+    const match = personFor(text, options, emails);
+
+    return match.sure ? match.id : undefined;
+  }
+  if (options.length === 2 && options.every((one) => one.value === '1' || one.value === '0')) {
+    if (/^(sim|s|yes|y|true|verdadeiro|x)$/.test(word)) return '1';
+    if (/^(nao|n|no|false|falso)$/.test(word)) return '0';
+  }
+
+  return undefined;
+}
+
 interface Item {
   text: string;
   done: boolean;
@@ -311,6 +392,8 @@ export interface Draft {
   amounts: { field: string; option: string; count: number }[];
   /** The options of the file that the agency does not have. */
   unknown: string[];
+  /** The same for the custom fields, which stay empty until the person says what each one is. */
+  odd: { field: string; text: string }[];
   /** The values of the other fields, by name. */
   values: Record<string, string[]>;
   wrong: Wrong[];
@@ -325,13 +408,77 @@ interface Reading {
   zone: string;
   /** What the person corrected, by "row:column". */
   fixes: Record<string, string>;
+  /** Who of the team has each address, and what the person chose for a name of the file. */
+  emails?: Record<string, string>;
+  picked?: Record<string, string>;
 }
 
-export function drafts({ table, kind, map, order, zone, fixes }: Reading): Draft[] {
+export function drafts({ table, kind, map, order, zone, fixes, emails = {}, picked = {} }: Reading): Draft[] {
   const columns = new Map(
     kind.fields.map((field) => [field.name, map.flatMap((name, at) => (name === field.name ? [at] : []))]),
   );
   const seconds = table.headers.map((name) => plain(name) === 'original estimate'); // Of Jira.
+
+  // Excel keeps 12% as 0.12.
+  const parts = new Set(
+    kind.fields
+      .filter((field) => {
+        const at = columns.get(field.name)?.[0] ?? -1;
+
+        return table.exact && field.unit === '%' && at >= 0 && table.rows.every((row) => !(Math.abs(+row[at]) > 1));
+      })
+      .map((field) => field.name),
+  );
+
+  /** What a custom field gets from a text of the file. */
+  const customOf = (field: ImportField, text: string): { values: string[]; odd: string[]; wrong?: string } => {
+    const of = (value: string | null, wrong: string) =>
+      value === null ? { values: [], odd: [], wrong } : { values: value ? [value] : [], odd: [] };
+    if (!text) return of('', '');
+    switch (field.kind) {
+      case 'select':
+      case 'choices': {
+        const choosing = { field, emails, picked };
+        // A name may have a comma.
+        const alone = field.kind === 'select' || choiceOf(text, choosing) !== undefined;
+        const names = alone ? [text] : unique(split(text));
+        const found = names.map((name) => choiceOf(name, choosing));
+
+        return {
+          values: [...new Set(found.filter((one): one is string => !!one))],
+          odd: names.filter((name, at) => found[at] === undefined || picked[optionKey(field.name, name)] !== undefined),
+        };
+      }
+      case 'date':
+        return of(date(text, order, zone), t('core.import.not_a_date', { value: text }));
+      case 'moment':
+        return of(momentOf(text, order, zone, table.exact), t('core.import.not_a_date', { value: text }));
+      case 'period':
+        return of(periodOf(text, order, zone), t('core.import.not_a_date', { value: text }));
+      case 'time':
+        return of(timeOf(text, table.exact), t('core.import.not_a_time', { value: text }));
+      case 'decimal': {
+        const number = decimalOf(text, { exact: table.exact });
+        if (field.unit === 'h' && number === null) {
+          const time = hours(text);
+
+          return of(time === null ? null : String(Math.round(time * 100) / 100), t('core.fields.not_a_number'));
+        }
+        const share = number !== null && parts.has(field.name);
+
+        return of(share ? String(+(+number * 100).toFixed(4)) : number, t('core.fields.not_a_number'));
+      }
+      case 'color':
+        return of(typedColor(text), '');
+      case 'link':
+        return of(/^[\w-]+(\.[\w-]+)+([/?#]|$)/.test(text) ? `https://${text}` : text, '');
+      case 'rich':
+        return of(richOf(text), '');
+    }
+    if (field.max && [...text].length > field.max) return of(null, t('core.form.too_long', { max: field.max }));
+
+    return of(field.role === 'record' ? unlinked(text) : text, '');
+  };
 
   return table.rows.map((source, at) => {
     const cell = (column: number) => (fixes[`${at}:${column}`] ?? source[column]).trim();
@@ -350,6 +497,7 @@ export function drafts({ table, kind, map, order, zone, fixes }: Reading): Draft
       notes: [],
       amounts: [],
       unknown: [],
+      odd: [],
       lists: [],
       values: {},
       wrong: [],
@@ -395,6 +543,13 @@ export function drafts({ table, kind, map, order, zone, fixes }: Reading): Draft
           if (rank) draft.values[field.name] = [rank];
           continue;
         }
+      }
+      if (field.text && field !== kind.fields[0]) {
+        const read = customOf(field, text);
+        if (read.wrong) refuse(read.wrong);
+        else if (read.values.length) draft.values[field.name] = read.values;
+        draft.odd.push(...read.odd.map((one) => ({ field: field.name, text: one })));
+        continue;
       }
       switch (field.kind) {
         case 'people':

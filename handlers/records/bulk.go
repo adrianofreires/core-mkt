@@ -209,6 +209,8 @@ func (p pages) exportMany(r *web.Request) *web.Response {
 	var sent struct {
 		IDs    string `json:"ids"`
 		Format string `json:"format"`
+		// Custom adds the custom fields.
+		Custom string `json:"custom"`
 	}
 	if err := r.BindInto(&sent); err != nil {
 		return web.Fail(err)
@@ -235,6 +237,9 @@ func (p pages) exportMany(r *web.Request) *web.Response {
 		}
 		if out.Document == nil && len(out.Tables) == 0 {
 			return "", sdk.ErrNotFound // Every one of them stays.
+		}
+		if sent.Custom != "" && p.Customs() {
+			return "", modules.ExportCustom(ctx, tx, p.Resource, out)
 		}
 
 		return "", nil

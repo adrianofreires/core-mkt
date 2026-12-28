@@ -41,6 +41,8 @@ export interface SharedProps {
     canSeeClients: boolean;
     /** Whether some section of the settings is for this person. */
     hasSettings: boolean;
+    /** The person may create custom fields. */
+    changesFields: boolean;
     hasSecondFactor: boolean;
   };
   /** The pages of the modules that the person may open. */

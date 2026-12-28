@@ -1,9 +1,9 @@
 import { moduleText, t } from '../../../../web/ui-kit';
-import { WEB } from '../../../../web/ui-kit/rich';
 import { encodeRow } from '../fields';
 import { optionText } from '../types';
 import { MAX_TAG, MAX_TAGS, byKind, byRole, type Draft, type Kind, type Wrong } from './convert';
 import { plain, type Table } from './read';
+import { richOf } from './rich';
 
 // Joins the rows of a file with what the person answered, and writes what the server receives.
 
@@ -172,31 +172,6 @@ function amountsOf(draft: Draft, kind: Kind, isPart: boolean): Pick<Ready, 'valu
   const label = moduleText(byKind(kind, 'amounts')?.label ?? '');
 
   return { values: next, notes: rest.length ? [...notes, [label, rest.join(', ')]] : notes };
-}
-
-const escape = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-/** A plain text as the small HTML of sdk.Rich, with its addresses as links. */
-export function richOf(text: string): string {
-  return text
-    .replace(/\r/g, '')
-    .split(/\n{2,}/)
-    .filter((one) => one.trim())
-    .map((paragraph) => {
-      const lines = paragraph
-        .trim()
-        .split('\n')
-        .map((line) =>
-          line
-            .split(/(https?:\/\/[^\s<>"]+)/)
-            .map((piece) => (piece.startsWith(WEB) ? `<a href="${escape(piece)}">${escape(piece)}</a>` : escape(piece)))
-            .join(''),
-        );
-
-      return `<p>${lines.join('<br>')}</p>`;
-    })
-    .join('');
 }
 
 /** The description: the texts of the file, and who had the work and is not in the team. */

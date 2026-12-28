@@ -323,9 +323,11 @@ func (p pages) importModel(r *web.Request) *web.Response {
 			if slices.Contains([]sdk.ImportRole{sdk.ImportFinished, sdk.ImportArchived}, field.Role) {
 				continue
 			}
-			name, err := form.Text(r, field.Label, nil)
-			if err != nil {
-				return err
+			name := field.Text
+			if name == "" {
+				if name, err = form.Text(r, field.Label, nil); err != nil {
+					return err
+				}
 			}
 			value := ""
 			switch {
@@ -340,6 +342,8 @@ func (p pages) importModel(r *web.Request) *web.Response {
 					value, err = form.Text(r, field.Options[0].Label, nil)
 				}
 				value += ": 2"
+			case field.Text != "":
+				value = customExample(field)
 			case field.Kind == sdk.FieldSelect && len(field.Options) > 0:
 				if value = field.Options[0].Text; value == "" {
 					value, err = form.Text(r, field.Options[0].Label, nil)
@@ -360,6 +364,21 @@ func (p pages) importModel(r *web.Request) *web.Response {
 
 		return web.Attachment(p.Path+"-"+middleware.CurrentLocale(r.Context())+".xlsx", bytes.NewReader(file))
 	})
+}
+
+// customExample is a value for a custom field, or empty where its name already says what goes there. A date goes with
+// the others.
+func customExample(field sdk.ImportField) string {
+	for _, option := range field.Options {
+		if option.Value != "" && option.Text != "" {
+			return option.Text
+		}
+	}
+
+	return map[sdk.FieldKind]string{
+		sdk.FieldDecimal: "100", sdk.FieldTime: "09:00", sdk.FieldColor: "#0F6B5C", sdk.FieldEmail: "maria@example.com",
+		sdk.FieldLink: "https://example.com", sdk.FieldPeriod: "2026-01-01/2026-12-31", sdk.FieldMoment: "2026-01-01 09:00",
+	}[field.Kind]
 }
 
 const (

@@ -437,6 +437,32 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), ownMember(f, tc), f.resource()}
 		},
 	},
+	"custom_fields": {
+		// The Core reads them for whoever sees a record, and checks who may change them.
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.custom_fields (id, tenant_id, record_key, name, kind, position) VALUES ($1, $2, 'projects.task', 'New', 'text', 2)`, []any{f.fresh(), f.tenant()}
+		},
+	},
+	"custom_values": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `value = '{Hi}'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.custom_values (tenant_id, field_id, record_key, record_id, value) VALUES ($1, $2, 'projects.task', $3, '{Hi}')`, []any{f.tenant(), f.id(87), f.fresh()}
+		},
+	},
+	"custom_changes": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `value_to = '{Hi}'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.custom_changes (id, tenant_id, field_id, record_key, record_id, value_from, value_to)
+				VALUES ($1, $2, $3, 'projects.task', $4, '{}', '{Hi}')`, []any{f.fresh(), f.tenant(), f.id(87), f.resource()}
+		},
+	},
 	"time_entries": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "IUD"},
@@ -865,6 +891,10 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			}
 			exec(tx, `INSERT INTO core.automation_runs (id, tenant_id, rule, ran_at) VALUES ($1, $2, 'projects.task.due', NOW())`, f.id(87), tid)
 			exec(tx, `INSERT INTO core.automation_marks (tenant_id, rule, membership_id, mark, told_on) VALUES ($1, 'projects.task.due', $2, '', '2026-01-01')`, tid, f.memberAdmin())
+			exec(tx, `INSERT INTO core.custom_fields (id, tenant_id, record_key, name, kind, position) VALUES ($1, $2, 'projects.task', 'Shape', 'text', 1)`, f.id(87), tid)
+			exec(tx, `INSERT INTO core.custom_values (tenant_id, field_id, record_key, record_id, value) VALUES ($1, $2, 'projects.task', $3, '{Round}')`, tid, f.id(87), f.resource())
+			exec(tx, `INSERT INTO core.custom_changes (id, tenant_id, field_id, record_key, record_id, value_from, value_to)
+				VALUES ($1, $2, $3, 'projects.task', $4, '{}', '{Round}')`, f.id(88), tid, f.id(87), f.resource())
 			exec(tx, `INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, body) VALUES ($1, $2, $3, 'projects.task', $4, 'Hi')`, f.id(84), tid, f.memberAdmin(), f.resource())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
 			exec(tx, `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)

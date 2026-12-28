@@ -51,6 +51,9 @@ const (
 	// ImportFinished is a [FieldDate]: when the work ended. The status is then the last one.
 	ImportFinished ImportRole = "finished"
 
+	// ImportRecord is a text that names another record, for a custom field. The Core finds it.
+	ImportRecord ImportRole = "record"
+
 	// The values of these do not arrive in [ImportRow.Values]. The first three become its other fields, and
 	// ImportArchived lets the person leave out what the other tool had put away.
 	ImportClient   ImportRole = "client"
@@ -68,6 +71,8 @@ type ImportField struct {
 	Words []string `json:"words"`
 	// Many joins the values of several columns.
 	Many bool `json:"many,omitzero"`
+	// Wanted says that a record without it is incomplete. The Core sets it for a custom field.
+	Wanted bool `json:"wanted,omitzero"`
 	// Example is the key of a value for the model spreadsheet, or is empty.
 	Example string `json:"-"`
 }

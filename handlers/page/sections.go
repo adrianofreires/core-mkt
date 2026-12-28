@@ -13,6 +13,8 @@ const (
 	BrandPath    = SettingsPath + "/brand"
 	TagsPath     = SettingsPath + "/tags"
 	HolidaysPath = SettingsPath + "/holidays"
+	// FieldsPath has the custom fields of every kind of record.
+	FieldsPath = SettingsPath + "/fields"
 	// AutomationsPath has the rules of the agency, and below it the page of each one.
 	AutomationsPath = SettingsPath + "/automations"
 	// MessagesPath has the e-mails of the agency, and below it the page of each one.
@@ -47,6 +49,7 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	}
 	add(p.CanManageAgency(), AgencyPath, "agency", "building", agency)
 	add(p.CanManageAgency(), BrandPath, "brand", "palette", agency)
+	add(p.CanManageAgency(), FieldsPath, "fields", "form", agency)
 	add(p.CanManageAgency(), TagsPath, "tags", "tag", agency)
 	add(p.CanManageAgency(), HolidaysPath, "holidays", "calendar", agency)
 	add(p.CanManageAgency(), AutomationsPath, "automations", "zap", agency)

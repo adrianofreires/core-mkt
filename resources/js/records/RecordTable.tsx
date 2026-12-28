@@ -22,7 +22,7 @@ import { hourChoices, useHours } from '../hours/Hours';
 import { WaitsFor } from './flow/Waiting';
 import { PartOf, Share } from './PartOf';
 import { CommentsSign, MarkText, RecordCell, RepeatSign, StatusIcon, StatusName, TimeSign } from './RecordCell';
-import { optionText, type Cell, type Kind, type List, type Row } from './types';
+import { nameOf, optionText, type Cell, type Kind, type List, type Row } from './types';
 import { listedParts } from './parts';
 import type { RecordActions } from './useRecordActions';
 
@@ -60,12 +60,30 @@ interface Selection {
 const WIDTHS: Partial<Record<Cell['kind'], string>> = { status: 'w-44', people: 'w-28', date: 'w-32', none: 'w-32' };
 const CELL = 'lg:px-3 lg:py-2.5';
 
+/**
+ * Which columns wait for a wider screen. One or two custom fields come beside the others. With more, whoever chose
+ * them wants to see them, and those of the kind of record are the ones that wait. Phones have no columns.
+ */
+function looksOf(columns: NonNullable<List['columns']>): string[] {
+  const customs = columns.filter((column) => column.text).length;
+  const others = ['', '', '', 'lg:max-2xl:hidden', 'lg:max-2xl:hidden', 'lg:max-[105rem]:hidden'][customs];
+  let at = 0;
+
+  return columns.map((column) => {
+    if (!column.text) return others;
+    at++;
+
+    return customs < 3 || at > 3 ? 'lg:max-xl:hidden' : '';
+  });
+}
+
 /** Records, one per line. On a phone each one becomes a block. */
 export function RecordTable({ kind, columns, rows, actions, open, onOpen, selection, acts }: RecordTableProps) {
   const hours = useHours();
   const { path, texts, statuses, canWrite, inline, deletion } = kind;
   const own = kind.module !== 'core'; // The Core has no generic copies or deletions.
   const picking = !!selection?.picking;
+  const look = looksOf(columns);
   const lines = rows.flatMap((row) => [
     { row, inside: false },
     ...(open?.has(row.id) ? listedParts(row).map((part) => ({ row: part as Row, inside: true })) : []),
@@ -88,7 +106,7 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
           {selection && <col className="w-11" />}
           <col />
           {rows[0]?.cells.map((cell, index) => (
-            <col key={index} className={WIDTHS[cell.kind]} />
+            <col key={index} className={`${columns[index]?.text ? 'w-32' : WIDTHS[cell.kind]} ${look[index]}`} />
           ))}
           <col className="w-28" />
         </colgroup>
@@ -99,13 +117,13 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
           <th scope="col" className={`px-3 py-2.5 text-start font-medium ${selection ? 'lg:ps-1' : 'ps-4'}`}>
             {t('core.records.name')}
           </th>
-          {columns.map((column) => (
+          {columns.map((column, index) => (
             <th
-              key={column.label}
+              key={column.text ?? column.label}
               scope="col"
-              className={`px-3 py-2.5 text-start font-medium ${column.extra ? 'max-xl:hidden' : ''}`}
+              className={`px-3 py-2.5 text-start font-medium ${look[index]} ${column.extra && !column.text ? 'max-xl:hidden' : ''}`}
             >
-              {moduleText(column.label)}
+              {nameOf(column)}
             </th>
           ))}
           <th scope="col" className={own ? 'w-40' : acts ? 'w-20' : 'w-4'}>
@@ -192,8 +210,7 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
                     <Link
                       href={address}
                       onClick={(event) => {
-                        if (picking)
-                          event.preventDefault(); // The line itself takes it.
+                        if (picking) event.preventDefault(); // The line itself takes it.
                         else event.stopPropagation();
                         if (line?.open && !picking) {
                           event.preventDefault();
@@ -254,9 +271,16 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
                     key={index}
                     onClick={status && changes ? (event) => event.stopPropagation() : undefined}
                     className={`${CELL} max-lg:order-2 ${!inline && index === 0 ? 'max-lg:basis-full' : ''} ${
-                      columns[index]?.wide ? 'max-lg:hidden' : ''
-                    } ${columns[index]?.extra ? 'max-xl:hidden' : ''}`}
+                      columns[index]?.text
+                        ? cell.kind === 'none'
+                          ? 'max-lg:hidden'
+                          : 'break-words max-lg:text-xs'
+                        : `${columns[index]?.wide ? 'max-lg:hidden' : ''} ${columns[index]?.extra ? 'max-xl:hidden' : ''}`
+                    } ${look[index]}`}
                   >
+                    {columns[index]?.text && (
+                      <span className="me-1 text-[var(--text-secondary)] lg:hidden">{columns[index].text}:</span>
+                    )}
                     {!status ? (
                       <RecordCell cell={cell} statuses={statuses ?? []} compact />
                     ) : changes ? (

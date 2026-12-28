@@ -17,14 +17,15 @@ import {
 import { AmountsField } from './AmountsField';
 import { Checklists } from './Checklists';
 import { Choices } from './Choices';
+import { CUSTOM, ColorInput, DecimalInput, Group, PeriodInput, RecordInput } from './CustomInputs';
 import { apply, linesOf, type Checklist } from './checklists';
 import { choicesOf, encodeRow, rowOf, shown, split, type Values } from './fields';
 import { FlowHead } from './flow/FlowField';
 import { StepList } from './flow/Waiting';
-import { H2, INPUT, MUTED } from './look';
+import { H2, INPUT, MUTED, WEB } from './look';
 import { Options } from './Options';
 import { PlanField } from './PlanField';
-import { optionText, type Field, type Option } from './types';
+import { nameOf, optionText, type Field, type Option } from './types';
 
 interface FieldsProps {
   /** Every field of the form, because some limit the choices of others. */
@@ -36,6 +37,15 @@ interface FieldsProps {
   onChange: (name: string, value: string[]) => void;
 }
 
+// The 12 columns of the custom fields. On a phone each one takes the whole line.
+const SPANS: Record<number, string> = {
+  3: 'sm:col-span-3',
+  4: 'sm:col-span-4',
+  6: 'sm:col-span-6',
+  8: 'sm:col-span-8',
+  9: 'sm:col-span-9',
+};
+
 /** Fields side by side, under the titles of their groups. */
 export function FormFields({ form, fields, values, errors, onChange }: FieldsProps) {
   const exist = shown(form, values);
@@ -44,8 +54,11 @@ export function FormFields({ form, fields, values, errors, onChange }: FieldsPro
     fields.filter((field) => exist.includes(field)),
     'group',
   ).map((group) => {
+    const twelve = group.name === CUSTOM;
+    const span = (field: Field) =>
+      twelve ? (SPANS[field.width ?? 12] ?? 'sm:col-span-12') : field.half ? '' : 'sm:col-span-2';
     const inputs = group.fields.map((field) => (
-      <div key={field.name} className={`min-w-0 ${field.half ? '' : 'sm:col-span-2'}`}>
+      <div key={field.name} className={`min-w-0 ${span(field)}`}>
         <FieldInput
           form={form}
           field={field}
@@ -60,9 +73,11 @@ export function FormFields({ form, fields, values, errors, onChange }: FieldsPro
     return group.name ? (
       <fieldset
         key={group.name}
-        className="grid gap-x-5 gap-y-4 border-t border-[var(--border-subtle)] pt-5 first:border-0 first:pt-0 sm:col-span-2 sm:grid-cols-2"
+        className={`grid items-start gap-x-5 gap-y-4 border-t border-[var(--border-subtle)] pt-5 first:border-0 first:pt-0 sm:col-span-2 ${twelve ? 'sm:grid-cols-12' : 'sm:grid-cols-2'}`}
       >
-        <legend className={`float-start sm:col-span-2 ${H2}`}>{moduleText(group.name)}</legend>
+        <legend className={`float-start ${twelve ? 'sm:col-span-12' : 'sm:col-span-2'} ${H2}`}>
+          {moduleText(group.name)}
+        </legend>
         {inputs}
       </fieldset>
     ) : (
@@ -114,8 +129,9 @@ export interface FieldInputProps {
 
 export function FieldInput({ form, field, values, error, onDone, onChange }: FieldInputProps) {
   const value = values[field.name] ?? [];
-  const label = moduleText(field.label);
-  const hint = field.hint ? moduleText(field.hint) : undefined;
+  const label = nameOf(field);
+  const hint = [field.about, field.hint && moduleText(field.hint)].filter(Boolean).join(' ') || undefined;
+  const custom = { field, label, hint, error, value, onChange, onDone };
   const shared = {
     name: field.name,
     label,
@@ -142,6 +158,29 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
       return <TextField {...shared} type="datetime-local" max="9999-12-31T23:59" />;
     case 'time':
       return <TextField {...shared} type="time" />;
+    case 'email':
+      return <TextField {...shared} type="email" dir="ltr" autoComplete="off" maxLength={field.max || undefined} />;
+    case 'phone':
+      return <TextField {...shared} type="tel" dir="ltr" autoComplete="off" maxLength={field.max || undefined} />;
+    case 'link':
+      return (
+        <TextField
+          {...shared}
+          type="url"
+          dir="ltr"
+          autoComplete="off"
+          placeholder={WEB}
+          maxLength={field.max || undefined}
+        />
+      );
+    case 'decimal':
+      return <DecimalInput {...custom} />;
+    case 'period':
+      return <PeriodInput {...custom} />;
+    case 'color':
+      return <ColorInput {...custom} />;
+    case 'record':
+      return <RecordInput {...custom} />;
     case 'plan':
       return <PlanField field={field} value={value[0]} error={error} onChange={(plan) => onChange([plan])} />;
     case 'flow': // Its steps are below the other fields: Template.tsx.
@@ -156,13 +195,11 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
       return <TextField {...shared} type="number" min={field.min} max={field.max} step={1} inputMode="numeric" />;
     case 'choices':
       return (
-        <fieldset className="space-y-1.5">
-          <legend className="text-sm font-medium">{label}</legend>
+        <Group label={label} hint={hint} error={error}>
           <div className="max-h-56 overflow-y-auto rounded-md border border-[var(--border-strong)] p-1">
             <Choices label={label} options={field.options ?? []} value={value} onChange={onChange} />
           </div>
-          {error && <p className="text-xs text-[var(--status-danger)]">{error}</p>}
-        </fieldset>
+        </Group>
       );
     case 'check':
       return (
@@ -180,6 +217,7 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
           // Another template brings another text.
           key={field.value?.[0]}
           label={label}
+          hint={hint}
           error={error}
           value={field.value?.[0] ?? ''}
           onChange={(html) => onChange([html])}

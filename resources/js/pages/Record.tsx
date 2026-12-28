@@ -21,6 +21,7 @@ import { HoursCard } from '../hours/HoursCard';
 import { GroupHours } from '../hours/Totals';
 import type { GroupHoursOf, HoursOf } from '../hours/types';
 import { AgencyLayout } from '../layouts/AgencyLayout';
+import { CustomCard, Incomplete } from '../records/CustomCard';
 import { ExportDrawer } from '../records/ExportDrawer';
 import { Conflict } from '../records/Conflict';
 import { Comments } from '../records/comments/Comments';
@@ -47,6 +48,7 @@ import {
   type Around,
   type Card,
   type Cell,
+  type CustomValue,
   type Field,
   type Kind,
   type Listing,
@@ -78,6 +80,9 @@ interface RecordProps extends Kind {
     parent?: { title: string; href: string };
     /** The person may save it as a template. */
     keeping?: { about: Said; people?: boolean };
+    /** The custom fields, unless the page changes them, and the required ones that are empty. */
+    custom?: CustomValue[];
+    missing?: string[];
     part_of?: Whole;
     parts?: Card[];
     /** Its place in a workflow. */
@@ -282,6 +287,7 @@ export default function RecordPage({
           titled={panels.length > 1}
         />
       ))}
+      {record.custom && <CustomCard values={record.custom} />}
       {children?.list && (
         <RecordListing
           {...children}
@@ -414,6 +420,7 @@ export default function RecordPage({
           />
         )}
         {notice}
+        <Incomplete missing={record.missing} />
         {record.hint && <p className={`text-start text-sm ${MUTED}`}>{moduleText(record.hint)}</p>}
         {content}
         {clash && !renaming && (

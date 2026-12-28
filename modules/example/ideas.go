@@ -47,6 +47,7 @@ func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 	if len(chosen) > 0 {
 		where.And(`i.status = ANY(?::text[])`, chosen)
 	}
+	where.Narrow(q, "i.id", "") // The filters of the custom fields.
 	if search := strings.TrimSpace(q.Search); search != "" {
 		where.And(sdk.InName("i.name"), sdk.Words(search))
 	}

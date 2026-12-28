@@ -159,6 +159,8 @@ func (module) Resources() []sdk.Resource {
 
 // project is a row of mod_projects.projects. Dates and the client are empty when they are missing.
 type project struct {
+	// custom are the custom fields of the template that a new project starts with.
+	custom                      string
 	ID, Code, Name, Description string
 	ClientID, Status            string
 	StartsOn, DueOn             string

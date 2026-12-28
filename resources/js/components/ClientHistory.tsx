@@ -12,6 +12,8 @@ import {
 } from '../../../web/ui-kit';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { MUTED } from '../records/look';
+import { RecordCell } from '../records/RecordCell';
+import type { Cell } from '../records/types';
 
 /** A field before and after. An empty one has no values, and only tags have more than one. */
 export interface PastField {
@@ -39,6 +41,8 @@ export interface Past {
   /** Of the contact, which has none once it left, or of who works with the client. */
   names?: string[];
   fields?: PastField[];
+  /** The custom ones. Those with a long text have no values here. */
+  custom?: { name: string; from?: Cell; to?: Cell }[];
 }
 
 export interface History {
@@ -111,9 +115,9 @@ function Row({ past, timeZone }: { past: Past; timeZone: string }) {
             {moment(past.at, timeZone)}
           </time>
         </div>
-        {past.fields && (
+        {(past.fields || past.custom) && (
           <dl className="mt-1.5 space-y-1 text-sm">
-            {past.fields.map(({ field, from, to }) => (
+            {past.fields?.map(({ field, from, to }) => (
               <div key={field} className="flex flex-wrap gap-x-4">
                 <dt className={`w-full sm:w-32 ${MUTED}`}>{fieldName(field)}</dt>
                 <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
@@ -121,6 +125,25 @@ function Row({ past, timeZone }: { past: Past; timeZone: string }) {
                   <IconArrow className="size-3.5 shrink-0 text-[var(--text-tertiary)] rtl:rotate-180" />
                   <span className="sr-only">{t('core.records.changed_to')}</span>
                   <Value field={field} values={to} />
+                </dd>
+              </div>
+            ))}
+            {past.custom?.map(({ name, from, to }) => (
+              <div key={name} className="flex flex-wrap gap-x-4">
+                <dt className={`w-full break-words sm:w-32 ${MUTED}`}>{name}</dt>
+                <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+                  {from && to ? (
+                    <>
+                      <span className={MUTED}>
+                        <RecordCell cell={from} statuses={[]} compact />
+                      </span>
+                      <IconArrow className="size-3.5 shrink-0 text-[var(--text-tertiary)] rtl:rotate-180" />
+                      <span className="sr-only">{t('core.records.changed_to')}</span>
+                      <RecordCell cell={to} statuses={[]} compact />
+                    </>
+                  ) : (
+                    t('core.fields.rewritten')
+                  )}
                 </dd>
               </div>
             ))}

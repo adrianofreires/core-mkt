@@ -80,6 +80,7 @@ func New(entries []Entry, own ...*Resource) (*Registry, error) {
 		if err := errors.Join(resource.checkBulk(), resource.checkTalk(), r.checkKeys(resource)); err != nil {
 			return nil, err
 		}
+		resource.customize()
 		r.resources = append(r.resources, resource)
 	}
 

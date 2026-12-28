@@ -39,6 +39,7 @@ func whichProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where,
 	if err := withTags(ctx, tx, where, kind, "p.id", q.Filters["tag"]); err != nil {
 		return nil, err
 	}
+	where.Narrow(q, "p.id", "")
 	if search := strings.TrimSpace(q.Search); search != "" {
 		byClient, err := tx.FindClients(ctx, search)
 		if err != nil {

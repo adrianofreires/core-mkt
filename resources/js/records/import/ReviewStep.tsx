@@ -10,21 +10,25 @@ import {
   TextField,
   formatDate,
   formatList,
+  formatMoment,
   formatNumber,
   moduleText,
   t,
 } from '../../../../web/ui-kit';
 import { rowOf } from '../fields';
 import { MUTED } from '../look';
-import { StatusIcon } from '../RecordCell';
-import { optionText } from '../types';
-import { byKind, type Kind, type Wrong } from './convert';
+import { nameOf, optionText } from '../types';
+import { decimalText } from '../numbers';
+import { StatusIcon, periodText } from '../RecordCell';
+import { byKind, type ImportField, type Kind, type Wrong } from './convert';
 import { Check, Section, TEXT_BUTTON } from './parts';
 import type { Ready } from './prepare';
 import { plain, type Table } from './read';
 
 /** How many rows of each group are on the screen. */
 const SHOWN = 50;
+/** How much of a long text a line has. */
+const SAMPLE = 80;
 
 interface ReviewStepProps {
   table: Table;
@@ -215,6 +219,31 @@ function Group({ kind, rows }: { kind: Kind; rows: Ready[] }) {
   );
 }
 
+/** The value of a custom field, as the person will see it. */
+function customText(field: ImportField, values: string[]): string {
+  const [value] = values;
+  switch (field.kind) {
+    case 'select':
+    case 'choices':
+      return formatList((field.options ?? []).filter((one) => values.includes(one.value)).map(optionText));
+    case 'date':
+      return formatDate(value);
+    case 'moment':
+      return formatMoment(value);
+    case 'period':
+      return periodText(value);
+    case 'decimal':
+      return `${decimalText(value)}${field.unit === '%' ? '%' : field.unit ? ` ${field.unit}` : ''}`;
+    case 'rich':
+      return value
+        .replace(/<[^>]+>/g, ' ')
+        .trim()
+        .slice(0, SAMPLE);
+    default:
+      return value.slice(0, SAMPLE);
+  }
+}
+
 interface LineProps {
   row: Ready;
   kind: Kind;
@@ -229,6 +258,7 @@ function Line({ row, kind, parts, onOut }: LineProps) {
   const facts = kind.fields.flatMap((field): string[] => {
     const value = row.values[field.name]?.[0];
     if (field === kind.fields[0] || !value) return [];
+    if (field.text) return [`${field.text}: ${customText(field, row.values[field.name])}`];
     switch (field.kind) {
       case 'date':
         return [`${moduleText(field.label)} ${formatDate(value)}`];

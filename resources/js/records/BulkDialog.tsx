@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Button, Dialog, SelectField, TextField, moduleText, t } from '../../../web/ui-kit';
+import { Button, CheckboxField, Dialog, SelectField, TextField, moduleText, t } from '../../../web/ui-kit';
 import { FormFields } from './FieldInput';
 import { shown, valuesOf, type Values } from './fields';
 import { MUTED } from './look';
@@ -51,6 +51,8 @@ interface BulkDialogProps {
   texts: string;
   action: Bulk;
   ids: string[];
+  /** The records have custom fields that the person sees. */
+  customs?: boolean;
   onClose: () => void;
   onDone: (answer: BulkAnswer) => void;
 }
@@ -59,7 +61,7 @@ interface BulkDialogProps {
  * Asks what a change to many records needs, and shows which ones stay out and why, before it happens. The
  * server decides: it does the change and takes it back.
  */
-export function BulkDialog({ path, texts, action, ids, onClose, onDone }: BulkDialogProps) {
+export function BulkDialog({ path, texts, action, ids, customs, onClose, onDone }: BulkDialogProps) {
   const [fields, setFields] = useState<Field[]>();
   const [values, setValues] = useState<Values>({});
   const [checked, setChecked] = useState<BulkAnswer>();
@@ -152,6 +154,15 @@ export function BulkDialog({ path, texts, action, ids, onClose, onDone }: BulkDi
               <option value="json">{t('core.records.export_json')}</option>
               <option value="pdf">{t('core.records.export_pdf')}</option>
             </SelectField>
+            {customs && (
+              <CheckboxField
+                name="custom"
+                value="1"
+                defaultChecked
+                label={t('core.fields.export')}
+                hint={t('core.fields.export_help')}
+              />
+            )}
           </>
         )}
         {visible.length > 0 && (

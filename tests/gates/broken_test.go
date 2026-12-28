@@ -1,7 +1,9 @@
 package gates_test
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -78,6 +80,32 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 			b.resource.SearchTexts = func(context.Context, sdk.Tx, sdk.SearchQuery) (*sdk.SearchResult, error) {
 				return &sdk.SearchResult{Hits: []sdk.Hit{}}, nil
 			}
+		}},
+
+		{name: "a list without the filters of the custom fields", gate: contract, says: "List ignores the filter of a custom field", make: func(b *broken) {
+			list := b.resource.List
+			b.resource.List = func(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
+				q.Narrow = nil
+
+				return list(ctx, tx, q)
+			}
+		}},
+		{name: "a file without the custom fields", gate: contract, says: "ExportMany as a file leaves out the custom fields", make: func(b *broken) {
+			b.resource.Matching = func(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, _ int) (ids []string, err error) {
+				page, err := b.resource.List(ctx, tx, q)
+				if err != nil {
+					return nil, err
+				}
+				for _, row := range page.Rows {
+					ids = append(ids, row.ID)
+				}
+
+				return ids, nil
+			}
+			b.resource.ExportMany = func(_ context.Context, _ sdk.Tx, ids []string, _ bool) (*sdk.Exported, error) {
+				return &sdk.Exported{Tables: []sdk.Table{{Name: "ideas", Columns: []string{"id"}, Rows: [][]string{ids}}}}, nil
+			}
+			b.texts = withTexts(b.texts, (&modules.Resource{Resource: b.resource}).TextKeys("example"))
 		}},
 
 		{name: "turning on only once", gate: again, says: "OnTenantEnable", make: func(b *broken) {
@@ -259,4 +287,22 @@ func without(texts fs.FS, file, key string) fs.FS {
 	}
 
 	return left
+}
+
+// withTexts adds the texts that are not there, in every language.
+func withTexts(texts fs.FS, keys []string) fs.FS {
+	all := fstest.MapFS{}
+	names, _ := fs.Glob(texts, "lang/*.json")
+	for _, name := range names {
+		raw, _ := fs.ReadFile(texts, name)
+		catalog := map[string]string{}
+		_ = json.Unmarshal(raw, &catalog) // The other tests read it.
+		for _, key := range keys {
+			catalog[key] = cmp.Or(catalog[key], "Text")
+		}
+		raw, _ = json.Marshal(catalog)
+		all[name] = &fstest.MapFile{Data: raw}
+	}
+
+	return all
 }

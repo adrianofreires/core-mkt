@@ -85,7 +85,7 @@ func growProject(ctx context.Context, tx sdk.Tx, p *project, with map[string]str
 	if active(with["lead"]) {
 		p.LeadID, p.Team = with["lead"], []string{with["lead"]}
 	}
-	p.DueOn = t.dayAt(p.StartsOn, t.length())
+	p.DueOn, p.custom = t.dayAt(p.StartsOn, t.length()), t.Custom
 	rows, pieces, checklists := []string{}, 0, len(all.lists(t.Checks))
 	for _, one := range t.Tasks {
 		person := one.Person
@@ -218,6 +218,11 @@ func plantTask(ctx context.Context, tx sdk.Tx, t *task, w work, tags []string) e
 	if err := addChecklists(ctx, tx, ofTask(t.ID), w.Lists); err != nil {
 		return err
 	}
+	if w.Custom != "" {
+		if err := tx.SetFields(ctx, taskKind, map[string]string{t.ID: w.Custom}); err != nil {
+			return err
+		}
+	}
 
 	if w.flow != nil {
 		_, err := plantFlow(ctx, tx, *t, *w.flow)
@@ -257,7 +262,7 @@ func growTask(ctx context.Context, tx sdk.Tx, t *task, id string) (*sdk.Field, [
 	if from.Person != "" {
 		t.People = []string{from.Person}
 	}
-	t.DueOn = later(t.StartsOn, from.Days)
+	t.DueOn, t.custom = later(t.StartsOn, from.Days), from.Custom
 	t.Pieces = slices.DeleteFunc(slices.Clone(from.Pieces), func(p piece) bool { return set.at(p.Channel) < 0 })
 	t.AirsAt = from.Airs.at(t.DueOn)
 	if len(from.Parts) > 0 {
@@ -434,8 +439,12 @@ func keepTask(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 	if err != nil {
 		return err
 	}
+	custom, err := tx.FieldsOf(ctx, taskKind, id)
+	if err != nil {
+		return err
+	}
 	made := template{ID: sdk.NewID(), Kind: taskKind, Name: values.Get("name"), About: t.Description, content: content{
-		Minutes: t.Minutes, Days: 3, work: work{Priority: t.Priority, Pieces: t.Pieces, Airs: airingOf(t.AirsAt, t.DueOn), Parts: stepsOf(parts[id])},
+		Minutes: t.Minutes, Days: 3, work: work{Priority: t.Priority, Pieces: t.Pieces, Airs: airingOf(t.AirsAt, t.DueOn), Parts: stepsOf(parts[id]), Custom: custom[id]},
 	}}
 	if made.Minutes == 0 {
 		made.Minutes = sumOf(parts[id])
@@ -494,6 +503,15 @@ func keepProject(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) e
 		return err
 	}
 
+	custom, err := tx.FieldsOf(ctx, taskKind, idsOf(tasks)...)
+	if err != nil {
+		return err
+	}
+	ofIt, err := tx.FieldsOf(ctx, kind, id)
+	if err != nil {
+		return err
+	}
+
 	// Without a start, the first date is the first day.
 	first := p.StartsOn
 	for _, date := range append(datesOf(stages[id]), datesOf(tasks)...) {
@@ -508,7 +526,7 @@ func keepProject(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) e
 
 		return min(sdk.MaxPlanDays, max(1, daysBetween(first, date)+1))
 	}
-	made := template{ID: sdk.NewID(), Kind: kind, Name: values.Get("name"), content: content{Weekend: true}}
+	made := template{ID: sdk.NewID(), Kind: kind, Name: values.Get("name"), content: content{Weekend: true, work: work{Custom: ofIt[id]}}}
 	for _, s := range stages[id] {
 		next := sdk.PlanStage{ID: s.ID, Name: s.Name, About: s.About, Color: s.Color, From: day(s.StartsOn), To: day(s.DueOn)}
 		for _, t := range tasks { // A stage without dates takes those of its tasks.
@@ -522,7 +540,7 @@ func keepProject(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) e
 	}
 	for _, t := range tasks {
 		next := line{PlanTask: sdk.PlanTask{ID: t.ID, Title: t.Title, Stage: t.StageID, Minutes: t.Minutes, Due: day(t.DueOn)}, Work: &work{
-			Description: t.Description, Priority: t.Priority, Pieces: t.Pieces, Airs: airingOf(t.AirsAt, t.DueOn), Parts: stepsOf(parts[t.ID]), Lists: bare(lists[t.ID]),
+			Description: t.Description, Priority: t.Priority, Pieces: t.Pieces, Airs: airingOf(t.AirsAt, t.DueOn), Parts: stepsOf(parts[t.ID]), Lists: bare(lists[t.ID]), Custom: custom[t.ID],
 		}}
 		if next.Minutes == 0 {
 			next.Minutes = sumOf(parts[t.ID])

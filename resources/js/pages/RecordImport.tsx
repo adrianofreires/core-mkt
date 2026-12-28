@@ -28,7 +28,7 @@ import { findKnown, findPeople, send, type Count, type Past, type Refused } from
 import { Undo } from '../records/import/Undo';
 import { CARD, MUTED, PRIMARY_LINK } from '../records/look';
 import { TONES } from '../records/RecordCell';
-import { optionText } from '../records/types';
+import { nameOf, optionText, type Field, type Option } from '../records/types';
 
 interface ImportProps {
   /** The address of the list that the person came from, and the key of its kind. */
@@ -50,6 +50,9 @@ interface Open {
 }
 
 const START: Place = { mode: NEW, name: '', client: '' };
+const isPerson = (option: Option) => option.as === 'person';
+// Those with a date, which is 03/04 in one country and 04/03 in another.
+const DATED: Field['kind'][] = ['date', 'moment', 'period'];
 const NOTHING = new Set<number>();
 const EMPTY = { headers: [], rows: [], lines: [] };
 
@@ -134,7 +137,9 @@ export default function RecordImport({
       const emails = unique(
         found.table.rows.flatMap((row) => row.flatMap((cell) => cell.match(/[^\s,;<>()[\]]+@[^\s,;<>()[\]]+/g) ?? [])),
       );
-      const people = emails.length > 0 && kinds.some((one) => byKind(one, 'people'));
+      const people =
+        emails.length > 0 &&
+        kinds.some((one) => one.fields.some((field) => field.kind === 'people' || field.options?.some(isPerson)));
       setFile({
         name: chosen.name,
         found,
@@ -151,13 +156,23 @@ export default function RecordImport({
   };
 
   const dates = useMemo(() => {
-    const names = new Set(kind.fields.filter((field) => field.kind === 'date').map((field) => field.name));
+    const names = new Set(kind.fields.filter((field) => DATED.includes(field.kind)).map((field) => field.name));
 
     return orderOf(table.rows.flatMap((row) => row.filter((_, at) => names.has(map[at]))));
   }, [table, map, kind]);
   const drafts = useMemo(
-    () => draftsOf({ table, kind, map, order: order ?? dates.order, zone: user.timeZone, fixes }),
-    [table, kind, map, order, dates, user.timeZone, fixes],
+    () =>
+      draftsOf({
+        table,
+        kind,
+        map,
+        order: order ?? dates.order,
+        zone: user.timeZone,
+        fixes,
+        emails: file?.emails,
+        picked,
+      }),
+    [table, kind, map, order, dates, user.timeZone, fixes, file, picked],
   );
 
   const people = byKind(kind, 'people')?.options ?? [];
@@ -243,7 +258,7 @@ export default function RecordImport({
 
         return {
           column: map.indexOf(one.field),
-          text: field ? `${moduleText(field.label)}: ${one.message}` : one.message,
+          text: field ? `${nameOf(field)}: ${one.message}` : one.message,
         };
       }),
   ];
@@ -275,7 +290,13 @@ export default function RecordImport({
     (name, at) =>
       !map[at] && !(plain(name) === 'assignee' && byKind(kind, 'people')) && table.rows.some((row) => row[at]),
   );
+  // A part of another record never lacks a field.
+  const wanted = kind.fields.filter((field) => field.wanted);
+  const incomplete = going.filter((row) => row.whole < 0 && wanted.some((field) => !row.values[field.name]));
+  const lacking = wanted.filter((field) => incomplete.some((row) => !row.values[field.name]));
   const notes: ReactNode[] = [
+    incomplete.length > 0 &&
+      t('core.fields.import_incomplete', { count: incomplete.length, fields: formatList(lacking.map(nameOf)) }),
     outside.length > 0 &&
       t('core.import.note_outside', {
         records: moduleText(`${kind.texts}count`, { count: going.filter((row) => row.outside.length).length }),
