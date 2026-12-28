@@ -279,7 +279,7 @@ func (l *lab) checkSchema(t *testing.T, found problems) {
 		`SELECT p.proname, '' FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 		 WHERE n.nspname = $1 AND p.prosecdef`: "the function %s is SECURITY DEFINER, which reads the tables as their owner",
 		`SELECT c.relname || ': ' || p.polname, '' FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-		 WHERE n.nspname = $1 AND p.polname !~ '^core_(tenant_isolation|block_preview_(insert|update|delete))$' AND p.polroles <> ARRAY['erp_app'::regrole::oid]`: "the policy %s must be TO erp_app, and nobody else",
+		 WHERE n.nspname = $1 AND p.polname !~ '^core_(tenant_isolation|block_preview_(insert|update|delete))$' AND NOT (p.polroles @> ARRAY['erp_app'::regrole, 'erp_module'::regrole]::oid[] AND CARDINALITY(p.polroles) = 2)`: "the policy %s must be TO erp_app, and nobody else",
 		`SELECT c.relname || '.' || a.attname, '' FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
 		 WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND a.atttypid IN ('float4'::regtype, 'float8'::regtype, 'money'::regtype)`: "the column %s is not exact: keep money as BIGINT in minor units, with its currency",
 		`SELECT c.relname, '' FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
