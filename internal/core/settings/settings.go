@@ -40,6 +40,21 @@ type Agency struct {
 	// Locale is the language of whoever has not chosen one.
 	Locale   string `json:"locale"`
 	Currency string `json:"currency"`
+	// WorkDays are the days of the week with work, from 0 on Monday to 6 on Sunday.
+	WorkDays []int `json:"workDays"`
+	// LongDay is after how many hours in one day the screen asks whether they are right, or 0 to never ask.
+	LongDay int `json:"longDay"`
+}
+
+// ShortestLongDay and LongestLongDay are between which hours an agency chooses.
+const (
+	ShortestLongDay = 8
+	LongestLongDay  = 16
+)
+
+func (a Agency) same(b Agency) bool {
+	return a.Name == b.Name && a.Country == b.Country && a.TimeZone == b.TimeZone && a.Locale == b.Locale && a.Currency == b.Currency &&
+		slices.Equal(a.WorkDays, b.WorkDays) && a.LongDay == b.LongDay
 }
 
 // Store reads and changes the settings of an agency. The caller checks CanManageAgency.
@@ -60,9 +75,14 @@ func (s *Store) Agency(ctx context.Context, p *auth.Principal) (a Agency, err er
 }
 
 func (a *Agency) read(ctx context.Context, tx *sql.Tx, p *auth.Principal) error {
-	return tx.QueryRowContext(ctx, `
-		SELECT display_name, COALESCE(country_code, ''), default_timezone, default_locale, default_currency
-		FROM core.tenants WHERE id = $1`, p.TenantID).Scan(&a.Name, &a.Country, &a.TimeZone, &a.Locale, &a.Currency)
+	var week string
+	if err := tx.QueryRowContext(ctx, `
+		SELECT display_name, COALESCE(country_code, ''), default_timezone, default_locale, default_currency, to_json(work_days)::text, long_day_hours
+		FROM core.tenants WHERE id = $1`, p.TenantID).Scan(&a.Name, &a.Country, &a.TimeZone, &a.Locale, &a.Currency, &week, &a.LongDay); err != nil {
+		return err
+	}
+
+	return json.Unmarshal([]byte(week), &a.WorkDays)
 }
 
 func (a *Agency) check(ctx context.Context, tx *sql.Tx, before Agency) error {
@@ -77,6 +97,12 @@ func (a *Agency) check(ctx context.Context, tx *sql.Tx, before Agency) error {
 	// An operator may have created the agency with another one.
 	case a.Currency != before.Currency && (err != nil || !slices.Contains(Currencies, a.Currency)):
 		return refuse("currency", "core.form.choose")
+	case len(a.WorkDays) == 0:
+		return refuse("workDays", "core.settings.work_days_missing")
+	case a.WorkDays[0] < 0 || a.WorkDays[len(a.WorkDays)-1] > 6:
+		return refuse("workDays", "core.form.choose")
+	case a.LongDay != before.LongDay && a.LongDay != 0 && (a.LongDay < ShortestLongDay || a.LongDay > LongestLongDay):
+		return refuse("longDay", "core.form.choose")
 	case a.TimeZone != before.TimeZone:
 		return auth.CheckTimeZone(ctx, tx, a.TimeZone)
 	}
@@ -88,6 +114,7 @@ func (a *Agency) check(ctx context.Context, tx *sql.Tx, before Agency) error {
 // take, and auth.ErrForbidden when p may no longer do it.
 func (s *Store) SaveAgency(ctx context.Context, p *auth.Principal, a Agency, ip string) error {
 	a.Name = strings.TrimSpace(a.Name)
+	a.WorkDays = slices.Compact(slices.Sorted(slices.Values(a.WorkDays)))
 
 	return s.asMember(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
 		if err := auth.LockSettings(ctx, tx, p); err != nil {
@@ -97,13 +124,17 @@ func (s *Store) SaveAgency(ctx context.Context, p *auth.Principal, a Agency, ip 
 		if err := before.read(ctx, tx, p); err != nil {
 			return err
 		}
-		if err := a.check(ctx, tx, before); err != nil || a == before {
+		if err := a.check(ctx, tx, before); err != nil || a.same(before) {
+			return err
+		}
+		week, err := json.Marshal(a.WorkDays)
+		if err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE core.tenants SET display_name = $2, country_code = NULLIF($3, ''), default_timezone = $4, default_locale = $5,
-				default_currency = $6, updated_at = NOW()
-			WHERE id = $1`, p.TenantID, a.Name, a.Country, a.TimeZone, a.Locale, a.Currency); err != nil {
+				default_currency = $6, work_days = ARRAY(SELECT jsonb_array_elements_text($7::jsonb)::smallint), long_day_hours = $8, updated_at = NOW()
+			WHERE id = $1`, p.TenantID, a.Name, a.Country, a.TimeZone, a.Locale, a.Currency, string(week), a.LongDay); err != nil {
 			return err
 		}
 		changes := map[string]any{}
@@ -114,6 +145,12 @@ func (s *Store) SaveAgency(ctx context.Context, p *auth.Principal, a Agency, ip 
 			if one.from != one.to {
 				changes[one.field] = auth.Change{From: one.from, To: one.to}
 			}
+		}
+		if !slices.Equal(before.WorkDays, a.WorkDays) {
+			changes["work_days"] = map[string]any{"from": before.WorkDays, "to": a.WorkDays}
+		}
+		if before.LongDay != a.LongDay {
+			changes["long_day_hours"] = map[string]any{"from": before.LongDay, "to": a.LongDay}
 		}
 
 		return auth.AuditChange(ctx, tx, p, "core.agency.changed", "tenant", p.TenantID, ip, changes)

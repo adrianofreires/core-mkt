@@ -1,6 +1,7 @@
-import { IconLock, formatDate, formatList, t } from '../../../../web/ui-kit';
+import { IconCalendar, IconLock, formatDate, formatList, t } from '../../../../web/ui-kit';
 import { MUTED } from '../look';
 import type { FlowStep, Step, Waits } from '../types';
+import { skipped, spanOf, useWorkdays } from '../workdays';
 
 export const waitText = ({ title, people }: Waits) =>
   people.length > 0
@@ -41,19 +42,35 @@ export function StepNotes({ step: { waits, freed, back } }: { step: Step }) {
 
 /** The steps that a record would get. */
 export function StepList({ steps }: { steps: FlowStep[] }) {
+  const calendar = useWorkdays();
+  const [from, to] = [steps[0]?.start, steps[steps.length - 1]?.due];
+  const holidays = from && to ? skipped(calendar, from, to) : [];
+
   return (
-    <ol className="space-y-1.5 text-start text-sm">
-      {steps.map((step, at) => (
-        <li key={at} className="flex items-baseline gap-2">
-          <span className={`text-xs tabular-nums ${MUTED}`}>{at + 1}</span>
-          <span className="min-w-0 flex-1 break-words">
-            <bdi>{step.title}</bdi> <bdi className={`text-xs ${MUTED}`}>{step.who || t('core.flow.nobody')}</bdi>
-          </span>
-          {step.due && (
-            <span className={`text-xs whitespace-nowrap tabular-nums ${MUTED}`}>{formatDate(step.due)}</span>
-          )}
-        </li>
-      ))}
-    </ol>
+    <div className="space-y-2.5">
+      <ol className="space-y-1.5 text-start text-sm">
+        {steps.map((step, at) => (
+          <li key={at} className="flex items-baseline gap-2">
+            <span className={`text-xs tabular-nums ${MUTED}`}>{at + 1}</span>
+            <span className="min-w-0 flex-1 break-words">
+              <bdi>{step.title}</bdi> <bdi className={`text-xs ${MUTED}`}>{step.who || t('core.flow.nobody')}</bdi>
+            </span>
+            {step.due && (
+              <span className={`text-xs whitespace-nowrap tabular-nums ${MUTED}`}>{formatDate(step.due)}</span>
+            )}
+          </li>
+        ))}
+      </ol>
+      {holidays.length > 0 && (
+        <p className={`flex items-start gap-1.5 text-start text-xs ${MUTED}`}>
+          <IconCalendar className="mt-px size-3.5 shrink-0" />
+          <bdi className="min-w-0 break-words">
+            {t('core.flow.skips', {
+              holidays: formatList(holidays.map((one) => `${one.name} (${spanOf(one)})`)),
+            })}
+          </bdi>
+        </p>
+      )}
+    </div>
   );
 }

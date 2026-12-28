@@ -5,7 +5,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -22,49 +21,22 @@ type workflow struct {
 	ID, Name string
 	Dated    bool
 	Steps    []sdk.FlowStep
+	calendar sdk.WorkCalendar
 }
 
-// workday is the date itself, or the Monday after it.
-func workday(date string) string {
-	day, _ := time.Parse(time.DateOnly, date) // It comes from the database or from later.
-	switch day.Weekday() {
-	case time.Saturday:
-		return later(date, 2)
-	case time.Sunday:
-		return later(date, 1)
-	}
-
-	return date
-}
-
-func workdaysLater(date string, days int) string {
-	for date = workday(date); days > 0; days-- {
-		date = workday(later(date, 1))
-	}
-
-	return date
-}
-
-// workdaysOf is how many working days there are from one date to another, with both, and at least 1.
-func workdaysOf(from, to string) int {
-	count := 0
-	for day := from; day != "" && day <= to && count < sdk.MaxFlowDays; day = later(day, 1) {
-		if workday(day) == day {
-			count++
-		}
-	}
-
-	return max(1, count)
+// workdaysOf is how many days with work there are from one date to another, with both, and at least 1.
+func workdaysOf(c sdk.WorkCalendar, from, to string) int {
+	return max(1, len(c.Days(from, to, sdk.MaxFlowDays)))
 }
 
 // dates gives each step its own, one after the other.
 func (w workflow) dates(start string) []sdk.FlowStep {
 	steps := slices.Clone(w.Steps)
-	day := workday(start)
+	day := w.calendar.Workday(start)
 	for i := range steps {
 		if w.Dated {
-			steps[i].Start, steps[i].Due = day, workdaysLater(day, steps[i].Days-1)
-			day = workdaysLater(steps[i].Due, 1)
+			steps[i].Start, steps[i].Due = day, w.calendar.Later(day, steps[i].Days-1)
+			day = w.calendar.Later(steps[i].Due, 1)
 		}
 	}
 
@@ -88,7 +60,7 @@ func (l library) follow(f *flowChoice) *workflow {
 	if t == nil {
 		return nil
 	}
-	w := &workflow{ID: t.ID, Name: t.Name, Dated: t.Dated, Steps: t.Steps}
+	w := &workflow{ID: t.ID, Name: t.Name, Dated: t.Dated, Steps: t.Steps, calendar: t.calendar}
 	if len(f.Steps) > 0 {
 		w.Steps = f.Steps
 	}
@@ -320,7 +292,7 @@ func settle(ctx context.Context, tx sdk.Tx, id, gone string) error {
 
 // replanned are the steps after one that ends on a day, with the dates that they need so that none starts before the one
 // before it ends. A gap between two of them takes the delay.
-func replanned(steps []task, step, day string) (all []task) {
+func replanned(c sdk.WorkCalendar, steps []task, step, day string) (all []task) {
 	at := slices.IndexFunc(steps, func(s task) bool { return s.ID == step })
 	if at < 0 || day == "" {
 		return nil
@@ -333,10 +305,10 @@ func replanned(steps []task, step, day string) (all []task) {
 		if from > day {
 			break
 		}
-		length := workdaysOf(from, s.DueOn)
+		length := workdaysOf(c, from, s.DueOn)
 		next := s
-		if next.DueOn = workdaysLater(workdaysLater(day, 1), length-1); s.StartsOn != "" {
-			next.StartsOn = workdaysLater(day, 1)
+		if next.DueOn = c.Later(c.Later(day, 1), length-1); s.StartsOn != "" {
+			next.StartsOn = c.Later(day, 1)
 		}
 		all, day = append(all, next), next.DueOn
 	}
@@ -345,8 +317,8 @@ func replanned(steps []task, step, day string) (all []task) {
 }
 
 // movesOf is what the page shows before anyone moves the steps, or nil.
-func movesOf(whole task, steps []task) *sdk.Moves {
-	next := replanned(steps, whole.SlipStep, whole.SlipDay)
+func movesOf(c sdk.WorkCalendar, whole task, steps []task) *sdk.Moves {
+	next := replanned(c, steps, whole.SlipStep, whole.SlipDay)
 	if len(next) == 0 {
 		return nil
 	}
@@ -367,10 +339,16 @@ func movesOf(whole task, steps []task) *sdk.Moves {
 }
 
 // offerMoves shows the new dates to the person, who answers with what they saw.
-func offerMoves(tx sdk.Tx, whole task, steps []task) {
-	if moves := movesOf(whole, steps); moves != nil {
+func offerMoves(ctx context.Context, tx sdk.Tx, whole task, steps []task) error {
+	calendar, err := tx.Calendar(ctx)
+	if err != nil {
+		return err
+	}
+	if moves := movesOf(calendar, whole, steps); moves != nil {
 		tx.Offer(sdk.Offer{Label: "projects.step.move", ID: whole.ID, Action: sdk.DatesMove, Values: sdk.Values{"seen": {moves.Seen}}, Moves: moves})
 	}
+
+	return nil
 }
 
 // decideMoves locks the task and its steps for someone's answer about the new dates. When these are not the ones
@@ -382,11 +360,14 @@ func decideMoves(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (
 	if steps, err = lockParts(ctx, tx, id); err != nil {
 		return whole, nil, false, err
 	}
-	if moves := movesOf(whole, steps); moves == nil || moves.Seen != values.Get("seen") {
+	calendar, err := tx.Calendar(ctx)
+	if err != nil {
+		return whole, nil, false, err
+	}
+	if moves := movesOf(calendar, whole, steps); moves == nil || moves.Seen != values.Get("seen") {
 		tx.Say("projects.step.moves_changed", nil)
-		offerMoves(tx, whole, steps)
 
-		return whole, steps, false, nil
+		return whole, steps, false, offerMoves(ctx, tx, whole, steps)
 	}
 
 	return whole, steps, true, nil
@@ -394,14 +375,18 @@ func decideMoves(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (
 
 // slip remembers that a step ends later than the next one starts, or forgets it. It needs WholeAgency.
 func slip(ctx context.Context, tx sdk.Tx, whole *task, steps []task, step, day string) error {
-	if len(replanned(steps, step, day)) == 0 {
+	calendar, err := tx.Calendar(ctx)
+	if err != nil {
+		return err
+	}
+	if len(replanned(calendar, steps, step, day)) == 0 {
 		if whole.SlipStep != step {
 			return nil
 		}
 		step, day = "", ""
 	}
 	whole.SlipStep, whole.SlipDay = step, day
-	_, err := tx.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		UPDATE mod_projects.tasks SET slip_step = NULLIF($2, '')::uuid, slip_day = NULLIF($3, '')::date WHERE id = $1`, whole.ID, step, day)
 
 	return err
@@ -450,7 +435,9 @@ func afterStep(ctx context.Context, tx sdk.Tx, before, t task) error {
 		}
 		tx.Say(said, map[string]any{"step": t.Title})
 		if t.SeesParent && whole.isFor(tx) {
-			offerMoves(tx, whole, steps)
+			if err := offerMoves(ctx, tx, whole, steps); err != nil {
+				return err
+			}
 		} else {
 			tx.Tell(sdk.Event{Notice: sdk.NoticeDue, Kind: taskKind, ID: whole.ID, To: whole.People, Change: &sdk.Change{Label: "projects.notice.step_late", From: t.Title}})
 		}
@@ -485,7 +472,11 @@ func moveDates(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) err
 	if err != nil || !fresh {
 		return err
 	}
-	next := replanned(steps, whole.SlipStep, whole.SlipDay)
+	calendar, err := tx.Calendar(ctx)
+	if err != nil {
+		return err
+	}
+	next := replanned(calendar, steps, whole.SlipStep, whole.SlipDay)
 	last := whole.DueOn
 	for _, s := range next {
 		at := slices.IndexFunc(steps, func(one task) bool { return one.ID == s.ID })
@@ -610,7 +601,9 @@ func sendBack(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 			}
 		}
 		if whole.SlipStep == target.ID && t.SeesParent && whole.isFor(tx) {
-			offerMoves(tx, whole, steps)
+			if err := offerMoves(ctx, tx, whole, steps); err != nil {
+				return err
+			}
 		}
 
 		return nil
@@ -800,9 +793,13 @@ func (l *library) keepFlow(ctx context.Context, tx sdk.Tx, t task, parts []task,
 	if t.FlowID == "" || len(parts) < 2 {
 		return nil, nil
 	}
+	calendar, err := tx.Calendar(ctx)
+	if err != nil {
+		return nil, err
+	}
 	steps := []sdk.FlowStep{}
 	for _, part := range parts {
-		s := sdk.FlowStep{Title: part.Title, Minutes: part.Minutes, Days: workdaysOf(cmp.Or(part.StartsOn, part.DueOn), part.DueOn)}
+		s := sdk.FlowStep{Title: part.Title, Minutes: part.Minutes, Days: workdaysOf(calendar, cmp.Or(part.StartsOn, part.DueOn), part.DueOn)}
 		if people && len(part.People) > 0 {
 			if s.Person = part.People[0]; len(t.People) > 0 && s.Person == t.People[0] {
 				s.Person = theDoer

@@ -121,7 +121,11 @@ export interface WeekOf {
   today: string;
   from: string;
   days: number[];
+  /** Of the week without its holidays, and of one of its days. */
   goal: number;
+  each: number;
+  /** The names of those in the week, by day. */
+  holidays: Record<string, string>;
 }
 
 export interface SummaryOf {
@@ -148,7 +152,12 @@ export interface LoadOf {
   first: string;
   at: string;
   weeks: boolean;
+  /** The days of each one on which the agency works, also those that a holiday takes. */
   columns: string[][];
+  /** Their names, by day. */
+  holidays: Record<string, string>;
+  /** How many days of a week have work. */
+  days: number;
   /** The row of the work of nobody has no ID. */
   rows: { id: string; name: string; week: number; cells: LoadCell[] }[];
   out: { title: string; place: string; path: string; why: 'hours' | 'due' | 'both' | 'over'; over: number }[];

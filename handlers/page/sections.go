@@ -12,6 +12,7 @@ const (
 	AgencyPath   = SettingsPath + "/agency"
 	BrandPath    = SettingsPath + "/brand"
 	TagsPath     = SettingsPath + "/tags"
+	HolidaysPath = SettingsPath + "/holidays"
 	TeamPath     = "/app/team"
 	RolesPath    = "/app/roles"
 	ModulesPath  = "/app/modules"
@@ -43,6 +44,7 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageAgency(), AgencyPath, "agency", "building", agency)
 	add(p.CanManageAgency(), BrandPath, "brand", "palette", agency)
 	add(p.CanManageAgency(), TagsPath, "tags", "tag", agency)
+	add(p.CanManageAgency(), HolidaysPath, "holidays", "calendar", agency)
 	// Nobody needs an empty page when there is nothing to turn on or off.
 	add(p.CanManageAgency() && registry.Optional(), ModulesPath, "modules", "blocks", agency)
 	add(p.CanManageTeam(), TeamPath, "team", "users", people)

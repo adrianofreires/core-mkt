@@ -49,7 +49,7 @@ A module from another repository has the path of its Go package in `source`, aft
 
 ## 3. The files
 
-**`module.json`** says what the module is. The `id` also names the schema, and starts every permission, text, and address. `core_sdk_version` is the version of the SDK that it was written for (`sdk.Version`). Until 1.0.0, a module runs only on the same minor version: one written for 0.3.0 needs a new version of itself for 0.4.0.
+**`module.json`** says what the module is. The `id` also names the schema, and starts every permission, text, and address. `core_sdk_version` is the version of the SDK that it was written for (`sdk.Version`). Until 1.0.0, a module runs only on the same minor version: one written for 0.4.0 needs a new version of itself for 0.5.0.
 
 **`migrations/`** has the tables. A migration that left in a version never changes again: a correction is a new one, at the end of `Migrations()`. Every table needs:
 
@@ -73,6 +73,7 @@ A module from another repository has the path of its Go package in `source`, aft
 - **An approval is a record of its own**, which nobody changes, with a copy of what was approved.
 - **`WholeAgency` reaches what the person does not see.** Use it to decide, and never show what it reads.
 - **IDs come from `sdk.NewID`,** dates without a time are `DATE`, and a long list goes page by page after the last record, as in the example.
+- **Count days with `Tx.Calendar`.** It has the days of the week with work and the holidays of the agency: `Later`, `Earlier`, `Workday`, and `Works` do the counting. Never assume a weekend, because each agency chooses its days. The table of holidays is closed to modules.
 - **Search only what the person reads.** `Search` puts the records in the search of the top bar. It runs as the person, in a read-only transaction, for 3 seconds at most. Do not find a record by a name that they may not see, because the answer alone would tell them that it exists. `SearchTexts` does the same inside the texts, and gives the part that it found. With many long texts, keep their words in a column, as `sdk.InWords` explains. The Core already searches the comments.
 
 The SDK has much more than the example uses: boards, filters, changes to many records, import, checklists, comments, hours, templates, and workflows. [`modules/projects`](../modules/projects) uses all of it, and the comments of [`sdk/resource.go`](../sdk/resource.go) explain each part.

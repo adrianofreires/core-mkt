@@ -10,9 +10,9 @@ const WEEK = 7;
 /** The week of the person, above its entries. Each day opens the dialog with its date. */
 export function Week({ week, path }: { week: WeekOf; path: string }) {
   const hours = useHours();
-  const { from, today, days, goal } = week;
+  const { from, today, days, goal, each, holidays } = week;
   const all = days.reduce((sum, minutes) => sum + minutes, 0);
-  const top = Math.max(goal / 5, ...days, 1);
+  const top = Math.max(each, ...days, 1);
   const ahead = addDays(from, WEEK);
   const go = (day?: string) => router.get(path, day ? { tab: day } : {}, { preserveScroll: true });
 
@@ -47,8 +47,11 @@ export function Week({ week, path }: { week: WeekOf; path: string }) {
                 type="button"
                 disabled={day > today}
                 onClick={() => hours?.log(undefined, day)}
+                title={holidays[day]}
                 aria-label={t('core.hours.log_on', {
-                  day: dayPart(day, { weekday: 'long', day: 'numeric', month: 'short' }),
+                  day: [dayPart(day, { weekday: 'long', day: 'numeric', month: 'short' }), holidays[day]]
+                    .filter(Boolean)
+                    .join(', '),
                   time: clock(minutes),
                 })}
                 className="flex w-full flex-col items-center gap-1 rounded-md py-1.5 focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] enabled:hover:bg-[var(--surface-subtle)] disabled:opacity-50"
@@ -64,6 +67,11 @@ export function Week({ week, path }: { week: WeekOf; path: string }) {
                   <span className="max-md:hidden">{dayPart(day, { weekday: 'short' }).replace('.', '')} </span>
                   {Number(day.slice(8))}
                 </span>
+                {Object.keys(holidays).length > 0 && (
+                  <span className={`h-4 text-[11px] leading-4 ${MUTED}`}>
+                    {holidays[day] && t('core.hours.holiday')}
+                  </span>
+                )}
               </button>
             </li>
           );

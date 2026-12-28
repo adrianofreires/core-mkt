@@ -49,7 +49,7 @@ Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois 
 
 ## 3. Os arquivos
 
-**`module.json`** diz o que o módulo é. O `id` também dá nome ao schema e começa cada permissão, texto e endereço. `core_sdk_version` é a versão do SDK para a qual ele foi escrito (`sdk.Version`). Até a 1.0.0, um módulo só roda na mesma versão menor: um escrito para a 0.3.0 precisa de uma versão nova dele para a 0.4.0.
+**`module.json`** diz o que o módulo é. O `id` também dá nome ao schema e começa cada permissão, texto e endereço. `core_sdk_version` é a versão do SDK para a qual ele foi escrito (`sdk.Version`). Até a 1.0.0, um módulo só roda na mesma versão menor: um escrito para a 0.4.0 precisa de uma versão nova dele para a 0.5.0.
 
 **`migrations/`** tem as tabelas. Uma migration que já saiu em uma versão nunca mais muda: uma correção é uma migration nova, no fim de `Migrations()`. Toda tabela precisa de:
 
@@ -73,6 +73,7 @@ Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois 
 - **Uma aprovação é um registro próprio**, que ninguém altera, com uma cópia do que foi aprovado.
 - **`WholeAgency` alcança o que a pessoa não vê.** Use para decidir, e nunca mostre o que ele lê.
 - **IDs vêm de `sdk.NewID`,** datas sem hora são `DATE`, e uma lista longa vai de página em página a partir do último registro, como no exemplo.
+- **Conte dias com `Tx.Calendar`.** Ele tem os dias da semana com trabalho e os feriados da agência: `Later`, `Earlier`, `Workday` e `Works` fazem a conta. Nunca suponha um fim de semana, porque cada agência escolhe os seus dias. A tabela de feriados é fechada aos módulos.
 - **Busque só no que a pessoa lê.** `Search` põe os registros na busca da barra do topo. Ela roda como a pessoa, em uma transação só de leitura e por no máximo 3 segundos. Não encontre um registro por um nome que ela não pode ver, porque a resposta sozinha já diria que ele existe. `SearchTexts` faz o mesmo dentro dos textos e devolve o trecho encontrado. Com muitos textos longos, guarde as palavras deles em uma coluna, como `sdk.InWords` explica. Os comentários o Core já procura.
 
 O SDK tem muito mais do que o exemplo usa: quadros, filtros, mudanças em vários registros, importação, checklists, comentários, horas, modelos e fluxos. O [`modules/projects`](../modules/projects) usa tudo isso, e os comentários de [`sdk/resource.go`](../sdk/resource.go) explicam cada parte.

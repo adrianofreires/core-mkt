@@ -28,6 +28,7 @@ type template struct {
 	// Version is when someone last changed it.
 	Version string
 	content
+	calendar sdk.WorkCalendar
 }
 
 // content has what each kind needs. The rest is empty.
@@ -99,7 +100,7 @@ func libraryOf(ctx context.Context, tx sdk.Tx) (library, error) {
 		SELECT id::text, kind, name, about, content::text, updated_at::text FROM mod_projects.templates
 		WHERE tenant_id = core.rls_tenant_id() ORDER BY LOWER(name), id`)
 
-	return sdk.Collect(rows, err, func(row sdk.Scanner, t *template) error {
+	all, err := sdk.Collect(rows, err, func(row sdk.Scanner, t *template) error {
 		var raw string
 		if err := row.Scan(&t.ID, &t.Kind, &t.Name, &t.About, &raw, &t.Version); err != nil {
 			return err
@@ -107,6 +108,15 @@ func libraryOf(ctx context.Context, tx sdk.Tx) (library, error) {
 
 		return json.Unmarshal([]byte(raw), &t.content)
 	})
+	if err != nil {
+		return nil, err
+	}
+	calendar, err := tx.Calendar(ctx)
+	for i := range all {
+		all[i].calendar = calendar
+	}
+
+	return all, err
 }
 
 func (l library) of(kind string) (all []template) {
@@ -156,10 +166,13 @@ func (l library) workOf(one line) (w work, days int) {
 	return w, w.lasts(0)
 }
 
-// lasts is how many days a task with this work takes. A workflow counts its own, with the weekends between them.
+// lasts is how many days a task with this work takes. A workflow counts its own, with the days without work of each
+// week between them.
 func (w work) lasts(days int) int {
 	if w.flow != nil && w.flow.Dated {
-		return (w.flow.days()*7 + 4) / 5
+		week := w.flow.calendar.WeekDays()
+
+		return (w.flow.days()*7 + week - 1) / week
 	}
 
 	return days

@@ -34,17 +34,12 @@ func (t template) dayAt(start string, day int) string {
 		return ""
 	}
 	date, _ := time.Parse(time.DateOnly, start) // The Core has checked it.
-	date = date.AddDate(0, 0, day-1)
+	found := date.AddDate(0, 0, day-1).Format(time.DateOnly)
 	if t.Weekend {
-		switch date.Weekday() {
-		case time.Saturday:
-			date = date.AddDate(0, 0, 2)
-		case time.Sunday:
-			date = date.AddDate(0, 0, 1)
-		}
+		return t.calendar.Workday(found)
 	}
 
-	return date.Format(time.DateOnly)
+	return found
 }
 
 // at is when the work goes live, with its due date.
@@ -180,7 +175,11 @@ func plantProject(ctx context.Context, tx sdk.Tx, p project, id string, rows [][
 			// It starts with its stage, or as many days before the due date as its template takes.
 			one.StartsOn = cmp.Or(made[planned.Stage].StartsOn, start)
 			if days > 0 && due != "" {
-				one.StartsOn = max(one.StartsOn, later(due, -days))
+				first := later(due, -days)
+				if w.flow != nil && w.flow.Dated { // Holidays take longer than weekends alone.
+					first = min(first, w.flow.calendar.Earlier(due, w.flow.days()-1))
+				}
+				one.StartsOn = max(one.StartsOn, first)
 			}
 			if due != "" {
 				one.StartsOn = min(one.StartsOn, due)

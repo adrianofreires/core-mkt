@@ -13,6 +13,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/timesheet"
+	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -155,7 +156,11 @@ const lateHours = 4
 
 func mornings(ctx context.Context, db *sql.DB, reg *modules.Registry, a agency, now time.Time) error {
 	var waiting []string
-	if err := rls.WithSystemTx(ctx, db, a.ID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
+	var calendar sdk.WorkCalendar
+	if err := rls.WithSystemTx(ctx, db, a.ID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) (err error) {
+		if calendar, err = workdays.Of(ctx, tx, a.ID); err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `
 			SELECT m.id::text
 			FROM core.memberships m
@@ -165,8 +170,8 @@ func mornings(ctx context.Context, db *sql.DB, reg *modules.Registry, a agency, 
 			WHERE m.tenant_id = $1 AND m.actor_type = 'agency_member' AND m.status = 'active' AND m.deleted_at IS NULL
 			  AND n.morning_on IS DISTINCT FROM c.at::date
 			  AND EXTRACT(HOUR FROM c.at) >= COALESCE(n.morning_hour, $3) AND EXTRACT(HOUR FROM c.at) < COALESCE(n.morning_hour, $3) + $4
-			  AND (COALESCE(n.every_day, false) OR EXTRACT(ISODOW FROM c.at) < 6)
-			ORDER BY m.id`, a.ID, now, usual.Hour, lateHours)
+			  AND (COALESCE(n.every_day, false) OR $5)
+			ORDER BY m.id`, a.ID, now, usual.Hour, lateHours, calendar.Works(a.Today))
 		waiting, err = sdk.Collect(rows, err, scanText)
 
 		return err
@@ -176,7 +181,7 @@ func mornings(ctx context.Context, db *sql.DB, reg *modules.Registry, a agency, 
 	var failed error
 	for _, member := range waiting {
 		if err := rls.WithSystemTx(ctx, db, a.ID, nil, func(ctx context.Context, tx *sql.Tx) error {
-			return morning(ctx, tx, reg, a, member, now)
+			return morning(ctx, tx, reg, a, calendar, member, now)
 		}); err != nil {
 			failed = errors.Join(failed, fmt.Errorf("notices: the morning of %s: %w", member, err))
 		}
@@ -185,7 +190,7 @@ func mornings(ctx context.Context, db *sql.DB, reg *modules.Registry, a agency, 
 	return failed
 }
 
-func morning(ctx context.Context, tx *sql.Tx, reg *modules.Registry, a agency, member string, now time.Time) error {
+func morning(ctx context.Context, tx *sql.Tx, reg *modules.Registry, a agency, calendar sdk.WorkCalendar, member string, now time.Time) error {
 	// Only one worker gets past this line, and a crash gives it back.
 	claimed, err := tx.ExecContext(ctx, `
 		INSERT INTO core.notification_preferences AS n (tenant_id, membership_id, morning_on) VALUES ($1, $2, $3)
@@ -214,7 +219,7 @@ func morning(ctx context.Context, tx *sql.Tx, reg *modules.Registry, a agency, m
 
 	var works []modules.DayWork
 	if err := rls.AsPerson(ctx, tx, p.ToTenantContext(), func() (err error) {
-		works, err = reg.Day(ctx, tx, who(p), sdk.DayQuery{Today: a.Today, Deadlines: deadlines(a.Today, wants)})
+		works, err = reg.Day(ctx, tx, who(p), sdk.DayQuery{Today: a.Today, Deadlines: deadlines(a.Today, wants, calendar)})
 
 		return err
 	}); err != nil {
@@ -255,15 +260,17 @@ func morning(ctx context.Context, tx *sql.Tx, reg *modules.Registry, a agency, m
 	return live.Tell(ctx, tx, a.ID, live.ToMember(member))
 }
 
-// deadlines are the dates that the person hears of today. Whoever rests on the weekend hears on Friday of
-// what is on those days.
-func deadlines(today string, wants Preferences) (dates []string) {
+// farthest is how many days without work in a row still count for whoever rests on them.
+const farthest = 60
+
+// deadlines are the dates that the person hears of today. Whoever rests on the days without work hears of them
+// on the last day before.
+func deadlines(today string, wants Preferences, calendar sdk.WorkCalendar) (dates []string) {
 	day, _ := time.Parse(time.DateOnly, today) // PostgreSQL wrote it.
-	ahead := 0
-	if day.Weekday() == time.Friday && !wants.EveryDay {
-		ahead = 2
-	}
-	for more := range ahead + 1 {
+	for more := 0; more <= farthest; more++ {
+		if more > 0 && (wants.EveryDay || calendar.Works(day.AddDate(0, 0, more).Format(time.DateOnly))) {
+			break
+		}
 		dates = append(dates, day.AddDate(0, 0, more).Format(time.DateOnly))
 		if wants.Days > 0 {
 			dates = append(dates, day.AddDate(0, 0, wants.Days+more).Format(time.DateOnly))

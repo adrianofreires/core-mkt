@@ -884,6 +884,9 @@ type Tx interface {
 	Can(permission string) bool
 	// Today is the civil date in the time zone of the agency.
 	Today(ctx context.Context) (string, error)
+	// Calendar says on which days the agency works. A module that counts days asks for it, and never decides on its
+	// own what a weekend or a holiday is.
+	Calendar(ctx context.Context) (WorkCalendar, error)
 	// Text translates a text into the language of the person. The screens translate keys by themselves,
 	// so it is only for texts that become data, such as "Copy of {name}".
 	Text(key string, values map[string]any) (string, error)

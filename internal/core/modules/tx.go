@@ -17,6 +17,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/migrator"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/tags"
+	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -28,6 +29,8 @@ type request struct {
 	who    Who
 	// works are the answers of Works, which many records of one change ask for.
 	works map[bool][]Work
+	// calendar is the answer of Calendar, which nobody changes.
+	calendar *sdk.WorkCalendar
 	// told are the events of the transaction, which every request in it shares.
 	told *[]Event
 	// chore reports that nobody asked: the Core does what someone set up before (sdk.Chore).
@@ -243,6 +246,17 @@ func (r *request) Today(ctx context.Context) (day string, err error) {
 		SELECT (NOW() AT TIME ZONE default_timezone)::date::text FROM core.tenants WHERE id = $1`, r.tenant()).Scan(&day)
 
 	return day, err
+}
+
+func (r *request) Calendar(ctx context.Context) (c sdk.WorkCalendar, err error) {
+	if r.calendar == nil {
+		if c, err = workdays.Of(ctx, r.tx, r.tenant()); err != nil {
+			return c, err
+		}
+		r.calendar = &c
+	}
+
+	return *r.calendar, nil
 }
 
 func (r *request) WholeAgency(ctx context.Context, fn func() error) error {

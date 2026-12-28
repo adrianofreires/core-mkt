@@ -303,16 +303,23 @@ type FullDayError struct{ Has int64 }
 
 func (*FullDayError) Error() string { return "timesheet: the day has no room" }
 
+// Others are the minutes that the person of an entry has on its day, without it.
+func Others(ctx context.Context, tx *sql.Tx, tenant string, e Entry) (has int64, err error) {
+	err = tx.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(minutes), 0) FROM core.time_entries
+		WHERE tenant_id = $1 AND membership_id = $2 AND day = $3 AND deleted_at IS NULL AND id::text <> $4`, tenant, e.Member, e.Day, e.ID).Scan(&has)
+
+	return has, wrap("add up a day", err)
+}
+
 // Save writes an entry, a new one when it has no ID, and refuses a day that would pass 24 hours.
 func Save(ctx context.Context, tx *sql.Tx, tenant, user string, e *Entry) error {
 	if err := lock(ctx, tx, e.Member); err != nil {
 		return err
 	}
-	var has int64
-	if err := tx.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(minutes), 0) FROM core.time_entries
-		WHERE tenant_id = $1 AND membership_id = $2 AND day = $3 AND deleted_at IS NULL AND id::text <> $4`, tenant, e.Member, e.Day, e.ID).Scan(&has); err != nil {
-		return wrap("add up a day", err)
+	has, err := Others(ctx, tx, tenant, *e)
+	if err != nil {
+		return err
 	}
 	if has+e.Minutes > DayMinutes {
 		return &FullDayError{has}
@@ -327,7 +334,7 @@ func Save(ctx context.Context, tx *sql.Tx, tenant, user string, e *Entry) error 
 
 		return wrap("add an entry", err)
 	}
-	_, err := tx.ExecContext(ctx, `
+	_, err = tx.ExecContext(ctx, `
 		UPDATE core.time_entries SET record_key = $3, record_id = $4, day = $5, minutes = $6, note = $7, billable = $8, rate = $9, currency = `+currency+`,
 			rate_from = $10, updated_at = NOW(), updated_by = $11
 		WHERE tenant_id = $1 AND id = $2`, tenant, e.ID, e.Key, e.Record, e.Day, e.Minutes, e.Note, e.Billable, e.Rate, e.From, user)

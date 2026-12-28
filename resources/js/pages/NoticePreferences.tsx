@@ -111,11 +111,15 @@ export default function NoticePreferences({ chosen: stored, hours, days }: Prefe
               <SelectField
                 label={t('core.notices.weekdays')}
                 value={chosen.every_day ? 'all' : 'work'}
+                hint={chosen.every_day ? undefined : t('core.notices.weekdays_help')}
                 onChange={(event) => put({ every_day: event.target.value === 'all' })}
               >
                 <option value="work">{t('core.notices.weekdays_work')}</option>
                 <option value="all">{t('core.notices.weekdays_all')}</option>
               </SelectField>
+              {!chosen.every_day && (
+                <p className={`text-start text-xs sm:col-span-2 ${MUTED}`}>{t('core.notices.holidays_help')}</p>
+              )}
               <div className="sm:col-span-2">{check('tomorrow', 'core.notices.tomorrow')}</div>
               <div className="sm:col-span-2">
                 <SelectField

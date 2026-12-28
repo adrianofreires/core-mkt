@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { router, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { SelectField, TextField, countryName, currencyName, currentLocale, t } from '../../../web/ui-kit';
 import type { SharedProps } from '../layouts/AgencyLayout';
+import { DayToggles } from '../records/DayToggles';
 import { MUTED } from '../records/look';
 import { SettingsLayout, useDraft } from '../settings/SectionLayout';
 import { LanguageField, TimeZoneField } from '../settings/fields';
@@ -13,6 +14,10 @@ interface Details {
   timeZone: string;
   locale: string;
   currency: string;
+  /** From 0 on Monday to 6 on Sunday. */
+  workDays: number[];
+  /** After how many hours in one day it asks, or 0 for never. */
+  longDay: number;
 }
 
 interface SettingsAgencyProps {
@@ -21,6 +26,8 @@ interface SettingsAgencyProps {
   currencies: string[];
   locales: string[];
   maxNameLength: number;
+  /** The fewest and the most hours to ask about. */
+  longDays: [number, number];
 }
 
 /** The codes with their names, in the order of the names. */
@@ -28,7 +35,7 @@ const named = (codes: string[], nameOf: (code: string) => string) =>
   codes.map((code) => ({ code, name: nameOf(code) })).toSorted((a, b) => a.name.localeCompare(b.name, currentLocale()));
 
 export default function SettingsAgency(props: SettingsAgencyProps) {
-  const { details, countries, currencies, locales, maxNameLength } = props;
+  const { details, countries, currencies, locales, maxNameLength, longDays } = props;
   const { agency, errors } = usePage<SharedProps & { errors: Record<string, string> }>().props;
   const { value, dirty, set, reset } = useDraft(details);
   const [busy, setBusy] = useState(false);
@@ -91,6 +98,40 @@ export default function SettingsAgency(props: SettingsAgencyProps) {
             error={errors.locale}
             onChange={(locale) => set({ locale })}
           />
+        </Row>
+        <Row title={t('core.agency.work')} about={t('core.agency.work_help')}>
+          <div className="space-y-1.5">
+            <DayToggles
+              label={t('core.agency.work_days')}
+              value={value.workDays}
+              onChange={(workDays) => set({ workDays })}
+            />
+            <p className={`text-xs ${MUTED}`}>
+              {t('core.agency.work_days_help')}{' '}
+              <Link href="/app/settings/holidays" className="underline underline-offset-4">
+                {t('core.agency.see_holidays')}
+              </Link>
+            </p>
+            {errors.workDays && (
+              <p role="alert" className="text-xs text-[var(--status-danger)]">
+                {errors.workDays}
+              </p>
+            )}
+          </div>
+          <SelectField
+            label={t('core.agency.long_day')}
+            hint={t('core.agency.long_day_help')}
+            value={value.longDay}
+            error={errors.longDay}
+            onChange={(event) => set({ longDay: Number(event.target.value) })}
+          >
+            {Array.from({ length: longDays[1] - longDays[0] + 1 }, (_, more) => longDays[0] + more).map((hours) => (
+              <option key={hours} value={hours}>
+                {t('core.agency.long_day_hours', { count: hours })}
+              </option>
+            ))}
+            <option value={0}>{t('core.agency.long_day_never')}</option>
+          </SelectField>
         </Row>
         <Row title={t('core.agency.money')}>
           <SelectField

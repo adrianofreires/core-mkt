@@ -61,6 +61,9 @@ try {
   await page.getByRole('heading', { name: 'Home' }).waitFor();
 
   const day = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  for (const [name, from, to] of [['Founding day', day(1), day(1)], ['Recess', day(20), day(26)], ['Carnival', day(-30), day(-30)]]) {
+    await send(page, '/app/settings/holidays', { name, from, to });
+  }
   const client = await send(page, '/app/clients', {
     kind: 'organization', name: 'Bakery', country: 'BR', document: '11.222.333/0001-81', email: 'hello@bakery.test',
   });
@@ -97,7 +100,7 @@ try {
     task, `${task}?tab=comments`, `${task}?tab=activity`,
     '/app/hours', '/app/hours/mine', '/app/hours/team', '/app/notices', '/app/reminders', '/app/notices/preferences',
     '/app/account/profile', '/app/account/appearance', '/app/two-factor', '/app/sessions',
-    '/app/settings/agency', '/app/settings/brand', '/app/settings/tags', '/app/team', '/app/roles', '/app/projects-templates',
+    '/app/settings/agency', '/app/settings/brand', '/app/settings/tags', '/app/settings/holidays', '/app/team', '/app/roles', '/app/projects-templates',
     '/app/projects-tasks/statuses', '/app/projects-tasks/channels',
   ];
   for (const theme of ['light', 'dark']) {

@@ -21,6 +21,7 @@ type series struct {
 	Span, Turn            int
 	BornOn, IntoProject   string
 	SetBy                 string
+	calendar              sdk.WorkCalendar
 }
 
 const selectSeries = `
@@ -45,6 +46,10 @@ func seriesOf(ctx context.Context, tx sdk.Tx, of owner) (*series, error) {
 		return nil, nil
 	}
 
+	if err == nil {
+		s.calendar, err = tx.Calendar(ctx)
+	}
+
 	return &s, err
 }
 
@@ -61,7 +66,7 @@ func (s series) next(rule sdk.RepeatRule, base string) *turn {
 	if len(dates) == 0 {
 		return nil
 	}
-	date := rule.Settle(dates[0])
+	date := rule.Settle(dates[0], s.calendar)
 	n := &turn{Base: dates[0], Start: later(date, -s.Span), Due: date}
 	if s.ProjectID != "" {
 		n.Start, n.Due = date, later(date, s.Span)
@@ -84,8 +89,8 @@ func (s series) upcoming(today string) (n *turn, after series) {
 			return n, after
 		}
 		// The first always counts. Another one replaces it when its day has come too or, after a late end, when
-		// the day of the first is already gone.
-		if n != nil && (s.Rule.When != "done" && following.Born > today || s.Rule.When == "done" && s.date(n) >= today) {
+		// the day of the first is already gone. Turns that a holiday or a weekend puts on the same day are one.
+		if n != nil && s.date(following) != s.date(n) && (s.Rule.When != "done" && following.Born > today || s.Rule.When == "done" && s.date(n) >= today) {
 			return n, after
 		}
 		n, after.Base, after.Rule, after.Turn = following, following.Base, after.Rule.After(), after.Turn+1
@@ -170,7 +175,11 @@ func setRepeat(ctx context.Context, tx sdk.Tx, of owner, values sdk.Values, star
 	}
 	action := "repeat_changed"
 	if s == nil {
-		s, action = &series{ID: sdk.NewID(), Base: r.Base, Span: min(max(r.Span, 0), 3650), Turn: 1}, "repeat_set"
+		calendar, err := tx.Calendar(ctx)
+		if err != nil {
+			return err
+		}
+		s, action = &series{calendar: calendar, ID: sdk.NewID(), Base: r.Base, Span: min(max(r.Span, 0), 3650), Turn: 1}, "repeat_set"
 		if of.column == "project_id" {
 			s.ProjectID = of.id
 		} else {
@@ -226,7 +235,7 @@ func offerRepeat(ctx context.Context, tx sdk.Tx, of owner, name, before, now str
 		return false, nil
 	}
 	s, err := seriesOf(ctx, tx, of)
-	if err != nil || s == nil || !tx.Can(write) || s.Rule.Settle(s.Base) == now {
+	if err != nil || s == nil || !tx.Can(write) || s.Rule.Settle(s.Base, s.calendar) == now {
 		return false, err
 	}
 	date, err := tx.Date(now)
@@ -245,7 +254,7 @@ func offerRepeat(ctx context.Context, tx sdk.Tx, of owner, name, before, now str
 
 // rename gives the next ones the new name of this one, with the month and the year of each.
 func (s *series) rename(tx sdk.Tx, before, name string) error {
-	date := s.Rule.Settle(s.Base)
+	date := s.Rule.Settle(s.Base, s.calendar)
 	was, err := fill(tx, s.Rule.Name, date)
 	if err != nil || was != before {
 		return err // The person chose another name for the next ones.
@@ -544,6 +553,11 @@ func (module) RunChore(ctx context.Context, tx sdk.Tx, today, id string) error {
 	if err := scanSeries(tx.QueryRow(ctx, selectSeries+` WHERE r.id = $1 AND r.born_on <= $2::date FOR UPDATE SKIP LOCKED`, id, today), &s); err != nil {
 		return busy(err)
 	}
+	calendar, err := tx.Calendar(ctx)
+	if err != nil {
+		return err
+	}
+	s.calendar = calendar
 	if s.TaskID != before.TaskID || s.ProjectID != before.ProjectID {
 		return nil // Another worker has just created it.
 	}
@@ -552,7 +566,7 @@ func (module) RunChore(ctx context.Context, tx sdk.Tx, today, id string) error {
 
 		return err
 	}
-	_, err := bearProject(ctx, tx, s, today)
+	_, err = bearProject(ctx, tx, s, today)
 
 	return err
 }

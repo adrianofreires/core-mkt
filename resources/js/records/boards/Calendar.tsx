@@ -13,6 +13,7 @@ import {
 import { CARD, MUTED } from '../look';
 import { TONES } from '../RecordCell';
 import { optionText, type Card, type Period } from '../types';
+import { holidayOn, useWorkdays } from '../workdays';
 import { useCarry } from './carry';
 import { Client, Pair, clientName, isLate, statusOf, type BoardProps } from './card';
 import { addDays, addMonths, dayAs, firstOfMonth, monthGrid, shortDay, weekGrid } from './days';
@@ -53,6 +54,7 @@ export function Calendar({
     change(card, card.start && card.start > due ? { due, start: due } : { due });
   });
 
+  const { holidays } = useWorkdays();
   const { at, by } = period;
   const month = firstOfMonth(at).slice(0, 7);
   const days = by === 'month' ? monthGrid(at) : weekGrid(at);
@@ -108,7 +110,9 @@ export function Calendar({
     );
   };
 
-  const busy = days.filter((date) => inside(date) && (date === today || on(date).length > 0));
+  const busy = days.filter(
+    (date) => inside(date) && (date === today || on(date).length > 0 || holidayOn(holidays, date)),
+  );
 
   return (
     <div className="space-y-3 text-start">
@@ -175,6 +179,7 @@ export function Calendar({
         <div className="grid grid-cols-7 gap-px bg-[var(--border-subtle)]">
           {days.map((date) => {
             const all = on(date);
+            const holiday = holidayOn(holidays, date);
             const list = by === 'week' || all.length <= FIT ? all : all.slice(0, FIT - 1);
 
             return (
@@ -184,13 +189,13 @@ export function Calendar({
                 className={`min-w-0 space-y-1 p-1.5 ${by === 'week' ? 'min-h-96' : 'min-h-32'} ${
                   carried?.over === date
                     ? 'bg-[var(--surface-subtle)] outline-2 -outline-offset-2 outline-[var(--accent-solid)]'
-                    : inside(date)
+                    : inside(date) && !holiday
                       ? 'bg-[var(--surface-base)]'
                       : 'bg-[var(--surface-canvas)]'
                 }`}
               >
                 <span
-                  className={`flex h-6 items-center text-xs tabular-nums ${date === today ? 'font-semibold' : MUTED}`}
+                  className={`flex h-6 items-center gap-1.5 text-xs tabular-nums ${date === today ? 'font-semibold' : MUTED}`}
                 >
                   {date === today ? (
                     <span className="inline-flex h-5 items-center gap-1 rounded-full bg-[var(--accent-solid)] px-2 text-[var(--accent-on-solid)]">
@@ -198,6 +203,11 @@ export function Calendar({
                     </span>
                   ) : (
                     dayOf(date)
+                  )}
+                  {holiday && (
+                    <bdi title={holiday.name} className={`min-w-0 truncate font-normal ${MUTED}`}>
+                      {holiday.name}
+                    </bdi>
                   )}
                 </span>
                 {list.map((card) => chip(card, by === 'week'))}
@@ -226,8 +236,13 @@ export function Calendar({
               <span className="block text-base">{dayOf(date)}</span>
             </span>
             <div className="space-y-1.5">
+              {holidayOn(holidays, date) && (
+                <bdi className={`block pt-1 text-xs break-words ${MUTED}`}>{holidayOn(holidays, date)?.name}</bdi>
+              )}
               {on(date).map((card) => chip(card, true))}
-              {on(date).length === 0 && <p className={`py-2 text-sm ${MUTED}`}>{t('core.board.nothing_today')}</p>}
+              {on(date).length === 0 && !holidayOn(holidays, date) && (
+                <p className={`py-2 text-sm ${MUTED}`}>{t('core.board.nothing_today')}</p>
+              )}
             </div>
           </li>
         ))}

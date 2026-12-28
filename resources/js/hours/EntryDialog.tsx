@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { Button, CheckboxField, Dialog, SelectField, TextField, formatMoney, t } from '../../../web/ui-kit';
 import type { SharedProps } from '../layouts/AgencyLayout';
@@ -27,7 +27,7 @@ interface Offer {
   rate?: Rate;
 }
 
-type Errors = Partial<Record<'record' | 'day' | 'minutes' | 'note' | 'form', string>>;
+type Errors = Partial<Record<'record' | 'day' | 'minutes' | 'note' | 'form' | 'long_day', string>>;
 
 const ask = async <T,>(address: string, query: Record<string, string>, signal: AbortSignal): Promise<T> => {
   const response = await fetch(`${address}?${new URLSearchParams(query)}`, {
@@ -61,6 +61,7 @@ export function EntryDialog({ entry, subject, day, rights, onDrop, onClose }: En
   const [errors, setErrors] = useState<Errors>({});
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
+  const time = useRef<HTMLDivElement>(null);
 
   const same = !!entry && record?.key === entry.key && record.id === entry.record;
   const offer = useOffer(record, now.person, same || (!record && !rights.manage));
@@ -74,7 +75,7 @@ export function EntryDialog({ entry, subject, day, rights, onDrop, onClose }: En
   const shown = (name: keyof Errors) => errors[name] ?? (tried ? wrong[name] : undefined);
   const people = offer?.people ?? [];
 
-  const save = () => {
+  const save = (sure = false) => {
     setTried(true);
     if (busy || !record || wrong.day || wrong.minutes) return;
     const data = {
@@ -85,6 +86,7 @@ export function EntryDialog({ entry, subject, day, rights, onDrop, onClose }: En
       minutes,
       note: now.note,
       billable: now.billable,
+      sure,
     };
     setBusy(true);
     inTurn((done) =>
@@ -108,7 +110,7 @@ export function EntryDialog({ entry, subject, day, rights, onDrop, onClose }: En
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          save();
+          if (!errors.long_day) save();
         }}
       >
         {record ? (
@@ -158,16 +160,18 @@ export function EntryDialog({ entry, subject, day, rights, onDrop, onClose }: En
           </SelectField>
         )}
         <div className="grid grid-cols-2 items-start gap-3">
-          <TextField
-            label={t('core.hours.time')}
-            autoFocus={!!record}
-            autoComplete="off"
-            placeholder={clock(90)}
-            value={now.text}
-            error={shown('minutes')}
-            hint={minutes ? `= ${clock(minutes)}` : t('core.hours.time_help')}
-            onChange={(event) => set({ text: event.target.value })}
-          />
+          <div ref={time}>
+            <TextField
+              label={t('core.hours.time')}
+              autoFocus={!!record}
+              autoComplete="off"
+              placeholder={clock(90)}
+              value={now.text}
+              error={shown('minutes')}
+              hint={minutes ? `= ${clock(minutes)}` : t('core.hours.time_help')}
+              onChange={(event) => set({ text: event.target.value })}
+            />
+          </div>
           <TextField
             label={t('core.hours.day')}
             type="date"
@@ -209,26 +213,49 @@ export function EntryDialog({ entry, subject, day, rights, onDrop, onClose }: En
             {errors.form}
           </p>
         )}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="primary" disabled={busy}>
-            {entry ? t('core.records.save') : t('core.hours.log_short')}
-          </Button>
-          <Button variant="ghost" onClick={onClose}>
-            {t('core.form.cancel')}
-          </Button>
-          {entry && (
-            <Button
-              variant="ghost"
-              className="ms-auto text-[var(--status-danger)]"
-              onClick={() => {
-                onClose();
-                onDrop(entry);
-              }}
-            >
-              {t('core.hours.delete')}
+        {errors.long_day ? (
+          <div role="alert" className="space-y-3 rounded-md bg-[var(--status-warning-soft)] p-3 text-start text-sm">
+            <p className="font-medium break-words">{errors.long_day}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="primary"
+                autoFocus
+                onClick={() => {
+                  setErrors({});
+                  const input = time.current?.querySelector('input');
+                  input?.focus();
+                  input?.select();
+                }}
+              >
+                {t('core.hours.long_day_fix')}
+              </Button>
+              <Button disabled={busy} onClick={() => save(true)}>
+                {t('core.hours.long_day_save')}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="primary" disabled={busy}>
+              {entry ? t('core.records.save') : t('core.hours.log_short')}
             </Button>
-          )}
-        </div>
+            <Button variant="ghost" onClick={onClose}>
+              {t('core.form.cancel')}
+            </Button>
+            {entry && (
+              <Button
+                variant="ghost"
+                className="ms-auto text-[var(--status-danger)]"
+                onClick={() => {
+                  onClose();
+                  onDrop(entry);
+                }}
+              >
+                {t('core.hours.delete')}
+              </Button>
+            )}
+          </div>
+        )}
       </form>
     </Dialog>
   );

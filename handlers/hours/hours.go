@@ -177,6 +177,7 @@ func draftOf(r *web.Request) (hours.Draft, error) {
 		Minutes  *int64  `json:"minutes"`
 		Note     *string `json:"note"`
 		Billable bool    `json:"billable"`
+		Sure     bool    `json:"sure"`
 	}
 	err := r.BindInto(&fields)
 	if err == nil && !sdk.IsID(fields.ID) {
@@ -185,7 +186,7 @@ func draftOf(r *web.Request) (hours.Draft, error) {
 
 	return hours.Draft{
 		Key: fields.Key, Record: fields.ID, Member: *cmp.Or(fields.Person, new(string)), Day: *cmp.Or(fields.Day, new(string)),
-		Minutes: *cmp.Or(fields.Minutes, new(int64)), Note: clean(*cmp.Or(fields.Note, new(string))), Billable: fields.Billable,
+		Minutes: *cmp.Or(fields.Minutes, new(int64)), Note: clean(*cmp.Or(fields.Note, new(string))), Billable: fields.Billable, Sure: fields.Sure,
 	}, err
 }
 
