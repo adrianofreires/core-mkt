@@ -166,5 +166,3 @@ It makes a backup before anything else. The system is out for some seconds while
 | E-mails do not arrive | Run `mail:test` again, and look at `./core-mkt logs worker` and at the provider's own log |
 | `deploy/.env` was deleted, but the database is still there | Do not stop the containers: `docker inspect core-mkt-server-app-1 core-mkt-server-postgres-1` still shows the values. Write the file again with them, in the format of another installation |
 | The disk is full | Old images take space after updates: `docker image prune` removes the ones without a name. Look at the size of `deploy/backups` too |
-
-If you change the code of Core MKT, the AGPL asks you to offer your version to the people who use it. Publish it and put its address in `SOURCE_URL`, in `deploy/.env`: every screen links to it.

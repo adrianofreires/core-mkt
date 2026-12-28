@@ -1,14 +1,14 @@
-# ADR-05: Infraestrutura Docker, CI/CD e Governança Open Source (AGPL-3.0 + CLA)
+# ADR-05: Infraestrutura Docker, CI/CD e Governança (Licença + CLA)
 
 - **Status:** Accepted (`v1.2`)
 - **Date:** 2026-12-21
-- **Scope:** Infrastructure, Docker, GitHub Actions, Licensing (`AGPL-3.0`), Governance (`CLA`)
+- **Scope:** Infrastructure, Docker, GitHub Actions, Licensing (`LicenseRef-Core-MKT`), Governance (`CLA`)
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-07
-- **Incorporated Amendments:** `EM-02`, `EM-05`, `EM-06`, `EM-10`, `EM-11`, `EM-22`, `EM-35`, `EM-37`, `EM-53`, `EM-54`, `EM-55`, `EM-63`, `EM-73`, `EM-74`
+- **Incorporated Amendments:** `EM-02`, `EM-05`, `EM-06`, `EM-10`, `EM-11`, `EM-22`, `EM-35`, `EM-37`, `EM-53`, `EM-54`, `EM-55`, `EM-63`, `EM-73`, `EM-74`, `EM-80`
 
 ## Context
 
-O ERP será distribuído como projeto open source no GitHub com deploy em Docker tanto para uso self-hosted por agências quanto para operação SaaS multi-tenant, exigindo reprodutibilidade, segurança de *supply chain* e governança jurídica clara.
+O ERP tem o código público para leitura no GitHub, sob licença proprietária (`EM-80`), com deploy em Docker tanto para uso self-hosted por agências quanto para operação SaaS multi-tenant, exigindo reprodutibilidade, segurança de *supply chain* e governança jurídica clara.
 
 ## Decisions
 
@@ -44,23 +44,23 @@ Publicação multi-arquitetura (`linux/amd64` e `linux/arm64`) no GHCR com **SBO
    - `TestRuntimeLeastPrivilege` (boot + sessão + fila com `erp_app` sem permissão de DDL e zero tabelas em `public`).
    - `TestWidgetLevel2ABuildAndCSP` (bundle do widget sem React empacotado + carregamento ESM via `/runtime/*.js` sob `script-src 'self'`).
 4. **Blindagem de UI, RTL e A11y:** lint de tokens, propriedades lógicas RTL, orçamento de bundle Nível 2A, schemas de Arquétipos e acessibilidade.
-5. **Segurança e Licenças:** varredura de CVEs, detecção de segredos, cabeçalhos de segurança em `/g/*`, `/runtime/*` e `/vendor/*`, e checagem de compatibilidade de licenças com AGPL-3.0.
+5. **Segurança e Licenças:** varredura de CVEs, detecção de segredos, cabeçalhos de segurança em `/g/*`, `/runtime/*` e `/vendor/*`, e checagem de licenças que podem entrar em um programa proprietário.
 6. **Build & Release:** imagem multi-arch, SBOM, publicação no GHCR e checklist *Expand & Contract*.
 
-### 4. Licença AGPL-3.0 e Fronteira de Extensões
-- **Core e alterações no repositório:** copyleft de rede sob **AGPL-3.0** (alterações disponibilizadas pela rede devem ter seu código-fonte acessível aos usuários).
-- **Módulos de Domínio em Go (`modules.yaml`):** compilados no mesmo binário, exigindo compatibilidade com AGPL-3.0.
+### 4. Licença Proprietária e Fronteira de Extensões
+- **Core e alterações no repositório:** licença proprietária (`LICENSE`, `EM-80`). O código pode ser lido, e qualquer outro uso depende de permissão por escrito do dono. As versões anteriores continuam sob AGPL-3.0.
+- **Módulos de Domínio em Go (`modules.yaml`):** compilados no mesmo binário, sob a licença do Core ou uma permissiva. GPL, LGPL e AGPL são recusadas, porque obrigariam a abrir o programa inteiro.
 - **Apps / Integrações Externas (API + Webhooks):** processos independentes que podem manter licença proprietária.
 
 ### 5. Contribuições via CLA (Contributor License Agreement)
-Foi escolhido **CLA** (em vez de apenas DCO) para preservar a opção futura de *Dual Licensing* comercial mantendo o Core em AGPL-3.0:
+Foi escolhido **CLA** (em vez de apenas DCO) para que o dono possa licenciar o Core inteiro:
 - **Dois formatos:** Individual CLA e Corporate/Entity CLA (baseados em modelo estilo Apache CLA, sujeitos a revisão jurídica antes da abertura pública a PRs externos).
 - **Verificação automatizada:** bot de CLA no GitHub Actions exigindo aceite único por versão do termo.
 - **Marca separada do código:** nome e logotipo oficial protegidos à parte via política de marca e arquivo `NOTICE`.
 - **Versionamento:** cada versão do CLA é arquivada no repositório; revisões futuras aplicam-se apenas a novos PRs.
 
 ### 6. Governança e Selos de Confiança
-- Arquivos obrigatórios na raiz: `LICENSE` (AGPL-3.0), `NOTICE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md` e `SECURITY.md` (canal privado de divulgação de vulnerabilidades).
+- Arquivos obrigatórios na raiz: `LICENSE` (proprietária), `NOTICE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md` e `SECURITY.md` (canal privado de divulgação de vulnerabilidades).
 - Idioma oficial do repositório em **inglês**; traduções regionais (`pt-BR`, etc.) vivem na camada de i18n.
 - Selos do diretório de módulos: **`Core`**, **`Official`**, **`Verified Community`** e **`Community`**.
 - Evolução sob SemVer com janela de depreciação de ao menos uma release *minor* antes de remoções em *major*.

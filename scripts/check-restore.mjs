@@ -1,18 +1,18 @@
 // Uses an installation with HTTPS before and after its server is lost (scripts/check-install.sh).
-// check-restore.mjs before|after <address of the agency> <e-mail> <password> <file> [commit]
+// check-restore.mjs before|after <address of the agency> <e-mail> <password> <file> [version]
 // The file carries the key of the authenticator app from one run to the other.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { appCode, setUpTwoFactor, signIn, startBrowser } from './browser.mjs';
 
-const [moment, address, email, password, file, commit] = process.argv.slice(2);
+const [moment, address, email, password, file, version] = process.argv.slice(2);
 // curl already checked the certificate, whose authority Chrome does not know.
 const browser = await startBrowser({ ignoreHTTPSErrors: true });
 
 try {
   const page = await browser.open(address);
-  const source = await page.getByRole('link', { name: 'Source code' }).getAttribute('href');
-  assert.ok(!commit || source.endsWith(`/tree/${commit}`), `the source code link goes to ${source}`);
+  const footer = await page.getByText('Core MKT', { exact: false }).last().textContent();
+  assert.ok(!version || footer.trim() === `Core MKT ${version}`, `the footer says ${footer}`);
   await signIn(page, email, password);
 
   if (moment === 'before') {

@@ -56,7 +56,7 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 		{name: "nothing"},
 
 		{name: "a module that nobody has", gate: contract, says: "unknown module", make: func(b *broken) { b.manifest.Requires = []string{"finance"} }},
-		{name: "a license that closes the code", gate: contract, says: "Proprietary", make: func(b *broken) { b.manifest.License = "Proprietary" }},
+		{name: "a license that opens the code of the Core", gate: contract, says: "AGPL-3.0-only", make: func(b *broken) { b.manifest.License = "AGPL-3.0-only" }},
 		{name: "another module.json", gate: contract, says: "not what module.json says", make: func(b *broken) { b.manifest.Emits = []string{"example.created"} }},
 		{name: "a permission of the Core", gate: contract, says: "core.roles.manage", make: func(b *broken) { b.manifest.Permissions.Agency = []string{"core.roles.manage"} }},
 		{name: "a list that loses records", gate: contract, says: "no list shows a new record", make: func(b *broken) {

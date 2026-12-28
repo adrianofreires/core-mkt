@@ -44,7 +44,7 @@ func Notes() *Module {
 	return &Module{
 		Declared: sdk.Manifest{
 			ID: "notes", Version: "0.1.0", CoreSDKVersion: sdk.Version, Kind: sdk.ModuleKindDomain,
-			License: "AGPL-3.0-only", UIMode: sdk.UIModeDeclarative,
+			License: "LicenseRef-Core-MKT", UIMode: sdk.UIModeDeclarative,
 			Permissions:    sdk.PermissionsManifest{Agency: []string{"notes.read", "notes.write"}, Portal: []string{"notes.portal.read"}},
 			PortalPolicies: []sdk.PortalPolicyDef{{Key: "notes.portal.enabled", DescriptionKey: "notes.portal_policy.enabled"}},
 		},
@@ -76,7 +76,7 @@ func Reminders() *Module {
 	return &Module{
 		Declared: sdk.Manifest{
 			ID: "reminders", Version: "0.1.0", CoreSDKVersion: sdk.Version, Kind: sdk.ModuleKindDomain,
-			License: "AGPL-3.0-only", UIMode: sdk.UIModeDeclarative, Requires: []string{"notes"},
+			License: "LicenseRef-Core-MKT", UIMode: sdk.UIModeDeclarative, Requires: []string{"notes"},
 		},
 		Texts: map[string]string{"en": `{"reminders.module.name": "Reminders", "reminders.module.description": "Notes with a date."}`},
 	}

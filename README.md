@@ -1,6 +1,6 @@
 # Core MKT
 
-Open-source, multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture. Built with Go, PostgreSQL Row-Level Security (RLS), and React.
+Multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture. Built with Go, PostgreSQL Row-Level Security (RLS), and React.
 
 > **Status:** Alpha (`0.2.0-alpha`). An agency can install it on its own server, sign in with a second factor, invite the team, manage roles, register clients and contacts, and run its projects and tasks, with hours, templates, and workflows. It has daily backups and a tested restore. There are no attachments, finance, or Client Portal yet, and nobody outside the project has reviewed its security. Keep a copy of the backups outside the server.
 
@@ -29,11 +29,11 @@ Open-source, multi-tenant ERP for marketing agencies with a white-label Client P
   - [ADR-02 — Core Data Model, RLS & Migrations](./docs/adr/ADR_02.md)
   - [ADR-03 — Module Contract, SDK & Docker Build (`modules.yaml`)](./docs/adr/ADR_03.md)
   - [ADR-04 — UI Architecture, Design System, Extension Slots & i18n/RTL](./docs/adr/ADR_04.md)
-  - [ADR-05 — Docker Infrastructure, CI/CD & AGPL-3.0 Governance](./docs/adr/ADR_05.md)
+  - [ADR-05 — Docker Infrastructure, CI/CD & Governance](./docs/adr/ADR_05.md)
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-79`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-80`)](./docs/adr/amendments-log.md)
 - **How to create a module:** [`docs/modules.md`](./docs/modules.md) ([em português](./docs/modules.pt-BR.md))
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
@@ -87,7 +87,7 @@ A new agency has three roles: owner, administrator, and team member. The agency 
 
 ## Contributing & Governance
 
-We welcome contributions aligned with our architectural invariants. Please read:
+Contributions from outside need an agreement with the owner first. Please read:
 
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Development guidelines, ADR process, and CLA requirements
 - [`GOVERNANCE.md`](./GOVERNANCE.md) — Decision-making, module trust tiers, and release policy
@@ -96,7 +96,9 @@ We welcome contributions aligned with our architectural invariants. Please read:
 
 ## License
 
-Core MKT is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [`LICENSE`](./LICENSE) and [`NOTICE`](./NOTICE) for details.
+**Core MKT is proprietary. The code is public to read, and it is not open source.** [`LICENSE`](./LICENSE) has the terms, and [`NOTICE`](./NOTICE) the parts made by others.
 
-- Modifications to Core MKT and Go domain modules compiled into the binary via `modules.yaml` are subject to AGPL-3.0 compatibility.
-- Independent **External Apps** communicating solely over the Public API (`/api/v1/*`), Webhooks, and sandboxed `iframe` widgets may use any license, including proprietary licenses.
+- **You may** read the code, link to it, report problems, and fork it inside GitHub, as its terms allow.
+- **You may not** install, run, copy, change, distribute, or sell it, or offer it as a service, without written permission.
+- **Earlier versions**, such as the releases `0.1.0-alpha` and `0.2.0-alpha`, were published under the AGPL-3.0 and stay under it.
+- Independent **External Apps** that only use the Public API (`/api/v1/*`), Webhooks, and sandboxed `iframe` widgets may have any license.

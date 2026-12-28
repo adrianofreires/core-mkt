@@ -23,8 +23,8 @@ Any structural change affecting:
 
 ## 3. Licensing & Contributor License Agreement (CLA)
 
-- **Repository License:** GNU AGPL-3.0 (`LICENSE`).
-- **CLA Requirement:** All external contributors must accept the versioned **Individual CLA** (`legal/CLA-INDIVIDUAL.md`) or **Corporate CLA** (`legal/CLA-CORPORATE.md`) before a Pull Request can be merged. This keeps the Core permanently available under AGPL-3.0 while preserving long-term commercial sustainability options (such as dual licensing).
+- **Repository License:** proprietary (`LICENSE`, `EM-80`). The code is public to read. Earlier versions were published under the AGPL-3.0 and stay under it.
+- **CLA Requirement:** All external contributors must accept the versioned **Individual CLA** (`legal/CLA-INDIVIDUAL.md`) or **Corporate CLA** (`legal/CLA-CORPORATE.md`) before a Pull Request can be merged. This lets the owner license the whole of Core MKT.
 - *Note:* CLA documents are maintained in `legal/` and are subject to formal legal review prior to opening the repository to external PRs.
 
 ## 4. Module Trust Tiers

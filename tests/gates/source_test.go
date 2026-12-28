@@ -40,10 +40,10 @@ func sourceOf(t *testing.T, module sdk.Module) string {
 	return strings.TrimSpace(string(out))
 }
 
-// Licenses that may be combined with the AGPL-3.0 of the Core.
+// The license of the Core, and those that may be combined with it. One such as the GPL would ask for the code
+// of the whole program, because a module and the Core become one.
 var licenses = []string{
-	"AGPL-3.0-only", "AGPL-3.0-or-later", "GPL-3.0-only", "GPL-3.0-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later", "LGPL-2.1-or-later",
-	"Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0",
+	"LicenseRef-Core-MKT", "Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0",
 }
 
 // readContract is the first gate, and the part of the others that needs no database. It reports whether the
@@ -64,7 +64,7 @@ func readContract(found problems, entry modules.Entry, needed []modules.Entry, s
 		}
 	}
 	if !slices.Contains(licenses, manifest.License) {
-		found.add(contract, "the license %q is not one that the AGPL-3.0 accepts, by its SPDX name: %s", manifest.License, strings.Join(licenses, ", "))
+		found.add(contract, "the license %q is not one that the Core accepts, by its SPDX name: %s", manifest.License, strings.Join(licenses, ", "))
 	}
 
 	if !reflect.DeepEqual(entry.Module.Migrations(), entry.Module.Migrations()) {

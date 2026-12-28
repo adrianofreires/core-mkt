@@ -87,7 +87,7 @@ O SDK tem muito mais do que o exemplo usa: quadros, filtros, mudanças em vário
 
 | Portão | O que ele recusa |
 | --- | --- |
-| 1. `contract` | `module.json` diferente do código, dependência que falta, licença que a AGPL não aceita, formulário que não salva os próprios valores, lista ou busca que não mostra um registro novo |
+| 1. `contract` | `module.json` diferente do código, dependência que falta, licença que o Core não aceita, formulário que não salva os próprios valores, lista ou busca que não mostra um registro novo |
 | 2. `again` | Módulo que falha ao iniciar, migrar ou ser ligado pela segunda vez |
 | 3. `database` | Qualquer coisa fora do próprio schema, tabela do Core que é fechada aos módulos, permissão para alguém além da `erp_app`, tabela sem Row-Level Security forçado, view ou função que lê como dona das tabelas, colunas `FLOAT`, imports fora da lista |
 | 4. `isolation` | Registro que aparece para outra agência, ou para um colega cujo escopo de dados não o alcança, em qualquer lista, busca, página, exportação ou ação |
@@ -108,4 +108,4 @@ Os portões 4 e 5 criam um registro pelo formulário do módulo e depois o procu
 
 ## 6. Contribuir com o módulo
 
-Leia o [`CONTRIBUTING.md`](../CONTRIBUTING.md) e o [`GOVERNANCE.md`](../GOVERNANCE.md). A licença precisa ser uma que a AGPL-3.0 aceite, porque o módulo e o Core viram um programa só. Os nomes no código, os comentários e os commits são em inglês.
+Leia o [`CONTRIBUTING.md`](../CONTRIBUTING.md) e o [`GOVERNANCE.md`](../GOVERNANCE.md). O Core MKT é proprietário, então um módulo precisa de permissão por escrito do dono, também para rodar com o Core. A licença dele é `LicenseRef-Core-MKT` ou uma permissiva, como `MIT`. Uma como a GPL é recusada, porque o módulo e o Core viram um programa só. Os nomes no código, os comentários e os commits são em inglês.

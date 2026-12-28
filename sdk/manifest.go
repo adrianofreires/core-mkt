@@ -78,7 +78,7 @@ func (m Manifest) Validate() error {
 		return fmt.Errorf("sdk: module %q must declare core_sdk_version", m.ID)
 	}
 	if strings.TrimSpace(m.License) == "" {
-		return fmt.Errorf("sdk: module %q must declare an AGPL-3.0 compatible license", m.ID)
+		return fmt.Errorf("sdk: module %q must declare its license", m.ID)
 	}
 
 	switch m.Kind {

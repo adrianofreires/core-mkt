@@ -1661,7 +1661,6 @@
     "core.shell.person_menu": "Menu of {name}",
     "core.shell.preview_as": "You see what {client} sees. Changes and notifications are off.",
     "core.shell.preview_title": "Portal preview (read-only)",
-    "core.shell.source_code": "Source code",
     "core.stages.about": "Description",
     "core.stages.actions": "What to do with “{name}”",
     "core.stages.after": "Move after",

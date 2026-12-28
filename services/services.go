@@ -1,7 +1,6 @@
 package services
 
 import (
-	"cmp"
 	"context"
 
 	laravel "go.laravel.com"
@@ -11,7 +10,6 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/live"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
-	"github.com/adrianofreires/core-mkt/internal/core/version"
 )
 
 type Services struct {
@@ -23,8 +21,6 @@ type Services struct {
 	// VaultKeys encrypts the secrets in the database. It is nil without VAULT_KEYS, and the application
 	// then serves nothing.
 	VaultKeys *vault.KeyRing
-	// SourceURL is where people get the source code of what is running (AGPL-3.0, section 13).
-	SourceURL string
 	// Modules are the modules compiled into the binary.
 	Modules *modules.Registry
 	// Live tells the open pages of this server what changed.
@@ -39,7 +35,6 @@ func New(env *config.Env, registry *modules.Registry) Services {
 		MigrationURL: env.String("DATABASE_MIGRATION_URL", ""),
 		ControlURL:   env.String("DATABASE_CONTROL_URL", ""),
 		VaultKeys:    keys,
-		SourceURL:    cmp.Or(env.String("SOURCE_URL", ""), version.SourceURL()),
 		Modules:      registry,
 		Live:         &live.Hub{},
 	}

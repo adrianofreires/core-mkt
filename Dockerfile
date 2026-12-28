@@ -13,19 +13,17 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-# The screens link to the source code of this exact version (AGPL-3.0).
+# The screens show it.
 ARG VERSION=dev
-ARG COMMIT=
 RUN CGO_ENABLED=0 go build -trimpath -o /core-mkt -ldflags="-s -w \
-  -X github.com/adrianofreires/core-mkt/internal/core/version.Name=${VERSION} \
-  -X github.com/adrianofreires/core-mkt/internal/core/version.Commit=${COMMIT}" .
+  -X github.com/adrianofreires/core-mkt/internal/core/version.Name=${VERSION}" .
 
 # docker build --target operator: what deploy/stack.yaml uses to prepare the database, back it up, and
 # restore it. It has the tools of PostgreSQL, and holds the passwords that the image below never sees.
 FROM postgres:16-alpine AS operator
 LABEL org.opencontainers.image.title="Core MKT operator" \
       org.opencontainers.image.source="https://github.com/adrianofreires/core-mkt" \
-      org.opencontainers.image.licenses="AGPL-3.0-only"
+      org.opencontainers.image.licenses="LicenseRef-Core-MKT"
 ARG COMMIT=unknown
 ENV APP_ENV=production APP_DEBUG=false LOG_FORMAT=json CORE_MKT_COMMIT=${COMMIT}
 WORKDIR /app
@@ -41,7 +39,7 @@ CMD ["supervise"]
 FROM gcr.io/distroless/static-debian12:nonroot
 LABEL org.opencontainers.image.title="Core MKT" \
       org.opencontainers.image.source="https://github.com/adrianofreires/core-mkt" \
-      org.opencontainers.image.licenses="AGPL-3.0-only"
+      org.opencontainers.image.licenses="LicenseRef-Core-MKT"
 WORKDIR /app
 COPY --from=backend /core-mkt ./
 COPY --from=frontend /src/public ./public
