@@ -55,7 +55,7 @@ A module from another repository has the path of its Go package in `source`, aft
 
 - `tenant_id UUID NOT NULL REFERENCES core.tenants(id) ON DELETE CASCADE`.
 - `ENABLE` and `FORCE ROW LEVEL SECURITY`.
-- Policies `TO erp_app` that say who sees what inside an agency. `core.rls_in_scope(client, author, people)` gives the data scope of a role the same meaning in every module.
+- Policies and grants `TO erp_app`, and to nobody else, that say who sees what inside an agency. `erp:migrate` gives the same to the role of the module. `core.rls_in_scope(client, author, people)` gives the data scope of a role the same meaning in every module.
 
 **`lang/en.json` and `lang/pt-BR.json`** have every text. A screen never has a fixed text: a field has the key, such as `meetings.idea.name`. `Resource.TextKeys` lists what the Core asks for, and the application does not start while one is missing.
 
@@ -67,7 +67,8 @@ A module from another repository has the path of its Go package in `source`, aft
 
 - **What someone does not see does not exist.** Answer `sdk.ErrNotFound`, and never "you may not". The policies of the tables do most of this work: a query simply does not find the row.
 - **Lock before you change** (`SELECT ... FOR UPDATE`), and compare what is there with what the person saw. `setStatus` of the example shows how, with `sdk.Changed`.
-- **Write only in your own tables.** From the Core you only read, and what you need to change there goes through `sdk.Tx`: tags, codes, notices, and hours. Never join tables of another module.
+- **Write only in your own tables.** Your statements run as a PostgreSQL role of the module, such as `erp_mod_meetings`, and the database refuses everything else, with `sdk.ErrOutOfScope`. Never join tables of another module.
+- **Read little of the Core.** The role reads `core.tenants`, `memberships`, `roles`, `parties`, `party_roles`, `party_relationships`, `party_assignments`, and the names in `core.users`, always as the person who asked. Passwords, sessions, secrets, e-mails of the team, comments, and hours are closed. What you need from there, or need to change, goes through `sdk.Tx`: people, tags, codes, notices, and hours. Locking a row of the Core (`FOR UPDATE`) counts as a change.
 - **Money is a `BIGINT`** in the smallest unit, with its currency. Never a `FLOAT`. What was invoiced is never deleted: a correction is a new entry.
 - **An approval is a record of its own**, which nobody changes, with a copy of what was approved.
 - **`WholeAgency` reaches what the person does not see.** Use it to decide, and never show what it reads.
@@ -83,7 +84,7 @@ The SDK has much more than the example uses: boards, filters, changes to many re
 | --- | --- |
 | 1. `contract` | A `module.json` that does not match the code, a missing dependency, a license that the AGPL does not accept, a form that does not save its own values, a list that does not show a new record |
 | 2. `again` | A module that fails when it starts, migrates, or is turned on for the second time |
-| 3. `database` | Anything outside of its own schema, a table without forced Row-Level Security, a view or a function that reads as the owner, `FLOAT` columns, imports out of the list |
+| 3. `database` | Anything outside of its own schema, a table of the Core that is closed to modules, a grant to anyone but `erp_app`, a table without forced Row-Level Security, a view or a function that reads as the owner, `FLOAT` columns, imports out of the list |
 | 4. `isolation` | A record that shows to another agency, or to a colleague whose data scope does not reach it, in any list, page, export, or action |
 | 5. `portal` | A new record that shows to a client or to a guest, and any change in a Portal Preview |
 | 6. `texts` | A missing language, a missing text, a fixed text |
@@ -94,6 +95,7 @@ Gates 4 and 5 create a record through the form of the module and then look for i
 ### What the gates do not prove
 
 - **They do not protect you from someone who means harm.** A module is code of the same program, and could avoid what the gates look for. Read a module before you add it.
+- **The role of the module covers what it does while it runs, and not its migrations,** which run as the owner of every table. There only gate 3 stands between a module and the Core.
 - **They do not know your rules.** Test them as `modules/projects` does, in `tests/feature`.
 - **They create one simple record of each kind.** Lines inside a record, templates, imports, and work that runs by itself need tests of their own.
 - **The Client Portal has no pages for modules yet.** Gate 5 proves that nothing leaks there today, and not yet that what the agency shares arrives.
