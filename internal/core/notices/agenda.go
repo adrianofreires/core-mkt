@@ -11,6 +11,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/outbox"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/timesheet"
 	"github.com/adrianofreires/core-mkt/internal/core/workdays"
@@ -39,7 +40,7 @@ func Agenda(ctx context.Context, db *sql.DB, reg *modules.Registry, now time.Tim
 			break
 		}
 		// What fails in one does not stop the others.
-		failed = errors.Join(failed, chores(ctx, db, reg, a), remind(ctx, db, reg, a, now), timers(ctx, db, reg, a, now), mornings(ctx, db, reg, a, now))
+		failed = errors.Join(failed, chores(ctx, db, reg, a), remind(ctx, db, reg, a, now), mornings(ctx, db, reg, a, now))
 	}
 
 	return failed
@@ -130,25 +131,6 @@ func remindOne(ctx context.Context, db *sql.DB, reg *modules.Registry, a agency,
 
 		return err
 	})
-}
-
-// timers tells whoever has a timer that runs for too long.
-func timers(ctx context.Context, db *sql.DB, reg *modules.Registry, a agency, now time.Time) error {
-	if err := timesheet.Forgotten(ctx, db, a.ID, now, func(ctx context.Context, tx *sql.Tx, member, key, record string) error {
-		people, err := auth.Members(ctx, tx, a.ID, member)
-		if err != nil || people[member] == nil {
-			return err
-		}
-		if err := write(ctx, tx, people[member], one{Kind: ForgottenTimer, Key: key, ID: record}, now); err != nil {
-			return err
-		}
-
-		return live.Tell(ctx, tx, a.ID, live.ToMember(member))
-	}); err != nil {
-		return fmt.Errorf("notices: find the forgotten timers: %w", err)
-	}
-
-	return nil
 }
 
 // lateHours is until when a summary is still of the morning, if no worker ran at its hour.
@@ -316,11 +298,8 @@ func tidy(ctx context.Context, tx *sql.Tx, tenant, member string, now time.Time)
 	if err := timesheet.Tidy(ctx, tx, tenant, now.AddDate(0, 0, -1)); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `
-		DELETE FROM core.outbox_events WHERE tenant_id = $1 AND event_name = $2 AND status = 'dispatched' AND created_at < $3`,
-		tenant, modules.EventName, now.AddDate(0, 0, -7))
 
-	return err
+	return outbox.Tidy(ctx, tx, tenant, now)
 }
 
 // Mail is a reminder that also goes by e-mail.

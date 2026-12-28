@@ -37,6 +37,9 @@ func (c *changes) addSet(field string, from, to []string) {
 }
 
 func (c changes) log(ctx context.Context, tx sdk.Tx, of owner) error {
+	if err := c.publish(ctx, tx, of); err != nil {
+		return err
+	}
 	for _, one := range c {
 		if err := log(ctx, tx, of, "changed_"+one.field, map[string]string{"from": one.from, "to": one.to}); err != nil {
 			return err
@@ -75,6 +78,11 @@ func logTasksWith(ctx context.Context, tx sdk.Tx, tasks []string, action string,
 	raw, err := json.Marshal(details)
 	if err != nil {
 		return err
+	}
+	if field, ok := strings.CutPrefix(action, "changed_"); ok {
+		if err := (changes{{field: field}}).publish(ctx, tx, ofTask(""), tasks...); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO mod_projects.activity (id, tenant_id, task_id, actor_id, action, details)

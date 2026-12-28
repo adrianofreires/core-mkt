@@ -13,9 +13,11 @@ const (
 	BrandPath    = SettingsPath + "/brand"
 	TagsPath     = SettingsPath + "/tags"
 	HolidaysPath = SettingsPath + "/holidays"
-	TeamPath     = "/app/team"
-	RolesPath    = "/app/roles"
-	ModulesPath  = "/app/modules"
+	// AutomationsPath has the rules of the agency, and below it the page of each one.
+	AutomationsPath = SettingsPath + "/automations"
+	TeamPath        = "/app/team"
+	RolesPath       = "/app/roles"
+	ModulesPath     = "/app/modules"
 )
 
 // Section is a page of the settings that a person may open.
@@ -45,6 +47,7 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageAgency(), BrandPath, "brand", "palette", agency)
 	add(p.CanManageAgency(), TagsPath, "tags", "tag", agency)
 	add(p.CanManageAgency(), HolidaysPath, "holidays", "calendar", agency)
+	add(p.CanManageAgency(), AutomationsPath, "automations", "zap", agency)
 	// Nobody needs an empty page when there is nothing to turn on or off.
 	add(p.CanManageAgency() && registry.Optional(), ModulesPath, "modules", "blocks", agency)
 	add(p.CanManageTeam(), TeamPath, "team", "users", people)

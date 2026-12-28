@@ -366,7 +366,7 @@ func clientBulk() []sdk.Bulk {
 
 	return []sdk.Bulk{
 		{
-			Name: "assign", Label: "core.client.assign", Title: "core.client.assign_title", Help: "core.client.assign_help", Icon: sdk.IconPeople,
+			Name: "assign", Version: 1, Label: "core.client.assign", Title: "core.client.assign_title", Help: "core.client.assign_help", Icon: sdk.IconPeople,
 			Fields: assignFields, Done: said("core.client.assign_done"),
 			Each: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (string, error) {
 				name, err := clientName(ctx, tx, id)
@@ -395,11 +395,11 @@ func clientBulk() []sdk.Bulk {
 			})
 		}, clientName),
 		{
-			Name: Archive, Label: "core.bulk.archive_label", Title: "core.client.archive_title", Help: "core.client.archive_help", Button: "core.bulk.archive",
+			Name: Archive, Version: 1, Label: "core.bulk.archive_label", Title: "core.client.archive_title", Help: "core.client.archive_help", Button: "core.bulk.archive",
 			Icon: sdk.IconArchive, Only: active, Each: setArchived(true), Done: said("core.bulk.archived"),
 		},
 		{
-			Name: Restore, Label: "core.bulk.restore_label", Title: "core.client.restore_title", Button: "core.bulk.restore",
+			Name: Restore, Version: 1, Label: "core.bulk.restore_label", Title: "core.client.restore_title", Button: "core.bulk.restore",
 			Icon: sdk.IconRestore, Only: archived, Each: setArchived(false), Done: said("core.bulk.restored"),
 		},
 	}

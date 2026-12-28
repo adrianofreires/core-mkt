@@ -25,6 +25,8 @@ const (
 	Reminder = "reminder"
 	// ForgottenTimer is about a timer that ran for too long.
 	ForgottenTimer = "timer"
+	// Automation is what a rule of the agency found: see [TellRule].
+	Automation = "automation"
 
 	// Those of a comment: it calls the person by name, or everyone; it answers a conversation that they are
 	// in; or it is about something that they work on.
@@ -62,6 +64,9 @@ type Details struct {
 	Text string `json:"text,omitempty"`
 	// Comments are those that the notice is about, the latest last. Their text is never here.
 	Comments []string `json:"comments,omitempty"`
+	// Hours is for how long a forgotten timer ran, at least.
+	Hours int       `json:"hours,omitempty"`
+	Rule  *RuleNote `json:"rule,omitempty"`
 }
 
 // Line is one change.

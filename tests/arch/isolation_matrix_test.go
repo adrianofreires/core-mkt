@@ -334,6 +334,33 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.holidays (id, tenant_id, name, first_day, last_day) VALUES ($1, $2, 'New', '2030-01-01', '2030-01-01')`, []any{f.fresh(), f.tenant()}
 		},
 	},
+	"automations": {
+		// Only who sees the whole agency chooses its rules.
+		rows:   map[string]int{"admin": 1, "preview_agency": 1, "system": 1},
+		writes: map[string]string{"admin": "IUD", "system": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.automations (tenant_id, rule, enabled) VALUES ($1, 'projects.task.late', true)`, []any{f.tenant()}
+		},
+	},
+	"automation_runs": {
+		rows:   map[string]int{"admin": 1, "preview_agency": 1, "system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `already = 1`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.automation_runs (id, tenant_id, rule, ran_at) VALUES ($1, $2, 'projects.task.late', NOW())`, []any{f.fresh(), f.tenant()}
+		},
+	},
+	"automation_marks": {
+		// What each person heard is only for the Core.
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `told_on = '2030-01-02'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.automation_marks (tenant_id, rule, membership_id, mark, told_on) VALUES ($1, 'projects.task.late', $2, '', '2030-01-01')`,
+				[]any{f.tenant(), f.memberAdmin()}
+		},
+	},
 	"tag_links": {
 		// A module reads the links only of the records that its own policies show.
 		rows: map[string]int{
@@ -797,6 +824,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.tenant_logos (tenant_id, image, checksum) VALUES ($1, 'png', repeat('3', 64))`, tid)
 			exec(tx, `INSERT INTO core.sequences (tenant_id, scope_key, period_key, prefix_template) VALUES ($1, 'projects.project', '2026', 'PRJ-')`, tid)
 			exec(tx, `INSERT INTO core.tags (id, tenant_id, name) VALUES ($1, $2, 'Web')`, f.id(71), tid)
+			exec(tx, `INSERT INTO core.automations (tenant_id, rule, enabled) VALUES ($1, 'projects.task.due', true)`, tid)
 			exec(tx, `INSERT INTO core.holidays (id, tenant_id, name, first_day, last_day) VALUES ($1, $2, 'New Year', '2026-01-01', '2026-01-01')`, f.id(86), tid)
 			exec(tx, `INSERT INTO core.tag_links (tenant_id, tag_id, entity_type, entity_id) VALUES ($1, $2, 'projects.project', $3)`, tid, f.id(71), f.resource())
 			exec(tx, `INSERT INTO core.tenant_secrets (id, tenant_id, namespace, secret_key, kek_id, wrapped_dek, ciphertext)
@@ -825,6 +853,8 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			for i, member := range []string{f.memberAdmin(), f.memberStaff()} {
 				exec(tx, `INSERT INTO core.notifications (id, tenant_id, membership_id, kind) VALUES ($1, $2, $3, 'morning')`, f.id(82+i), tid, member)
 			}
+			exec(tx, `INSERT INTO core.automation_runs (id, tenant_id, rule, ran_at) VALUES ($1, $2, 'projects.task.due', NOW())`, f.id(87), tid)
+			exec(tx, `INSERT INTO core.automation_marks (tenant_id, rule, membership_id, mark, told_on) VALUES ($1, 'projects.task.due', $2, '', '2026-01-01')`, tid, f.memberAdmin())
 			exec(tx, `INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, body) VALUES ($1, $2, $3, 'projects.task', $4, 'Hi')`, f.id(84), tid, f.memberAdmin(), f.resource())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
 			exec(tx, `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/entity"
 	"github.com/adrianofreires/core-mkt/internal/core/migrator"
+	"github.com/adrianofreires/core-mkt/internal/core/outbox"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/tags"
 	"github.com/adrianofreires/core-mkt/internal/core/workdays"
@@ -192,6 +194,28 @@ func (r *request) Tell(event sdk.Event) {
 	if len(event.To) > 0 {
 		*r.told = append(*r.told, Event{Module: r.module, Event: event})
 	}
+}
+
+func (r *request) Publish(ctx context.Context, facts ...sdk.Happening) error {
+	all := make([]outbox.Fact, len(facts))
+	for i, fact := range facts {
+		res := r.reg.byKey(r.entity(fact.Kind))
+		if res == nil {
+			return fmt.Errorf("modules: %s published about %q, which is not a kind of record", r.module, fact.Kind)
+		}
+		topic, ok := res.topic(fact.Topic)
+		if !ok || !sdk.IsID(fact.ID) {
+			return fmt.Errorf("modules: %s published %q about %q, which is not one of its topics", r.module, fact.Topic, fact.Kind)
+		}
+		for name := range fact.Details {
+			if !slices.Contains(topic.Details, name) {
+				return fmt.Errorf("modules: the topic %q of %s has no %q", fact.Topic, res.ListKey(), name)
+			}
+		}
+		all[i] = outbox.Fact{Event: topic.EventName(res.ListKey()), ID: fact.ID, Details: fact.Details}
+	}
+
+	return outbox.Publish(ctx, r.tx, r.tenant(), r.actor(), r.module, all...)
 }
 
 func (r *request) DueChanged(ctx context.Context, kind, id, due string) error {
@@ -420,6 +444,18 @@ func (r *request) Kept(ctx context.Context, kind string, ids ...string) ([]strin
 }
 
 func (r *request) Forget(ctx context.Context, kind string, ids ...string) error {
+	if res := r.reg.byKey(r.entity(kind)); res != nil {
+		if _, tells := res.topic(sdk.TopicDeleted); tells {
+			gone := make([]sdk.Happening, len(ids))
+			for i, id := range ids {
+				gone[i] = sdk.Happening{Kind: kind, ID: id, Topic: sdk.TopicDeleted}
+			}
+			if err := r.Publish(ctx, gone...); err != nil {
+				return err
+			}
+		}
+	}
+
 	return entity.Forget(ctx, r.tx, r.tenant(), r.entity(kind), ids...)
 }
 

@@ -17,6 +17,8 @@ export type { AvatarProps } from './Avatar';
 export { Button } from './Button';
 export type { ButtonProps } from './Button';
 
+export { Switch } from './Switch';
+export type { SwitchProps } from './Switch';
 export { CheckboxField } from './CheckboxField';
 export type { CheckboxFieldProps } from './CheckboxField';
 

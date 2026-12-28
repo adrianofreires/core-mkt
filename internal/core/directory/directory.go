@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -51,7 +52,7 @@ func Resources() []*modules.Resource {
 		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Pages: pages, Heading: "core.client.title", Resource: sdk.Resource{
 			Kind: Client, Path: "clients", Icon: sdk.IconPeople, Read: read, Write: write,
 			List: listClients, Matching: matchingClients, Search: searchClients, Bulk: clientBulk(), ExportMany: exportClients, ExportHelp: "core.client.export_help",
-			Import: importClients(), Briefs: clientBriefs, Talk: &sdk.Talk{Crowd: clientCrowd},
+			Import: importClients(), Briefs: clientBriefs, Topics: clients.Topics(), Talk: &sdk.Talk{Crowd: clientCrowd},
 		}},
 		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Pages: pages, Heading: "core.client.title", StartsElsewhere: true, Resource: sdk.Resource{
 			Kind: contactKind, Path: "contacts", Icon: sdk.IconPerson, Read: read, Write: write,

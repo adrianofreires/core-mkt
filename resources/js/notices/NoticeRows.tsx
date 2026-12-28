@@ -11,6 +11,7 @@ import {
   IconMore,
   IconRepeat,
   IconX,
+  IconZap,
   Menu,
   currentLocale,
   formatDateTime,
@@ -22,7 +23,7 @@ import {
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { inTurn } from '../records/queue';
 import type { NoticeKind, Told } from './types';
-import { itemText, noticeText, saidText } from './words';
+import { itemText, noticeText, ruleItemText, saidText } from './words';
 
 const MUTED = 'text-[var(--text-secondary)]';
 /** What a change to the notices brings back, whatever page is open. */
@@ -119,7 +120,9 @@ function Row({ one, when, run, onLeave }: { one: Told; when: string; run: Run; o
 
   return (
     <li className="relative flex items-start gap-3 px-4 py-3 text-start hover:bg-[var(--surface-subtle)]">
-      <span className="mt-0.5 shrink-0">{names ? <Avatar name={one.who[0]} /> : <Sign kind={one.kind} />}</span>
+      <span className="mt-0.5 shrink-0">
+        {names ? <Avatar name={one.who[0]} /> : <Sign kind={one.kind} rule={one.rule?.name} />}
+      </span>
       <div className="min-w-0 flex-1 text-sm">
         <button
           type="button"
@@ -136,9 +139,11 @@ function Row({ one, when, run, onLeave }: { one: Told; when: string; run: Run; o
               </span>
             )}
             {names && <bdi className="font-medium">{names} </bdi>}
-            <span className={one.kind === 'morning' ? 'font-medium' : ''}>{noticeText(one)}</span>
+            <span className={one.kind === 'morning' || one.kind === 'automation' ? 'font-medium' : ''}>
+              {noticeText(one)}
+            </span>
           </span>
-          {one.title && (
+          {one.title && !one.rule && (
             <bdi className={`mt-0.5 block break-words ${one.read ? MUTED : 'font-medium'}`}>{one.title}</bdi>
           )}
           {one.quote && (
@@ -171,8 +176,26 @@ function Row({ one, when, run, onLeave }: { one: Told; when: string; run: Run; o
             ))}
           </ul>
         ))}
+        {one.rule && one.rule.items.length > 0 && (
+          <ul className={`mt-1 space-y-0.5 text-xs ${MUTED}`}>
+            {one.rule.items.map((item) => (
+              <li key={item.path} className="break-words">
+                <Link
+                  href={item.path}
+                  onClick={onLeave}
+                  className="relative z-10 inline-flex items-center underline-offset-4 hover:underline max-md:min-h-9"
+                >
+                  {ruleItemText(item, one.rule!)}
+                </Link>
+              </li>
+            ))}
+            {one.rule.count > one.rule.items.length && (
+              <li>{t('core.notices.more_items', { count: one.rule.count - one.rule.items.length })}</li>
+            )}
+          </ul>
+        )}
         <span className={`mt-1 block text-xs tabular-nums ${MUTED}`}>
-          {[when, one.place].filter(Boolean).join(' · ')}
+          {[when, one.place, one.rule && t('core.notices.from_agency')].filter(Boolean).join(' · ')}
         </span>
         {one.kind === 'reminder' && !one.read && (
           <Menu
@@ -219,9 +242,17 @@ function Row({ one, when, run, onLeave }: { one: Told; when: string; run: Run; o
   );
 }
 
-function Sign({ kind }: { kind: NoticeKind }) {
+function Sign({ kind, rule }: { kind: NoticeKind; rule?: string }) {
   const Icon =
-    kind === 'timer' ? IconClock : kind === 'reminder' ? IconAlarm : kind === 'repeat' ? IconRepeat : IconCalendar;
+    kind === 'timer' || rule === 'empty'
+      ? IconClock
+      : kind === 'automation'
+        ? IconZap
+        : kind === 'reminder'
+          ? IconAlarm
+          : kind === 'repeat'
+            ? IconRepeat
+            : IconCalendar;
 
   return (
     <span

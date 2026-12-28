@@ -40,6 +40,9 @@ type Notice struct {
 	Days int    `json:"days"`
 	Due  string `json:"due,omitempty"`
 	Work []Pile `json:"work,omitempty"`
+	// Hours are those of a forgotten timer.
+	Hours int       `json:"hours,omitempty"`
+	Rule  *RuleSaid `json:"rule,omitempty"`
 	// Mutes reports that the person may silence the record.
 	Mutes bool `json:"mutes"`
 
@@ -124,6 +127,11 @@ func List(ctx context.Context, db *sql.DB, reg *modules.Registry, person modules
 					records[work.Key] = append(records[work.Key], item.ID)
 				}
 			}
+			if rule := n.details.Rule; rule != nil {
+				for _, item := range rule.Items {
+					records[rule.Key] = append(records[rule.Key], item.ID)
+				}
+			}
 			people = append(people, n.details.Actors...)
 			for _, line := range n.details.Lines {
 				people = append(people, line.Actor)
@@ -176,7 +184,10 @@ func (n *Notice) fill(reg *modules.Registry, details Details, briefs map[string]
 		n.Lines = append(n.Lines, Said{names[line.Actor], line.Change})
 	}
 	n.Changes, n.Records, n.Text, n.Due = max(details.Changes, len(details.Comments)), details.Records, details.Text, details.Due
-	n.Days = daysBetween(details.On, details.Due)
+	n.Days, n.Hours = daysBetween(details.On, details.Due), details.Hours
+	if details.Rule != nil {
+		n.Rule = details.Rule.said(reg, details.On, briefs[details.Rule.Key])
+	}
 	for _, work := range details.Work {
 		pile := Pile{Texts: textsOf(reg, work.Key), Late: work.Late, Today: work.Today, Tomorrow: work.Tomorrow, On: details.On, Items: []Thing{}}
 		for _, item := range work.Items {
@@ -240,6 +251,9 @@ func NamesOf(ctx context.Context, tx *sql.Tx, tenant string, ids []string) (name
 func Open(ctx context.Context, db *sql.DB, reg *modules.Registry, person modules.Who, id string) (path string, err error) {
 	err = as(ctx, db, person.Principal, false, func(ctx context.Context, tx *sql.Tx) error {
 		notice, err := mark(ctx, tx, person.Principal, id, true)
+		if rule := notice.Details.Rule; rule != nil && rule.Name == EmptyDay {
+			path = hoursPath
+		}
 		if err != nil || notice.ID == "" {
 			return err
 		}
