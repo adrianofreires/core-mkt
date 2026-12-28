@@ -194,6 +194,9 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 			return res.Matching(ctx, tx, sdk.ListQuery{Filters: map[string][]string{"status": {}}}, 100)
 		}})
 	}
+	if res.OfClient {
+		all = append(all, ofClient(res, l.client)...)
+	}
 	if res.Briefs != nil {
 		all = append(all, attempt{"Briefs", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Briefs(ctx, tx, []string{id}) }})
 	}
@@ -213,6 +216,27 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 	}
 	if res.ExportMany != nil {
 		all = append(all, attempt{"ExportMany", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.ExportMany(ctx, tx, []string{id}, false) }})
+	}
+
+	return all
+}
+
+// ofClient are the lists on the page of a client.
+func ofClient(res *modules.Resource, client string) []attempt {
+	query := func() sdk.ListQuery {
+		return sdk.ListQuery{With: map[string]string{"client": client}, Filters: map[string][]string{"status": {}}}
+	}
+	all := []attempt{{"the list of a client", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.List(ctx, tx, query()) }}}
+	if res.Matching != nil {
+		all = append(all, attempt{"Matching of a client", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Matching(ctx, tx, query(), 100) }})
+	}
+	if res.Board != nil {
+		all = append(all, attempt{"the board of a client", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			board := query()
+			board.View = sdk.Views[0]
+
+			return res.Board(ctx, tx, board)
+		}})
 	}
 
 	return all
@@ -381,6 +405,18 @@ func (l *lab) ownerFinds(t *testing.T, found problems, owner modules.Who, one re
 	}
 	if !listed {
 		found.add(contract, "%s: no list shows a new record to who created it and sees everything", one.res.Kind)
+	}
+	if one.res.OfClient {
+		// A client without records, so whatever comes is of someone else.
+		for _, try := range ofClient(one.res, sdk.NewID()) {
+			text, err := l.answer(t, owner, one.res, try)
+			switch {
+			case err != nil:
+				found.add(contract, "%s: %s fails: %v", one.res.Kind, try.name, err)
+			case strings.Contains(text, one.id):
+				found.add(contract, "%s: %s shows the records of another one", one.res.Kind, try.name)
+			}
+		}
 	}
 	for _, try := range l.lists(one, one.id, nil) {
 		if try.name != searchName && try.name != textsName {

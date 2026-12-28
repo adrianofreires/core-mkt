@@ -2,6 +2,7 @@
 package comments
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -69,6 +70,19 @@ func Of(r *web.Request, who modules.Who, key, id string) (*comments.Talk, error)
 	}
 
 	return store(r).Of(r.Context(), who, key, id, query)
+}
+
+// Count is how many comments a record has, for whoever sees it.
+func Count(r *web.Request, who modules.Who, key, id string) (count int, err error) {
+	registry := services.From(r.Context()).Modules
+	err = registry.Within(r.Context(), db.From(r).Pool(), who, func(ctx context.Context, tx sdk.Tx) error {
+		counts, err := comments.Counts(ctx, tx, key, id)
+		count = counts[id]
+
+		return err
+	})
+
+	return count, err
 }
 
 // People answers who may be called in a comment on a record.

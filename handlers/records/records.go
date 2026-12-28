@@ -426,6 +426,9 @@ func (p pages) form(r *web.Request, operation sdk.Operation) *web.Response {
 		if calendar, err = tx.Calendar(ctx); err != nil {
 			return err
 		}
+		if err := p.fromClient(ctx, tx, r, &target); err != nil {
+			return err
+		}
 		fields, err = p.Form(ctx, tx, target)
 
 		return err

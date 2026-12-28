@@ -278,6 +278,46 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.party_logos (tenant_id, party_id, image, checksum) VALUES ($1, $2, 'png', repeat('0', 64))`, []any{f.tenant(), f.contact1()}
 		},
 	},
+	"party_addresses": {
+		// Clients 1 and 2 have one, as visible as the client.
+		rows:   map[string]int{"admin": 2, "staff_accounts": 1, "staff_records": 1, "api": 2, "preview_agency": 2, "system": 2},
+		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "api": "IUD", "system": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.party_addresses (tenant_id, party_id, city) VALUES ($1, $2, 'Porto')`, []any{f.tenant(), f.contact1()}
+		},
+	},
+	"client_groups": {
+		// Everyone chooses among them, and only who sees the whole agency changes them.
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1,
+			"api": 1, "preview_agency": 1, "system": 1,
+		},
+		writes: map[string]string{"admin": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_groups (id, tenant_id, name) VALUES ($1, $2, 'New')`, []any{f.fresh(), f.tenant()}
+		},
+	},
+	"client_group_links": {
+		// Clients 1 and 2 are in the group, which is as visible as the client.
+		rows:   map[string]int{"admin": 2, "staff_accounts": 1, "staff_records": 1, "api": 2, "preview_agency": 2, "system": 2},
+		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "api": "IUD", "system": "IUD"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_group_links (tenant_id, party_id, group_id) VALUES ($1, $2, $3)`, []any{f.tenant(), f.contact1(), f.id(89)}
+		},
+	},
+	"client_notes": {
+		// One of the owner and one of the staff, both about client 1. Each person reads only their own.
+		rows:   map[string]int{"admin": 1, "staff_accounts": 1, "staff_records": 1, "preview_agency": 1, "system": 2},
+		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_notes (id, tenant_id, party_id, membership_id, body) VALUES ($1, $2, $3, $4, 'Hi')`,
+				[]any{f.fresh(), f.tenant(), f.party1(), ownMember(f, tc)}
+		},
+	},
 	"party_changes": {
 		// Clients 1 and 2 have a change, as visible as the client. Nobody rewrites the past.
 		rows:   map[string]int{"admin": 2, "staff_accounts": 1, "staff_records": 1, "api": 2, "preview_agency": 2},
@@ -855,6 +895,9 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				($2, $4, 'core.guest_links.enabled', $5, TRUE),
 				($3, $4, 'core.guest_links.enabled', $6, TRUE)`, f.id(61), f.id(62), f.id(63), tid, f.party1(), f.party2())
 			exec(tx, `INSERT INTO core.party_logos (tenant_id, party_id, image, checksum) VALUES ($1, $2, 'png', repeat('1', 64)), ($1, $3, 'png', repeat('2', 64))`, tid, f.party1(), f.party2())
+			exec(tx, `INSERT INTO core.party_addresses (tenant_id, party_id, city) VALUES ($1, $2, 'Lisbon'), ($1, $3, 'Lisbon')`, tid, f.party1(), f.party2())
+			exec(tx, `INSERT INTO core.client_groups (id, tenant_id, name) VALUES ($1, $2, 'Monthly')`, f.id(89), tid)
+			exec(tx, `INSERT INTO core.client_group_links (tenant_id, party_id, group_id) VALUES ($1, $2, $4), ($1, $3, $4)`, tid, f.party1(), f.party2(), f.id(89))
 			exec(tx, `INSERT INTO core.party_changes (id, tenant_id, party_id, changes) VALUES ($1, $3, $4, '{}'), ($2, $3, $5, '{}')`, f.id(73), f.id(74), tid, f.party1(), f.party2())
 			exec(tx, `INSERT INTO core.tenant_logos (tenant_id, image, checksum) VALUES ($1, 'png', repeat('3', 64))`, tid)
 			exec(tx, `INSERT INTO core.sequences (tenant_id, scope_key, period_key, prefix_template) VALUES ($1, 'projects.project', '2026', 'PRJ-')`, tid)
@@ -926,6 +969,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				exec(tx, `INSERT INTO core.notification_preferences (tenant_id, membership_id) VALUES ($1, $2)`, f.tenant(), tc.MembershipID)
 				exec(tx, `INSERT INTO core.notification_mutes (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, 'projects.task', $3)`, f.tenant(), tc.MembershipID, f.resource())
 				exec(tx, `INSERT INTO core.reminders (id, tenant_id, author_id, membership_id, text, day, clock) VALUES ($1, $2, $3, $3, 'Call', '2030-01-01', '09:00')`, f.id(80+i), f.tenant(), tc.MembershipID)
+				exec(tx, `INSERT INTO core.client_notes (id, tenant_id, party_id, membership_id, body) VALUES ($1, $2, $3, $4, 'Hi')`, f.id(90+i), f.tenant(), f.party1(), tc.MembershipID)
 				return nil
 			}); err != nil {
 				t.Fatalf("seed what belongs to a person: %v", err)
@@ -1122,6 +1166,12 @@ func TestIsolationAttacks(t *testing.T) {
 	deny("write a reminder in the name of a colleague", "staff_accounts",
 		`INSERT INTO core.reminders (id, tenant_id, author_id, membership_id, text, day, clock) VALUES ($1, $2, $3, $4, 'Call', '2030-01-01', '09:00')`,
 		own.fresh(), own.tenant(), own.memberAdmin(), own.memberStaff())
+	deny("write a note in the name of a colleague", "staff_accounts",
+		`INSERT INTO core.client_notes (id, tenant_id, party_id, membership_id, body) VALUES ($1, $2, $3, $4, 'Hi')`,
+		own.fresh(), own.tenant(), own.party1(), own.memberAdmin())
+	deny("write a note about a client out of reach", "staff_accounts",
+		`INSERT INTO core.client_notes (id, tenant_id, party_id, membership_id, body) VALUES ($1, $2, $3, $4, 'Hi')`,
+		own.fresh(), own.tenant(), own.party2(), own.memberStaff())
 	deny("hand a notice to a colleague", "staff_accounts", `UPDATE core.notifications SET membership_id = $1`, own.memberAdmin())
 	deny("silence a record for a colleague", "staff_accounts",
 		`INSERT INTO core.notification_mutes (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, 'projects.task', $3)`,

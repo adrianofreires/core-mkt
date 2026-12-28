@@ -26,7 +26,7 @@ export function FormDrawer(props: FormDrawerProps) {
   const [leaving, setLeaving] = useState(false);
   const id = useId();
   // The drawer has opened by now, and gave the focus to its close button.
-  useEffect(() => document.getElementById(id)?.querySelector('input')?.focus(), [id]);
+  useEffect(() => document.getElementById(id)?.querySelector<HTMLElement>('input:not([hidden])')?.focus(), [id]);
 
   return (
     <Drawer

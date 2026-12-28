@@ -1,265 +1,183 @@
-import type { FormEvent } from 'react';
-import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { Avatar, Button, CheckboxField, Notice, Tag, countryName, t } from '../../../web/ui-kit';
-import type { DataScope } from '../components/DataScopeField';
+import { Link, router, usePage } from '@inertiajs/react';
+import { IconMore, Menu, Notice, formatList, moduleText, t } from '../../../web/ui-kit';
+import { ClientHead } from '../clients/ClientHead';
+import { ClientTabs } from '../clients/ClientTabs';
+import type { Editing } from '../clients/ContactDrawer';
+import { Contacts } from '../clients/Contacts';
+import { Notes, type Note } from '../clients/Notes';
+import { Profile, type Colleague } from '../clients/Profile';
+import { ANCHOR } from '../clients/parts';
+import type { Client, ClientTab, Contact, Ways } from '../clients/types';
 import { ClientHistory, type History } from '../components/ClientHistory';
-import { LogoField } from '../components/LogoField';
-import { Reminders } from '../records/extras/Reminders';
-import type { About } from '../records/extras/reminders';
+import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 import { Comments } from '../records/comments/Comments';
 import type { Talk } from '../records/comments/talk';
+import type { About } from '../records/extras/reminders';
 import { useFresh } from '../records/fresh';
-import { CustomCard, Incomplete } from '../records/CustomCard';
-import type { CustomValue, Option } from '../records/types';
+import { CARD, H2, LINK, MUTED, PRIMARY_LINK } from '../records/look';
 import { useSaid } from '../records/Offered';
-import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
-
-export interface Client {
-  id: string;
-  kind: 'organization' | 'person';
-  name: string;
-  legalName: string;
-  /** ISO 3166-1, or empty. */
-  country: string;
-  document: string;
-  email: string;
-  phone: string;
-  archived: boolean;
-  /** The address of the image, or empty. */
-  logo: string;
-  tags: string[];
-}
-
-export interface Contact {
-  id: string;
-  name: string;
-  jobTitle: string;
-  email: string;
-  phone: string;
-  tags: string[];
-}
-
-interface Colleague {
-  id: string;
-  name: string;
-  email: string;
-  dataScope: DataScope;
-  assigned: boolean;
-}
+import { RecordListing } from '../records/RecordListing';
+import type { CustomValue, List, Listing, Option } from '../records/types';
+import { useCreate } from '../records/useCreate';
 
 interface ClientProps {
   client: Client;
-  contacts: Contact[];
-  /** Those of the agency, for their colors. */
-  tags: Option[];
+  agencyWays: Ways;
+  /** Who speaks for the client. */
+  main: Contact | null;
+  /** The names of the required fields that nobody filled. */
+  missing: string[];
+  tabs: ClientTab[];
+  tab: string;
   canEdit: boolean;
-  /** Only for whoever may choose who works with the client. */
+
+  // Each tab brings only what it shows.
+  tags?: Option[];
+  custom?: CustomValue[];
+  workers?: string[];
   team?: Colleague[];
-  /** What the person keeps about the client. */
-  about: About;
-  talk: Talk;
-  history: History;
-  custom: { values: CustomValue[]; missing: string[] };
+  contacts?: Contact[];
+  editing?: Editing;
+  /** The records of a module. */
+  children?: Listing & { list: List };
+  talk?: Talk;
+  notes?: Note[];
+  about?: About;
+  history?: History;
 }
 
-const SECTION = 'space-y-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)] p-5 text-start';
-const ACTION =
-  'rounded-md border border-[var(--border-strong)] px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)]';
-
+/** A client. Above, what the team always needs. Below, one tab at a time, each with an address. */
 export default function ClientPage(props: ClientProps) {
-  const { client, contacts, tags, canEdit, team, about, talk, history, custom } = props;
+  const { client, agencyWays, main, missing, tabs, tab, canEdit, tags = [], children } = props;
   const { errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
   const { notice, bar } = useSaid();
-  useFresh(['client', 'contacts', 'about', 'talk', 'history', 'custom'], 'core');
+  const create = useCreate(children, 'children');
+  useFresh(
+    [
+      'client',
+      'main',
+      'missing',
+      'tabs',
+      'custom',
+      'workers',
+      'contacts',
+      'children',
+      'talk',
+      'notes',
+      'about',
+      'history',
+    ],
+    children?.module ?? 'core',
+  );
   const path = `/app/clients/${client.id}`;
-  const details = [
-    [t('core.clients.kind'), t(`core.clients.kind_${client.kind}`)],
-    [t('core.clients.legal_name'), client.legalName],
-    [t('core.clients.country'), client.country && countryName(client.country)],
-    [t('core.clients.document'), client.document],
-  ].filter(([, value]) => value);
+  const creates = children?.creates;
 
   return (
     <AgencyLayout
       title={client.name}
       actions={
         canEdit && (
-          <Link href={`${path}/edit`} className={ACTION}>
-            {t('core.clients.edit_action')}
-          </Link>
+          <>
+            <Link href={`${path}/edit`} className={LINK}>
+              {t('core.clients.edit_action')}
+            </Link>
+            <Menu
+              label={t('core.client.more')}
+              icon={<IconMore />}
+              choices={[
+                client.archived
+                  ? {
+                      id: 'restore',
+                      label: t('core.clients.restore'),
+                      onSelect: () => router.delete(`${path}/archive`),
+                    }
+                  : {
+                      id: 'archive',
+                      label: t('core.clients.archive'),
+                      onSelect: () => router.post(`${path}/archive`),
+                    },
+              ]}
+            />
+          </>
         )
       }
     >
-      <div className="max-w-3xl space-y-6">
-        <Link href="/app/clients" className="block text-start text-sm text-[var(--text-secondary)] underline">
+      <div className="space-y-5">
+        <Link href="/app/clients" className={`block w-fit text-sm underline ${MUTED}`}>
           {t('core.clients.back')}
         </Link>
         {notice}
         {errors.form && <Notice tone="danger">{errors.form}</Notice>}
+        <ClientHead client={client} agency={agencyWays} main={main} path={path} canEdit={canEdit} />
         {client.archived && <Notice tone="warning">{t('core.clients.archived')}</Notice>}
-        <Incomplete missing={custom.missing} />
-
-        <section className={SECTION}>
-          <h2 className="text-sm font-semibold">{t('core.clients.details')}</h2>
-          {canEdit ? (
-            <LogoField path={path} name={client.name} logo={client.logo} />
-          ) : (
-            client.logo && <Avatar name={client.name} image={client.logo} square />
-          )}
-          <dl className="space-y-2 text-sm">
-            {details.map(([label, value]) => (
-              <div key={label} className="flex flex-wrap gap-x-4">
-                <dt className="w-full sm:w-40 text-[var(--text-secondary)]">{label}</dt>
-                <dd className="min-w-0 break-words tabular-nums">
-                  <bdi>{value}</bdi>
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <Reach email={client.email} phone={client.phone} />
-          <Tags names={client.tags} all={tags} />
-        </section>
-
-        <CustomCard values={custom.values} />
-
-        <section className={SECTION}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">{t('core.clients.contacts')}</h2>
+        {missing.length > 0 && (
+          <p className={`${CARD} px-4 py-3 text-sm`}>
+            {t('core.client.incomplete', { fields: formatList(missing) })}{' '}
             {canEdit && (
-              <Link href={`${path}/contacts/new`} className={ACTION}>
-                {t('core.contacts.create')}
+              <Link href={`${path}/edit`} className={ANCHOR}>
+                {t('core.client.fill_now')}
               </Link>
             )}
-          </div>
-          {contacts.length === 0 ? (
-            <p className="text-sm text-[var(--text-secondary)]">{t('core.clients.no_contacts')}</p>
-          ) : (
-            <ul className="divide-y divide-[var(--border-subtle)]">
-              {contacts.map((contact) => (
-                <li key={contact.id} className="flex flex-wrap items-center justify-between gap-4 py-3">
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-sm font-medium break-words">
-                      <bdi>{contact.name}</bdi>
-                    </p>
-                    {contact.jobTitle && (
-                      <p className="text-xs break-words text-[var(--text-secondary)]">
-                        <bdi>{contact.jobTitle}</bdi>
-                      </p>
-                    )}
-                    <Reach email={contact.email} phone={contact.phone} />
-                    <Tags names={contact.tags} all={tags} />
-                  </div>
-                  {canEdit && (
-                    <Link
-                      href={`${path}/contacts/${contact.id}`}
-                      aria-label={t('core.contacts.edit_named', { name: contact.name })}
-                      className="rounded-md px-3 py-2 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]"
-                    >
-                      {t('core.clients.edit_action')}
-                    </Link>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-base)]">
-          <Reminders about={{ key: about.key, id: client.id, texts: '', due: '' }} list={about.reminders} />
-        </div>
-
-        <Comments talk={talk} titled />
-
-        {team && <Team path={path} team={team} />}
-
-        <ClientHistory history={history} />
-
-        {canEdit && (
-          <section className={SECTION}>
-            {client.archived ? (
-              <Button onClick={() => router.delete(`${path}/archive`)}>{t('core.clients.restore')}</Button>
-            ) : (
+          </p>
+        )}
+        <div className="grid gap-5 lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:gap-8">
+          <ClientTabs tabs={tabs} current={tab} path={path} />
+          <div className={`min-w-0 space-y-5 ${children ? '' : 'max-w-4xl'}`}>
+            {props.workers && (
+              <Profile
+                client={client}
+                agency={agencyWays}
+                tags={tags}
+                custom={props.custom ?? []}
+                workers={props.workers}
+                team={props.team}
+                missing={missing}
+                path={path}
+                canEdit={canEdit}
+              />
+            )}
+            {props.contacts && (
+              <Contacts
+                client={client}
+                agency={agencyWays}
+                contacts={props.contacts}
+                tags={tags}
+                editing={props.editing}
+                path={path}
+                canEdit={canEdit}
+              />
+            )}
+            {children && (
               <>
-                <p className="text-sm text-[var(--text-secondary)]">{t('core.clients.archive_help')}</p>
-                <Button onClick={() => router.post(`${path}/archive`)}>{t('core.clients.archive')}</Button>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className={H2}>{moduleText(`${children.texts}title`)}</h2>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Link href={`${children.path}?client=${client.id}`} className={`text-[13px] ${ANCHOR} ${MUTED}`}>
+                      {t('core.client.whole_list')}
+                    </Link>
+                    {creates &&
+                      (children.inline ? (
+                        create.button
+                      ) : (
+                        <Link href={`${children.path}/new?client=${client.id}`} className={PRIMARY_LINK}>
+                          {moduleText(`${children.texts}create`)}
+                        </Link>
+                      ))}
+                  </div>
+                </div>
+                <RecordListing key={`${tab}/${children.list.tab}`} {...children} />
               </>
             )}
-          </section>
-        )}
+            {props.talk && <Comments key={client.id} talk={props.talk} titled />}
+            {props.notes && props.about && (
+              <Notes notes={props.notes} about={props.about} client={client.id} path={path} />
+            )}
+            {props.history && <ClientHistory history={props.history} />}
+          </div>
+        </div>
         {bar}
       </div>
+      {create.drawer}
     </AgencyLayout>
-  );
-}
-
-function Tags({ names, all }: { names: string[]; all: Option[] }) {
-  if (names.length === 0) return null;
-
-  return (
-    <p className="flex flex-wrap gap-1.5">
-      {names.map((name) => (
-        <Tag key={name} name={name} color={all.find((tag) => tag.value === name)?.color} />
-      ))}
-    </p>
-  );
-}
-
-function Reach({ email, phone }: { email: string; phone: string }) {
-  if (!email && !phone) return null;
-
-  return (
-    <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm break-words">
-      {email && (
-        <a href={`mailto:${email}`} className="min-w-0 underline">
-          <bdi>{email}</bdi>
-        </a>
-      )}
-      {phone && (
-        <a href={`tel:${phone.replace(/[^+\d]/g, '')}`} className="tabular-nums underline">
-          <bdi>{phone}</bdi>
-        </a>
-      )}
-    </p>
-  );
-}
-
-function Team({ path, team }: { path: string; team: Colleague[] }) {
-  const form = useForm({ team: team.filter((colleague) => colleague.assigned).map(({ id }) => id) });
-  const hints: Partial<Record<DataScope, string>> = {
-    all: t('core.clients.team_sees_all'),
-    own_only: t('core.clients.team_own_only'),
-  };
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    form.put(`${path}/team`);
-  };
-
-  return (
-    <form onSubmit={submit} className={SECTION}>
-      <fieldset className="space-y-3">
-        <legend className="mb-3 text-sm font-semibold">{t('core.clients.team')}</legend>
-        <p className="text-sm text-[var(--text-secondary)]">{t('core.clients.team_help')}</p>
-        {team.map((colleague) => (
-          <CheckboxField
-            key={colleague.id}
-            label={colleague.name}
-            hint={hints[colleague.dataScope]}
-            checked={form.data.team.includes(colleague.id)}
-            onChange={(event) =>
-              form.setData(
-                'team',
-                event.target.checked
-                  ? [...form.data.team, colleague.id]
-                  : form.data.team.filter((id) => id !== colleague.id),
-              )
-            }
-          />
-        ))}
-      </fieldset>
-      <Button type="submit" disabled={form.processing}>
-        {t('core.clients.team_save')}
-      </Button>
-    </form>
   );
 }

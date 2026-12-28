@@ -118,22 +118,25 @@ try {
     await reader.getByLabel('Name', { exact: true }).fill(name);
     await reader.getByLabel('Country').selectOption({ label: 'Brazil' });
     await reader.getByLabel('Tax document').fill('11.222.333/0001-81');
-    await reader.getByRole('button', { name: 'Save the client' }).click();
+    await reader.getByRole('button', { name: 'Create the client' }).click();
     await reader.getByText('The client was created').waitFor();
     await reader.getByRole('link', { name: 'New contact' }).click();
     await reader.getByLabel('Name', { exact: true }).fill(`Contact of ${name}`);
-    await reader.getByRole('button', { name: 'Save the contact' }).click();
+    await reader.getByRole('button', { name: 'Create the contact' }).click();
     await reader.getByText('The contact was saved').waitFor();
   }
   const bakery = reader.url();
   await reader.getByRole('link', { name: 'Back to the clients' }).click();
   await reader.getByRole('link', { name: 'Acme' }).click();
-  await reader.getByLabel('Guest').check();
-  await reader.getByRole('button', { name: 'Save who works with it' }).click();
+  await reader.getByRole('button', { name: 'Change', exact: true }).click();
+  await reader.getByRole('checkbox', { name: 'Guest' }).check();
+  await reader.getByRole('button', { name: 'Save', exact: true }).click();
   await reader.getByText('The change is already in effect').waitFor();
   await newcomer.getByRole('link', { name: 'Clients', exact: true }).click();
   await newcomer.getByRole('link', { name: 'Acme' }).click();
-  await newcomer.locator('ul').getByText('Contact of Acme').waitFor();
+  await newcomer.getByRole('heading', { name: 'Acme' }).waitFor(); // The list has a link to the contacts too.
+  await newcomer.getByRole('navigation').getByRole('link', { name: 'Contacts' }).click();
+  await newcomer.locator('ul').getByText('Contact of Acme', { exact: true }).waitFor();
   await newcomer.getByRole('link', { name: 'Back to the clients' }).click();
   await newcomer.getByRole('link', { name: 'Acme' }).waitFor();
   assert.equal(await newcomer.getByRole('link', { name: 'Bakery' }).count(), 0, 'the list shows a client of someone else');
@@ -142,7 +145,7 @@ try {
   assert.equal((await probe.goto(bakery)).status(), 404, 'the address of a client of someone else works');
   console.log('OK: someone with limited access sees only their clients, also by the address');
 
-  await reader.getByRole('link', { name: 'Projects', exact: true }).click();
+  await reader.getByRole('link', { name: 'Projects', exact: true }).first().click();
   await reader.getByRole('link', { name: 'New project' }).first().click();
   await reader.getByLabel('Name', { exact: true }).fill('New website');
   await reader.getByLabel('Client', { exact: true }).selectOption({ label: 'Acme' });

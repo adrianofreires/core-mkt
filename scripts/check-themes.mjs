@@ -64,8 +64,11 @@ try {
   for (const [name, from, to] of [['Founding day', day(1), day(1)], ['Recess', day(20), day(26)], ['Carnival', day(-30), day(-30)]]) {
     await send(page, '/app/settings/holidays', { name, from, to });
   }
-  const client = await send(page, '/app/clients', {
-    kind: 'organization', name: 'Bakery', country: 'BR', document: '11.222.333/0001-81', email: 'hello@bakery.test',
+  // A new client opens on its contacts.
+  const register = async (fields) =>
+    (await send(page, '/app/clients', { kind: 'organization', country: 'BR', ...fields })).replace(/\/contacts$/, '');
+  const client = await register({
+    name: 'Bakery', document: '11.222.333/0001-81', email: 'hello@bakery.test', locale: 'en', currency: 'EUR', timeZone: 'Europe/Lisbon',
   });
   const KINDS = [
     'choice', 'text', 'long', 'rich', 'email', 'phone', 'link', 'number', 'money', 'percent', 'duration', 'rating',
@@ -87,11 +90,14 @@ try {
     duration: '10.5', rating: '4', date: day(90), time: '09:30', moment: `${day(3)}T14:00`, period: `${day(-90)}..${day(270)}`, check: '0',
     color: '#0F6B5C', country: 'PT', record: client.split('/').at(-1),
   };
-  const filled = await send(page, '/app/clients', {
-    kind: 'organization', name: 'Studio', country: 'BR',
+  const filled = await register({
+    name: 'Studio',
     ...Object.fromEntries(asked.filter(({ text }) => answers[text.slice(4)]).map(({ name, text }) => [`custom[${name}][]`, answers[text.slice(4)]])),
   });
   await send(page, `${client}/contacts`, { name: 'Maria', email: 'maria@bakery.test' });
+  await send(page, `${client}/contacts`, { name: 'Peter', jobTitle: 'Finance', locale: 'pt-BR' });
+  await send(page, `${client}/notes`, { body: 'Maria decides.\nPeter pays.' });
+  await send(page, '/app/settings/client-groups', { name: 'Monthly' });
   await page.goto(`${address}/app/projects/new`);
   const me = await page.getByLabel('Lead', { exact: true }).evaluate((field) => field.value);
   const project = await send(page, '/app/projects', values({
@@ -119,6 +125,8 @@ try {
 
   const paths = [
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
+    ...['contacts', 'contacts/new', 'projects', 'projects-tasks', 'comments', 'notes', 'history'].map((tab) => `${client}/${tab}`),
+    '/app/settings/client-groups', '/app/settings/clients',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
     '/app/projects-tasks', '/app/projects-tasks?tab=all&status=', '/app/projects-tasks?tab=all&status=&view=board',

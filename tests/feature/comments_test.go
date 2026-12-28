@@ -40,6 +40,9 @@ func (a *agencyTeam) wrote(browser *laraveltest.Client, key, page, root, text st
 	if key == "projects.project" {
 		address += "?tab=comments"
 	}
+	if key == "core.client" {
+		address += "/comments"
+	}
 	all := a.talk(browser, address).Comments
 
 	return all[len(all)-1]

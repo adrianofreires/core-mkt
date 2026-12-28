@@ -36,6 +36,10 @@ type Resource struct {
 	// a person changes one, the Core asks for the form again, with their values in [Target.With], and keeps what
 	// the person wrote in the other fields.
 	Refills []string
+	// OfClient puts these records on the page of a client, in a tab of their own, for whoever reads them. List,
+	// Matching, and Board then receive the ID of the client in [ListQuery.With], as "client", and Form in
+	// [Target.With], for a new record. The Core has checked that the person sees that client.
+	OfClient bool
 	// Exports are the parts that a person may choose to export, or none. The value of each one is the
 	// name of its [Table].
 	Exports []Option
@@ -365,7 +369,7 @@ type ListQuery struct {
 	Filters map[string][]string
 	// After is the last record of the page before.
 	After string
-	// With narrows the list to the records of another one: see [Children].
+	// With narrows the list to the records of another one, or of a client: see [Children] and [Resource.OfClient].
 	With map[string]string
 	// View is the one that the person opened, or empty for the list. From and To are the civil dates that a
 	// calendar shows.
@@ -688,7 +692,8 @@ const (
 type Target struct {
 	Operation Operation
 	ID        string
-	// With is that of the [Children] where the person creates the record, and the values of [Resource.Refills].
+	// With is that of the [Children] or of the client where the person creates the record, and the values of
+	// [Resource.Refills].
 	With map[string]string
 	// Seen has what the person saw in the fields that they change, or is nil. Save locks the record,
 	// compares it with them, and returns [Changed] instead of undoing the change of someone else.

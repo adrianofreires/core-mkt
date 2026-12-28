@@ -49,6 +49,9 @@ func taskBoard(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Board, err
 	}
 	for _, t := range tasks {
 		card := show.card(tx, t, len(q.With) == 0)
+		if q.With["client"] != "" {
+			card.Within = show.projects[t.ProjectID].Name
+		}
 		card.Parts = show.partsIn(tx, t, nil)
 		board.Cards = append(board.Cards, card)
 	}

@@ -118,18 +118,18 @@ func TestTheSearchFindsContacts(t *testing.T) {
 	a.assertFound(a.owner, "987")
 
 	found := searchFor(a.owner, a.domain, "maria jose")
-	a.open(a.owner, found[0].Hits[0].Href).AssertInertia("ContactForm")
+	a.open(a.owner, found[0].Hits[0].Href).AssertInertia("Client").AssertProp("tab", "contacts").AssertProp("editing.contact.name", "Maria José")
 	a.open(a.owner, "/app/contacts?search=maria+padaria").AssertProp("list.total", 1)
 
-	// A contact is as visible as its client, and whoever may only read goes to the page of the client.
+	// A contact is as visible as its client, and whoever may only read goes to the contacts of the client.
 	bia := a.limited("bia", "assigned_accounts")
 	a.assertFound(bia, "maria")
 	a.assertFound(bia, "98765")
 	a.put(a.owner, padaria+"/team", url.Values{"team[]": {a.member("bia")}}).AssertPropMissing("errors.form")
 	a.assertFound(bia, "maria", maria)
 	a.allowMembers("core.parties.read")
-	if got := searchFor(bia, a.domain, "maria")[0].Hits[0].Href; got != padaria {
-		t.Errorf("got the address %q, want %q", got, padaria)
+	if got := searchFor(bia, a.domain, "maria")[0].Hits[0].Href; got != padaria+"/contacts" {
+		t.Errorf("got the address %q, want %q", got, padaria+"/contacts")
 	}
 }
 

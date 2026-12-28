@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -107,4 +108,28 @@ func colleagues(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientID, lo
 	}
 
 	return team, rows.Err()
+}
+
+// Workers returns the names of who works with a client, for anyone who sees it. The policies show whoever does not see
+// every client only their own assignment.
+func (s *Store) Workers(ctx context.Context, p *auth.Principal, clientID string) (names []string, err error) {
+	err = s.read(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
+		if err := new(Client).find(ctx, tx, p, clientID); err != nil {
+			return err
+		}
+
+		return rls.AsSystem(ctx, tx, func() error {
+			rows, err := tx.QueryContext(ctx, `
+				SELECT u.full_name FROM core.party_assignments a
+				JOIN core.memberships m ON m.tenant_id = a.tenant_id AND m.id = a.membership_id
+				JOIN core.users u ON u.id = m.user_id
+				WHERE a.tenant_id = $1 AND a.party_id = $2 AND m.status = 'active' AND m.deleted_at IS NULL
+				ORDER BY LOWER(u.full_name), m.id`, p.TenantID, clientID)
+			names, err = sdk.Collect(rows, err, func(row sdk.Scanner, name *string) error { return row.Scan(name) })
+
+			return err
+		})
+	})
+
+	return names, err
 }

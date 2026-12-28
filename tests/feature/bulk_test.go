@@ -324,7 +324,7 @@ func TestAClientWithAnOpenProjectIsNotArchived(t *testing.T) {
 
 	a.assertList(a.owner, "?projects=with", "Ocupada")
 	a.assertList(a.owner, "?projects=without", "Livre")
-	a.open(a.owner, clientsPath).AssertProp("list.rows.1.cells.1.number", 1).AssertProp("list.rows.0.cells.1.label", "core.records.none")
+	a.open(a.owner, clientsPath).AssertProp("list.rows.1.cells.3.number", 1).AssertProp("list.rows.0.cells.3.label", "core.records.none")
 	a.assertList(browser, "?projects=with", "Livre", "Ocupada") // Not a filter of theirs.
 
 	a.post(browser, busy+"/archive", nil).AssertProp("errors.form", "It has an open project")

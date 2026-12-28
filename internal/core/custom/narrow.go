@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -147,12 +148,16 @@ func ends(choice, today string) []any {
 }
 
 // Narrowed returns what is left of the records of a kind after these filters. lacking has the fields that a record needs
-// to be complete, for the filter of the incomplete ones, or is nil. It is nil when there is nothing to leave out.
-func Narrowed(ctx context.Context, tx *sql.Tx, tenant, key, today string, asked []*Asked, lacking []Field) (*sdk.Narrow, error) {
-	if len(asked) == 0 && len(lacking) == 0 {
+// to be complete, for the filter of the incomplete ones, or is nil. The records of others are incomplete for another
+// reason, and it is nil when nothing else counts. It returns nil when there is nothing to leave out.
+func Narrowed(ctx context.Context, tx *sql.Tx, tenant, key, today string, asked []*Asked, lacking []Field, others map[string][]string) (*sdk.Narrow, error) {
+	if len(asked) == 0 && len(lacking) == 0 && others == nil {
 		return nil, nil
 	}
 	left := &sdk.Narrow{Whole: len(lacking) > 0}
+	if others != nil && len(lacking) == 0 {
+		left.Only = slices.AppendSeq([]string{}, maps.Keys(others))
+	}
 	read := func(where *sdk.Where, group string) (ids []string, err error) {
 		// Only the values of these fields become numbers and dates: PostgreSQL may otherwise start with the others.
 		rows, err := tx.QueryContext(ctx, `
@@ -197,7 +202,7 @@ func Narrowed(ctx context.Context, tx *sql.Tx, tenant, key, today string, asked 
 		}
 		where := sdk.NewWhere(tenant, key, ids)
 		complete, err := read(where, ` GROUP BY v.record_id HAVING count(*) = `+where.Arg(len(ids)))
-		left.Except = append(left.Except, complete...)
+		left.Except = append(left.Except, slices.DeleteFunc(complete, func(id string) bool { return others[id] != nil })...)
 
 		return err
 	})

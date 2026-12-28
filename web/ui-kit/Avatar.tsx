@@ -6,19 +6,21 @@ export interface AvatarProps {
   square?: boolean;
   /** Beside a block of several lines. */
   large?: boolean;
+  /** At the top of a page. */
+  huge?: boolean;
 }
 
 const FACE = 'shrink-0 border border-[var(--border-subtle)] bg-[var(--surface-subtle)]';
 
 /** A face beside a name, which must be on the screen too: screen readers skip the face. */
-export function Avatar({ name, image, square = false, large = false }: AvatarProps) {
-  const shape = `${large ? 'size-8' : 'size-7'} ${square ? 'rounded-[6px]' : 'rounded-full'}`;
+export function Avatar({ name, image, square = false, large = false, huge = false }: AvatarProps) {
+  const shape = `${huge ? 'size-12' : large ? 'size-8' : 'size-7'} ${square ? 'rounded-[6px]' : 'rounded-full'}`;
   if (image) return <img src={image} alt="" className={`${FACE} ${shape} object-contain`} />;
 
   return (
     <span
       aria-hidden="true"
-      className={`${FACE} ${shape} inline-flex items-center justify-center text-[11px] font-medium text-[var(--text-secondary)]`}
+      className={`${FACE} ${shape} inline-flex items-center justify-center ${huge ? 'text-base' : 'text-[11px]'} font-medium text-[var(--text-secondary)]`}
     >
       {name
         .split(/\s+/)

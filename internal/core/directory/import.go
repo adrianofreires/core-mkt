@@ -3,6 +3,7 @@ package directory
 import (
 	"context"
 	"database/sql"
+	"slices"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
@@ -27,7 +28,7 @@ var (
 	}
 	tagsField = sdk.ImportField{
 		Field: sdk.Field{Name: "tags", Kind: sdk.FieldTags, Label: "core.bulk.tags"},
-		Words: []string{"tags", "tag", "labels", "label", "etiquetas", "etiqueta", "marcadores", "grupos", "groups"}, Many: true,
+		Words: []string{"tags", "tag", "labels", "label", "etiquetas", "etiqueta", "marcadores"}, Many: true,
 	}
 )
 
@@ -37,7 +38,7 @@ func fixed(fields ...sdk.ImportField) func(context.Context, sdk.Tx) ([]sdk.Impor
 
 func importClients() *sdk.Import {
 	return &sdk.Import{
-		Fields: fixed(
+		Fields: clientColumns(
 			sdk.ImportField{
 				Field:   sdk.Field{Name: "name", Kind: sdk.FieldText, Label: "core.clients.name", Required: true, Max: maxName},
 				Words:   []string{"nome", "name", "cliente", "client", "customer", "empresa", "company", "company name", "nome fantasia", "razao social"},
@@ -56,7 +57,12 @@ func importClients() *sdk.Import {
 				err = change(tx, func(raw *sql.Tx, who modules.Who) error {
 					id, err = clients.Create(ctx, raw, who.Principal, clients.Params{
 						Kind: clients.Organization, Name: row.Values.Get("name"), Document: row.Values.Get("document"),
-						Email: row.Values.Get("email"), Phone: row.Values.Get("phone"), Tags: row.Values["tags"],
+						Email: row.Values.Get("email"), Phone: row.Values.Get("phone"), Website: row.Values.Get("website"),
+						Country: row.Values.Get("country"), Groups: row.Values["groups"], Tags: row.Values["tags"],
+						Address: clients.Address{
+							PostalCode: row.Values.Get("postal_code"), Street: row.Values.Get("street"), Number: row.Values.Get("number"),
+							Extra: row.Values.Get("extra"), District: row.Values.Get("district"), City: row.Values.Get("city"), Region: row.Values.Get("region"),
+						},
 					}, who.IP)
 
 					return err
@@ -66,6 +72,64 @@ func importClients() *sdk.Import {
 			})
 		},
 		Undo: undo(clients.Undo),
+	}
+}
+
+// clientColumns adds the groups of the agency, the site, and the address, and marks what the agency asks of a client.
+func clientColumns(fields ...sdk.ImportField) func(context.Context, sdk.Tx) ([]sdk.ImportField, error) {
+	return func(ctx context.Context, tx sdk.Tx) ([]sdk.ImportField, error) {
+		raw, who := modules.Core(tx)
+		groups, err := clients.AllGroups(ctx, raw, who.Principal)
+		if err != nil {
+			return nil, err
+		}
+		rules, err := clients.ReadRules(ctx, raw, who.Principal)
+		if err != nil {
+			return nil, err
+		}
+		say := &texts{tx: tx}
+		all := slices.Clone(fields)
+		if len(groups) > 0 {
+			// With a Text, the person says what each name that no group has is.
+			all = append(all, sdk.ImportField{
+				Field: sdk.Field{Name: "groups", Kind: sdk.FieldChoices, Label: "core.client.groups", Text: say.of("core.client.groups"), Options: groupOptions(groups)},
+				Words: []string{"grupos", "grupo", "groups", "group", "customer groups", "segmento", "segment"},
+			})
+		}
+		text := func(name, label string, words ...string) sdk.ImportField {
+			return sdk.ImportField{Field: sdk.Field{Name: name, Kind: sdk.FieldText, Label: label, Max: clients.MaxAddress}, Words: words}
+		}
+		countries := []sdk.Option{}
+		for _, code := range clients.Countries {
+			countries = append(countries, sdk.Option{Value: code, Text: code, As: "country"})
+		}
+		all = append(all,
+			sdk.ImportField{
+				Field: sdk.Field{Name: "website", Kind: sdk.FieldLink, Label: "core.clients.website", Text: say.of("core.clients.website"), Max: clients.MaxWebsite},
+				Words: []string{"site", "website", "web site", "url", "pagina", "homepage"},
+			},
+			sdk.ImportField{
+				Field: sdk.Field{Name: "country", Kind: sdk.FieldSelect, Label: "core.clients.country", Text: say.of("core.clients.country"), Options: countries},
+				Words: []string{"pais", "country", "country code"},
+			},
+			text("postal_code", "core.clients.postal_code", "cep", "codigo postal", "zip", "zip code", "postal code", "postcode"),
+			text("street", "core.clients.street", "rua", "logradouro", "endereco", "street", "address", "street address", "address line 1"),
+			text("number", "core.clients.number", "numero", "number", "street number"),
+			text("extra", "core.clients.extra", "complemento", "address line 2", "suite", "unit"),
+			text("district", "core.clients.district", "bairro", "district", "neighborhood"),
+			text("city", "core.clients.city", "cidade", "city", "municipio", "town"),
+			text("region", "core.clients.region", "estado", "uf", "state", "region", "province"))
+		carried := map[string]bool{}
+		for _, demand := range rules.Asks() {
+			for _, field := range demand.Fields {
+				carried[field] = true
+			}
+		}
+		for i := range all {
+			all[i].Wanted = carried[all[i].Name]
+		}
+
+		return all, say.err
 	}
 }
 

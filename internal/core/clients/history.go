@@ -31,11 +31,16 @@ const (
 	ContactCreated Deed = "contact_created"
 	ContactChanged Deed = "contact_changed"
 	ContactRemoved Deed = "contact_removed"
+	MainChanged    Deed = "main_changed"
+	PhotoChanged   Deed = "photo_changed"
+	PhotoRemoved   Deed = "photo_removed"
+	Created        Deed = "created"
 )
 
 // deeds are the entries of the audit trail that the history tells. Changes to fields are not here, because
 // core.party_changes has them with their values.
 var deeds = map[string]Deed{
+	"core.clients.created":      Created,
 	"core.clients.archived":     Archived,
 	"core.clients.restored":     Restored,
 	"core.clients.logo_changed": LogoChanged,
@@ -43,10 +48,17 @@ var deeds = map[string]Deed{
 	"core.clients.assigned":     Assigned,
 	"core.contacts.created":     ContactCreated,
 	"core.contacts.removed":     ContactRemoved,
+
+	"core.contacts.main_changed":  MainChanged,
+	"core.contacts.photo_changed": PhotoChanged,
+	"core.contacts.photo_removed": PhotoRemoved,
 }
 
 // fieldOrder is that of the forms.
-var fieldOrder = []string{"kind", "name", "legal_name", "country", "document", "job_title", "email", "phone", "tags"}
+var fieldOrder = []string{
+	"kind", "name", "legal_name", "document", "job_title", "phone", "email", "website", "groups", "tags",
+	"country", "postal_code", "street", "number", "extra", "district", "city", "region", "locale", "currency", "time_zone",
+}
 
 // Past is a change to a client, or to one of its contacts.
 type Past struct {
@@ -61,7 +73,7 @@ type Past struct {
 	Fields []FieldChange
 }
 
-// FieldChange is a field before and after. Only tags have more than one value, and an empty field has none.
+// FieldChange is a field before and after. Only tags and groups have more than one value, and an empty field has none.
 type FieldChange struct {
 	Field    string
 	From, To []string

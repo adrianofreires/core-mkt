@@ -17,7 +17,7 @@ var priorities = []string{"low", "normal", "high", "urgent"}
 
 func tasks() sdk.Resource {
 	return sdk.Resource{
-		Kind: taskKind, Path: "projects-tasks", Icon: sdk.IconTasks, Read: read, Write: write, Inline: true, Own: true,
+		Kind: taskKind, Path: "projects-tasks", Icon: sdk.IconTasks, Read: read, Write: write, OfClient: true, Inline: true, Own: true,
 		Statuses: taskStatuses, StatusesOf: currentStatuses, StatusEditor: statusEditor(), ListEditor: channelEditor(), Refills: []string{sdk.TemplateField, "start", "relation", "flow"},
 		Actions: append([]sdk.Action{
 			// Each one checks that the person does the task, or may change any.

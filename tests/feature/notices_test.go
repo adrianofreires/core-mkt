@@ -435,9 +435,9 @@ func TestReminders(t *testing.T) {
 func TestAReminderOfAClient(t *testing.T) {
 	a := newProjectTeam(t)
 	client := a.newClient(a.owner, "Padaria")
-	key := a.open(a.owner, client).AssertInertia("Client").Prop[string]("about.key")
+	key := a.open(a.owner, client+"/notes").AssertInertia("Client").Prop[string]("about.key")
 	a.remind(a.owner, url.Values{"key": {key}, "id": {idIn(client)}, "day": {"2030-03-01"}}).AssertPropMissing("errors.day")
-	a.open(a.owner, client).AssertProp("about.reminders.0.text", "Ligar")
+	a.open(a.owner, client+"/notes").AssertProp("about.reminders.0.text", "Ligar")
 	a.agenda(moment("2030-03-01", "09:30"))
 	if got := a.assertNotices(a.owner, "reminder Padaria")[0]; got.Path != client {
 		t.Errorf("got %+v", got)

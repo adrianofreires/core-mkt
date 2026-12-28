@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,9 @@ func whichProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where,
 	where := sdk.NewWhere()
 	if chosen := q.Chosen("status", open); len(chosen) > 0 {
 		where.And(`p.status = ANY(?::text[]) OR '`+open+`' = ANY(?::text[]) AND `+isOpenProject, chosen, chosen)
+	}
+	if client := q.With["client"]; client != "" {
+		where.And(`p.client_id = ?::uuid`, client)
 	}
 	if chosen := q.Chosen("client"); len(chosen) > 0 {
 		where.And(`COALESCE(p.client_id::text, '`+nobody+`') = ANY(?::text[])`, chosen)
@@ -74,6 +78,10 @@ func listProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, e
 		},
 		Rows: []sdk.Row{},
 	}
+	alone := q.With["client"] == "" // The page of a client does not repeat it in each line.
+	if !alone {
+		page.Columns = page.Columns[1:]
+	}
 	where, err := whichProjects(ctx, tx, q)
 	if err != nil {
 		return nil, err
@@ -119,9 +127,12 @@ func listProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, e
 		return nil, err
 	}
 	for _, p := range found {
+		cells := []sdk.Cell{sdk.PersonCell(show.people[p.LeadID]), sdk.StatusCell(p.Status), progress[p.ID], show.due(p)}
+		if alone {
+			cells = append([]sdk.Cell{show.client(p)}, cells...)
+		}
 		page.Rows = append(page.Rows, sdk.Row{
-			ID: p.ID, Title: p.Name, Code: p.Code, Status: p.Status, Tags: show.tags[p.ID], Repeats: repeats[p.ID],
-			Cells: []sdk.Cell{show.client(p), sdk.PersonCell(show.people[p.LeadID]), sdk.StatusCell(p.Status), progress[p.ID], show.due(p)},
+			ID: p.ID, Title: p.Name, Code: p.Code, Status: p.Status, Tags: show.tags[p.ID], Repeats: repeats[p.ID], Cells: cells,
 		})
 	}
 
@@ -178,7 +189,7 @@ func projectFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) ([]sdk.Filt
 	}
 	tags, err := tagChoices(ctx, tx)
 
-	return []sdk.Filter{
+	filters := []sdk.Filter{
 		{Name: "status", Label: "projects.project.status", Options: statusChoices(statuses), Value: q.Chosen("status", open), Usual: []string{open}},
 		{Name: "client", Label: "projects.project.client", Options: append(clients, sdk.Option{Value: nobody, Label: "projects.filters.internal_many"}), Value: q.Chosen("client")},
 		{Name: "lead", Label: "projects.project.lead", Options: leads, Value: q.Chosen("lead")},
@@ -186,7 +197,12 @@ func projectFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) ([]sdk.Filt
 		dayFilter(q, "due", "projects.project.due", "projects.project.no_due", true),
 		dayFilter(q, "start", "projects.project.start", "projects.project.no_start", false),
 		{Name: "tag", Label: "projects.filters.tag", Options: tags, Value: q.Chosen("tag")},
-	}, err
+	}
+	if q.With["client"] != "" {
+		filters = slices.DeleteFunc(filters, func(filter sdk.Filter) bool { return filter.Name == "client" })
+	}
+
+	return filters, err
 }
 
 // empty explains why the person sees no project, as far as they may know.

@@ -38,7 +38,7 @@ func (p pastRow) String() string {
 func (a *agencyTeam) assertHistory(browser *laraveltest.Client, client string, want ...string) {
 	a.t.Helper()
 	got := []string{}
-	for _, row := range a.open(browser, client).AssertInertia("Client").Prop[[]pastRow]("history.changes") {
+	for _, row := range a.open(browser, client+"/history").AssertInertia("Client").Prop[[]pastRow]("history.changes") {
 		if row.Person == "" {
 			a.t.Errorf("nobody did %q", row)
 		}
@@ -52,7 +52,7 @@ func (a *agencyTeam) assertHistory(browser *laraveltest.Client, client string, w
 func TestTheHistoryOfAClient(t *testing.T) {
 	a := newTeam(t)
 	acme := a.newClient(a.owner, "Acme")
-	a.assertHistory(a.owner, acme)
+	a.assertHistory(a.owner, acme, "created")
 	a.join("bia", "Team member")
 	bia := a.member("bia")
 
@@ -71,9 +71,9 @@ func TestTheHistoryOfAClient(t *testing.T) {
 		"contact_removed", "contact_created", // Max left with their name and their phone.
 		"restored", "archived", "unassigned bia", "assigned bia",
 		"contact_changed Zoé M.; name Zoé>Zoé M.; job_title >CEO", "contact_created Zoé M.",
-		"changed; kind organization>person; country >BR; tags >Food+Retail",
+		"changed; kind organization>person; tags >Food+Retail; country >BR", "created",
 	)
-	a.assertHistory(a.owner, a.newClient(a.owner, "Other"))
+	a.assertHistory(a.owner, a.newClient(a.owner, "Other"), "created")
 }
 
 func TestTheHistoryShowsOnlyWhatThePersonSees(t *testing.T) {
@@ -85,7 +85,7 @@ func TestTheHistoryShowsOnlyWhatThePersonSees(t *testing.T) {
 	a.put(a.owner, acme+"/team", url.Values{"team[]": {a.member("bia")}})
 
 	// They do not choose who works with the client, so the history does not tell them.
-	a.assertHistory(bia, acme, "contact_created Zoé")
+	a.assertHistory(bia, acme, "contact_created Zoé", "created")
 
 	// Of a contact of two clients, the job title at the other one stays there.
 	other := a.newClient(a.owner, "Other")
@@ -94,7 +94,7 @@ func TestTheHistoryShowsOnlyWhatThePersonSees(t *testing.T) {
 		VALUES ($1, $2, $3, 'contact_of')`, tenantOf(t, a.domain), id, idIn(other))
 	a.put(a.owner, other+"/contacts/"+id, url.Values{"name": {"Zoé"}, "jobTitle": {"Secret"}, "phone": {"555"}, "email": {"contact@example.com"}})
 	a.put(a.owner, other+"/contacts/"+id, url.Values{"name": {"Zoé"}, "jobTitle": {"Hidden"}, "phone": {"555"}, "email": {"contact@example.com"}})
-	a.assertHistory(bia, acme, "contact_changed Zoé; phone >555", "contact_created Zoé")
+	a.assertHistory(bia, acme, "contact_changed Zoé; phone >555", "contact_created Zoé", "created")
 
 	// Whoever only sees what they created does not learn of the contacts of others.
 	caio := a.limited("caio", "own_only")
@@ -104,8 +104,8 @@ func TestTheHistoryShowsOnlyWhatThePersonSees(t *testing.T) {
 	brief := a.newContact(a.owner, own, "Brief")
 	a.remove(a.owner, brief)
 	a.remove(caio, mine)
-	a.assertHistory(caio, own, "contact_removed", "contact_created")
-	a.assertHistory(a.owner, own, "contact_removed", "contact_removed", "contact_created", "contact_created Theirs", "contact_created")
+	a.assertHistory(caio, own, "contact_removed", "contact_created", "created")
+	a.assertHistory(a.owner, own, "contact_removed", "contact_removed", "contact_created", "contact_created Theirs", "contact_created", "created")
 }
 
 func TestTheHistoryKeepsTheNewestChanges(t *testing.T) {
@@ -114,7 +114,7 @@ func TestTheHistoryKeepsTheNewestChanges(t *testing.T) {
 	for i := range 101 {
 		a.put(a.owner, acme, url.Values{"kind": {"organization"}, "name": {"Acme"}, "phone": {strconv.Itoa(i)}})
 	}
-	page := a.open(a.owner, acme).AssertPropCount("history.changes", 100).AssertProp("history.older", true)
+	page := a.open(a.owner, acme+"/history").AssertPropCount("history.changes", 100).AssertProp("history.older", true)
 	if first := page.Prop[pastRow]("history.changes.0"); first.String() != "changed; phone 99>100" {
 		t.Errorf("the newest is %q", first)
 	}

@@ -14,6 +14,7 @@ const (
 	mine      = "mine"
 	following = "following"
 	everyone  = "all"
+	ofClient  = "client:"
 )
 
 // taskTime puts a task in a group of the list of who does it. $1 is the civil date of today.
@@ -32,10 +33,13 @@ const orderOfTasks = ` ORDER BY t.done_at IS NOT NULL, t.waits_on IS NOT NULL, C
 const clientOfTask = `COALESCE(t.client_id, (SELECT p.client_id FROM mod_projects.projects p WHERE p.id = t.project_id))`
 
 // scopeOf says which list of tasks the person opened: mine, following, or everyone, or else the ID of a
-// project.
+// project, or that of a client after ofClient.
 func scopeOf(q sdk.ListQuery) string {
 	if project := q.With["project"]; project != "" {
 		return project
+	}
+	if client := q.With["client"]; client != "" {
+		return ofClient + client
 	}
 	if q.Tab == following || q.Tab == everyone {
 		return q.Tab
@@ -58,6 +62,11 @@ func inScope(where *sdk.Where, scope string, searching bool) {
 		}
 		where.And(`NOT EXISTS (SELECT 1 FROM mod_projects.projects p WHERE p.id = t.project_id AND p.hides_tasks)`)
 	default:
+		if client, ok := strings.CutPrefix(scope, ofClient); ok {
+			where.And(clientOfTask+` = ?::uuid`, client)
+
+			return
+		}
 		where.And(`t.project_id = ?::uuid`, scope)
 	}
 }
@@ -239,6 +248,9 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 	}
 	for _, one := range found {
 		line := show.row(tx, one.task, alone)
+		if q.With["client"] != "" {
+			line.Within = show.projects[one.ProjectID].Name
+		}
 		line.Parts = show.partsIn(tx, one.task, listed)
 		if scope == mine {
 			line.Group = one.group
@@ -323,6 +335,11 @@ func taskFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, scope string) 
 		if err != nil {
 			return nil, err
 		}
+		filters = append(filters, sdk.Filter{
+			Name: "client", Label: "projects.project.client", Options: append(clients, sdk.Option{Value: nobody, Label: "projects.filters.no_client"}), Value: q.Chosen("client"),
+		})
+	}
+	if q.With["project"] == "" {
 		projectIDs, err := ids(`t.project_id::text`)
 		if err != nil {
 			return nil, err
@@ -336,9 +353,7 @@ func taskFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, scope string) 
 			projects = append(projects, sdk.Option{Value: id, Text: p.Name})
 		}
 		slices.SortFunc(projects, byText)
-		filters = append(filters,
-			sdk.Filter{Name: "client", Label: "projects.project.client", Options: append(clients, sdk.Option{Value: nobody, Label: "projects.filters.no_client"}), Value: q.Chosen("client")},
-			sdk.Filter{Name: "project", Label: "projects.project.one", Options: projects, Value: q.Chosen("project")})
+		filters = append(filters, sdk.Filter{Name: "project", Label: "projects.project.one", Options: projects, Value: q.Chosen("project")})
 	}
 	if scope != mine {
 		workers, err := ids(`UNNEST(t.people)::text`)

@@ -53,7 +53,7 @@ func Resources() []*modules.Resource {
 			Kind: Client, Path: "clients", Icon: sdk.IconPeople, Read: read, Write: write,
 			List: listClients, Matching: matchingClients, Search: searchClients, Bulk: clientBulk(), ExportMany: exportClients, ExportHelp: "core.client.export_help",
 			Import: importClients(), Briefs: clientBriefs, Topics: clients.Topics(), Talk: &sdk.Talk{Crowd: clientCrowd},
-		}},
+		}, Lacks: clientsLack},
 		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Pages: pages, Heading: "core.client.title", StartsElsewhere: true, Resource: sdk.Resource{
 			Kind: Contact, Path: "contacts", Icon: sdk.IconPerson, Read: read, Write: write,
 			List: listContacts, Matching: matchingContacts, Search: searchContacts, Bulk: contactBulk(), ExportMany: exportContacts, ExportHelp: "core.contact.export_help",
@@ -71,6 +71,17 @@ func change(tx sdk.Tx, fn func(tx *sql.Tx, who modules.Who) error) error {
 	}
 
 	return err
+}
+
+// clientsLack applies the rules of the agency about its clients.
+func clientsLack(ctx context.Context, tx sdk.Tx, ids ...string) (map[string][]string, error) {
+	raw, who := modules.Core(tx)
+	rules, err := clients.ReadRules(ctx, raw, who.Principal)
+	if err != nil || len(rules.Required) == 0 {
+		return nil, err
+	}
+
+	return rules.Missing(ctx, raw, who.Principal, ids...)
 }
 
 func collect(ctx context.Context, tx sdk.Tx, query string, args ...any) ([]string, error) {

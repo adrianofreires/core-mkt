@@ -31,7 +31,8 @@ interface FieldProps {
   onChange: (value: string) => void;
 }
 
-export function TimeZoneField({ label, hint, value, error, onChange }: FieldProps) {
+/** The time zones by part of the world, inside a select. */
+export function ZoneOptions({ value }: { value: string }) {
   const zones = useMemo(() => zonesWith(value), [value]);
   const other = zones.filter(({ area }) => !(area in AREAS));
   const list = (some: typeof zones) =>
@@ -42,6 +43,19 @@ export function TimeZoneField({ label, hint, value, error, onChange }: FieldProp
     ));
 
   return (
+    <>
+      {Object.entries(AREAS).map(([area, name]) => (
+        <optgroup key={area} label={t(name)}>
+          {list(zones.filter((zone) => zone.area === area))}
+        </optgroup>
+      ))}
+      <optgroup label={t('core.zones.other')}>{list(other)}</optgroup>
+    </>
+  );
+}
+
+export function TimeZoneField({ label, hint, value, error, onChange }: FieldProps) {
+  return (
     <SelectField
       label={label}
       hint={[t('core.settings.zone_now', { when: clockIn(value) }), hint].filter(Boolean).join(' ')}
@@ -49,12 +63,7 @@ export function TimeZoneField({ label, hint, value, error, onChange }: FieldProp
       error={error}
       onChange={(event) => onChange(event.target.value)}
     >
-      {Object.entries(AREAS).map(([area, name]) => (
-        <optgroup key={area} label={t(name)}>
-          {list(zones.filter((zone) => zone.area === area))}
-        </optgroup>
-      ))}
-      <optgroup label={t('core.zones.other')}>{list(other)}</optgroup>
+      <ZoneOptions value={value} />
     </SelectField>
   );
 }
