@@ -68,6 +68,7 @@
     "projects.activity.step_freed": "freed “{title}” before its turn",
     "projects.activity.task_added": "created the task “{title}”",
     "projects.activity.task_born": "The repetition created the task “{title}”",
+    "projects.activity.task_repeated": "The repetition created the task",
     "projects.activity.task_created": "created the task",
     "projects.activity.task_deleted": "deleted the task “{title}”",
     "projects.activity.task_finished": "finished the task “{title}”",

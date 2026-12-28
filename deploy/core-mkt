@@ -7,6 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 BACKUPS=backups
 BACKUPS_TO_KEEP=14
 RESTORING=core_mkt_restoring
+REHEARSING=core_mkt_rehearsing
 REPLACED=core_mkt_replaced
 
 usage() {
@@ -24,6 +25,8 @@ Usage: ./core-mkt <command>
   backup            Save the database in deploy/backups and keep the last 14 files
   restore <file>    Replace the database with a backup. --yes skips the question, and --lost-key
                     accepts a backup whose master key no longer exists
+  rehearse <file>   Update a copy of a backup to this version, say if any row was lost, and delete the
+                    copy. It needs no master key, and the database in use does not change
   logs [service]    Follow the logs of app, worker, caddy, postgres, or migrate
 TEXT
 }
@@ -271,11 +274,34 @@ restore() {
   echo "Restored. What was here before is in deploy/$safety: delete it when you no longer need it."
 }
 
+rehearse() {
+  local file="${1:-}" found
+  [ -n "$file" ] || fail "say which file: ./core-mkt rehearse <file>"
+  [ -f "$file" ] || fail "there is no file $file"
+
+  prepare_roles
+  trap 'sql -c "DROP DATABASE IF EXISTS $REHEARSING WITH (FORCE)"' EXIT
+  echo "Reading the backup..."
+  sql -c "DROP DATABASE IF EXISTS $REHEARSING WITH (FORCE)" -c "CREATE DATABASE $REHEARSING"
+  create_module_roles "$file"
+  compose exec -T postgres pg_restore -U postgres --exit-on-error --dbname "$REHEARSING" <"$file"
+  sql -d "$REHEARSING" <../database/init/01-bootstrap.sql
+  sql -d "$REHEARSING" <rehearse.sql
+  echo "Updating the copy..."
+  MIGRATE_DATABASE="$REHEARSING" quiet run --rm --no-deps migrate
+  found=$(sql -At -d "$REHEARSING" -v after=1 <rehearse.sql)
+  echo "$found"
+  [[ "$found" == *", 0 changed or disappeared" ]] || fail "the update changed what was there. Do not update the server, and send only the lines above to whoever maintains Core MKT"
+  sql -c "DROP DATABASE $REHEARSING WITH (FORCE)"
+  trap - EXIT
+  echo "The update keeps everything. The copy is gone."
+}
+
 command="${1:-}"
 [ $# -eq 0 ] || shift
 case "$command" in
   install | '') ;;
-  start | update | run | backup | restore | logs) [ -f .env ] || fail "there is no deploy/.env: run ./core-mkt install" ;;
+  start | update | run | backup | restore | rehearse | logs) [ -f .env ] || fail "there is no deploy/.env: run ./core-mkt install" ;;
   *)
     usage >&2
     exit 1
@@ -296,6 +322,7 @@ case "$command" in
   run) quiet run --rm --no-deps operator "$@" ;;
   backup) backup ;;
   restore) restore "$@" ;;
+  rehearse) rehearse "$@" ;;
   logs) compose logs --follow --tail 100 "$@" ;;
   *) usage ;;
 esac

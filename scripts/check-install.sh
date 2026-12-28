@@ -245,6 +245,12 @@ apply_settings
 refuse 'the wrong value'
 cp "$KEPT/env" deploy/.env
 apply_settings
+if [ "$MODE" != stack ]; then
+  # Another key does not matter here, and nothing may stay behind.
+  ./deploy/core-mkt rehearse "$KEPT/backup.dump" | tee "$KEPT/rehearsal"
+  grep -qE '^[1-9][0-9]* rows of [1-9][0-9]* tables compared, 0 changed or disappeared$' "$KEPT/rehearsal"
+  [ "$(compose exec -T postgres psql -U postgres -At -c "SELECT count(*) FROM pg_database WHERE datname LIKE '%rehears%'")" = 0 ]
+fi
 if [ "$MODE" = stack ]; then
   expect 200 "https://$DOMAIN/up"
 else

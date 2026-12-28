@@ -68,6 +68,7 @@
     "projects.activity.step_freed": "liberou “{title}” antes da vez",
     "projects.activity.task_added": "criou a tarefa “{title}”",
     "projects.activity.task_born": "A repetição criou a tarefa “{title}”",
+    "projects.activity.task_repeated": "A repetição criou a tarefa",
     "projects.activity.task_created": "criou a tarefa",
     "projects.activity.task_deleted": "excluiu a tarefa “{title}”",
     "projects.activity.task_finished": "concluiu a tarefa “{title}”",

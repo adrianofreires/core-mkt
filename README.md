@@ -2,7 +2,7 @@
 
 Multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture. Built with Go, PostgreSQL Row-Level Security (RLS), and React.
 
-> **Status:** Alpha (`0.2.0-alpha`). An agency can install it on its own server, sign in with a second factor, invite the team, manage roles, register clients and contacts, and run its projects and tasks, with hours, templates, and workflows. It has daily backups and a tested restore. There are no attachments, finance, or Client Portal yet, and nobody outside the project has reviewed its security. Keep a copy of the backups outside the server.
+> **Status:** Alpha (`0.3.0-alpha`). An agency can install it on its own server, sign in with a second factor, invite the team, manage roles, register clients and contacts, and run its projects and tasks, with hours, templates, and workflows. It has daily backups and a tested restore. There are no attachments, finance, or Client Portal yet, and nobody outside the project has reviewed its security. Keep a copy of the backups outside the server.
 
 ## Vision & Core Principles
 
@@ -83,7 +83,8 @@ A new agency has three roles: owner, administrator, and team member. The agency 
 2. **Milestone 1 (done):** Core schema with forced RLS, domain tenancy, RBAC and Data Scope, Portal Preview, Guest Links, Secrets Vault, and the 3 Shells, as tested libraries.
 3. **Milestone 2 (done), `0.1.0-alpha`:** The running application: single migration command, team login with second factor, invitations, clients and contacts, English and Portuguese, and installation with Docker, HTTPS, and backup.
 4. **Milestone 3 (done), `0.2.0-alpha`:** Domain modules on the ERP Module SDK, and the first one: projects and tasks, with subtasks, stages, boards, import from other tools, comments, notices, hours, templates, and workflows. Every module passes seven certification gates.
-5. **Next:** the Client Portal.
+5. **Milestone 4A, `0.3.0-alpha`:** What every next module will use: custom fields, automations that come ready, templates of e-mails, search, holidays, dark theme, the pages of clients and of the team in tabs, the module Brazil, and a role of its own in the database for each module. The vault of accounts of clients is written, and stays off until someone outside reviews the security. The milestone closes after the agency uses it for two weeks.
+6. **Next:** the Client Portal, with files.
 
 ## Contributing & Governance
 
