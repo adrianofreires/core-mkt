@@ -41,6 +41,9 @@ type Resource struct {
 	Counts func(ctx context.Context, tx sdk.Tx) (map[string]int, error)
 	// Registers gives custom fields to a kind of record of the Core that nobody imports.
 	Registers bool
+	// Unlisted is a kind of record of the Core that has custom fields and nothing else here: no list, no search, no
+	// export, no import, and no address. Its own code shows it.
+	Unlisted bool
 	// Audits reports that Bulk records its own changes in the audit trail.
 	Audits bool
 	base   base
@@ -98,7 +101,7 @@ var (
 	pathRe = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 )
 
-// Resources returns the screens of every module, in the order of the menu.
+// Resources returns the screens of every module, in the order of the menu, without those that are Unlisted.
 func (r *Registry) Resources() []*Resource {
 	if r == nil {
 		return nil
@@ -112,12 +115,18 @@ func (r *Registry) Core(kind string) *Resource { return r.Sibling(&Resource{Modu
 
 // Sibling returns another kind of record of the same module, or nil.
 func (r *Registry) Sibling(res *Resource, kind string) *Resource {
-	at := slices.IndexFunc(r.resources, func(other *Resource) bool { return other.Module == res.Module && other.Kind == kind })
-	if at < 0 {
-		return nil
+	return r.which(func(other *Resource) bool { return other.Module == res.Module && other.Kind == kind })
+}
+
+// which also finds the kinds of records that [Registry.Resources] leaves out.
+func (r *Registry) which(is func(*Resource) bool) *Resource {
+	for _, res := range slices.Concat(r.resources, r.unlisted) {
+		if is(res) {
+			return res
+		}
 	}
 
-	return r.resources[at]
+	return nil
 }
 
 func (r *Registry) addResources(m module) error {

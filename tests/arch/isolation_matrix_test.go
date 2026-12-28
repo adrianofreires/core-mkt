@@ -534,6 +534,40 @@ var isolationMatrix = map[string]tableRule{
 				VALUES ($1, $2, $3, 'projects.task', $4, '{}', '{Hi}')`, []any{f.fresh(), f.tenant(), f.id(87), f.resource()}
 		},
 	},
+	// The passwords of clients. Only the Core reads them, after it found out who sees the client and the access.
+	"client_accesses": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_accesses (id, tenant_id, party_id, name, kind, way) VALUES ($1, $2, $3, 'New', 'ads', 'invitation')`, []any{f.fresh(), f.tenant(), f.party1()}
+		},
+	},
+	"client_access_people": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `membership_id = membership_id`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_access_people (tenant_id, access_id, membership_id) VALUES ($1, $2, $3)`, []any{f.tenant(), f.id(91), f.memberStaff()}
+		},
+	},
+	"client_access_secrets": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `ciphertext = '\x01'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_access_secrets (tenant_id, access_id, slot, kek_id, wrapped_dek, ciphertext) VALUES ($1, $2, 'note', 'v1', '\x00', '\x00')`, []any{f.tenant(), f.id(91)}
+		},
+	},
+	"client_access_log": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "I"}, // Nobody rewrites who saw a password.
+		update: `deed = 'copied'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_access_log (id, tenant_id, party_id, access_id, access_name, deed, only_some, actor_type) VALUES ($1, $2, $3, $4, 'New', 'seen', FALSE, 'agency_member')`,
+				[]any{f.fresh(), f.tenant(), f.party1(), f.id(91)}
+		},
+	},
 	"time_entries": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "IUD"},
@@ -969,6 +1003,11 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.custom_values (tenant_id, field_id, record_key, record_id, value) VALUES ($1, $2, 'projects.task', $3, '{Round}')`, tid, f.id(87), f.resource())
 			exec(tx, `INSERT INTO core.custom_changes (id, tenant_id, field_id, record_key, record_id, value_from, value_to)
 				VALUES ($1, $2, $3, 'projects.task', $4, '{}', '{Round}')`, f.id(88), tid, f.id(87), f.resource())
+			exec(tx, `INSERT INTO core.client_accesses (id, tenant_id, party_id, name, kind, way, password_since) VALUES ($1, $2, $3, 'Site', 'site', 'password', NOW())`, f.id(91), tid, f.party1())
+			exec(tx, `INSERT INTO core.client_access_people (tenant_id, access_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(91), f.memberAdmin())
+			exec(tx, `INSERT INTO core.client_access_secrets (tenant_id, access_id, slot, kek_id, wrapped_dek, ciphertext) VALUES ($1, $2, 'password', 'v1', '\x00', '\x00')`, tid, f.id(91))
+			exec(tx, `INSERT INTO core.client_access_log (id, tenant_id, party_id, access_id, access_name, deed, only_some, actor_type) VALUES ($1, $2, $3, $4, 'Site', 'stored', FALSE, 'agency_member')`,
+				f.id(92), tid, f.party1(), f.id(91))
 			exec(tx, `INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, body) VALUES ($1, $2, $3, 'projects.task', $4, 'Hi')`, f.id(84), tid, f.memberAdmin(), f.resource())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
 			exec(tx, `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)

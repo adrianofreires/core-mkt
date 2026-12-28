@@ -246,10 +246,15 @@ func permissionsOf(r *web.Request, principal *auth.Principal) ([]permission, err
 		if !services.Texts(r.Context()).Has(p.DescriptionKey) {
 			continue
 		}
+		// Nobody can use these while the server keeps the vault off.
+		vault := strings.HasPrefix(p.Key, "core.accesses.")
+		if vault && !services.From(r.Context()).ClientVault {
+			continue
+		}
 		group := agency
 		if p.Module != modules.CoreID {
 			group = p.Module + ".module.name"
-		} else if strings.HasPrefix(p.Key, "core.parties.") {
+		} else if vault || strings.HasPrefix(p.Key, "core.parties.") {
 			group = clients
 		}
 		if group != agency && !slices.Contains(order, group) {

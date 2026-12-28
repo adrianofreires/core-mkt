@@ -99,6 +99,15 @@ try {
   await send(page, `${client}/contacts`, { name: 'Maria', email: 'maria@bakery.test' });
   await send(page, `${client}/contacts`, { name: 'Peter', jobTitle: 'Finance', locale: 'pt-BR' });
   await send(page, `${client}/notes`, { body: 'Maria decides.\nPeter pays.' });
+  await send(page, '/app/settings/fields', { key: 'core.access', name: 'Support PIN', kind: 'text', secret: 'true', width: 6, after: 'last' });
+  await send(page, '/app/settings/fields', { key: 'core.access', name: 'Plan', kind: 'text', width: 6, after: 'last' });
+  await send(page, `${client}/accesses`, {
+    name: 'Hosting', kind: 'hosting', way: 'password', url: 'https://panel.example.com/sign-in', host: 'ftp.example.com', port: '21', username: 'bakery',
+    secondFactor: 'Maria receives the code.', 'secrets[password]': 'example-Wheat-41-morning', 'secrets[note]': 'The dog is Rex.',
+  });
+  await send(page, `${client}/accesses`, { name: 'Ads account', kind: 'ads', way: 'invitation', holder: 'The portfolio of the agency' });
+  await page.goto(`${address}${client}/accesses`);
+  const access = await page.evaluate(() => JSON.parse(document.querySelector('script[data-page]').textContent).props.accesses[1].id);
   await send(page, '/app/settings/client-groups', { name: 'Monthly' });
   await send(page, '/app/modules/brazil/activation', {});
   await send(page, '/app/settings/fields', { key: 'core.member', name: 'Shift', kind: 'text', width: 6, after: 'last' });
@@ -136,8 +145,8 @@ try {
 
   const paths = [
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
-    ...['contacts', 'contacts/new', 'projects', 'projects-tasks', 'comments', 'notes', 'history'].map((tab) => `${client}/${tab}`),
-    '/app/settings/client-groups', '/app/settings/clients', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
+    ...['contacts', 'contacts/new', 'projects', 'projects-tasks', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
+    '/app/settings/client-groups', '/app/settings/clients', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
     '/app/projects-tasks', '/app/projects-tasks?tab=all&status=', '/app/projects-tasks?tab=all&status=&view=board',
@@ -186,6 +195,22 @@ try {
     await page.getByRole('button', { name: 'The choice', exact: true }).click();
     await page.getByRole('dialog', { name: 'Edit the field' }).waitFor();
     await check(page, `${theme} a custom field`);
+    await page.goto(`${address}${client}/accesses`);
+    await page.getByText('example-Wheat').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'See the password of Hosting' }).click();
+    await page.getByText('example-Wheat-41-morning').waitFor();
+    await page.getByText('The dog is Rex.').waitFor();
+    await check(page, `${theme} a password in sight`);
+    await page.getByRole('button', { name: 'Hide' }).click();
+    await page.getByText('example-Wheat').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Options of Hosting' }).click();
+    await page.getByRole('button', { name: 'See the record' }).click();
+    await page.getByText('saw the password').first().waitFor();
+    await check(page, `${theme} the record of a password`);
+    await page.goto(`${address}/app/settings/fields?of=core.access`);
+    await page.getByRole('button', { name: 'New field' }).click();
+    await page.getByRole('checkbox', { name: /^Secret/ }).waitFor();
+    await check(page, `${theme} a new field of an access`);
     await page.goto(`${address}/app/clients`);
     await page.getByRole('button', { name: /^Filters/ }).click();
     await page.getByRole('button', { name: 'The money' }).last().click();

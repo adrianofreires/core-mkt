@@ -1,5 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { IconMore, Menu, Notice, formatList, moduleText, t } from '../../../web/ui-kit';
+import { Accesses } from '../clients/Accesses';
+import type { Access, EditingAccess } from '../clients/vault';
 import { ClientHead } from '../clients/ClientHead';
 import { ClientTabs } from '../clients/ClientTabs';
 import type { Editing } from '../clients/ContactDrawer';
@@ -9,6 +11,7 @@ import { Profile, type Colleague } from '../clients/Profile';
 import { ANCHOR } from '../clients/parts';
 import type { Client, ClientTab, Contact, Papers, Ways } from '../clients/types';
 import { ClientHistory, type History } from '../components/ClientHistory';
+import { useIdentityCheck } from '../components/IdentityCheck';
 import type { Note } from '../components/PrivateNotes';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 import { Comments } from '../records/comments/Comments';
@@ -40,12 +43,15 @@ interface ClientProps {
   workers?: string[];
   team?: Colleague[];
   contacts?: Contact[];
-  editing?: Editing;
+  /** The form of a contact, or of an access. */
+  editing?: Editing | EditingAccess;
   /** The records of a module. */
   children?: Listing & { list: List };
   talk?: Talk;
   notes?: Note[];
   about?: About;
+  accesses?: Access[];
+  keepsAccesses?: boolean;
   history?: History;
 }
 
@@ -54,6 +60,7 @@ export default function ClientPage(props: ClientProps) {
   const { client, agencyWays, main, missing, papers, tabs, tab, canEdit, tags = [], children } = props;
   const { errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
   const { notice, bar } = useSaid();
+  const { attempt, dialog } = useIdentityCheck();
   const create = useCreate(children, 'children');
   useFresh(
     [
@@ -69,6 +76,7 @@ export default function ClientPage(props: ClientProps) {
       'talk',
       'notes',
       'about',
+      'accesses',
       'history',
     ],
     children?.module ?? 'core',
@@ -157,7 +165,7 @@ export default function ClientPage(props: ClientProps) {
                 agency={agencyWays}
                 contacts={props.contacts}
                 tags={tags}
-                editing={props.editing}
+                editing={props.editing as Editing | undefined}
                 path={path}
                 canEdit={canEdit}
               />
@@ -187,12 +195,23 @@ export default function ClientPage(props: ClientProps) {
             {props.notes && props.about && (
               <Notes notes={props.notes} about={props.about} client={client.id} path={path} />
             )}
+            {props.accesses && (
+              <Accesses
+                key={client.id}
+                accesses={props.accesses}
+                editing={props.editing as EditingAccess | undefined}
+                path={path}
+                keeps={!!props.keepsAccesses}
+                attempt={attempt}
+              />
+            )}
             {props.history && <ClientHistory history={props.history} />}
           </div>
         </div>
         {bar}
       </div>
       {create.drawer}
+      {dialog}
     </AgencyLayout>
   );
 }

@@ -64,18 +64,22 @@ func UsesOf(ctx context.Context, tx *sql.Tx, tenant, key string) (Uses, error) {
 	}
 	scan := func(row sdk.Scanner, l *line) error { return row.Scan(&l.id, &l.count) }
 	err := rls.AsSystem(ctx, tx, func() error {
-		for query, into := range map[string]map[string]int{
-			`SELECT field_id::text, count(*) FROM core.custom_values WHERE tenant_id = $1 AND record_key = $2 GROUP BY field_id`: uses.Records,
-			`SELECT o.id, count(*) FROM core.custom_values v JOIN core.custom_fields f ON f.tenant_id = v.tenant_id AND f.id = v.field_id
-				CROSS JOIN UNNEST(v.value) o (id) WHERE v.tenant_id = $1 AND v.record_key = $2 AND f.kind IN ('choice', 'choices') GROUP BY o.id`: uses.Options,
+		for _, one := range []struct {
+			query string
+			into  map[string]int
+		}{
+			{`SELECT field_id::text, count(*) FROM core.custom_values WHERE tenant_id = $1 AND record_key = $2 GROUP BY field_id`, uses.Records},
+			{`SELECT field_id::text, count(*) FROM core.client_access_secrets WHERE tenant_id = $1 AND record_key = $2 AND field_id IS NOT NULL GROUP BY field_id`, uses.Records},
+			{`SELECT o.id, count(*) FROM core.custom_values v JOIN core.custom_fields f ON f.tenant_id = v.tenant_id AND f.id = v.field_id
+				CROSS JOIN UNNEST(v.value) o (id) WHERE v.tenant_id = $1 AND v.record_key = $2 AND f.kind IN ('choice', 'choices') GROUP BY o.id`, uses.Options},
 		} {
-			rows, err := tx.QueryContext(ctx, query, tenant, key)
+			rows, err := tx.QueryContext(ctx, one.query, tenant, key)
 			lines, err := sdk.Collect(rows, err, scan)
 			if err != nil {
 				return err
 			}
 			for _, l := range lines {
-				into[l.id] = l.count
+				one.into[l.id] = l.count
 			}
 		}
 
@@ -131,6 +135,13 @@ func check(f Field, before *Field, all []Field, uses Uses, native []string) (Fie
 		return f, refuse("target", "core.form.choose")
 	case before != nil && uses.Records[f.ID] > 0 && (before.Kind != f.Kind || before.Target != f.Target):
 		return f, refuse("kind", "core.fields.kind_locked")
+	case f.Secret && (f.Key != SecretKey || f.Kind != Text && f.Kind != Long):
+		return f, refuse("kind", "core.form.choose")
+	case before != nil && uses.Records[f.ID] > 0 && before.Secret != f.Secret:
+		return f, refuse("secret", "core.fields.secret_locked")
+	}
+	if f.Secret {
+		f.InList, f.Default = false, []string{}
 	}
 	if f.InList = f.InList && f.Kind.Listed() && !f.Off; f.InList && columns >= MaxColumns {
 		return f, refuse("inList", "core.fields.too_many_columns")
@@ -218,14 +229,14 @@ func Save(ctx context.Context, tx *sql.Tx, p *auth.Principal, f Field, after str
 	if err := rls.AsSystem(ctx, tx, func() error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO core.custom_fields (id, tenant_id, record_key, name, kind, options, target, currency, help, default_value, position, width,
-				required, restricted, in_list, disabled_at, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), NULLIF($8, ''), $9, $10::text[], 0, $11, $12, $13, $14, CASE WHEN $15::boolean THEN NOW() END, $16, $16)
+				required, restricted, in_list, secret, disabled_at, created_by, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), NULLIF($8, ''), $9, $10::text[], 0, $11, $12, $13, $14, $17, CASE WHEN $15::boolean THEN NOW() END, $16, $16)
 			ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, kind = EXCLUDED.kind, options = EXCLUDED.options, target = EXCLUDED.target,
 				currency = EXCLUDED.currency, help = EXCLUDED.help, default_value = EXCLUDED.default_value, width = EXCLUDED.width, required = EXCLUDED.required,
-				restricted = EXCLUDED.restricted, in_list = EXCLUDED.in_list, updated_at = NOW(), updated_by = EXCLUDED.updated_by,
+				restricted = EXCLUDED.restricted, in_list = EXCLUDED.in_list, secret = EXCLUDED.secret, updated_at = NOW(), updated_by = EXCLUDED.updated_by,
 				disabled_at = CASE WHEN EXCLUDED.disabled_at IS NOT NULL THEN COALESCE(custom_fields.disabled_at, NOW()) END`,
 			f.ID, p.TenantID, f.Key, f.Name, f.Kind, string(options), f.Target, f.Currency, f.Help, append([]string{}, f.Default...), f.Width,
-			f.Required, f.Restricted, f.InList, f.Off, p.UserID)
+			f.Required, f.Restricted, f.InList, f.Off, p.UserID, f.Secret)
 
 		return err
 	}); err != nil {
@@ -234,7 +245,7 @@ func Save(ctx context.Context, tx *sql.Tx, p *auth.Principal, f Field, after str
 	if err := place(ctx, tx, p, all, f, after); err != nil {
 		return f, err
 	}
-	details := map[string]any{"record": f.Key, "name": f.Name, "kind": f.Kind, "required": f.Required, "restricted": f.Restricted, "off": f.Off}
+	details := map[string]any{"record": f.Key, "name": f.Name, "kind": f.Kind, "required": f.Required, "restricted": f.Restricted, "secret": f.Secret, "off": f.Off}
 	if before != nil {
 		details["name"] = auth.Change{From: before.Name, To: f.Name}
 		details["restricted"] = auth.Change{From: before.Restricted, To: f.Restricted}

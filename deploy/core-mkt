@@ -216,7 +216,9 @@ check_vault_keys() {
     -c "SELECT DISTINCT ON (kek_id) json_build_object('tenant_id', tenant_id, 'namespace', 'core.second_factor', 'secret_key', user_id, $columns)
         FROM core.user_second_factors" \
     -c "SELECT DISTINCT ON (kek_id) json_build_object('tenant_id', tenant_id, 'namespace', namespace, 'secret_key', secret_key, $columns)
-        FROM core.tenant_secrets" |
+        FROM core.tenant_secrets" \
+    -c "SELECT DISTINCT ON (kek_id) json_build_object('tenant_id', tenant_id, 'namespace', 'core.client_access', 'secret_key', access_id || '.' || slot, $columns)
+        FROM core.client_access_secrets" |
     quiet run --rm --no-deps -T operator vault:check ||
     fail 'VAULT_KEYS does not open the secrets of this backup. Put the line of the server that made it in deploy/.env, exactly as it was, and restore again. If that key is lost, see "When the master key is lost" in docs/install.md'
 }

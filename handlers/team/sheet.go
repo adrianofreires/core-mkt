@@ -11,6 +11,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/roles"
+	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/hours"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
@@ -124,8 +125,12 @@ func (s *sheet) head(r *web.Request, name string) (err error) {
 		}
 	}
 	s.props["member"], s.props["tabs"] = s.member, tabs
+	exposed, err := passwordsOf(r, s.who, s.member.ID, true)
+	if exposed != nil {
+		s.props["exposed"] = exposed
+	}
 
-	return nil
+	return err
 }
 
 // tabs are those that whoever looks may open, in groups. A module that is off, or that they may not read, has none.
@@ -239,5 +244,40 @@ func Work(r *web.Request) *web.Response {
 		}
 	}
 
-	return web.JSON(map[string]any{"open": open})
+	passwords, err := passwordsOf(r, who, person.ID, false)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.JSON(map[string]any{"open": open, "passwords": passwords}).WithHeader("Cache-Control", "no-store")
+}
+
+// passwords are those of clients that a person knows. Known has only those that whoever looks may see, and Count all.
+type passwords struct {
+	Known []accesses.Known `json:"known"`
+	Count int              `json:"count"`
+	// Path has all of them, for whoever may change them.
+	Path string `json:"path,omitempty"`
+}
+
+// passwordsOf returns the passwords that a person knows, or with gone only those that they may no longer see. It is nil
+// when there is none, so that nobody hears of it.
+func passwordsOf(r *web.Request, who modules.Who, member string, gone bool) (*passwords, error) {
+	all, found := services.From(r.Context()), &passwords{}
+	if !all.ClientVault {
+		return nil, nil
+	}
+	err := all.Modules.Within(r.Context(), db.From(r).Pool(), who, func(ctx context.Context, tx sdk.Tx) (err error) {
+		found.Known, found.Count, err = accesses.In(tx, all.Modules, nil).KnownBy(ctx, member, gone)
+
+		return err
+	})
+	if err != nil || found.Count == 0 {
+		return nil, err
+	}
+	if who.Principal.CanKeepAccesses() {
+		found.Path = page.AccessesPath
+	}
+
+	return found, nil
 }

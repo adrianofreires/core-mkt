@@ -10,6 +10,13 @@ interface Work {
   path: string;
 }
 
+/** Passwords of clients that the person knows. */
+interface Passwords {
+  known: { access: string; name: string; clientName: string }[];
+  /** All of them, also those that whoever looks may not see. */
+  count: number;
+}
+
 interface TurnProps {
   id: string;
   name: string;
@@ -23,12 +30,19 @@ interface TurnProps {
 export function Turn({ id, name, suspended, attempt, onClose }: TurnProps) {
   const path = `/app/team/${id}`;
   const [open, setOpen] = useState<Work[]>([]);
+  const [passwords, setPasswords] = useState<Passwords | null>(null);
   useEffect(() => {
     if (suspended) return;
     const gone = new AbortController();
     fetch(`${path}/open-work`, { headers: { Accept: 'application/json' }, signal: gone.signal })
-      .then((response) => (response.ok ? (response.json() as Promise<{ open: Work[] }>) : { open: [] }))
-      .then((answer) => setOpen(answer.open))
+      .then((response) =>
+        response.ok ? (response.json() as Promise<{ open: Work[]; passwords: Passwords | null }>) : null,
+      )
+      .then((answer) => {
+        if (!answer) return;
+        setOpen(answer.open);
+        setPasswords(answer.passwords);
+      })
       .catch(() => {}); // It only helps: nothing depends on it.
 
     return () => gone.abort();
@@ -60,6 +74,21 @@ export function Turn({ id, name, suspended, attempt, onClose }: TurnProps) {
                 </Link>
               </li>
             ))}
+          </ul>
+        </div>
+      )}
+      {passwords && (
+        <div className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-sm">
+          <p>{t('core.member.knows_passwords', { count: passwords.count })}</p>
+          <ul className="mt-1 list-disc space-y-1 ps-5">
+            {passwords.known.map((one) => (
+              <li key={one.access} className="break-words">
+                {t('core.access.of_client', { access: one.name, client: one.clientName })}
+              </li>
+            ))}
+            {passwords.count > passwords.known.length && (
+              <li>{t('core.member.unseen_passwords', { count: passwords.count - passwords.known.length })}</li>
+            )}
           </ul>
         </div>
       )}

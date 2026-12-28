@@ -101,7 +101,7 @@ docker exec -i $(docker ps -q -f name=core-mkt_operator) sh -c 'cat > /backups/a
 
 3. Rode `core-mkt restore antigo.dump` no console e aponte o DNS para o servidor novo.
 
-O comando pede para você digitar `restore`. Antes de trocar qualquer coisa ele confere o arquivo e a chave mestra, e não muda nada se algo estiver errado. Ele guarda o que havia antes, e todos precisam entrar de novo. Um backup feito pela [outra instalação](./install.pt-BR.md) também serve aqui. Se a chave mestra se perdeu, acrescente `--lost-key` e depois rode `core-mkt user:reset-two-factor --domain erp.exemplo.com.br --email ana@exemplo.com.br` para cada pessoa que tem segundo fator.
+O comando pede para você digitar `restore`. Antes de trocar qualquer coisa ele confere o arquivo e a chave mestra, e não muda nada se algo estiver errado. Ele guarda o que havia antes, e todos precisam entrar de novo. Um backup feito pela [outra instalação](./install.pt-BR.md) também serve aqui. Se a chave mestra se perdeu, acrescente `--lost-key` e depois rode `core-mkt user:reset-two-factor --domain erp.exemplo.com.br --email ana@exemplo.com.br` para cada pessoa que tem segundo fator. As senhas do cofre de acessos se perdem: escreva cada uma de novo.
 
 ### Testar um backup no seu computador
 
@@ -143,6 +143,12 @@ No Linux, rode `google-chrome` com as mesmas opções. Entre com a sua senha e o
 docker compose down --volumes
 cd ~ && rm -rf ~/core-mkt-teste /tmp/core-mkt-teste
 ```
+
+## O cofre de acessos
+
+Cada cliente pode ter uma aba com as senhas que a agência guarda dele, cifradas com a chave mestra. **Ele vem desligado.** Só o ligue para senhas de verdade depois que uma empresa de fora revisar a segurança do sistema e não restar falha crítica ou alta. Até lá, use-o só em um servidor de teste, com senhas inventadas.
+
+Para ligar, acrescente a variável `CLIENT_VAULT` com o valor `true` na stack e atualize a stack. Quem controla o servidor e a chave mestra consegue abrir todas as senhas, e perder a chave mestra é perder todas elas.
 
 ## Atualizar
 

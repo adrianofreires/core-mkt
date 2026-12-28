@@ -24,9 +24,9 @@ import (
 const projectsPath = "/app/projects"
 
 // newProjectTeam is an agency whose team members read and write projects, which are always on.
-func newProjectTeam(t *testing.T) *agencyTeam {
+func newProjectTeam(t *testing.T, options ...laraveltest.Option) *agencyTeam {
 	t.Helper()
-	a := newTeam(t)
+	a := newTeamOn(t, tests.New(t, options...))
 	a.allowMembers("core.parties.read", "projects.read", "projects.write")
 
 	return a

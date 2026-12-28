@@ -137,6 +137,19 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanSeeClients}).Group(func(route *routing.Router) {
 			route.Get(clients.Path+"/{client}", clients.Show)
 			route.Get(clients.Path+"/{client}/{tab}", clients.Tab) // Each one asks whether the person may see it.
+			route.Middleware(clients.RequireAccesses{}, secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+				route.Post(clients.Path+"/{client}/accesses/{access}/reveal", clients.RevealAccess)
+			})
+			route.Middleware(clients.RequireAccesses{Keeps: true}).Group(func(route *routing.Router) {
+				route.Get(clients.Path+"/{client}/accesses/new", clients.CreateAccess)
+				route.Get(clients.Path+"/{client}/accesses/{access}", clients.EditAccess)
+				route.Get(clients.Path+"/{client}/accesses/{access}/log", clients.AccessLog)
+				route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+					route.Post(clients.Path+"/{client}/accesses", clients.StoreAccess)
+					route.Put(clients.Path+"/{client}/accesses/{access}", clients.UpdateAccess)
+					route.Delete(clients.Path+"/{client}/accesses/{access}", clients.DestroyAccess)
+				})
+			})
 			route.Post(clients.Path+"/{client}/notes", clients.StoreNote)
 			route.Delete(clients.Path+"/{client}/notes/{note}", clients.DestroyNote)
 			route.Middleware(middleware.Allow{If: (*auth.Principal).CanEditClients}).Group(func(route *routing.Router) {
@@ -189,6 +202,9 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			})
 		})
 
+		route.Middleware(middleware.Allow{If: (*auth.Principal).CanKeepAccesses}).Group(func(route *routing.Router) {
+			route.Get(page.AccessesPath, settings.Accesses)
+		})
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageAgency}).Group(func(route *routing.Router) {
 			route.Get(page.AgencyPath, settings.Agency)
 			route.Put(page.AgencyPath, settings.SaveAgency)
