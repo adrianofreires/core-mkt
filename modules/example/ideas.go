@@ -97,6 +97,21 @@ func search(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (*sdk.SearchResul
 	return result, err
 }
 
+// searchTexts finds ideas by what is written about them. With many long texts, keep their words in a column: see
+// [sdk.InWords].
+func searchTexts(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (*sdk.SearchResult, error) {
+	where := sdk.NewWhere()
+	where.And(sdk.InWords("core.search_rich(i.description)"), q.Words())
+	rows, err := tx.Query(ctx, selectIdeas+where.String()+` ORDER BY i.id DESC LIMIT `+where.Arg(q.Limit+1), where.Args...)
+	found, err := sdk.Collect(rows, err, scan)
+	result := &sdk.SearchResult{Hits: []sdk.Hit{}, More: len(found) > q.Limit}
+	for _, i := range found[:min(len(found), q.Limit)] {
+		result.Hits = append(result.Hits, sdk.Hit{ID: i.ID, Title: i.Name, In: sdk.InDescription, Excerpt: sdk.Excerpt(sdk.PlainText(i.Description), q.Words())})
+	}
+
+	return result, err
+}
+
 // around finds the clients and the people of some ideas, with one query for each.
 func around(ctx context.Context, tx sdk.Tx, ideas ...idea) (map[string]sdk.Client, map[string]sdk.Person, error) {
 	var clients, people []string

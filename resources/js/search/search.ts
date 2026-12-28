@@ -12,6 +12,10 @@ export interface Hit {
   logo?: string;
   status?: Status;
   muted?: boolean;
+  href?: string;
+  /** The key of the place of the text that was found, and that part of it. */
+  in?: string;
+  excerpt?: string;
 }
 
 /** What it found of one kind of record: modules.Found. */
@@ -24,8 +28,13 @@ export interface Found {
   /** How many the list has, when it has more than these. */
   total: number;
   tab?: string;
+  /** The search inside the texts left some out. */
+  more?: boolean;
   failed?: boolean;
 }
+
+/** Where a record opens. */
+export const placeOf = (found: Found, hit: Hit): string => hit.href ?? `${found.path}/${hit.id}`;
 
 /** The server looks for nothing shorter: sdk.Searchable. */
 export const searchable = (text: string): boolean => [...text.trim()].length >= 2;

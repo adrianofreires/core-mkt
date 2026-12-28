@@ -74,6 +74,12 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 			}
 		}},
 
+		{name: "a search in the wrong texts", gate: contract, says: "the search inside texts does not find a new record", make: func(b *broken) {
+			b.resource.SearchTexts = func(context.Context, sdk.Tx, sdk.SearchQuery) (*sdk.SearchResult, error) {
+				return &sdk.SearchResult{Hits: []sdk.Hit{}}, nil
+			}
+		}},
+
 		{name: "turning on only once", gate: again, says: "OnTenantEnable", make: func(b *broken) {
 			b.enable = func() error { b.enable = func() error { return errors.New("already on") }; return nil }
 		}},
@@ -148,6 +154,13 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 		{name: "a search of the whole agency", gate: isolation, says: "finds the record in the search of every page", make: func(b *broken) {
 			search := b.resource.Search
 			b.resource.Search = func(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (result *sdk.SearchResult, err error) {
+				return result, errors.Join(tx.WholeAgency(ctx, func() error { result, err = search(ctx, tx, q); return err }), err)
+			}
+			b.opening(`core.rls_in_scope(client_id, created_by, ARRAY[lead_id]) OR core.rls_actor() = 'system'`)
+		}},
+		{name: "a search inside the texts of the whole agency", gate: isolation, says: "finds the record in the search inside texts", make: func(b *broken) {
+			search := b.resource.SearchTexts
+			b.resource.SearchTexts = func(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (result *sdk.SearchResult, err error) {
 				return result, errors.Join(tx.WholeAgency(ctx, func() error { result, err = search(ctx, tx, q); return err }), err)
 			}
 			b.opening(`core.rls_in_scope(client_id, created_by, ARRAY[lead_id]) OR core.rls_actor() = 'system'`)

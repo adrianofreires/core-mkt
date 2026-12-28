@@ -71,10 +71,92 @@ func whichContacts(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where,
 		}
 		where.And(`STRPOS(core.search_text(CONCAT_WS(E'\n', p.display_name, p.primary_email)), core.search_text(?)) > 0
 			OR p.id = ANY(?::uuid[])
-			OR `+speaksFor+`STRPOS(core.search_text(CONCAT_WS(E'\n', k.display_name, r.job_title)), core.search_text(?)) > 0)`, search, byTag, search)
+			OR `+speaksFor+`STRPOS(core.search_text(CONCAT_WS(E'\n', k.display_name, r.job_title)), core.search_text(?)) > 0)
+			OR `+called, append([]any{search, byTag, search}, calledBy(search)...)...)
 	}
 
 	return where, nil
+}
+
+// called finds a contact by its phone, or by words that are all in its name, its e-mail, or its client, one of them
+// at least in the first two: the name of a client alone finds the client.
+const (
+	reached = `core.search_text(CONCAT_WS(E'\n', p.display_name, p.primary_email))`
+	called  = `? <> '' AND STRPOS(REGEXP_REPLACE(p.primary_phone, '[^0-9]', '', 'g'), ?) > 0
+		OR EXISTS (SELECT 1 FROM UNNEST(?::text[]) w (word) WHERE STRPOS(` + reached + `, core.search_text(w.word)) > 0)
+		AND NOT EXISTS (SELECT 1 FROM UNNEST(?::text[]) w (word) WHERE STRPOS(` + reached + ` || E'\n' || core.search_text((
+			SELECT k.display_name FROM core.parties k WHERE k.tenant_id = p.tenant_id AND k.id = c.client_id)), core.search_text(w.word)) = 0)`
+)
+
+func calledBy(search string) []any {
+	words, phone := sdk.Words(search), phoneIn(search)
+
+	return []any{phone, phone, words, words}
+}
+
+// phoneIn returns the digits of a search that is a phone or a part of one, or nothing.
+func phoneIn(search string) string {
+	digits := strings.Builder{}
+	for _, letter := range search {
+		switch {
+		case letter >= '0' && letter <= '9':
+			digits.WriteRune(letter)
+		case !strings.ContainsRune(" +-().", letter):
+			return ""
+		}
+	}
+	if digits.Len() < 4 {
+		return ""
+	}
+
+	return digits.String()
+}
+
+// searchContacts finds contacts from any page.
+func searchContacts(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (*sdk.SearchResult, error) {
+	where := sdk.NewWhere()
+	where.And(called, calledBy(q.Text)...)
+	order := ` ORDER BY STRPOS(core.search_text(p.display_name), core.search_text(` + where.Arg(q.Words()[0]) + `)) <> 1, LOWER(p.display_name), p.id`
+	rows, err := tx.Query(ctx, selectContacts+where.String()+order+` LIMIT `+where.Arg(q.Limit+1), where.Args...)
+	found, err := sdk.Collect(rows, err, scanContact)
+	if err != nil {
+		return nil, err
+	}
+	result := &sdk.SearchResult{Hits: []sdk.Hit{}}
+	if len(found) > q.Limit {
+		found = found[:q.Limit]
+		all, err := whichContacts(ctx, tx, sdk.ListQuery{Search: q.Text})
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*)`+fromContacts+all.String(), all.Args...).Scan(&result.Total); err != nil {
+			return nil, err
+		}
+	}
+	owners := []string{}
+	for _, c := range found {
+		owners = append(owners, c.Client)
+	}
+	known, err := tx.ClientsByID(ctx, owners...)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range found {
+		about := slices.DeleteFunc([]string{c.JobTitle, known[c.Client].Name}, func(part string) bool { return part == "" })
+		result.Hits = append(result.Hits, sdk.Hit{ID: c.ID, Title: c.Name, About: about, Href: pageOf(tx, c)})
+	}
+
+	return result, nil
+}
+
+// pageOf returns where a contact opens: its form, or its client for whoever may not change it.
+func pageOf(tx sdk.Tx, c contact) string {
+	page := clients.Path + "/" + c.Client
+	if tx.Can(write) {
+		page += "/contacts/" + c.ID
+	}
+
+	return page
 }
 
 func matchingContacts(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, limit int) ([]string, error) {
@@ -123,12 +205,9 @@ func listContacts(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, e
 		return sdk.TextCell(text)
 	}
 	for _, c := range found {
-		row := sdk.Row{ID: c.ID, Title: c.Name, Tags: tags[c.ID], Href: clients.Path + "/" + c.Client, Cells: []sdk.Cell{
+		row := sdk.Row{ID: c.ID, Title: c.Name, Tags: tags[c.ID], Href: pageOf(tx, c), Cells: []sdk.Cell{
 			sdk.ClientCell(known[c.Client]), orMissing(c.Email), orMissing(c.Phone),
 		}}
-		if tx.Can(write) {
-			row.Href += "/contacts/" + c.ID
-		}
 		if c.JobTitle != "" {
 			row.Marks = []sdk.Mark{{Text: c.JobTitle}}
 		}

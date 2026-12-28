@@ -16,7 +16,7 @@ import {
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { MUTED } from '../records/look';
 import { optionText } from '../records/types';
-import { fits, hintOf, listOf, listWith, marked, wordsOf, type Found, type Hit } from './search';
+import { fits, hintOf, listOf, listWith, marked, placeOf, wordsOf, type Found, type Hit } from './search';
 import { useSearch } from './useSearch';
 
 const MAX_LENGTH = 100;
@@ -43,7 +43,8 @@ export function Search({ pages, onClose }: SearchProps) {
   const [at, setAt] = useState(0);
   // Someone who types fast presses Enter before the answer comes.
   const eager = useRef(false);
-  const { ready, waiting, found, failed, empty, retry } = useSearch(text);
+  const { ready, waiting, found, failed, empty, retry } = useSearch(text, 'names');
+  const texts = useSearch(text, 'texts');
   const words = wordsOf(text);
   const missing = found.filter((one) => one.failed);
 
@@ -61,7 +62,7 @@ export function Search({ pages, onClose }: SearchProps) {
       lines: [
         ...one.hits.map((hit) => ({
           id: hit.id,
-          href: `${one.path}/${hit.id}`,
+          href: placeOf(one, hit),
           content: <HitLine of={one} hit={hit} words={words} />,
         })),
         ...(one.total > one.hits.length
@@ -101,9 +102,26 @@ export function Search({ pages, onClose }: SearchProps) {
       })),
     });
   }
+  // What was written has less to do with what the person wants than a name, so it comes last. It also
+  // arrives last, and must not move what the person is choosing.
+  // Those of the text before leave as soon as the names are of this one.
+  const inTexts = texts.waiting && !waiting ? [] : texts.found;
+  const inside = inTexts.flatMap((one) => one.hits.map((hit) => ({ one, hit })));
+  if (inside.length > 0) {
+    groups.push({
+      name: t('core.search.in_texts'),
+      lines: inside.map(({ one, hit }) => ({
+        id: `${hit.in}-${hit.id}`,
+        href: placeOf(one, hit),
+        content: <HitLine of={one} hit={hit} words={words} />,
+      })),
+    });
+  }
   const lines = groups.flatMap((group) => group.lines);
   const chosen = Math.min(at, lines.length - 1);
-  const nothing = ready && !waiting && !failed && lines.length === 0 && missing.length === 0;
+  const textsFailed = texts.failed || texts.found.some((one) => one.failed);
+  const nothing =
+    ready && !waiting && !texts.waiting && !failed && !textsFailed && lines.length === 0 && missing.length === 0;
 
   const open = (line?: Line) => {
     if (!line) return;
@@ -210,6 +228,14 @@ export function Search({ pages, onClose }: SearchProps) {
               </div>
             )
           )}
+          {texts.waiting && !waiting && (
+            <p role="status" className={`px-3 pt-2 pb-1 text-xs ${MUTED}`}>
+              {t('core.search.searching_texts')}
+            </p>
+          )}
+          {inTexts.some((one) => one.more) && (
+            <p className={`px-3 pt-2 pb-1 text-xs ${MUTED}`}>{t('core.search.more_texts')}</p>
+          )}
           {nothing && (
             <div role="status" className="px-6 py-10 text-center text-sm">
               <p className="font-medium break-words">{t('core.search.none', { text: text.trim() })}</p>
@@ -223,7 +249,7 @@ export function Search({ pages, onClose }: SearchProps) {
           )}
         </div>
 
-        {(failed || missing.length > 0) && !waiting && (
+        {(failed || missing.length > 0 || textsFailed) && !waiting && !texts.waiting && (
           <div
             role="status"
             className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-4 py-2.5 text-sm"
@@ -231,9 +257,16 @@ export function Search({ pages, onClose }: SearchProps) {
             <span>
               {failed
                 ? t('core.search.failed')
-                : t('core.search.missing', { kinds: listOf(missing.map((one) => one.title)) })}
+                : missing.length > 0
+                  ? t('core.search.missing', { kinds: listOf(missing.map((one) => one.title)) })
+                  : t('core.search.texts_failed')}
             </span>
-            <Button onClick={retry}>{t('core.search.retry')}</Button>
+            <Button
+              onClick={() => {
+                retry();
+                texts.retry();
+              }}
+            >{t('core.search.retry')}</Button>
           </div>
         )}
         <p
@@ -282,6 +315,15 @@ function HitLine({ of, hit, words }: { of: Found; hit: Hit; words: string[] }) {
             )}
             {hit.code && about && ' · '}
             <bdi>{about}</bdi>
+          </span>
+        )}
+        {hit.in && (
+          <span className={`mt-0.5 line-clamp-2 block text-xs ${MUTED}`}>
+            <span className="font-medium">{moduleText(hit.in)}</span>
+            {': '}
+            <bdi>
+              <Marked text={hit.excerpt ?? ''} words={words} />
+            </bdi>
           </span>
         )}
       </span>

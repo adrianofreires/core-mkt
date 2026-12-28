@@ -58,6 +58,9 @@ var createTemplates string
 //go:embed migrations/0010_flows.sql
 var createFlows string
 
+//go:embed migrations/0011_texts.sql
+var searchInTexts string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -84,6 +87,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "projects", Version: "0008", Name: "channels", UpSQL: createChannels},
 		{ModuleID: "projects", Version: "0009", Name: "templates", UpSQL: createTemplates},
 		{ModuleID: "projects", Version: "0010", Name: "flows", UpSQL: createFlows},
+		{ModuleID: "projects", Version: "0011", Name: "texts", UpSQL: searchInTexts},
 	}
 }
 
@@ -148,7 +152,7 @@ func (module) Resources() []sdk.Resource {
 		Talk:   &sdk.Talk{Tab: talkTab, Crowd: projectCrowd},
 		Briefs: projectBriefs, Day: projectDay, Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeDeadline, sdk.NoticeStage},
 		List: listProjects, Show: show, Form: form, Save: save, SetStatus: setStatus, Export: export, Document: document,
-		Matching: matchingProjects, Search: searchProjects, Bulk: projectBulk(), ExportMany: exportProjects,
+		Matching: matchingProjects, Search: searchProjects, SearchTexts: searchInProjects, Bulk: projectBulk(), ExportMany: exportProjects,
 		Import: importProjects(),
 	}, tasks()}
 }

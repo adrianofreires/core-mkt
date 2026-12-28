@@ -61,7 +61,7 @@ Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois 
 
 **`example.go`** monta o módulo, e `Resources()` descreve os registros.
 
-**`ideas.go`** tem as funções dos registros: `List`, `Show`, `Form`, `Save`, `SetStatus`, `Delete` e `Search`. Cada uma recebe um `sdk.Tx`, que já está dentro da transação de quem pediu.
+**`ideas.go`** tem as funções dos registros: `List`, `Show`, `Form`, `Save`, `SetStatus`, `Delete`, `Search` e `SearchTexts`. Cada uma recebe um `sdk.Tx`, que já está dentro da transação de quem pediu.
 
 ## 4. Regras que evitam problemas
 
@@ -73,7 +73,7 @@ Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois 
 - **Uma aprovação é um registro próprio**, que ninguém altera, com uma cópia do que foi aprovado.
 - **`WholeAgency` alcança o que a pessoa não vê.** Use para decidir, e nunca mostre o que ele lê.
 - **IDs vêm de `sdk.NewID`,** datas sem hora são `DATE`, e uma lista longa vai de página em página a partir do último registro, como no exemplo.
-- **Busque só no que a pessoa lê.** `Search` põe os registros na busca da barra do topo. Ela roda como a pessoa, em uma transação só de leitura e por no máximo 3 segundos. Não encontre um registro por um nome que ela não pode ver, porque a resposta sozinha já diria que ele existe.
+- **Busque só no que a pessoa lê.** `Search` põe os registros na busca da barra do topo. Ela roda como a pessoa, em uma transação só de leitura e por no máximo 3 segundos. Não encontre um registro por um nome que ela não pode ver, porque a resposta sozinha já diria que ele existe. `SearchTexts` faz o mesmo dentro dos textos e devolve o trecho encontrado. Com muitos textos longos, guarde as palavras deles em uma coluna, como `sdk.InWords` explica. Os comentários o Core já procura.
 
 O SDK tem muito mais do que o exemplo usa: quadros, filtros, mudanças em vários registros, importação, checklists, comentários, horas, modelos e fluxos. O [`modules/projects`](../modules/projects) usa tudo isso, e os comentários de [`sdk/resource.go`](../sdk/resource.go) explicam cada parte.
 

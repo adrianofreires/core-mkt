@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/comments"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/services"
@@ -21,7 +22,8 @@ const Path = "/app/search"
 // maxText is the same as the longest search of a list, which opens with the text of this one.
 const maxText = 100
 
-// Index looks for the text "q" in every kind of record that the person reads.
+// Index looks for the text "q" in the names of every kind of record that the person reads, or inside them when "in"
+// is "texts". The page asks for both at once, so that the names never wait.
 func Index(r *web.Request) *web.Response {
 	principal, err := auth.MustPrincipalFromContext(r.Context())
 	if err != nil {
@@ -33,5 +35,10 @@ func Index(r *web.Request) *web.Response {
 	}
 	who := modules.Who{Principal: principal, Locale: middleware.CurrentLocale(r.Context()), IP: r.IP()}
 
-	return web.JSON(map[string]any{"found": services.From(r.Context()).Modules.Search(r.Context(), db.From(r).Pool(), who, text)})
+	reg, pool := services.From(r.Context()).Modules, db.From(r).Pool()
+	if r.URL.Query().Get("in") == "texts" {
+		return web.JSON(map[string]any{"found": reg.SearchTexts(r.Context(), pool, who, text, comments.Search)})
+	}
+
+	return web.JSON(map[string]any{"found": reg.Search(r.Context(), pool, who, text)})
 }

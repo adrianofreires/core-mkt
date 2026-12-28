@@ -110,7 +110,7 @@ func whichTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, today string) (
 		if err != nil {
 			return nil, err
 		}
-		where.And(`STRPOS(core.search_text(CONCAT_WS(' ', t.title, t.parent_title) || ' ' || REGEXP_REPLACE(t.description, '<[^>]*>', ' ', 'g')), core.search_text(?)) > 0
+		where.And(`STRPOS(core.search_text(CONCAT_WS(' ', t.title, t.parent_title)) || ' ' || t.words, core.search_text(?)) > 0
 			OR t.id = ANY(?::uuid[]) OR t.client_id = ANY(?::uuid[]) OR t.project_id IN (
 				SELECT p.id FROM mod_projects.projects p
 				WHERE p.client_id = ANY(?::uuid[]) OR STRPOS(core.search_text(p.name), core.search_text(?)) > 0)

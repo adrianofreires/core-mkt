@@ -85,6 +85,7 @@ try {
   assert.equal(hits.length, 1, 'the search does not find a task');
   const task = `/app/projects-tasks/${hits[0].id}`;
   await send(page, `${task}/actions/part_add`, values({ titles: ['The first page', 'The other pages'] }));
+  await send(page, '/app/comments', { key: 'projects.task', id: hits[0].id, text: '<p>Maria approved the first page, but asked for a warmer color on the button at the top.</p>' });
   await send(page, '/app/hours/timer', { key: 'projects.task', id: hits[0].id });
 
   const paths = [
@@ -136,6 +137,12 @@ try {
     await field.fill('publish');
     await page.getByRole('option', { name: 'Publish the website' }).waitFor();
     await check(page, `${theme} search`);
+    await field.fill('asked');
+    await page.getByRole('option', { name: 'What the client asked for' }).waitFor();
+    await field.fill('maria');
+    await page.getByRole('option', { name: 'Maria Bakery' }).waitFor();
+    await page.getByRole('option', { name: 'Comment: Maria approved' }).waitFor();
+    await check(page, `${theme} search inside the texts`);
     await field.fill('zzzz');
     await page.getByText('Nothing found').waitFor();
     await check(page, `${theme} search without results`);

@@ -23,7 +23,11 @@ const (
 )
 
 func searchFor(browser *laraveltest.Client, domain, text string) []modules.Found {
-	return browser.Do(tests.Request(domain, searchPath+"?q="+url.QueryEscape(text))).AssertOK().JSON[struct {
+	return searchIn(browser, domain, "names", text)
+}
+
+func searchIn(browser *laraveltest.Client, domain, where, text string) []modules.Found {
+	return browser.Do(tests.Request(domain, searchPath+"?in="+where+"&q="+url.QueryEscape(text))).AssertOK().JSON[struct {
 		Found []modules.Found `json:"found"`
 	}]().Found
 }
@@ -58,6 +62,147 @@ func (a *agencyTeam) assertFound(browser *laraveltest.Client, text string, want 
 	if got := linesOf(searchFor(browser, a.domain, text)); !slices.Equal(got, want) {
 		a.t.Errorf("%q finds\n%s\nwant\n%s", text, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+}
+
+// assertInside checks what is found inside the texts, as "kind place: title: excerpt".
+func (a *agencyTeam) assertInside(browser *laraveltest.Client, text string, want ...string) []modules.Found {
+	a.t.Helper()
+	found, got := searchIn(browser, a.domain, "texts", text), []string{}
+	for _, one := range found {
+		if one.Failed {
+			a.t.Errorf("%q: %s failed", text, one.Key)
+		}
+		for _, hit := range one.Hits {
+			got = append(got, strings.TrimPrefix(one.Key, "projects.")+" "+strings.TrimPrefix(hit.In, "core.search.in_")+": "+hit.Title+": "+hit.Excerpt)
+		}
+	}
+	if !slices.Equal(got, want) {
+		a.t.Errorf("inside, %q finds\n%s\nwant\n%s", text, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	return found
+}
+
+// checklist adds a checklist with one item to a record.
+func (a *agencyTeam) checklist(browser *laraveltest.Client, record, name, item string) (list, line string) {
+	a.t.Helper()
+	list, line = sdk.NewID(), sdk.NewID()
+	for _, change := range []string{
+		`{"op":"list_add","list":"` + list + `","name":"` + name + `"}`,
+		`{"op":"item_add","list":"` + list + `","items":[{"id":"` + line + `","text":"` + item + `"}]}`,
+	} {
+		a.act(browser, record, "checklist", url.Values{"change": {change}}).AssertPropMissing("errors.form")
+	}
+
+	return list, line
+}
+
+func TestTheSearchFindsContacts(t *testing.T) {
+	a := newProjectTeam(t)
+	padaria, oficina := a.newClient(a.owner, "Padaria"), a.newClient(a.owner, "Oficina")
+	for _, one := range []struct{ client, name, job, email, phone string }{
+		{padaria, "Maria José", "Compras", "maria@padaria.test", "+55 11 98765-4321"},
+		{oficina, "Maria Souza", "", "", ""},
+		{oficina, "João", "Dono", "jj@oficina.test", ""},
+	} {
+		a.post(a.owner, one.client+"/contacts", url.Values{"name": {one.name}, "jobTitle": {one.job}, "email": {one.email}, "phone": {one.phone}}).AssertPropMissing("errors.name")
+	}
+	const maria = "core.contact: Maria José (Compras, Padaria)"
+	a.assertFound(a.owner, "maria", maria, "core.contact: Maria Souza (Oficina)")
+	for _, text := range []string{"jose maria", "maria padaria", "maria@", "98765", "(11) 98765-4321", "11987654321"} {
+		a.assertFound(a.owner, text, maria)
+	}
+	// The name of the client alone finds the client, and three numbers are not a phone.
+	a.assertFound(a.owner, "padaria", "core.client: Padaria", maria)
+	a.assertFound(a.owner, "oficina", "core.client: Oficina", "core.contact: João (Dono, Oficina)")
+	a.assertFound(a.owner, "987")
+
+	found := searchFor(a.owner, a.domain, "maria jose")
+	a.open(a.owner, found[0].Hits[0].Href).AssertInertia("ContactForm")
+	a.open(a.owner, "/app/contacts?search=maria+padaria").AssertProp("list.total", 1)
+
+	// A contact is as visible as its client, and whoever may only read goes to the page of the client.
+	bia := a.limited("bia", "assigned_accounts")
+	a.assertFound(bia, "maria")
+	a.assertFound(bia, "98765")
+	a.put(a.owner, padaria+"/team", url.Values{"team[]": {a.member("bia")}}).AssertPropMissing("errors.form")
+	a.assertFound(bia, "maria", maria)
+	a.allowMembers("core.parties.read")
+	if got := searchFor(bia, a.domain, "maria")[0].Hits[0].Href; got != padaria {
+		t.Errorf("got the address %q, want %q", got, padaria)
+	}
+}
+
+func TestTheSearchInsideTheTexts(t *testing.T) {
+	a := newProjectTeam(t)
+	client := a.newClient(a.owner, "Padaria")
+	project := a.newProject(a.owner, "Site novo", url.Values{"client": {idIn(client)}, "description": {"<p>Trocar o <strong>domín</strong>io &amp; o servidor</p><p>até março</p>"}})
+	task := a.newTask(a.owner, "Fotos", url.Values{"relation": {"project:" + idIn(project)}, "description": {"<p>No estúdio da Paulista</p>"}})
+	list, _ := a.checklist(a.owner, task, "Antes de publicar", "Conferir a ortografia")
+	a.checklist(a.owner, project, "Entrega", "Enviar as senhas")
+	wrote := a.wrote(a.owner, "projects.task", task, "", "A luz ficou <strong>estour</strong>ada")
+	a.wrote(a.owner, "projects.project", project, "", "O contrato chegou")
+	a.wrote(a.owner, "core.client", client, "", "Prefere falar de manhã")
+
+	// Marks inside a word do not break it, and those of the HTML are not text.
+	a.assertInside(a.owner, "dominio & servidor", "project description: Site novo: Trocar o domínio & o servidor até março")
+	a.assertInside(a.owner, "strong")
+	a.assertInside(a.owner, "amp")
+	a.assertInside(a.owner, "PAULISTA estudio", "task description: Fotos: No estúdio da Paulista")
+	a.assertInside(a.owner, "ortografia", "task checklist: Fotos: Conferir a ortografia")
+	a.assertInside(a.owner, "antes de publicar", "task checklist: Fotos: Antes de publicar")
+	found := a.assertInside(a.owner, "senhas", "project checklist: Site novo: Enviar as senhas")
+	a.open(a.owner, found[0].Hits[0].Href).AssertInertia("Record").AssertProp("record.tab", "checklist")
+	found = a.assertInside(a.owner, "estourada", "task comment: Fotos: A luz ficou estourada")
+	a.open(a.owner, found[0].Hits[0].Href).AssertProp("talk.focus", wrote.ID)
+	a.assertInside(a.owner, "contrato", "project comment: Site novo: O contrato chegou")
+	a.assertInside(a.owner, "manha", "core.client comment: Padaria: Prefere falar de manhã")
+
+	// What someone removed is not there any more, nor is the checklist of a project that shows none.
+	a.act(a.owner, task, "checklist", url.Values{"change": {`{"op":"list_remove","list":"` + list + `"}`}}).AssertPropMissing("errors.form")
+	a.assertInside(a.owner, "ortografia")
+	a.owner.From(a.url(task)).Delete(a.url(commentsPath + "/" + wrote.ID))
+	a.assertInside(a.owner, "estourada")
+
+	// Only some of each place, and the page says that there are others.
+	for i := range 5 {
+		a.wrote(a.owner, "projects.task", a.newTask(a.owner, fmt.Sprintf("Nota %d", i), nil), "", "repetido")
+	}
+	if found = searchIn(a.owner, a.domain, "texts", "repetido"); len(found) != 1 || len(found[0].Hits) != 3 || !found[0].More {
+		t.Errorf("got %+v, want 3 records and more", found)
+	}
+}
+
+// Nobody reads a piece of a text of a record that they do not see, however many of those there are.
+func TestTheSearchInsideTheTextsFindsOnlyWhatThePersonSees(t *testing.T) {
+	a := newProjectTeam(t)
+	bia := a.limited("bia", "assigned_records")
+	client := a.newClient(a.owner, "Padaria")
+	a.wrote(a.owner, "core.client", client, "", "segredo do cliente")
+	project := a.newProject(a.owner, "Site", url.Values{"client": {idIn(client)}, "description": {"<p>segredo do projeto</p>"}})
+	a.checklist(a.owner, project, "Lista", "segredo da lista")
+	a.wrote(a.owner, "projects.project", project, "", "segredo da conversa")
+	mine := a.newTask(a.owner, "Da Bia", url.Values{"people": {a.member("bia")}, "description": {"<p>segredo dela</p>"}})
+	a.wrote(a.owner, "projects.task", mine, "", "segredo para ela")
+	other := a.newTask(a.owner, "Da dona", url.Values{"description": {"<p>segredo da tarefa</p>"}})
+	a.checklist(a.owner, other, "Lista", "segredo do item")
+	a.wrote(a.owner, "projects.task", other, "", "segredo da dona")
+	// More comments that she may not read than the search reads at once, all after the one that she may.
+	if _, err := a.admin().Exec(`
+		INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, body)
+		SELECT ('ffffffff-ffff-7fff-bfff-' || LPAD(n::text, 12, '0'))::uuid, c.tenant_id, c.author_id, c.record_key, c.record_id, c.body
+		FROM core.comments c, GENERATE_SERIES(1, 250) n WHERE c.record_id = $1`, idIn(other)); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := searchIn(a.owner, a.domain, "texts", "segredo"); len(got) != 5 {
+		t.Fatalf("the owner finds %+v, want 5 kinds", got)
+	}
+	a.assertInside(bia, "segredo", "task description: Da Bia: segredo dela", "task comment: Da Bia: segredo para ela")
+	a.allowMembers()
+	a.assertInside(bia, "segredo")
+	other2 := newProjectTeam(t)
+	other2.assertInside(other2.owner, "segredo")
 }
 
 func TestTheSearchOfEveryPage(t *testing.T) {

@@ -61,7 +61,7 @@ A module from another repository has the path of its Go package in `source`, aft
 
 **`example.go`** puts the module together, and `Resources()` describes the records.
 
-**`ideas.go`** has the functions of the records: `List`, `Show`, `Form`, `Save`, `SetStatus`, `Delete`, and `Search`. Each one receives an `sdk.Tx`, which is already inside the transaction of the person who asked.
+**`ideas.go`** has the functions of the records: `List`, `Show`, `Form`, `Save`, `SetStatus`, `Delete`, `Search`, and `SearchTexts`. Each one receives an `sdk.Tx`, which is already inside the transaction of the person who asked.
 
 ## 4. Rules that save you trouble
 
@@ -73,7 +73,7 @@ A module from another repository has the path of its Go package in `source`, aft
 - **An approval is a record of its own**, which nobody changes, with a copy of what was approved.
 - **`WholeAgency` reaches what the person does not see.** Use it to decide, and never show what it reads.
 - **IDs come from `sdk.NewID`,** dates without a time are `DATE`, and a long list goes page by page after the last record, as in the example.
-- **Search only what the person reads.** `Search` puts the records in the search of the top bar. It runs as the person, in a read-only transaction, for 3 seconds at most. Do not find a record by a name that they may not see, because the answer alone would tell them that it exists.
+- **Search only what the person reads.** `Search` puts the records in the search of the top bar. It runs as the person, in a read-only transaction, for 3 seconds at most. Do not find a record by a name that they may not see, because the answer alone would tell them that it exists. `SearchTexts` does the same inside the texts, and gives the part that it found. With many long texts, keep their words in a column, as `sdk.InWords` explains. The Core already searches the comments.
 
 The SDK has much more than the example uses: boards, filters, changes to many records, import, checklists, comments, hours, templates, and workflows. [`modules/projects`](../modules/projects) uses all of it, and the comments of [`sdk/resource.go`](../sdk/resource.go) explain each part.
 

@@ -17,6 +17,8 @@ const (
 	// searchTime is how long each kind of record may take. A slow one never holds the others back.
 	searchTime = 3 * time.Second
 	hitsShown  = 5
+	// textsShown is how many records the search shows of each place inside them, such as their descriptions.
+	textsShown = 3
 )
 
 // Found is what a search found of one kind of record.
@@ -41,9 +43,14 @@ func (r *Registry) Searched(p *auth.Principal) []string {
 	return titles
 }
 
-func (r *Registry) searched(p *auth.Principal) (found []*Resource) {
+func (r *Registry) searched(p *auth.Principal) []*Resource {
+	return slices.DeleteFunc(r.byMenu(p), func(res *Resource) bool { return res.Search == nil })
+}
+
+// byMenu returns what the person reads.
+func (r *Registry) byMenu(p *auth.Principal) (found []*Resource) {
 	for _, res := range r.Resources() {
-		if res.Search != nil && res.Allows(p) {
+		if res.Allows(p) {
 			found = append(found, res)
 		}
 	}
@@ -75,10 +82,48 @@ func (r *Registry) Search(ctx context.Context, db *sql.DB, who Who, text string)
 	answers := make([]Found, len(kinds))
 	var wait sync.WaitGroup
 	for i, res := range kinds {
-		wait.Go(func() { answers[i] = r.searchIn(ctx, db, who, res, text) })
+		wait.Go(func() {
+			answers[i] = r.searchIn(ctx, db, who, res, res.Search, sdk.SearchQuery{Text: text, Limit: hitsShown})
+		})
 	}
 	wait.Wait()
 
+	return withHits(answers)
+}
+
+// SearchTexts looks for a text inside the records: in what their modules say, and in the comments, which comments
+// finds as the person in the transaction that it gets.
+func (r *Registry) SearchTexts(ctx context.Context, db *sql.DB, who Who, text string, comments CommentSearch) []Found {
+	if !sdk.Searchable(text) {
+		return []Found{}
+	}
+	q := sdk.SearchQuery{Text: text, Limit: textsShown}
+	var kinds []*Resource
+	var searches []sdk.Search
+	for _, res := range r.byMenu(who.Principal) {
+		if res.SearchTexts != nil {
+			kinds, searches = append(kinds, res), append(searches, res.SearchTexts)
+		}
+		if res.Talk != nil && res.Briefs != nil {
+			kinds, searches = append(kinds, res), append(searches, func(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (*sdk.SearchResult, error) {
+				return comments(ctx, tx, res, q)
+			})
+		}
+	}
+	answers := make([]Found, len(kinds))
+	var wait sync.WaitGroup
+	for i, res := range kinds {
+		wait.Go(func() { answers[i] = r.searchIn(ctx, db, who, res, searches[i], q) })
+	}
+	wait.Wait()
+
+	return withHits(answers)
+}
+
+// CommentSearch finds the records of a kind by their comments, and only those that the person sees.
+type CommentSearch func(ctx context.Context, tx sdk.Tx, res *Resource, q sdk.SearchQuery) (*sdk.SearchResult, error)
+
+func withHits(answers []Found) []Found {
 	found := []Found{}
 	for _, one := range answers {
 		if one.Failed || len(one.Hits) > 0 {
@@ -89,7 +134,7 @@ func (r *Registry) Search(ctx context.Context, db *sql.DB, who Who, text string)
 	return found
 }
 
-func (r *Registry) searchIn(ctx context.Context, db *sql.DB, who Who, res *Resource, text string) (found Found) {
+func (r *Registry) searchIn(ctx context.Context, db *sql.DB, who Who, res *Resource, search sdk.Search, q sdk.SearchQuery) (found Found) {
 	found = res.found()
 	limited, cancel := context.WithTimeout(ctx, searchTime)
 	defer cancel()
@@ -104,7 +149,7 @@ func (r *Registry) searchIn(ctx context.Context, db *sql.DB, who Who, res *Resou
 
 	var result *sdk.SearchResult
 	err := r.Read(limited, db, who, res, func(ctx context.Context, tx sdk.Tx) (err error) {
-		result, err = res.Search(ctx, tx, sdk.SearchQuery{Text: text, Limit: hitsShown})
+		result, err = search(ctx, tx, q)
 
 		return err
 	})
