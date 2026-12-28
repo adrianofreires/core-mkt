@@ -1,4 +1,4 @@
-.PHONY: stack-up stack-down stack-reset db-roles test test-race test-arch test-feature migrate lint lint-boundaries lint-design-system
+.PHONY: stack-up stack-down stack-reset db-roles test test-race test-arch test-feature certify migrate lint lint-boundaries lint-design-system
 
 ARCH_MIGRATION_URL ?= postgres://erp_migrator:erp_migrator_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable&search_path=framework
 ARCH_CONTROL_URL ?= postgres://erp_control:erp_control_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable&search_path=core
@@ -31,6 +31,11 @@ test-arch:
 # Runs the application against throwaway databases, logged in as erp_app.
 test-feature:
 	TEST_ADMIN_URL="$(TEST_ADMIN_URL)" bash scripts/test-feature.sh
+
+# The seven gates of ADR-03, for every module of modules.yaml and for the example of docs/modules.md.
+# `make certify MODULE=projects` checks only that one.
+certify:
+	TEST_ADMIN_URL="$(TEST_ADMIN_URL)" MODULE="$(MODULE)" go test -v -count=1 -run TestEveryModulePassesTheGates ./tests/gates
 
 # Applies every pending migration (framework, Core, then modules) with DATABASE_MIGRATION_URL from .env.
 migrate:

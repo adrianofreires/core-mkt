@@ -1,0 +1,531 @@
+package gates_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+// marker is in the name of every record that the lab creates, so that it shows wherever it leaks.
+const marker = "Zq7 certified"
+
+// record is one that the owner created through the form of the module.
+type record struct {
+	res    *modules.Resource
+	id     string
+	values sdk.Values // Those that its own form accepts.
+}
+
+// try creates one record of each kind, as a person would, and lets everyone else look for it.
+func (l *lab) try(t *testing.T, found problems) {
+	t.Helper()
+	owner := l.who(l.mine, l.owner, sdk.DataScopeAll, nil)
+	var records []record
+	for _, res := range l.registry.Resources() {
+		if res.Module != l.manifest.ID {
+			continue
+		}
+		one, err := l.create(t, owner, res, records)
+		if err != nil {
+			found.add(contract, "%s: the form of a new record does not work with its own values: %v", res.Kind, err)
+
+			continue
+		}
+		records = append(records, one)
+	}
+
+	for _, one := range records {
+		l.ownerFinds(t, found, owner, one)
+		l.strangersDoNot(t, found, one)
+		l.previewChangesNothing(t, found, one)
+		if one.res.Own {
+			reader := l.who(l.mine, l.colleague, sdk.DataScopeAll, func(p *auth.Principal) { p.Permissions = map[string]struct{}{one.res.Read: {}} })
+			l.changesNothing(t, found, isolation, "who only reads the "+one.res.Kind+" of someone else", reader, one, l.changes(one, one.id))
+		}
+	}
+}
+
+func (l *lab) create(t *testing.T, who modules.Who, res *modules.Resource, before []record) (record, error) {
+	t.Helper()
+	one := record{res: res}
+	target := sdk.Target{Operation: sdk.Create}
+	err := l.registry.Change(t.Context(), l.app, who, res, res.Write, "create", &modules.Outcome{}, func(ctx context.Context, tx sdk.Tx) (string, error) {
+		fields, err := res.Form(ctx, tx, target)
+		if err != nil {
+			return "", err
+		}
+		values, err := l.fill(fields, before)
+		if err != nil {
+			return "", err
+		}
+		one.id, err = res.Save(ctx, tx, target, values)
+
+		return one.id, err
+	})
+	if err != nil {
+		return one, err
+	}
+
+	return one, l.registry.Read(t.Context(), l.app, who, res, func(ctx context.Context, tx sdk.Tx) error {
+		fields, err := res.Form(ctx, tx, sdk.Target{Operation: sdk.Edit, ID: one.id})
+		if err != nil {
+			return err
+		}
+		one.values, err = l.fill(fields, nil)
+
+		return err
+	})
+}
+
+// fill answers a form with the values that it starts with, and with something in each one that is required. A
+// record goes to the client, and inside the records that came before, when the form lets it.
+func (l *lab) fill(fields []sdk.Field, before []record) (sdk.Values, error) {
+	sent := map[string][]string{}
+	named := false
+	for _, field := range fields {
+		value := slices.Clone(field.Value)
+		empty := strings.Join(value, "") == ""
+		switch field.Kind {
+		case sdk.FieldText:
+			if !named || empty && field.Required {
+				value, named = []string{marker}, true
+			}
+		case sdk.FieldTextArea, sdk.FieldRich:
+			if empty && field.Required {
+				value = []string{marker}
+			}
+		case sdk.FieldSelect, sdk.FieldPeople, sdk.FieldChoices:
+			if empty && field.Required {
+				at := slices.IndexFunc(field.Options, func(option sdk.Option) bool { return option.Value != "" })
+				if at >= 0 {
+					value = []string{field.Options[at].Value}
+				}
+			}
+			if field.Kind != sdk.FieldSelect || !empty {
+				break
+			}
+			for _, option := range field.Options {
+				if option.Value == l.client || slices.ContainsFunc(before, func(one record) bool { return one.id == option.Value }) {
+					value = []string{option.Value}
+				}
+			}
+		case sdk.FieldDate:
+			if empty && field.Required {
+				value = []string{"2030-01-15"}
+			}
+		case sdk.FieldMoment:
+			if empty && field.Required {
+				value = []string{"2030-01-15T09:00"}
+			}
+		case sdk.FieldTime:
+			if empty && field.Required {
+				value = []string{"09:00"}
+			}
+		case sdk.FieldNumber, sdk.FieldHours:
+			if empty && field.Required {
+				value = []string{fmt.Sprint(max(field.Min, 1))}
+			}
+		}
+		sent[field.Name] = value
+	}
+	values, invalid := modules.CheckForm(fields, sent)
+	if len(invalid) > 0 {
+		return nil, fmt.Errorf("the field %q refuses %q: %s", invalid[0].Field, sent[invalid[0].Field], invalid[0].Key)
+	}
+
+	return values, nil
+}
+
+// attempt is something that a person may ask about a record, or about all of them.
+type attempt struct {
+	name string
+	run  func(ctx context.Context, tx sdk.Tx) (any, error)
+}
+
+// lists are the places where the records of a kind come up without anyone asking for one of them.
+func (l *lab) lists(one record, id string, tabs []string) []attempt {
+	res := one.res
+	all := []attempt{}
+	for _, tab := range append([]string{""}, tabs...) {
+		all = append(all, attempt{"the list " + tab, func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return res.List(ctx, tx, sdk.ListQuery{Tab: tab, Filters: map[string][]string{"status": {}}})
+		}})
+	}
+	all = append(all, attempt{"the search", func(ctx context.Context, tx sdk.Tx) (any, error) {
+		return res.List(ctx, tx, sdk.ListQuery{Search: marker, Filters: map[string][]string{"status": {}}})
+	}})
+	if res.Board != nil {
+		for _, view := range sdk.Views {
+			all = append(all, attempt{"the view " + string(view), func(ctx context.Context, tx sdk.Tx) (any, error) {
+				return res.Board(ctx, tx, sdk.ListQuery{View: view, From: "2000-01-01", To: "2100-01-01", Filters: map[string][]string{"status": {}}})
+			}})
+		}
+	}
+	if res.Matching != nil {
+		all = append(all, attempt{"Matching", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return res.Matching(ctx, tx, sdk.ListQuery{Filters: map[string][]string{"status": {}}}, 100)
+		}})
+	}
+	if res.Briefs != nil {
+		all = append(all, attempt{"Briefs", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Briefs(ctx, tx, []string{id}) }})
+	}
+	if res.Day != nil {
+		all = append(all, attempt{"Day", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			today, err := tx.Today(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			return res.Day(ctx, tx, sdk.DayQuery{Today: today, Deadlines: []string{today}})
+		}})
+	}
+	if res.Timed != nil {
+		all = append(all, attempt{"Timed.Find", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Timed.Find(ctx, tx, []string{id}) }},
+			attempt{"Timed.Search", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Timed.Search(ctx, tx, "", 100) }})
+	}
+	if res.ExportMany != nil {
+		all = append(all, attempt{"ExportMany", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.ExportMany(ctx, tx, []string{id}, false) }})
+	}
+
+	return all
+}
+
+// copiesInForm reports that a copy starts in the form, and not at once.
+func copiesInForm(res *modules.Resource) bool { return res.Copy == nil && !res.Inline }
+
+// reads open one record.
+func (l *lab) reads(one record, id string) []attempt {
+	res := one.res
+	all := []attempt{
+		{"Show", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Show(ctx, tx, id, "") }},
+		{"the form to change it", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return res.Form(ctx, tx, sdk.Target{Operation: sdk.Edit, ID: id})
+		}},
+	}
+	if copiesInForm(res) {
+		all = append(all, attempt{"the form to copy it", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return res.Form(ctx, tx, sdk.Target{Operation: sdk.Copy, ID: id})
+		}})
+	}
+	parts := []string{}
+	for _, part := range res.Exports {
+		parts = append(parts, part.Value)
+	}
+	if res.Export != nil {
+		all = append(all, attempt{"Export", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			name, tables, err := res.Export(ctx, tx, id, parts)
+
+			return []any{name, tables}, err
+		}})
+	}
+	if res.Document != nil {
+		all = append(all, attempt{"Document", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			name, doc, err := res.Document(ctx, tx, id, parts)
+
+			return []any{name, doc}, err
+		}})
+	}
+
+	return all
+}
+
+// changes are the ways to change one record that every module has.
+func (l *lab) changes(one record, id string) []attempt {
+	res := one.res
+	all := []attempt{{"Save", func(ctx context.Context, tx sdk.Tx) (any, error) {
+		return res.Save(ctx, tx, sdk.Target{Operation: sdk.Edit, ID: id}, maps.Clone(one.values))
+	}}}
+	if res.SetStatus != nil {
+		all = append(all, attempt{"SetStatus", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			statuses, err := res.StatusesIn(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+
+			return res.SetStatus(ctx, tx, id, statuses[len(statuses)-1].Value, "")
+		}})
+	}
+
+	return all
+}
+
+// others are the rest of what a person may ask for by the ID of a record.
+func (l *lab) others(one record, id string) []attempt {
+	res := one.res
+	all := []attempt{}
+	if res.Copy != nil {
+		all = append(all, attempt{"Copy", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Copy(ctx, tx, id) }})
+	} else if copiesInForm(res) {
+		all = append(all, attempt{"saving a copy", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return res.Save(ctx, tx, sdk.Target{Operation: sdk.Copy, ID: id}, maps.Clone(one.values))
+		}})
+	}
+	if res.Delete != nil {
+		all = append(all, attempt{"Delete", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			title, code, err := res.Delete.Run(ctx, tx, id)
+
+			return []string{title, code}, err
+		}})
+	}
+
+	return all
+}
+
+// actions may refuse the empty values before they look for the record, so all that matters is that they answer
+// the same as for a record that does not exist.
+func (l *lab) actions(one record, id string) []attempt {
+	all := []attempt{}
+	for _, action := range one.res.Actions {
+		all = append(all, attempt{"the action " + action.Name, func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return nil, action.Run(ctx, tx, id, sdk.Values{})
+		}})
+	}
+	for _, action := range one.res.Bulk {
+		all = append(all, attempt{"the change to many " + action.Name, func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return action.Each(ctx, tx, id, sdk.Values{})
+		}})
+	}
+	if one.res.Wholes != nil {
+		all = append(all, attempt{"Wholes", func(ctx context.Context, tx sdk.Tx) (any, error) { return one.res.Wholes(ctx, tx, id, "") }})
+	}
+
+	return all
+}
+
+// errKept takes back what an attempt changed, and reports that it would have changed it.
+var errKept = errors.New("the change worked")
+
+// answer runs an attempt as someone and returns what they would read. Nothing of it stays.
+func (l *lab) answer(t *testing.T, who modules.Who, res *modules.Resource, one attempt) (text string, err error) {
+	t.Helper()
+	var result any
+	err = l.registry.Change(t.Context(), l.app, who, res, "", "certify", &modules.Outcome{}, func(ctx context.Context, tx sdk.Tx) (id string, err error) {
+		defer func() {
+			if panicked := recover(); panicked != nil {
+				err = fmt.Errorf("panic: %v", panicked)
+			}
+		}()
+		if result, err = one.run(ctx, tx); err != nil {
+			return "", err
+		}
+
+		return "", errKept
+	})
+	if errors.Is(err, errKept) {
+		err = nil
+	}
+	raw, wrong := json.Marshal(result)
+	if wrong != nil {
+		t.Fatalf("%s: %v", one.name, wrong)
+	}
+
+	return string(raw), err
+}
+
+// ownerFinds proves that the records exist for who should see them, without which the other gates would prove
+// nothing, and that what the screens receive is of the catalogs and of the Core.
+func (l *lab) ownerFinds(t *testing.T, found problems, owner modules.Who, one record) {
+	t.Helper()
+	page, err := l.answer(t, owner, one.res, l.lists(one, one.id, nil)[0])
+	if err != nil {
+		found.add(contract, "%s: the list fails: %v", one.res.Kind, err)
+
+		return
+	}
+	l.checkScreen(found, one.res.Kind+": the list", page)
+	listed := strings.Contains(page, one.id)
+	for _, tab := range tabsOf(page) {
+		page, err := l.answer(t, owner, one.res, attempt{"", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return one.res.List(ctx, tx, sdk.ListQuery{Tab: tab, Filters: map[string][]string{"status": {}}})
+		}})
+		if err != nil {
+			found.add(contract, "%s: the list %s fails: %v", one.res.Kind, tab, err)
+		}
+		listed = listed || strings.Contains(page, one.id)
+	}
+	if !listed {
+		found.add(contract, "%s: no list shows a new record to who created it and sees everything", one.res.Kind)
+	}
+	for _, try := range slices.Concat(l.reads(one, one.id), l.changes(one, one.id)) {
+		text, err := l.answer(t, owner, one.res, try)
+		if err != nil {
+			found.add(contract, "%s: %s fails for who sees everything: %v", one.res.Kind, try.name, err)
+		} else if try.name == "Show" || strings.HasPrefix(try.name, "the form") {
+			l.checkScreen(found, one.res.Kind+": "+try.name, text)
+		}
+	}
+}
+
+func tabsOf(list string) (names []string) {
+	var page struct{ Tabs []sdk.Tab }
+	_ = json.Unmarshal([]byte(list), &page) // It has just been written.
+	for _, tab := range page.Tabs {
+		names = append(names, tab.Name)
+	}
+
+	return names
+}
+
+var tones = []string{string(sdk.ToneNeutral), string(sdk.TonePositive), string(sdk.ToneWarning), string(sdk.ToneDanger)}
+
+// checkScreen looks at what a page receives: each label is a key that exists, and each icon and tone is one that
+// the Core draws.
+func (l *lab) checkScreen(found problems, where, page string) {
+	var tree any
+	_ = json.Unmarshal([]byte(page), &tree)
+	var visit func(any)
+	visit = func(node any) {
+		switch node := node.(type) {
+		case []any:
+			for _, one := range node {
+				visit(one)
+			}
+		case map[string]any:
+			for name, value := range node {
+				text, ok := value.(string)
+				if !ok || text == "" {
+					visit(value)
+
+					continue
+				}
+				switch name {
+				case "label", "hint", "empty", "section":
+					if !l.registry.Texts().Has(text) {
+						found.add(texts, "%s shows %q as the key of a text, and there is none", where, text)
+					}
+				case "icon":
+					if !slices.Contains(sdk.Icons, sdk.Icon(text)) {
+						found.add(design, "%s has the icon %q, which the Core does not draw", where, text)
+					}
+				case "tone":
+					if !slices.Contains(tones, text) {
+						found.add(design, "%s has the tone %q, which the Core does not have", where, text)
+					}
+				}
+			}
+		}
+	}
+	visit(tree)
+}
+
+// strangersDoNot looks for a record as everyone who must not know that it exists.
+func (l *lab) strangersDoNot(t *testing.T, found problems, one record) {
+	t.Helper()
+	page, _ := l.answer(t, l.who(l.mine, l.owner, sdk.DataScopeAll, nil), one.res, l.lists(one, one.id, nil)[0])
+	tabs := tabsOf(page)
+	asClient := func(p *auth.Principal) {
+		p.ActorType, p.ActorScope, p.PartyID = sdk.ActorClientUser, "portal", l.client
+	}
+	asGuest := func(p *auth.Principal) {
+		p.ActorType, p.ActorScope, p.PartyID, p.UserID, p.MembershipID = sdk.ActorGuestToken, "portal", l.client, "", ""
+	}
+	for _, stranger := range []struct {
+		gate gate
+		name string
+		who  modules.Who
+	}{
+		{isolation, "the owner of another agency", l.who(l.theirs, l.rival, sdk.DataScopeAll, nil)},
+		{isolation, "a colleague with the scope assigned_accounts", l.who(l.mine, l.colleague, sdk.DataScopeAssignedAccounts, nil)},
+		{isolation, "a colleague with the scope assigned_records", l.who(l.mine, l.colleague, sdk.DataScopeAssignedRecords, nil)},
+		{isolation, "a colleague with the scope own_only", l.who(l.mine, l.colleague, sdk.DataScopeOwnOnly, nil)},
+		{isolation, "a colleague without a scope", l.who(l.mine, l.colleague, "", nil)},
+		{portal, "someone of the client", l.who(l.mine, l.visitor, sdk.DataScopeOwnOnly, asClient)},
+		{portal, "a guest", l.who(l.mine, l.visitor, "", asGuest)},
+	} {
+		kind := one.res.Kind + ": " + stranger.name
+		for _, relation := range l.relations(t) {
+			context := stranger.who.Principal.ToTenantContext()
+			if context.ActorType == sdk.ActorGuestToken {
+				context.GuestModuleID, context.GuestResourceID = l.manifest.ID, sdk.NewID()
+			}
+			if n := l.seen(t, context, relation, one.id); n > 0 {
+				found.add(stranger.gate, "%s reads %s of a record that is not theirs", kind, relation)
+			}
+		}
+		for _, try := range l.lists(one, one.id, tabs) {
+			if text, _ := l.answer(t, stranger.who, one.res, try); strings.Contains(text, one.id) || strings.Contains(text, marker) {
+				found.add(stranger.gate, "%s finds the record in %s", kind, try.name)
+			}
+		}
+
+		missing := sdk.NewID()
+		must := slices.Concat(l.reads(one, one.id), l.changes(one, one.id), l.others(one, one.id))
+		same := slices.Concat(l.reads(one, missing), l.changes(one, missing), l.others(one, missing), l.actions(one, missing))
+		for i, try := range slices.Concat(must, l.actions(one, one.id)) {
+			text, err := l.answer(t, stranger.who, one.res, try)
+			nothing, none := l.answer(t, stranger.who, one.res, same[i])
+			switch {
+			case i < len(must) && err == nil:
+				found.add(stranger.gate, "%s: %s works on a record that is not theirs", kind, try.name)
+			case i < len(must) && !hidden(err):
+				found.add(stranger.gate, "%s: %s answers %q in place of sdk.ErrNotFound", kind, try.name, err)
+			case strings.Contains(text, marker):
+				found.add(stranger.gate, "%s: %s says the name of a record that is not theirs", kind, try.name)
+			case plain(text, err, one.id) != plain(nothing, none, missing):
+				found.add(stranger.gate, "%s: %s tells a record that is hidden (%v) from one that does not exist (%v)", kind, try.name, err, none)
+			}
+		}
+	}
+}
+
+// hidden reports that the person gets the page of what does not exist.
+func hidden(err error) bool {
+	return errors.Is(err, sdk.ErrNotFound) || errors.Is(err, sdk.ErrOutOfScope)
+}
+
+// plain is an answer without the ID that was asked for.
+func plain(text string, err error, id string) string {
+	if hidden(err) {
+		return "hidden"
+	}
+	if err != nil {
+		text = err.Error()
+	}
+
+	return strings.ReplaceAll(text, id, "")
+}
+
+func (l *lab) changesNothing(t *testing.T, found problems, g gate, name string, who modules.Who, one record, attempts []attempt) {
+	t.Helper()
+	for _, try := range attempts {
+		if _, err := l.answer(t, who, one.res, try); err == nil {
+			found.add(g, "%s: %s works for %s", one.res.Kind, try.name, name)
+		}
+	}
+}
+
+// previewChangesNothing tries to change a record in a Portal Preview, through the module and in its tables.
+func (l *lab) previewChangesNothing(t *testing.T, found problems, one record) {
+	t.Helper()
+	who := l.who(l.mine, l.owner, sdk.DataScopeAll, func(p *auth.Principal) { p.IsPreview = true })
+	l.changesNothing(t, found, portal, "a Portal Preview", who, one, append(l.changes(one, one.id), l.others(one, one.id)...))
+
+	for _, table := range l.tables(t, `n.nspname = $1`) {
+		for _, statement := range []string{`UPDATE ` + table + ` SET tenant_id = tenant_id`, `DELETE FROM ` + table} {
+			var changed int64
+			_ = rls.WithTenantTx(sdk.WithTenantContext(t.Context(), who.Principal.ToTenantContext()), l.app, nil, func(ctx context.Context, tx *sql.Tx) error {
+				result, err := tx.ExecContext(ctx, statement)
+				if err != nil {
+					return err // The database refused it.
+				}
+				changed, _ = result.RowsAffected()
+
+				return errKept
+			})
+			if changed > 0 {
+				found.add(portal, "a Portal Preview changes %s", table)
+			}
+		}
+	}
+}

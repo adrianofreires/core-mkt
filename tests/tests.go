@@ -28,6 +28,8 @@ import (
 
 // Database holds the logins of one throwaway database.
 type Database struct {
+	// AdminURL is the superuser, whom no policy binds. It is only to prepare a test and to look at the result.
+	AdminURL    string
 	AppURL      string
 	MigratorURL string
 	ControlURL  string
@@ -172,6 +174,7 @@ func createDatabase(t testing.TB) (Database, func()) {
 	exec(t, onDatabase(t, adminURL, name, nil), string(bootstrapSQL))
 
 	return Database{
+		AdminURL:    onDatabase(t, adminURL, name, nil),
 		AppURL:      onDatabase(t, adminURL, name, url.UserPassword("erp_app", "erp_app_dev_only")),
 		MigratorURL: onDatabase(t, adminURL, name, url.UserPassword("erp_migrator", "erp_migrator_dev_only")),
 		ControlURL:  onDatabase(t, adminURL, name, url.UserPassword("erp_control", "erp_control_dev_only")),
