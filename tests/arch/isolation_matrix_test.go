@@ -318,6 +318,37 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), f.party1(), ownMember(f, tc)}
 		},
 	},
+	"member_profiles": {
+		// Of the owner. The Core decides who reaches whom, as with second factors, and only then touches it.
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `phone = 'changed'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.member_profiles (tenant_id, membership_id) VALUES ($1, $2)`, []any{f.tenant(), f.memberStaff()}
+		},
+	},
+	"member_photos": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.member_photos (tenant_id, membership_id, image, checksum) VALUES ($1, $2, 'png', repeat('0', 64))`, []any{f.tenant(), f.memberStaff()}
+		},
+	},
+	"member_notes": {
+		// One of the owner and one of the staff, both about the owner. Each person reads only their own.
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1, "preview_agency": 1, "system": 2,
+		},
+		writes: map[string]string{
+			"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "staff_own": "IUD", "staff_no_scope": "IUD", "system": "D",
+		},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.member_notes (id, tenant_id, about_id, membership_id, body) VALUES ($1, $2, $3, $4, 'Hi')`,
+				[]any{f.fresh(), f.tenant(), f.memberAdmin(), ownMember(f, tc)}
+		},
+	},
 	"party_changes": {
 		// Clients 1 and 2 have a change, as visible as the client. Nobody rewrites the past.
 		rows:   map[string]int{"admin": 2, "staff_accounts": 1, "staff_records": 1, "api": 2, "preview_agency": 2},
@@ -945,6 +976,8 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.timers (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, 'projects.task', $3)`, tid, f.memberAdmin(), f.resource())
 			exec(tx, `INSERT INTO core.hour_values (tenant_id, record_key, record_id, currency, updated_by) VALUES ($1, 'projects.task', $2, 'BRL', $3)`, tid, f.resource(), f.userAdmin())
 			exec(tx, `INSERT INTO core.work_terms (tenant_id, membership_id, currency, updated_by) VALUES ($1, $2, 'BRL', $3)`, tid, f.memberAdmin(), f.userAdmin())
+			exec(tx, `INSERT INTO core.member_profiles (tenant_id, membership_id, phone) VALUES ($1, $2, '1')`, tid, f.memberAdmin())
+			exec(tx, `INSERT INTO core.member_photos (tenant_id, membership_id, image, checksum) VALUES ($1, $2, 'png', repeat('0', 64))`, tid, f.memberAdmin())
 			for i, c := range []struct{ party, user, member, link string }{
 				{f.party1(), f.userClient1(), f.memberClient1(), f.link1()},
 				{f.party2(), f.userClient2(), f.memberClient2(), f.id(53)},
@@ -970,6 +1003,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				exec(tx, `INSERT INTO core.notification_mutes (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, 'projects.task', $3)`, f.tenant(), tc.MembershipID, f.resource())
 				exec(tx, `INSERT INTO core.reminders (id, tenant_id, author_id, membership_id, text, day, clock) VALUES ($1, $2, $3, $3, 'Call', '2030-01-01', '09:00')`, f.id(80+i), f.tenant(), tc.MembershipID)
 				exec(tx, `INSERT INTO core.client_notes (id, tenant_id, party_id, membership_id, body) VALUES ($1, $2, $3, $4, 'Hi')`, f.id(90+i), f.tenant(), f.party1(), tc.MembershipID)
+				exec(tx, `INSERT INTO core.member_notes (id, tenant_id, about_id, membership_id, body) VALUES ($1, $2, $3, $4, 'Hi')`, f.id(92+i), f.tenant(), f.memberAdmin(), tc.MembershipID)
 				return nil
 			}); err != nil {
 				t.Fatalf("seed what belongs to a person: %v", err)
@@ -1172,6 +1206,9 @@ func TestIsolationAttacks(t *testing.T) {
 	deny("write a note about a client out of reach", "staff_accounts",
 		`INSERT INTO core.client_notes (id, tenant_id, party_id, membership_id, body) VALUES ($1, $2, $3, $4, 'Hi')`,
 		own.fresh(), own.tenant(), own.party2(), own.memberStaff())
+	deny("write a note about a colleague in the name of another one", "staff_accounts",
+		`INSERT INTO core.member_notes (id, tenant_id, about_id, membership_id, body) VALUES ($1, $2, $3, $4, 'Hi')`,
+		own.fresh(), own.tenant(), own.memberStaff(), own.memberAdmin())
 	deny("hand a notice to a colleague", "staff_accounts", `UPDATE core.notifications SET membership_id = $1`, own.memberAdmin())
 	deny("silence a record for a colleague", "staff_accounts",
 		`INSERT INTO core.notification_mutes (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, 'projects.task', $3)`,

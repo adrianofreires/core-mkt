@@ -33,14 +33,14 @@ func TestEachPersonSeesTheirSections(t *testing.T) {
 
 		return strings.Join(paths, " ")
 	}
-	const all = "settings/agency settings/brand settings/fields settings/tags settings/holidays settings/automations settings/messages team roles settings/client-groups settings/clients"
+	const all = "settings/agency settings/brand settings/fields settings/tags settings/holidays settings/automations settings/messages roles settings/client-groups settings/clients"
 	if got := sections(a.open(a.owner, settingsPath).AssertInertia("Settings")); got != all+" projects-templates projects-tasks/statuses projects-tasks/channels" {
 		t.Errorf("the owner has %q", got)
 	}
 	a.open(a.owner, statusesPath).AssertInertia("RecordStatuses").AssertProp("address", statusesPath)
 
 	admin := a.joinAndSignIn("bia", "Administrator")
-	if got := sections(a.open(admin, settingsPath)); got != "team roles" {
+	if got := sections(a.open(admin, settingsPath)); got != "roles" {
 		t.Errorf("an administrator has %q", got)
 	}
 	for _, path := range []string{agencyPath, brandPath, tagsPath} {
@@ -238,8 +238,7 @@ func TestARoleKeepsWhatItsPageDoesNotShow(t *testing.T) {
 func TestTheRolesSayWhoHasThem(t *testing.T) {
 	a := newTeam(t)
 	a.join("bia", "Team member")
-	submit(a.owner, a.domain, invitationsPath, url.Values{"email": {a.email("caio")}, "role": {a.role("Administrator")}}).AssertInertia("Team")
+	submit(a.owner, a.domain, invitationsPath, url.Values{"email": {a.email("caio")}, "role": {a.role("Administrator")}}).AssertInertia("Invitations")
 	a.open(a.owner, rolesPath).AssertProp("roles.0.owner", true).AssertProp("roles.0.holders.0", "Ana").
 		AssertProp("roles.1.invited.0", a.email("caio")).AssertProp("roles.2.holders.0", "bia")
-	a.owner.WithoutRedirects().Do(tests.Request(a.domain, invitationsPath)).AssertRedirect(teamPath)
 }

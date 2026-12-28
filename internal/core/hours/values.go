@@ -198,31 +198,11 @@ func (s *Store) Profile(ctx context.Context, who modules.Who, member string) (pr
 	return profile, err
 }
 
-// Profiles returns the terms of the team, by membership. Without the permission, their rates are 0.
-func (s *Store) Profiles(ctx context.Context, who modules.Who, members []string) (terms map[string]timesheet.Terms, err error) {
-	if !who.Principal.CanManageTeam() {
-		return nil, sdk.ErrNotFound
-	}
-	err = s.open(ctx, who, true, func(ctx context.Context, d *desk) error {
-		return d.system(ctx, func() (err error) {
-			terms, err = timesheet.TermsOf(ctx, d.tx, d.tenant(), members...)
-
-			return err
-		})
-	})
-	if !seesValues(who.Principal) {
-		for id := range terms {
-			terms[id] = timesheet.Terms{Week: terms[id].Week}
-		}
-	}
-
-	return terms, err
-}
-
-// SetProfile saves the week of someone and, unless it is nil, their rate. With past, the hours that they logged
-// at their own rate take the new one.
-func (s *Store) SetProfile(ctx context.Context, who modules.Who, member string, week int64, rate *int64, past bool) error {
-	if rate != nil && !seesValues(who.Principal) {
+// SaveProfile saves the week of someone and, unless it is nil, their rate. With past, the hours that they logged at
+// their own rate take the new one. The caller checks that the person of tx may change that one.
+func SaveProfile(ctx context.Context, tx sdk.Tx, member string, week int64, rate *int64, past bool) error {
+	d := deskOf(tx)
+	if rate != nil && !seesValues(d.who.Principal) {
 		return sdk.ErrNotFound
 	}
 	if week < 0 || week > timesheet.MaxWeek {
@@ -231,33 +211,33 @@ func (s *Store) SetProfile(ctx context.Context, who modules.Who, member string, 
 	if rate != nil && (*rate < 0 || *rate > timesheet.MaxRate) {
 		return &Refused{Field: "rate", Key: "core.hours.rate_invalid"}
 	}
-
-	return s.open(ctx, who, false, func(ctx context.Context, d *desk) error {
-		var before, after timesheet.Terms
-		if err := d.system(ctx, func() error {
-			if err := d.ofTeam(ctx, member); err != nil {
-				return err
-			}
-			terms, err := timesheet.TermsOf(ctx, d.tx, d.tenant(), member)
-			if err != nil {
-				return err
-			}
-			before = terms[member]
-			after = timesheet.Terms{Week: week, Rate: *cmp.Or(rate, &before.Rate)}
-			if err := timesheet.SetTerms(ctx, d.tx, d.tenant(), d.user(), member, after); err != nil || !past || rate == nil {
-				return err
-			}
-
-			return timesheet.RepricePerson(ctx, d.tx, d.tenant(), d.user(), member, after.Rate)
-		}); err != nil {
+	var before, after timesheet.Terms
+	if err := d.system(ctx, func() error {
+		if err := d.ofTeam(ctx, member); err != nil {
 			return err
 		}
-		if err := auth.AuditChange(ctx, d.tx, who.Principal, "core.hours.terms_changed", "membership", member, who.IP, map[string]any{
-			"week": auth.Change{From: before.Week, To: after.Week}, "rate": auth.Change{From: before.Rate, To: after.Rate}, "past": past,
-		}); err != nil {
+		terms, err := timesheet.TermsOf(ctx, d.tx, d.tenant(), member)
+		if err != nil {
+			return err
+		}
+		before = terms[member]
+		after = timesheet.Terms{Week: week, Rate: *cmp.Or(rate, &before.Rate)}
+		if before == after && !past {
+			return nil
+		}
+		if err := timesheet.SetTerms(ctx, d.tx, d.tenant(), d.user(), member, after); err != nil || !past || rate == nil {
 			return err
 		}
 
-		return d.tell(ctx, nil)
-	})
+		return timesheet.RepricePerson(ctx, d.tx, d.tenant(), d.user(), member, after.Rate)
+	}); err != nil || before == after && !past {
+		return err
+	}
+	if err := auth.AuditChange(ctx, d.tx, d.who.Principal, "core.hours.terms_changed", "membership", member, d.who.IP, map[string]any{
+		"week": auth.Change{From: before.Week, To: after.Week}, "rate": auth.Change{From: before.Rate, To: after.Rate}, "past": past,
+	}); err != nil {
+		return err
+	}
+
+	return d.tell(ctx, nil)
 }

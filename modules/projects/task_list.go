@@ -15,6 +15,7 @@ const (
 	following = "following"
 	everyone  = "all"
 	ofClient  = "client:"
+	ofPerson  = "person:"
 )
 
 // taskTime puts a task in a group of the list of who does it. $1 is the civil date of today.
@@ -33,7 +34,7 @@ const orderOfTasks = ` ORDER BY t.done_at IS NOT NULL, t.waits_on IS NOT NULL, C
 const clientOfTask = `COALESCE(t.client_id, (SELECT p.client_id FROM mod_projects.projects p WHERE p.id = t.project_id))`
 
 // scopeOf says which list of tasks the person opened: mine, following, or everyone, or else the ID of a
-// project, or that of a client after ofClient.
+// project, or that of a client after ofClient, or of a person after ofPerson.
 func scopeOf(q sdk.ListQuery) string {
 	if project := q.With["project"]; project != "" {
 		return project
@@ -41,12 +42,18 @@ func scopeOf(q sdk.ListQuery) string {
 	if client := q.With["client"]; client != "" {
 		return ofClient + client
 	}
+	if person := q.With["person"]; person != "" {
+		return ofPerson + person
+	}
 	if q.Tab == following || q.Tab == everyone {
 		return q.Tab
 	}
 
 	return mine
 }
+
+// mixesClients reports that the tasks of a list may be of several clients, so each line says which.
+func mixesClients(q sdk.ListQuery) bool { return q.With["project"] == "" && q.With["client"] == "" }
 
 // inScope keeps the tasks of a list. A search also finds the tasks that a project keeps out of the list of all.
 func inScope(where *sdk.Where, scope string, searching bool) {
@@ -64,6 +71,11 @@ func inScope(where *sdk.Where, scope string, searching bool) {
 	default:
 		if client, ok := strings.CutPrefix(scope, ofClient); ok {
 			where.And(clientOfTask+` = ?::uuid`, client)
+
+			return
+		}
+		if person, ok := strings.CutPrefix(scope, ofPerson); ok {
+			where.And(`?::uuid = ANY(t.people)`, person)
 
 			return
 		}
@@ -175,8 +187,8 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 	page := &sdk.List{Rows: []sdk.Row{}, Columns: []sdk.Column{
 		{Label: "projects.task.status"}, {Label: "projects.task.people"}, {Label: "projects.project.due"},
 	}}
-	scope, alone := scopeOf(q), len(q.With) == 0
-	if alone {
+	scope, alone := scopeOf(q), mixesClients(q)
+	if len(q.With) == 0 {
 		page.Tabs = []sdk.Tab{
 			{Name: mine, Label: "projects.task.tab_mine"},
 			{Name: following, Label: "projects.task.tab_following"},
@@ -326,7 +338,7 @@ func taskFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, scope string) 
 			{Value: "main", Label: "projects.task.level_main", Icon: sdk.IconTasks}, {Value: "part", Label: "projects.task.parts", Icon: sdk.IconPart},
 		}})
 	}
-	if len(q.With) == 0 {
+	if mixesClients(q) {
 		clientIDs, err := ids(clientOfTask + `::text`)
 		if err != nil {
 			return nil, err

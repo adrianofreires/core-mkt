@@ -40,6 +40,9 @@ type Resource struct {
 	// Matching, and Board then receive the ID of the client in [ListQuery.With], as "client", and Form in
 	// [Target.With], for a new record. The Core has checked that the person sees that client.
 	OfClient bool
+	// OfPerson does the same on the page of someone of the team, with the ID of their membership in
+	// ListQuery.With["person"]: the records that this person works on. Whoever looks still finds only what they may read.
+	OfPerson bool
 	// Exports are the parts that a person may choose to export, or none. The value of each one is the
 	// name of its [Table].
 	Exports []Option
@@ -369,7 +372,8 @@ type ListQuery struct {
 	Filters map[string][]string
 	// After is the last record of the page before.
 	After string
-	// With narrows the list to the records of another one, or of a client: see [Children] and [Resource.OfClient].
+	// With narrows the list to the records of another one, of a client, or of a person: see
+	// [Children], [Resource.OfClient], and [Resource.OfPerson].
 	With map[string]string
 	// View is the one that the person opened, or empty for the list. From and To are the civil dates that a
 	// calendar shows.
@@ -459,7 +463,8 @@ type Row struct {
 	// goes before the name, and its own name above. Within goes below, such as the project of a task.
 	For    *Cell  `json:"for,omitempty"`
 	Within string `json:"within,omitempty"`
-	// Picture is the client that the record itself is, as a [ClientCell]. Only its picture shows.
+	// Picture is the client or the person that the record itself is, as a [ClientCell] or a [PersonCell]. Only its
+	// picture shows.
 	Picture *Cell  `json:"picture,omitempty"`
 	Code    string `json:"code,omitempty"`
 	Status  string `json:"status,omitempty"`

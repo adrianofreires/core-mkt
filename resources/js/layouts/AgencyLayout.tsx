@@ -39,6 +39,7 @@ export interface SharedProps {
     timeZone: string;
     theme: Theme;
     canSeeClients: boolean;
+    managesTeam: boolean;
     /** Whether some section of the settings is for this person. */
     hasSettings: boolean;
     /** The person may create custom fields. */
@@ -109,6 +110,17 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
             href: '/app/hours',
             active: path === '/app/hours' || path.startsWith('/app/hours/'),
             icon: 'clock' as const,
+          },
+        ]
+      : []),
+    ...(props.user.managesTeam
+      ? [
+          {
+            id: 'team',
+            label: t('core.member.title'),
+            href: '/app/team',
+            active: path === '/app/invitations' || path === '/app/team' || path.startsWith('/app/team/'),
+            icon: 'users' as const,
           },
         ]
       : []),

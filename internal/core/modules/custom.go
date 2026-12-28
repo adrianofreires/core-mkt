@@ -41,7 +41,7 @@ type base struct {
 
 // Customs reports whether these records have custom fields. Every register has them, and only a report of the Core,
 // such as that of the hours, does not.
-func (r *Resource) Customs() bool { return r.Module != CoreID || r.Import != nil }
+func (r *Resource) Customs() bool { return r.Module != CoreID || r.Import != nil || r.Registers }
 
 // customize wraps the functions of a resource.
 func (r *Resource) customize() {
@@ -321,7 +321,7 @@ func whole(text string) (n int64) {
 // pageOf is where a record opens.
 func (r *Registry) pageOf(key, id string) string {
 	res := r.byKey(key)
-	if res == nil || res.Module == CoreID && res.Kind != "client" { // A contact opens on the page of its client.
+	if res == nil || res.Module == CoreID && !slices.Contains([]string{"client", "member"}, res.Kind) { // A contact opens on the page of its client.
 		return ""
 	}
 

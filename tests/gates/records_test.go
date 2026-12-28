@@ -195,7 +195,10 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 		}})
 	}
 	if res.OfClient {
-		all = append(all, ofClient(res, l.client)...)
+		all = append(all, within(res, "client", l.client)...)
+	}
+	if res.OfPerson {
+		all = append(all, within(res, "person", l.owner.membership)...)
 	}
 	if res.Briefs != nil {
 		all = append(all, attempt{"Briefs", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Briefs(ctx, tx, []string{id}) }})
@@ -221,17 +224,17 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 	return all
 }
 
-// ofClient are the lists on the page of a client.
-func ofClient(res *modules.Resource, client string) []attempt {
+// within are the lists on the page of a client, or of a person of the team: owner says which, as in ListQuery.With.
+func within(res *modules.Resource, owner, id string) []attempt {
 	query := func() sdk.ListQuery {
-		return sdk.ListQuery{With: map[string]string{"client": client}, Filters: map[string][]string{"status": {}}}
+		return sdk.ListQuery{With: map[string]string{owner: id}, Filters: map[string][]string{"status": {}}}
 	}
-	all := []attempt{{"the list of a client", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.List(ctx, tx, query()) }}}
+	all := []attempt{{"the list of a " + owner, func(ctx context.Context, tx sdk.Tx) (any, error) { return res.List(ctx, tx, query()) }}}
 	if res.Matching != nil {
-		all = append(all, attempt{"Matching of a client", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Matching(ctx, tx, query(), 100) }})
+		all = append(all, attempt{"Matching of a " + owner, func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Matching(ctx, tx, query(), 100) }})
 	}
 	if res.Board != nil {
-		all = append(all, attempt{"the board of a client", func(ctx context.Context, tx sdk.Tx) (any, error) {
+		all = append(all, attempt{"the board of a " + owner, func(ctx context.Context, tx sdk.Tx) (any, error) {
 			board := query()
 			board.View = sdk.Views[0]
 
@@ -406,16 +409,21 @@ func (l *lab) ownerFinds(t *testing.T, found problems, owner modules.Who, one re
 	if !listed {
 		found.add(contract, "%s: no list shows a new record to who created it and sees everything", one.res.Kind)
 	}
+	// A client and a person without records, so whatever comes is of someone else.
+	var others []attempt
 	if one.res.OfClient {
-		// A client without records, so whatever comes is of someone else.
-		for _, try := range ofClient(one.res, sdk.NewID()) {
-			text, err := l.answer(t, owner, one.res, try)
-			switch {
-			case err != nil:
-				found.add(contract, "%s: %s fails: %v", one.res.Kind, try.name, err)
-			case strings.Contains(text, one.id):
-				found.add(contract, "%s: %s shows the records of another one", one.res.Kind, try.name)
-			}
+		others = append(others, within(one.res, "client", sdk.NewID())...)
+	}
+	if one.res.OfPerson {
+		others = append(others, within(one.res, "person", l.colleague.membership)...)
+	}
+	for _, try := range others {
+		text, err := l.answer(t, owner, one.res, try)
+		switch {
+		case err != nil:
+			found.add(contract, "%s: %s fails: %v", one.res.Kind, try.name, err)
+		case strings.Contains(text, one.id):
+			found.add(contract, "%s: %s shows the records of another one", one.res.Kind, try.name)
 		}
 	}
 	for _, try := range l.lists(one, one.id, nil) {

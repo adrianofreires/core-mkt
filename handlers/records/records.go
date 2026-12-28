@@ -255,13 +255,25 @@ func (p pages) list(ctx context.Context, tx sdk.Tx, query sdk.ListQuery) (*sdk.L
 
 func (p pages) index(r *web.Request) *web.Response {
 	var props inertia.Props
+	var counts map[string]int
 	return p.read(r, func(ctx context.Context, tx sdk.Tx) (err error) {
+		if p.Counts != nil {
+			if counts, err = p.Counts(ctx, tx); err != nil {
+				return err
+			}
+		}
 		props, err = p.listing(ctx, tx, r, nil, true)
 
 		return err
 	}, func(who modules.Who) *web.Response {
 		if p.Pages != nil {
-			props["pages"], props["heading"] = p.Pages(who.Principal), p.Heading
+			shared := p.Pages(who.Principal)
+			for i := range shared {
+				if count, ok := counts[shared[i].Path]; ok {
+					shared[i].Count = &count
+				}
+			}
+			props["pages"], props["heading"] = shared, p.Heading
 		}
 
 		return p.render(r, who, "RecordList", props)

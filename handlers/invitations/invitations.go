@@ -17,12 +17,13 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/staff"
 	"github.com/adrianofreires/core-mkt/jobs"
 	"github.com/adrianofreires/core-mkt/mails"
 )
 
-// Path changes the invitations. The page of the team lists them.
-const Path = "/app/invitations"
+// Path lists the invitations, beside the people of the team.
+const Path = staff.InvitationsPath
 
 // perAgency keeps an agency from using the installation to send unwanted e-mail.
 var perAgency = rate.PerHour(50)
@@ -41,11 +42,21 @@ type entry struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-// Index sends whoever kept the address of the page that this used to be.
-func Index(*web.Request) *web.Response { return web.Redirect(page.TeamPath) }
+// Index lists the open invitations, with the form for another.
+func Index(r *web.Request) *web.Response {
+	principal, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	props, err := listed(r, principal)
+	if err != nil {
+		return web.Fail(err)
+	}
 
-// Listed returns what the page of the team shows about invitations: the open ones, and the form for another.
-func Listed(r *web.Request, principal *auth.Principal) (inertia.Props, error) {
+	return page.Render(r, "Invitations", "core.member.invitations", props)
+}
+
+func listed(r *web.Request, principal *auth.Principal) (inertia.Props, error) {
 	store := auth.NewSessionStore(db.From(r).Pool())
 	assignable, err := store.AssignableRoles(r, principal)
 	if err != nil {
@@ -72,7 +83,10 @@ func Listed(r *web.Request, principal *auth.Principal) (inertia.Props, error) {
 		entries[i] = entry{o.ID, o.Email, name, o.SentAt != nil, !o.ExpiresAt.After(time.Now()), o.ExpiresAt}
 	}
 
-	return inertia.Props{"available": mails.Configured(config.From(r)), "roles": roles, "invitations": entries}, nil
+	pages, count := staff.Pages(), len(entries)
+	pages[1].Count = &count
+
+	return inertia.Props{"pages": pages, "available": mails.Configured(config.From(r)), "roles": roles, "invitations": entries}, nil
 }
 
 // Store invites someone.
@@ -147,7 +161,7 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return form.Done(r, page.TeamPath, "core.invitations.revoked", nil)
+	return form.Done(r, Path, "core.invitations.revoked", nil)
 }
 
 func maySend(r *web.Request, p *auth.Principal) *web.Response {
@@ -163,5 +177,5 @@ func send(r *web.Request, p *auth.Principal, id string) *web.Response {
 		return web.Fail(err)
 	}
 
-	return form.Done(r, page.TeamPath, "core.invitations.sent", nil)
+	return form.Done(r, Path, "core.invitations.sent", nil)
 }

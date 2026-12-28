@@ -20,8 +20,8 @@ type Profile struct {
 }
 
 // SaveProfile changes the profile of p, and of nobody else. It returns a [sdk.FieldError] for a value that
-// it does not take.
-func (s *SessionStore) SaveProfile(ctx context.Context, p *Principal, profile Profile, ip string) error {
+// it does not take. also saves the rest of the form, in the same transaction of the system, or is nil.
+func (s *SessionStore) SaveProfile(ctx context.Context, p *Principal, profile Profile, ip string, also rls.TxFunc) error {
 	profile.Name = strings.TrimSpace(profile.Name)
 	switch {
 	case !p.isMember():
@@ -43,6 +43,11 @@ func (s *SessionStore) SaveProfile(ctx context.Context, p *Principal, profile Pr
 			UPDATE core.users SET full_name = $2, preferred_locale = $3, preferred_timezone = $4, updated_at = NOW() WHERE id = $1`,
 			p.UserID, profile.Name, profile.Locale, profile.TimeZone); err != nil {
 			return fmt.Errorf("auth: save the profile: %w", err)
+		}
+		if also != nil {
+			if err := also(ctx, tx); err != nil {
+				return err
+			}
 		}
 
 		return AuditChange(ctx, tx, p, "core.account.changed", "user", p.UserID, ip, map[string]any{

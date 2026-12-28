@@ -96,8 +96,8 @@ try {
   console.log('OK: a forgotten password is replaced, and the link works once');
 
   const guest = `guest.${email}`;
-  await openSection(reader, 'Settings', 'Team');
-  await reader.getByRole('button', { name: 'Invite someone' }).click();
+  await reader.getByRole('link', { name: 'Team', exact: true }).click();
+  await reader.getByRole('link', { name: 'Invite someone' }).click();
   await reader.getByLabel('E-mail').fill(guest);
   await reader.getByLabel('Role').selectOption({ label: 'Team member' });
   await reader.getByRole('button', { name: 'Invite', exact: true }).click();
@@ -183,30 +183,37 @@ try {
   await reader.getByLabel("Manage the team and its access").check();
   await reader.getByRole('button', { name: 'Save', exact: true }).click();
   await reader.getByText('The role was saved').waitFor();
-  await openSection(reader, 'Settings', 'Team');
-  await reader.getByRole('link', { name: 'Open the profile of Guest' }).click();
-  await reader.getByRole('link', { name: 'Change the access of Guest' }).click();
+  await reader.getByRole('link', { name: 'Team', exact: true }).click();
+  await reader.getByRole('link', { name: 'Guest', exact: true }).click();
+  await reader.getByRole('link', { name: 'Access', exact: true }).click();
   await reader.getByLabel('Role').selectOption({ label: 'Coordinator' });
   await reader.getByRole('button', { name: 'Save the access' }).click();
   await reader.getByText('The access changed').waitFor();
   await inPersonMenu(newcomer, 'link', 'My account');
   await setUpTwoFactor(newcomer);
-  await openSection(newcomer, 'Settings', 'Team');
+  await newcomer.getByRole('link', { name: 'Team', exact: true }).click();
   await newcomer.getByText(guest).first().waitFor();
-  await newcomer.getByRole('link', { name: /^Open the profile of (?!Guest)/ }).first().click();
-  await newcomer.getByText('What the person sees and may do.').waitFor();
-  assert.equal(await newcomer.getByRole('link', { name: 'Change the access of' }).count(), 0, 'a coordinator can change an owner');
+  await newcomer.locator('tbody').getByRole('link', { name: /^(?!Guest)/ }).first().click();
+  await newcomer.getByRole('link', { name: 'Access', exact: true }).click();
+  await newcomer.getByText('What the role Owner allows').waitFor();
+  assert.equal(await newcomer.getByRole('button', { name: 'Remove from the team' }).count(), 0, 'a coordinator can change an owner');
   console.log('OK: a new role works at once, and nobody reaches an owner');
 
-  await openSection(reader, 'Settings', 'Team');
-  await reader.getByRole('link', { name: 'Open the profile of Guest' }).click();
-  await reader.getByRole('link', { name: 'Change the access of Guest' }).click();
+  await reader.getByRole('link', { name: 'Team', exact: true }).click();
+  await reader.getByRole('switch', { name: 'Guest may sign in' }).click();
+  await reader.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();
+  await reader.getByText('Guest', { exact: true }).waitFor({ state: 'detached' }); // The list starts with who is active.
+  await inPersonMenu(newcomer, 'link', 'My account');
+  await newcomer.getByRole('button', { name: 'Sign in' }).waitFor();
+  console.log('OK: whoever is turned off is out at once');
+
+  await reader.goto(`${new URL(reader.url()).origin}/app/team?status=suspended`);
+  await reader.getByRole('link', { name: 'Guest', exact: true }).click();
+  await reader.getByRole('link', { name: 'Access', exact: true }).click();
   await reader.getByRole('button', { name: 'Remove from the team' }).click();
   await reader.getByRole('dialog').getByRole('button', { name: 'Remove from the team' }).click();
   await reader.getByText('The person left the team').waitFor();
-  await inPersonMenu(newcomer, 'link', 'My account');
-  await newcomer.getByRole('button', { name: 'Sign in' }).waitFor();
-  console.log('OK: whoever is removed is out at once');
+  console.log('OK: a person leaves the team for good');
 
   assert.deepEqual(problems, [], 'the browser reported errors');
 } catch (error) {

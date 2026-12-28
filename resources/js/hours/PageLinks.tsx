@@ -9,7 +9,7 @@ export function PageLinks({ pages, current }: { pages: Page[]; current: string }
       label={t('core.records.lists')}
       linkComponent={Link}
       current={current}
-      tabs={pages.map((page) => ({ id: page.path, label: moduleText(page.label), href: page.path }))}
+      tabs={pages.map((page) => ({ id: page.path, label: moduleText(page.label), href: page.path, count: page.count }))}
     />
   );
 }
