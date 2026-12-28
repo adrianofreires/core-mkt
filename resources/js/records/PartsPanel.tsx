@@ -22,6 +22,7 @@ import { hourChoices, useHours } from '../hours/Hours';
 import { linesOf } from './checklists';
 import { Choices } from './Choices';
 import { Conflict } from './Conflict';
+import { FlowPanel, UseFlow } from './flow/FlowPanel';
 import { useHold } from './fresh';
 import { CARD, H2, INPUT, MUTED } from './look';
 import { inTurn } from './queue';
@@ -45,8 +46,13 @@ interface PartsPanelProps {
   whole: string;
 }
 
-/** The records inside this one, each with what changes most often in it. */
-export function PartsPanel({ panel, kind, actions, own, whole }: PartsPanelProps) {
+/** The records inside this one: the steps of a workflow, or a list. */
+export function PartsPanel(props: PartsPanelProps) {
+  return props.panel.parts.flow ? <FlowPanel {...props} /> : <PartList {...props} />;
+}
+
+/** Each part has what changes most often in it. */
+function PartList({ panel, kind, actions, own, whole }: PartsPanelProps) {
   const { path, texts, canWrite, deletion } = kind;
   const statuses = kind.statuses ?? [];
   const { list, minutes, late, due, max, people, people_hint: peopleHint } = panel.parts;
@@ -127,7 +133,17 @@ export function PartsPanel({ panel, kind, actions, own, whole }: PartsPanelProps
         <p className={`max-w-[65ch] text-sm ${MUTED}`}>
           {moduleText(`${texts}${divides ? 'parts_help' : 'parts_none'}`)}
         </p>
-        {divides && <Button onClick={() => setAdding(true)}>{moduleText(`${texts}part_create`)}</Button>}
+        <div className="flex flex-wrap gap-2">
+          {divides && <Button onClick={() => setAdding(true)}>{moduleText(`${texts}part_create`)}</Button>}
+          {divides && !!panel.parts.flows?.length && (
+            <UseFlow flows={panel.parts.flows} due={due} actions={actions} onError={setError} />
+          )}
+        </div>
+        {error && (
+          <p role="alert" className={`text-sm ${TONES.danger}`}>
+            {error}
+          </p>
+        )}
       </section>
     );
   }

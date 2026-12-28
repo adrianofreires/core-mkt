@@ -24,7 +24,7 @@ export const statusOf = (statuses: Status[], card: Card): Status =>
   statuses.find((one) => one.value === card.status) ?? statuses[0];
 
 export const isLate = (card: Card, statuses: Status[], today: string): boolean =>
-  !!card.due && card.due < today && !statusOf(statuses, card).final;
+  !card.waits && !!card.due && card.due < today && !statusOf(statuses, card).final;
 
 /** The client of a card, small, or a house for work of the agency itself. */
 export function Client({ cell }: { cell?: Cell }) {

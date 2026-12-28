@@ -152,7 +152,7 @@ func (l taskLookup) card(tx sdk.Tx, t task, alone bool) sdk.Card {
 		Row: l.row(tx, t, alone), Start: t.StartsOn, Due: t.DueOn, People: namesOf(l.people, t.People),
 		Priority: "projects.priority." + t.Priority, Mark: markOf(t), Done: l.items[t.ID][0], Items: l.items[t.ID][1],
 	}
-	card.Cells, card.Group, card.Stage = []sdk.Cell{}, t.ProjectID, nil
+	card.Cells, card.Group, card.Stage, card.After = []sdk.Cell{}, t.ProjectID, nil, l.after[t.ID]
 
 	return card
 }

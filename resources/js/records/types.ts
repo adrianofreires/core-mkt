@@ -194,6 +194,8 @@ export interface Row {
   /** In place of within, for a part of another record of the same kind. */
   part_of?: Whole;
   parts?: Card[];
+  /** The step before it in a workflow, which is still open. */
+  waits?: Waits;
   /** The step that it is in: sdk.Stages. */
   stage?: RecordTag;
   /** The client that the record itself is. */
@@ -231,6 +233,8 @@ export interface Card extends Row {
   mark?: Mark;
   done?: number;
   items?: number;
+  /** The ID of the step before it in a workflow. */
+  after?: string;
 }
 
 export interface BoardGroup {
@@ -341,6 +345,7 @@ export interface Field {
     | 'moment'
     | 'time'
     | 'plan'
+    | 'flow'
     | 'hidden'
     | 'shown';
   label: string;
@@ -362,6 +367,11 @@ export interface Field {
   columns?: Field[];
   /** The tasks that a plan offers. */
   templates?: PlanTask[];
+  /** The workflows that a field offers, and the steps that show below one. */
+  flows?: FlowOption[];
+  steps?: FlowStep[];
+  /** A change to that field starts this one again. */
+  follows?: string;
   /** Stages that show below the field, with their dates. */
   stages?: Stage[];
   /** What a field without an input shows, and an action of the record that it offers. */
@@ -397,6 +407,7 @@ export interface Entry {
 export interface Part extends Card {
   members: string[];
   minutes: number;
+  step?: Step;
 }
 
 export interface Parts {
@@ -409,6 +420,63 @@ export interface Parts {
   /** Absent for whoever does not choose who does a part. */
   people?: Option[];
   people_hint?: string;
+  flow?: { name: string; dated: boolean; moves?: Moves };
+  /** Those that the person may use, while there are no parts. */
+  flows?: FlowOption[];
+}
+
+// Workflows: sdk/flow.go.
+
+export interface Waits {
+  title: string;
+  people: string[];
+}
+
+export interface Step {
+  waits?: Waits;
+  freed?: boolean;
+  back?: { person: string; why: string };
+  dated?: boolean;
+  /** Those that it may go back to. */
+  before?: Option[];
+  frees?: boolean;
+}
+
+export interface FlowStep {
+  title: string;
+  person: string;
+  minutes: number;
+  /** Working days. */
+  days: number;
+  who?: string;
+  start?: string;
+  due?: string;
+}
+
+export interface Flow {
+  /** The one that it follows. Then it has steps only when they are others. */
+  from?: string;
+  dated: boolean;
+  steps: FlowStep[];
+}
+
+export interface FlowOption {
+  id: string;
+  name: string;
+  dated: boolean;
+  steps: FlowStep[];
+  ends?: string;
+}
+
+export interface Moves {
+  step: string;
+  day: string;
+  done: boolean;
+  list: { title: string; from: string; to: string }[];
+  due?: string;
+  ends?: string;
+  /** Goes back with the decision. */
+  seen: string;
 }
 
 export interface Panel {

@@ -47,6 +47,8 @@ type Card struct {
 	// Done counts the items of its checklists that are done, of Items.
 	Done  int `json:"done,omitzero"`
 	Items int `json:"items,omitzero"`
+	// After is the ID of the step before it in a workflow, for ViewTimeline to join them.
+	After string `json:"after,omitempty"`
 }
 
 // BoardGroup is what some records belong to, such as a project. Label takes the place of a missing Title.

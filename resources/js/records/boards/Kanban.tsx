@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, IconMore, Menu, Tag, moduleText, t } from '../../../../web/ui-kit';
 import { useHold } from '../fresh';
 import { CARD, MUTED } from '../look';
+import { WaitsFor } from '../flow/Waiting';
 import { PartOf, Share } from '../PartOf';
 import { CommentsSign, MarkText, People, RepeatSign, StatusIcon } from '../RecordCell';
 import { optionText, type Card } from '../types';
@@ -157,6 +158,7 @@ export function Kanban({ cards, statuses, texts, today, counts, shows, onShow, c
                               <PartOf whole={card.part_of} texts={texts} />
                             </p>
                           )}
+                          {card.waits && <WaitsFor waits={card.waits} icon />}
                           {card.within && (
                             <p className={`mt-0.5 truncate ${MUTED}`}>
                               <bdi>{card.within}</bdi>

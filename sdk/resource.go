@@ -158,12 +158,13 @@ const (
 	IconMoney     Icon = "banknote"
 	IconShare     Icon = "share"
 	IconTemplate  Icon = "template"
+	IconFlow      Icon = "workflow"
 )
 
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
 var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
 	IconHigh, IconUrgent, IconChecklist, IconLink, IconPeople, IconPerson, IconDate, IconTag, IconDelete, IconArchive, IconRestore,
-	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare, IconTemplate}
+	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare, IconTemplate, IconFlow}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -454,6 +455,8 @@ type Row struct {
 	// a Nested list, those that pass the filters have cells, and the others only count.
 	PartOf *Whole `json:"part_of,omitempty"`
 	Parts  []Card `json:"parts,omitempty"`
+	// Waits is what comes before it in a workflow, and is not done.
+	Waits *Waits `json:"waits,omitempty"`
 	// Stage is the name and the color of the one that it is in: see [Stages].
 	Stage *Tag `json:"stage,omitempty"`
 	// State is what [Bulk.Only] compares, and Muted shows a record that is out of use.
@@ -511,6 +514,8 @@ type Record struct {
 	Keeping *Keeping `json:"keeping,omitempty"`
 	// Following is about who receives its notices, or nil.
 	Following *Following `json:"following,omitempty"`
+	// Step is about its place in a workflow, or nil.
+	Step *Step `json:"step,omitempty"`
 }
 
 // Following says why a person receives the notices of a record: they work on it (Takes) or follow it. Can
@@ -705,6 +710,9 @@ const (
 	FieldTime FieldKind = "time"
 	// FieldPlan accepts a [Plan]. Options are who may do a task, and Templates those that a task may start with.
 	FieldPlan FieldKind = "plan"
+	// FieldFlow accepts a [Flow]. Options are who may do a step. With Flows, it follows one of them, or none, and
+	// may change what each step has. Without Flows, it is a workflow of its own.
+	FieldFlow FieldKind = "flow"
 	// FieldShown has no input: the person reads Shown, with a text below it, and may run Button. Nothing that
 	// someone sends for it arrives.
 	FieldShown FieldKind = "shown"
@@ -736,7 +744,8 @@ type Field struct {
 	Group string `json:"group,omitempty"`
 	// Half puts two fields side by side.
 	Half bool `json:"half,omitzero"`
-	// When names a FieldSelect, and Is the values of it with which this field exists.
+	// When names a FieldSelect or a FieldFlow, and Is the values of it with which this field exists. That of a
+	// FieldFlow is the ID of the workflow.
 	When    string   `json:"when,omitempty"`
 	Is      []string `json:"is,omitempty"`
 	Columns []Field  `json:"columns,omitempty"`
@@ -744,6 +753,11 @@ type Field struct {
 	Templates []PlanTask `json:"templates,omitempty"`
 	// Stages show below the field, with their dates.
 	Stages []Stage `json:"stages,omitempty"`
+	// Flows are those that a FieldFlow offers, and Steps show below the field.
+	Flows []FlowOption `json:"flows,omitempty"`
+	Steps []FlowStep   `json:"steps,omitempty"`
+	// Follows names one of [Resource.Refills] that decides this one too: a change to it starts this field again.
+	Follows string `json:"follows,omitempty"`
 	// Shown is the value of a FieldShown, and Below a line about it, with Tone. Button is an action of the record.
 	Shown  *Cell   `json:"shown,omitempty"`
 	Below  *Notice `json:"below,omitempty"`

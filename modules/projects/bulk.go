@@ -261,7 +261,15 @@ func onTask(change func(context.Context, sdk.Tx, *task, sdk.Values) error) func(
 			return t.Title, sdk.ErrUnchanged
 		}
 
-		return t.Title, stayInTask(updateTask(ctx, tx, before, t, nil))
+		if t.WaitsOn != "" && t.Status != before.Status {
+			return t.Title, &sdk.Refusal{Key: "projects.errors.step_waits"}
+		}
+		if err := updateTask(ctx, tx, before, t, nil); err != nil {
+			return t.Title, stayInTask(err)
+		}
+		_, _, err = measure(ctx, tx, before, t)
+
+		return t.Title, err
 	}
 }
 

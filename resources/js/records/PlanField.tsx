@@ -29,7 +29,7 @@ const MAX_TASKS = 300;
 const MAX_DAYS = 3650;
 const GRID =
   'grid grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_2.5rem] gap-2 sm:grid-cols-[minmax(0,1fr)_9.5rem_4.5rem_4.5rem_2.5rem]';
-const NUMBER = `h-10 w-full px-1 text-center tabular-nums max-md:h-11 ${INPUT}`;
+export const NUMBER = `h-10 w-full px-1 text-center tabular-nums max-md:h-11 ${INPUT}`;
 
 interface PlanFieldProps {
   field: Field;
@@ -38,7 +38,7 @@ interface PlanFieldProps {
   onChange: (value: string) => void;
 }
 
-const swap = <T,>(list: T[], at: number, by: number) => {
+export const swap = <T,>(list: T[], at: number, by: number) => {
   const next = [...list];
   [next[at], next[at + by]] = [next[at + by], next[at]];
 
@@ -387,7 +387,7 @@ function Tasks({ field, list, last, full, add, change, remove }: TasksProps) {
 }
 
 /** Hours that keep what the person types, such as "1.", until it is a number. */
-function Hours({ label, minutes, set }: { label: string; minutes: number; set: (minutes: number) => void }) {
+export function Hours({ label, minutes, set }: { label: string; minutes: number; set: (minutes: number) => void }) {
   const [text, setText] = useState(minutes ? String(Math.round((minutes / 60) * 100) / 100) : '');
 
   return (
@@ -408,7 +408,7 @@ function Hours({ label, minutes, set }: { label: string; minutes: number; set: (
 }
 
 /** On a phone each cell has its name above. */
-function Labeled({ name, children }: { name: string; children: ReactNode }) {
+export function Labeled({ name, children }: { name: string; children: ReactNode }) {
   return (
     <span className="min-w-0">
       <span aria-hidden="true" className={`mb-1 block text-xs whitespace-nowrap sm:hidden ${MUTED}`}>

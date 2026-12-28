@@ -18,7 +18,7 @@ var priorities = []string{"low", "normal", "high", "urgent"}
 func tasks() sdk.Resource {
 	return sdk.Resource{
 		Kind: taskKind, Path: "projects-tasks", Icon: sdk.IconTasks, Read: read, Write: write, Inline: true, Own: true,
-		Statuses: taskStatuses, StatusesOf: currentStatuses, StatusEditor: statusEditor(), ListEditor: channelEditor(), Refills: []string{sdk.TemplateField, "start"},
+		Statuses: taskStatuses, StatusesOf: currentStatuses, StatusEditor: statusEditor(), ListEditor: channelEditor(), Refills: []string{sdk.TemplateField, "start", "relation", "flow"},
 		Actions: append([]sdk.Action{
 			// Each one checks that the person does the task, or may change any.
 			{Name: "checklist", Quiet: true, Run: taskChecklist},
@@ -43,6 +43,11 @@ func tasks() sdk.Resource {
 			{Name: reopen, Quiet: true, Run: reopenTask},
 			{Name: shift, Quiet: true, Run: shiftParts},
 			{Name: keepSum, Quiet: true, Run: forgetOwnHours},
+			{Name: sdk.FlowUse, Permission: write, Quiet: true, Run: useFlow},
+			{Name: sdk.DatesMove, Quiet: true, Run: moveDates},
+			{Name: sdk.DatesKeep, Quiet: true, Run: keepDates},
+			{Name: sdk.StepFree, Permission: write, Quiet: true, Run: freeStep},
+			{Name: sdk.StepBack, Quiet: true, Run: sendBack},
 			// For whoever sees the task.
 			{Name: sdk.Follow, Run: follow},
 			{Name: sdk.Unfollow, Run: unfollow},
@@ -91,6 +96,15 @@ type task struct {
 	ParentPeople          []string
 	SeesParent            bool
 	ParentStage           string
+	// FlowID, Flow, and Dated are the workflow of a main task, with the name that it had. SlipStep is the one that
+	// ended or ends later, on SlipDay, until someone decides about the next ones.
+	FlowID, Flow      string
+	Dated             bool
+	SlipStep, SlipDay string
+	// WaitsOn is the open step before this one, unless someone Freed it. BackBy sent it back, a membership.
+	WaitsOn         string
+	Freed           bool
+	BackBy, BackWhy string
 	// DoneOn is only for a new task that comes from another tool: the civil date when it was done.
 	DoneOn string
 	// Born reports that a repetition creates it, for the author of the one before.
@@ -101,6 +115,8 @@ const taskColumns = `t.id::text, t.title, t.description, COALESCE(t.project_id::
 		COALESCE(t.starts_on::text, ''), COALESCE(t.due_on::text, ''), t.estimated_minutes,
 		ARRAY_TO_STRING(t.people, ','), ARRAY_TO_STRING(t.followers, ','), t.everyone, t.author_id::text,
 		COALESCE(t.parent_id::text, ''), COALESCE(t.parent_title, ''),
+		COALESCE(t.flow_id::text, ''), COALESCE(t.flow_name, ''), t.flow_dated, COALESCE(t.slip_step::text, ''), COALESCE(t.slip_day::text, ''),
+		COALESCE(t.waits_on::text, ''), t.freed, COALESCE(t.back_by::text, ''), COALESCE(t.back_why, ''),
 		COALESCE(t.stage_id::text, ''), t.pieces::text, COALESCE(to_char(t.airs_at, 'YYYY-MM-DD"T"HH24:MI'), ''),
 		(SELECT ARRAY_TO_STRING(m.people, ',') || '|' || COALESCE(m.stage_id::text, '') FROM mod_projects.tasks m WHERE m.id = t.parent_id)`
 
@@ -110,7 +126,8 @@ func scanTask(row sdk.Scanner, t *task) error {
 	var people, followers, pieces string
 	var above sql.NullString // Without a main task that the person sees, it is NULL.
 	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.ProjectID, &t.ClientID, &t.Status, &t.Priority,
-		&t.StartsOn, &t.DueOn, &t.Minutes, &people, &followers, &t.Everyone, &t.AuthorID, &t.ParentID, &t.ParentTitle, &t.StageID, &pieces, &t.AirsAt, &above)
+		&t.StartsOn, &t.DueOn, &t.Minutes, &people, &followers, &t.Everyone, &t.AuthorID, &t.ParentID, &t.ParentTitle,
+		&t.FlowID, &t.Flow, &t.Dated, &t.SlipStep, &t.SlipDay, &t.WaitsOn, &t.Freed, &t.BackBy, &t.BackWhy, &t.StageID, &pieces, &t.AirsAt, &above)
 	if err != nil {
 		return err
 	}
@@ -126,8 +143,17 @@ func findTask(ctx context.Context, tx sdk.Tx, id string) (t task, err error) {
 	return t, scanTask(tx.QueryRow(ctx, selectTasks+` WHERE t.id = $1`, id), &t)
 }
 
-// lockTask is findTask for a change, by someone who may change the task.
+// lockTask is findTask for a change, by someone who may change the task. A change to a step may reach the others, also
+// those that the person does not see, so the main task is always the first one that anybody locks.
 func lockTask(ctx context.Context, tx sdk.Tx, id string) (t task, err error) {
+	if err := tx.WholeAgency(ctx, func() error {
+		_, err := tx.Exec(ctx, `
+			SELECT 1 FROM mod_projects.tasks WHERE id = (SELECT p.parent_id FROM mod_projects.tasks p WHERE p.id = $1) FOR UPDATE`, id)
+
+		return err
+	}); err != nil {
+		return t, err
+	}
 	if err := scanTask(tx.QueryRow(ctx, selectTasks+` WHERE t.id = $1 FOR UPDATE`, id), &t); err != nil {
 		return t, err
 	}
@@ -156,6 +182,13 @@ func (t task) relation() string {
 	}
 
 	return ""
+}
+
+// isRelation reports whether a value could be one, for what comes from an address.
+func isRelation(value string) bool {
+	kind, id, _ := strings.Cut(value, ":")
+
+	return (kind == "project" || kind == "client") && sdk.IsID(id)
 }
 
 func (t *task) relate(value string) {
@@ -245,19 +278,22 @@ func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO mod_projects.tasks (id, tenant_id, project_id, client_id, title, description, status, priority, starts_on, due_on,
-			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, stage_id, pieces, airs_at, place)
+			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, stage_id, pieces, airs_at,
+			flow_id, flow_name, flow_dated, waits_on, place)
 		SELECT n."ID", $1, NULLIF(n."ProjectID", '')::uuid, NULLIF(n."ClientID", '')::uuid, n."Title", n."Description", n."Status", n."Priority",
 			NULLIF(n."StartsOn", '')::date, NULLIF(n."DueOn", '')::date, n."Minutes", n."People", n."Followers", n."Everyone",
 			CASE WHEN n."Status" = 'done' THEN LEAST(NOW(), (NULLIF(n."DoneOn", '')::date + TIME '12:00') AT TIME ZONE 'UTC') END, n."AuthorID",
 			CASE WHEN n."AuthorID" = $2 THEN $3 ELSE (SELECT m.user_id FROM core.memberships m WHERE m.tenant_id = $1 AND m.id = n."AuthorID") END, $3,
 			NULLIF(n."ParentID", '')::uuid, CASE WHEN n."ParentID" <> '' THEN n."ParentTitle" END, NULLIF(n."StageID", '')::uuid, n."Pieces", NULLIF(n."AirsAt", '')::timestamp,
+			NULLIF(n."FlowID", '')::uuid, NULLIF(n."Flow", ''), n."Dated", NULLIF(n."WaitsOn", '')::uuid,
 			CASE WHEN n."ParentID" = '' THEN 0 ELSE ROW_NUMBER() OVER (PARTITION BY n."ParentID" ORDER BY n.at)
 				+ COALESCE((SELECT MAX(p.place) FROM mod_projects.tasks p WHERE p.parent_id = NULLIF(n."ParentID", '')::uuid), 0) END
 		FROM ROWS FROM (jsonb_to_recordset($4::jsonb) AS ("ID" uuid, "ProjectID" text, "ClientID" text, "Title" text, "Description" text,
 			"Status" text, "Priority" text, "StartsOn" text, "DueOn" text, "Minutes" bigint, "People" uuid[], "Followers" uuid[],
-			"Everyone" boolean, "ParentID" text, "ParentTitle" text, "DoneOn" text, "AuthorID" uuid, "StageID" text, "Pieces" jsonb, "AirsAt" text)) WITH ORDINALITY
+			"Everyone" boolean, "ParentID" text, "ParentTitle" text, "DoneOn" text, "AuthorID" uuid, "StageID" text, "Pieces" jsonb, "AirsAt" text,
+			"FlowID" text, "Flow" text, "Dated" boolean, "WaitsOn" text)) WITH ORDINALITY
 			n ("ID", "ProjectID", "ClientID", "Title", "Description", "Status", "Priority", "StartsOn", "DueOn", "Minutes", "People", "Followers",
-			"Everyone", "ParentID", "ParentTitle", "DoneOn", "AuthorID", "StageID", "Pieces", "AirsAt", at)`,
+			"Everyone", "ParentID", "ParentTitle", "DoneOn", "AuthorID", "StageID", "Pieces", "AirsAt", "FlowID", "Flow", "Dated", "WaitsOn", at)`,
 		who.TenantID, who.MembershipID, who.UserID, string(rows)); err != nil {
 		return err
 	}
@@ -320,6 +356,9 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 		return nil
 	}
 	if t.Status != before.Status {
+		if t.WaitsOn != "" {
+			return &sdk.FieldError{Field: "status", Key: "projects.errors.step_waits"}
+		}
 		if err := takeStatus(ctx, tx, t.Status); err != nil {
 			return err
 		}
@@ -365,15 +404,23 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 			status = $6, priority = $7, starts_on = NULLIF($8, '')::date, due_on = NULLIF($9, '')::date, estimated_minutes = $10,
 			people = $11::uuid[], followers = $12::uuid[], everyone = $13,
 			done_at = CASE WHEN $6 = 'done' THEN COALESCE(done_at, NOW()) END, stage_id = NULLIF($15, '')::uuid,
-			pieces = $16::jsonb, airs_at = NULLIF($17, '')::timestamp, updated_at = NOW(), updated_by = $14
+			pieces = $16::jsonb, airs_at = NULLIF($17, '')::timestamp,
+			freed = freed AND $6 <> 'done', back_by = CASE WHEN $6 <> 'done' THEN back_by END, back_why = CASE WHEN $6 <> 'done' THEN back_why END, updated_at = NOW(), updated_by = $14
 		WHERE id = $1`,
 		t.ID, t.ProjectID, t.ClientID, t.Title, t.Description, t.Status, t.Priority, t.StartsOn, t.DueOn, t.Minutes,
 		list(t.People), list(t.Followers), t.Everyone, tx.Person().UserID, t.StageID, string(pieces), t.AirsAt)
 	if err != nil {
 		return err
 	}
-	if err := tellTask(ctx, tx, before, t); err != nil || t.ParentID != "" {
+	if err := tellTask(ctx, tx, before, t); err != nil {
 		return err
+	}
+	if t.ParentID != "" {
+		if isOpen(before) == isOpen(t) {
+			return nil
+		}
+
+		return settle(ctx, tx, t.ParentID, "")
 	}
 	if t.Title != before.Title {
 		if err := renameNext(ctx, tx, ofTask(t.ID), before.Title, t.Title); err != nil {
@@ -404,7 +451,7 @@ func setTaskStatus(ctx context.Context, tx sdk.Tx, id, status, seen string) (str
 		return "", err
 	}
 
-	return t.Title, offerWhole(ctx, tx, before, t)
+	return t.Title, afterStep(ctx, tx, before, t)
 }
 
 func deleteTask(ctx context.Context, tx sdk.Tx, id string) (title, code string, err error) {
@@ -414,6 +461,11 @@ func deleteTask(ctx context.Context, tx sdk.Tx, id string) (title, code string, 
 	}
 	if t.SeesParent {
 		if err := log(ctx, tx, ofTask(t.ParentID), "part_deleted", map[string]string{"title": t.Title}); err != nil {
+			return "", "", err
+		}
+	}
+	if t.ParentID != "" {
+		if err := settle(ctx, tx, t.ParentID, id); err != nil {
 			return "", "", err
 		}
 	}
@@ -453,6 +505,9 @@ func copyTask(ctx context.Context, tx sdk.Tx, id string) (string, error) {
 			return "", err
 		}
 		if err := room(ctx, tx, t.ParentID, 1); err != nil {
+			return "", err
+		}
+		if t.WaitsOn, err = lastOpen(ctx, tx, t.ParentID); err != nil {
 			return "", err
 		}
 	}

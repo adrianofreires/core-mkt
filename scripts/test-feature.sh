@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Runs the feature tests in four parts at the same time, each on its own
-# database. Under the race detector every password takes seconds, and in one part
-# the suite passes the limit of 10 minutes of go test.
+# database. Under the race detector every password takes about a second, and in
+# one part the suite passes the limit of 10 minutes of go test. The machines of
+# CI differ by more than half in speed, so each part has a limit of 15 minutes,
+# which is there to stop a test that hangs.
 #
 # Each part takes every fourth test, so that they stay even as the suite grows.
 set -euo pipefail
@@ -11,11 +13,13 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
 
-go test -race -c -o "$logs/feature.test" ./tests/feature
+# The race detector watches this code, the framework, and every library, but not the cryptography of Go: hashing
+# passwords there took more than a third of the time of CI, and has no goroutines to watch.
+go test -race -gcflags='crypto/...=-race=false' -c -o "$logs/feature.test" ./tests/feature
 
 pids=()
 part() {
-  (cd tests/feature && exec "$logs/feature.test" -test.v -test.count=1 -test.timeout=10m "$@") \
+  (cd tests/feature && exec "$logs/feature.test" -test.v -test.count=1 -test.timeout=15m "$@") \
     >"$logs/${#pids[@]}.log" 2>&1 &
   pids+=("$!")
 }

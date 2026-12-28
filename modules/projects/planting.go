@@ -104,6 +104,13 @@ func growProject(ctx context.Context, tx sdk.Tx, p *project, with map[string]str
 			p.Team = append(p.Team, person)
 		}
 		w, _ := all.workOf(one)
+		if w.flow != nil {
+			for _, s := range w.flow.Steps {
+				if active(s.Person) && !slices.Contains(p.Team, s.Person) {
+					p.Team = append(p.Team, s.Person)
+				}
+			}
+		}
 		if w.Airs != nil {
 			pieces += totalOf(w.Pieces)
 		}
@@ -167,6 +174,9 @@ func plantProject(ctx context.Context, tx sdk.Tx, p project, id string, rows [][
 			var days int
 			w, days = all.workOf(planned)
 			one.Minutes, one.StageID = planned.Minutes, made[planned.Stage].ID
+			if w.flow != nil { // The hours are those of the steps.
+				one.Minutes = 0
+			}
 			// It starts with its stage, or as many days before the due date as its template takes.
 			one.StartsOn = cmp.Or(made[planned.Stage].StartsOn, start)
 			if days > 0 && due != "" {
@@ -192,11 +202,27 @@ func plantTask(ctx context.Context, tx sdk.Tx, t *task, w work, tags []string) e
 		return err
 	}
 	t.Pieces = slices.DeleteFunc(slices.Clone(w.Pieces), func(p piece) bool { return set.at(p.Channel) < 0 })
+	if w.flow != nil && w.flow.Dated {
+		start := t.StartsOn
+		if start == "" {
+			if start, err = tx.Today(ctx); err != nil {
+				return err
+			}
+		}
+		steps := w.flow.dates(start)
+		t.DueOn = max(t.DueOn, steps[len(steps)-1].Due)
+	}
 	t.AirsAt = w.Airs.at(t.DueOn)
 	if err := insertTask(ctx, tx, t, tags); err != nil {
 		return err
 	}
 	if err := addChecklists(ctx, tx, ofTask(t.ID), w.Lists); err != nil {
+		return err
+	}
+
+	if w.flow != nil {
+		_, err := plantFlow(ctx, tx, *t, *w.flow)
+
 		return err
 	}
 
@@ -254,8 +280,67 @@ func growTask(ctx context.Context, tx sdk.Tx, t *task, id string) (*sdk.Field, [
 	return field, []string{string(value)}, err
 }
 
-// partsFrom gives a new task the subtasks of its template.
-func partsFrom(ctx context.Context, tx sdk.Tx, t task, id string) error {
+// growFlow offers the workflows to the form of a new task, and fills in its due date. It returns nil while there are
+// none.
+func growFlow(ctx context.Context, tx sdk.Tx, t *task, with map[string]string) (*sdk.Field, error) {
+	all, err := libraryOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	flows := all.of(flowKind)
+	if len(flows) == 0 {
+		return nil, nil
+	}
+	field := &sdk.Field{Name: "flow", Kind: sdk.FieldSelect, Label: "projects.flow.one", Options: []sdk.Option{{Label: "projects.flow.none"}}, Value: []string{""}, Follows: sdk.TemplateField}
+	for _, one := range flows {
+		field.Options = append(field.Options, sdk.Option{Value: one.ID, Text: one.Name})
+	}
+	from := all.find(taskKind, with[sdk.TemplateField])
+	id, chosen := with["flow"]
+	if !chosen && from != nil && from.Flow != nil {
+		id = from.Flow.ID
+	}
+	w := all.flowFor(id, with[sdk.TemplateField])
+	if w == nil {
+		return field, nil
+	}
+	start := t.StartsOn
+	if start == "" {
+		if start, err = tx.Today(ctx); err != nil {
+			return nil, err
+		}
+	}
+	field.Value, t.Minutes = []string{w.ID}, 0
+	if field.Steps, err = w.preview(ctx, tx, *t, start); err != nil {
+		return nil, err
+	}
+	below := counted("brings_steps", len(field.Steps))
+	field.Below = &below
+	if w.Dated {
+		t.DueOn = field.Steps[len(field.Steps)-1].Due
+		if from != nil {
+			t.AirsAt = from.Airs.at(t.DueOn)
+		}
+	}
+
+	return field, nil
+}
+
+// partsFrom gives a new task the steps of its workflow, or else the subtasks of its template.
+func partsFrom(ctx context.Context, tx sdk.Tx, t task, id, flow string) error {
+	if flow != "" {
+		all, err := libraryOf(ctx, tx)
+		if err != nil {
+			return err
+		}
+		w := all.flowFor(flow, id)
+		if w == nil {
+			return &sdk.FieldError{Field: "flow", Key: "projects.errors.template_gone"}
+		}
+		_, err = plantFlow(ctx, tx, t, *w)
+
+		return err
+	}
 	if id == "" {
 		return nil
 	}
@@ -356,6 +441,12 @@ func keepTask(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 	if made.Minutes == 0 {
 		made.Minutes = sumOf(parts[id])
 	}
+	if made.Flow, err = all.keepFlow(ctx, tx, t, parts[id], true); err != nil {
+		return err
+	}
+	if made.Flow != nil {
+		made.Parts = nil
+	}
 	if len(t.People) > 0 {
 		made.Person = t.People[0]
 	}
@@ -436,6 +527,12 @@ func keepProject(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) e
 		}}
 		if next.Minutes == 0 {
 			next.Minutes = sumOf(parts[t.ID])
+		}
+		if next.Work.Flow, err = all.keepFlow(ctx, tx, t, parts[t.ID], values.Get("people") != ""); err != nil {
+			return err
+		}
+		if next.Work.Flow != nil {
+			next.Work.Parts = nil
 		}
 		if len(t.People) > 0 && values.Get("people") != "" {
 			if next.Person = t.People[0]; next.Person == p.LeadID {

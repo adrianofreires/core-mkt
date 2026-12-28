@@ -31,13 +31,19 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 		}
 	}
 
-	var chooser *sdk.Field
+	var chooser, flow *sdk.Field
 	var lists []string
 	if !editing && tx.Can(write) {
 		if start := target.With["start"]; start != "" && isDate(start) {
 			t.StartsOn = start // The template counts from it.
 		}
+		if relation, chosen := target.With["relation"]; chosen && (relation == "" || isRelation(relation)) {
+			t.relate(relation)
+		}
 		if chooser, lists, err = growTask(ctx, tx, &t, target.With[sdk.TemplateField]); err != nil {
+			return nil, err
+		}
+		if flow, err = growFlow(ctx, tx, &t, target.With); err != nil {
 			return nil, err
 		}
 	}
@@ -110,6 +116,9 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 			return nil, err
 		}
 		published = append(published, piecesField(channels.options(t.Pieces), t.Pieces), airsField(t))
+	}
+	if flow != nil {
+		fields = append(fields, *flow)
 	}
 	fields = append(fields,
 		sdk.Field{Name: "status", Kind: sdk.FieldSelect, Label: "projects.task.status", Options: statuses.options(), Value: []string{t.Status}, Half: true},
@@ -300,7 +309,7 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 		if err := updateTask(ctx, tx, before, t, tags); err != nil {
 			return "", stayInTask(err)
 		}
-		if err := offerWhole(ctx, tx, before, t); err != nil {
+		if err := afterStep(ctx, tx, before, t); err != nil {
 			return "", err
 		}
 
@@ -318,7 +327,7 @@ func saveTask(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Valu
 		return "", err
 	}
 
-	return t.ID, partsFrom(ctx, tx, t, values.Get(sdk.TemplateField))
+	return t.ID, partsFrom(ctx, tx, t, values.Get(sdk.TemplateField), values.Get("flow"))
 }
 
 // addQuickly creates a task of a project from a name, in the stage that the person sees it in.

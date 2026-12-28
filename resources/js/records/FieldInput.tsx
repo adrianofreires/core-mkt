@@ -19,6 +19,8 @@ import { Checklists } from './Checklists';
 import { Choices } from './Choices';
 import { apply, linesOf, type Checklist } from './checklists';
 import { choicesOf, encodeRow, rowOf, shown, split, type Values } from './fields';
+import { FlowHead } from './flow/FlowField';
+import { StepList } from './flow/Waiting';
 import { H2, INPUT, MUTED } from './look';
 import { Options } from './Options';
 import { PlanField } from './PlanField';
@@ -70,12 +72,13 @@ export function FormFields({ form, fields, values, errors, onChange }: FieldsPro
 }
 
 /** What the server says about the value: what a template brings, and its stages. */
-function Below({ field: { below, stages = [] } }: { field: Field }) {
+function Below({ field: { below, stages = [], steps } }: { field: Field }) {
   if (!below) return null;
 
   return (
     <div className="mt-2 space-y-2 rounded-md bg-[var(--surface-subtle)] p-3 text-start text-sm">
       <p>{moduleText(below.key, below.values)}</p>
+      {steps && <StepList steps={steps} />}
       {stages.length > 0 && (
         <ul className="space-y-1 text-xs">
           {stages.map((stage) => (
@@ -141,6 +144,10 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
       return <TextField {...shared} type="time" />;
     case 'plan':
       return <PlanField field={field} value={value[0]} error={error} onChange={(plan) => onChange([plan])} />;
+    case 'flow': // Its steps are below the other fields: Template.tsx.
+      return (
+        <FlowHead field={field} value={value[0]} error={error} onChange={(flow) => onChange(flow ? [flow] : [])} />
+      );
     case 'amounts':
       return <AmountsField field={field} value={value} error={error} onChange={onChange} onDone={onDone} />;
     case 'hours':

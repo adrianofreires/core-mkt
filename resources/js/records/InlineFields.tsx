@@ -33,7 +33,7 @@ export interface Inline {
   /** Saves a field, with the value that change gave to it, or with another one. */
   save: (name: string, value?: string[], saving?: Saving) => void;
   /** Runs an action of the record. */
-  run: (action: string) => void;
+  run: (action: string, values?: Record<string, string[]>) => void;
   /** Someone else changed this field while the person did. */
   conflict?: { name: string; text: string };
   /** Remembers what the field has now, for a change that starts outside of change. */
@@ -75,12 +75,17 @@ export function useInline(address: string, fields: Field[]): Inline {
     begin,
     forget,
     change,
-    run: (action) =>
+    run: (action, sent = {}) =>
       inTurn((done) =>
         router.post(
           `${address}/actions/${action}`,
-          { values: {} },
-          { preserveScroll: true, preserveState: true, onFinish: done },
+          { values: sent },
+          {
+            preserveScroll: true,
+            preserveState: true,
+            onError: (wrong) => setErrors((all) => ({ ...all, ...wrong })),
+            onFinish: done,
+          },
         ),
       ),
     save: (name, value = values[name], { insist = false, onSuccess } = {}) => {

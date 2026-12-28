@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import { moduleText, t } from '../../../web/ui-kit';
 import { FormFields } from '../records/FieldInput';
-import { split, valuesOf } from '../records/fields';
+import { FlowSteps } from '../records/flow/FlowField';
+import { shown, split, valuesOf } from '../records/fields';
 import { MUTED } from '../records/look';
 import type { Field, Kind } from '../records/types';
 import { SettingsLayout } from '../settings/SectionLayout';
@@ -33,17 +34,12 @@ function Editor({ texts, shelf, id, name, fields, address }: TemplateProps) {
     fields.filter(({ kind }) => kind !== 'hidden'),
     'section',
   );
+  const change = (field: string, value: string[]) => {
+    setValues((now) => ({ ...now, [field]: value }));
+    setErrors(({ [field]: _, ...rest }) => rest);
+  };
   const inputs = (some: Field[]) => (
-    <FormFields
-      form={fields}
-      fields={some}
-      values={values}
-      errors={errors}
-      onChange={(field, value) => {
-        setValues((now) => ({ ...now, [field]: value }));
-        setErrors(({ [field]: _, ...rest }) => rest);
-      }}
-    />
+    <FormFields form={fields} fields={some} values={values} errors={errors} onChange={change} />
   );
   const save = () => {
     setBusy(true);
@@ -67,7 +63,11 @@ function Editor({ texts, shelf, id, name, fields, address }: TemplateProps) {
       <div key={round} className="space-y-5">
         <Rows>
           {parts
-            .filter((part) => part.fields.every(({ kind }) => kind !== 'plan'))
+            .filter(
+              (part) =>
+                part.fields.every(({ kind }) => kind !== 'plan') &&
+                shown(fields, values).some((one) => part.fields.includes(one)),
+            )
             .map((part) => (
               <Row key={part.name} title={moduleText(part.name)}>
                 <div className="grid gap-4 sm:grid-cols-2">{inputs(part.fields)}</div>
@@ -78,6 +78,17 @@ function Editor({ texts, shelf, id, name, fields, address }: TemplateProps) {
           .filter((part) => part.fields.some(({ kind }) => kind === 'plan'))
           .map((part) => (
             <div key={part.name}>{inputs(part.fields)}</div>
+          ))}
+        {fields
+          .filter(({ kind }) => kind === 'flow')
+          .map((field) => (
+            <FlowSteps
+              key={field.name}
+              field={field}
+              value={values[field.name]?.[0]}
+              error={field.flows ? undefined : errors[field.name]}
+              onChange={(value) => change(field.name, [value])}
+            />
           ))}
       </div>
       <SaveBar
