@@ -11,29 +11,40 @@ Para um servidor que já tem Docker Swarm, Portainer e Traefik v3. Para um servi
 - **Três nomes do seu Traefik**, que estão nas labels das suas outras stacks: a rede pública, a entrada HTTPS e o emissor de certificados.
 - **Um gerenciador de senhas**, ou outro lugar seguro fora do servidor.
 
-## 2. Criar as senhas e as chaves
+## 2. Dar ao servidor acesso à imagem
 
-No terminal do servidor, com o seu domínio:
+A imagem é privada, então o servidor precisa do token de uma conta do GitHub que possa lê-la. Faça isto antes dos próximos passos.
+
+1. No GitHub, abra [**Settings, Developer settings, Personal access tokens, Tokens (classic)**](https://github.com/settings/tokens) e crie um só com `read:packages`. O outro tipo, fine-grained, não funciona com pacotes. Dê uma data de validade e coloque um lembrete no calendário alguns dias antes.
+2. No Portainer, abra **Registries**, **Add registry**, **Custom registry**. Use `GitHub` como nome e `ghcr.io` como URL, ligue **Authentication** e escreva o seu usuário do GitHub e o token.
+
+**O token lê todos os pacotes dessa conta, então guarde no gerenciador de senhas.** Quando ele vence, o sistema continua no ar, mas o Portainer não baixa versões novas até você colocar outro token no registry.
+
+## 3. Criar as senhas e as chaves
+
+No terminal do servidor, com o seu domínio. O primeiro comando pede o token como senha, e o último o apaga do servidor:
 
 ```bash
-docker run --rm ghcr.io/adrianofreires/core-mkt:main-operator new-env erp.exemplo.com.br
+docker login ghcr.io --username seu-usuario-do-github
+docker run --rm ghcr.io/adrianofreires/core-mkt-private:main-operator new-env erp.exemplo.com.br
+docker logout ghcr.io
 ```
 
-O comando mostra as variáveis da stack. **Guarde todas agora no gerenciador de senhas.** A mais importante é `VAULT_KEYS`: ela cifra os segundos fatores, e depois de restaurar um backup sem ela ninguém que tenha segundo fator consegue entrar.
+O segundo comando mostra as variáveis da stack. **Guarde todas agora no gerenciador de senhas.** A mais importante é `VAULT_KEYS`: ela cifra os segundos fatores, e depois de restaurar um backup sem ela ninguém que tenha segundo fator consegue entrar.
 
 Rode isso uma vez só para cada instalação. As senhas entram no banco na primeira vez que ele liga, então senhas novas não funcionam com ele.
 
-## 3. Criar a stack
+## 4. Criar a stack
 
 1. No Portainer, abra **Stacks**, **Add stack**, e dê o nome `core-mkt`.
 2. Em **Web editor**, cole o [`deploy/stack.yaml`](../deploy/stack.yaml) inteiro.
-3. Em **Environment variables**, escolha **Advanced mode** e cole as variáveis do passo 2.
+3. Em **Environment variables**, escolha **Advanced mode** e cole as variáveis do passo 3.
 4. Confira `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT` e `TRAEFIK_RESOLVER`, e coloque o seu fuso horário em `TZ`, como `America/Sao_Paulo`.
 5. Clique em **Deploy the stack**.
 
 Depois de cerca de um minuto, o log do serviço `core-mkt_operator` mostra `The database is ready.` Até lá, os outros serviços podem reiniciar uma ou duas vezes.
 
-## 4. Criar a agência
+## 5. Criar a agência
 
 Em **Containers**, abra o que começa com `core-mkt_operator`, depois **Console** e **Connect**. Rode ali:
 
@@ -44,7 +55,7 @@ core-mkt user:password --domain erp.exemplo.com.br --email ana@exemplo.com.br
 
 O segundo comando mostra a senha do dono. Abra `https://erp.exemplo.com.br`, entre e configure o segundo fator. Antes disso, o domínio responde 404.
 
-## 5. Ligar o envio de e-mail
+## 6. Ligar o envio de e-mail
 
 Na stack, abra **Editor**, preencha as variáveis e clique em **Update the stack**. Escreva os valores sem aspas:
 
@@ -110,6 +121,7 @@ Um backup só vale depois de restaurado. Este teste não mexe no servidor nem no
 1. Instale uma cópia, com certificados próprios:
 
 ```bash
+# O GitHub pede o usuário e um token de uma conta que possa ler o repositório.
 git clone https://github.com/adrianofreires/core-mkt.git ~/core-mkt-teste
 cd ~/core-mkt-teste/deploy
 CADDY_OPTIONS=local_certs ./core-mkt install
@@ -150,6 +162,16 @@ Na stack, abra **Editor**, ligue a opção de baixar a imagem de novo e clique e
 
 `CORE_MKT_VERSION=main`, o padrão, é o código mais recente que passou em todos os testes. Para ficar em uma versão, coloque o número dela.
 
+### Quando a stack ainda usa a imagem pública
+
+As instalações de antes desta mudança baixam `ghcr.io/adrianofreires/core-mkt`, que não recebe mais versões novas. Os dados ficam onde estão:
+
+1. Faça o passo 2 deste guia.
+2. Na stack, abra **Editor**, acrescente a variável `CORE_MKT_IMAGE=ghcr.io/adrianofreires/core-mkt-private`, ligue a opção de baixar a imagem de novo e clique em **Update the stack**. Se `CORE_MKT_VERSION` tiver um número, troque por `main`, porque o pacote privado só tem as versões de depois da mudança.
+3. No log do `core-mkt_operator`, espere `The database is ready.` e abra o sistema.
+
+Para voltar, apague a variável e atualize a stack. Isso só funciona enquanto nenhuma versão mais nova mudou o banco, e o `core-mkt_operator` faz um backup antes de cada uma.
+
 ## Outra agência
 
 Acrescente o domínio dela nas duas linhas com `Host(...)` da stack, como mostra o comentário que está lá, e atualize a stack. Depois crie a agência no console.
@@ -158,9 +180,10 @@ Acrescente o domínio dela nas duas linhas com `Host(...)` da stack, como mostra
 
 | O que você vê | O que fazer |
 |---|---|
-| O Portainer não consegue baixar a imagem | Confira o nome e a versão em `CORE_MKT_VERSION`. O servidor precisa alcançar `ghcr.io` |
+| O Portainer não consegue baixar a imagem, com `denied` ou `unauthorized` | O token do registry está errado, venceu ou não tem `read:packages`: passo 2 |
+| O Portainer não consegue baixar a imagem, com `not found` | Confira `CORE_MKT_IMAGE` e `CORE_MKT_VERSION`. O servidor precisa alcançar `ghcr.io` |
 | `404 page not found`, em texto puro | Vem do Traefik: confira `DOMAIN` e `TRAEFIK_NETWORK`, e espere 30 segundos depois do deploy |
-| Outro 404 em todas as páginas | Nenhuma agência tem esse domínio ainda: passo 4 |
+| Outro 404 em todas as páginas | Nenhuma agência tem esse domínio ainda: passo 5 |
 | O navegador diz que a conexão não é segura | O Traefik ainda não tem o certificado. Confira o DNS e o `TRAEFIK_RESOLVER`, e veja o log do Traefik |
 | Erro 502 ou 503 | A aplicação está ligando, ou o banco ainda não está pronto. Veja os logs de `core-mkt_operator` e `core-mkt_app` |
 | `password authentication failed` nos logs, o tempo todo | As variáveis não são as do primeiro deploy. Coloque aquelas de volta |

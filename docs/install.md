@@ -34,6 +34,8 @@ cd /opt/core-mkt/deploy
 ./core-mkt install
 ```
 
+If the repository is private, Git asks for a user and a password: use a GitHub [fine-grained token](https://github.com/settings/personal-access-tokens) that only reads the contents of this repository. `git pull` asks for it again at each update.
+
 It creates its own passwords, saves them in `deploy/.env`, builds the image, and starts. The end of the output is `Core MKT is running.` and the next steps.
 
 ## 3. Keep the master key somewhere else

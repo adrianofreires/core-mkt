@@ -1,5 +1,6 @@
 # Core MKT for Docker Swarm with Traefik v3, ready to paste in Portainer. docs/install-portainer.md explains it.
-# The variables come from: docker run --rm ghcr.io/adrianofreires/core-mkt:main-operator new-env erp.example.com
+# The variables come from: docker run --rm ghcr.io/adrianofreires/core-mkt-private:main-operator new-env erp.example.com
+# The image is private: Portainer needs a registry with a token, as the guide explains.
 # In the messages after :? a hyphen would turn them into the value.
 version: "3.8"
 
@@ -14,7 +15,7 @@ x-placement: &placement
   constraints: [node.role == manager]
 
 x-app: &app
-  image: ${CORE_MKT_IMAGE:-ghcr.io/adrianofreires/core-mkt}:${CORE_MKT_VERSION:-main}
+  image: ${CORE_MKT_IMAGE:-ghcr.io/adrianofreires/core-mkt-private}:${CORE_MKT_VERSION:-main}
   read_only: true
   cap_drop: [ALL]
   logging: *logging
@@ -99,7 +100,7 @@ services:
 
   # Prepares the database, makes the daily backup, and runs the commands of the operator in its console.
   operator:
-    image: ${CORE_MKT_IMAGE:-ghcr.io/adrianofreires/core-mkt}:${CORE_MKT_VERSION:-main}-operator
+    image: ${CORE_MKT_IMAGE:-ghcr.io/adrianofreires/core-mkt-private}:${CORE_MKT_VERSION:-main}-operator
     cap_drop: [ALL]
     logging: *logging
     environment:
