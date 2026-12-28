@@ -1,4 +1,5 @@
 import { currentLocale, formatDate, formatList, t } from '../../../web/ui-kit';
+import { workday, type WorkCalendar } from './workdays';
 
 // The rules of sdk/repeat.go, to show the next dates while the person chooses. Both follow
 // web/ui-kit/testdata/repeat.json.
@@ -19,6 +20,7 @@ export interface RepeatRule {
   until: string;
   count: number;
   when: 'calendar' | 'done';
+  /** What it does on a day without work. "monday" is the next one with it, by the name that it had. */
   weekend: 'keep' | 'monday';
   name: string;
   ahead: number;
@@ -106,9 +108,17 @@ export function nextDates(rule: RepeatRule, base: string, amount: number): strin
   }
 }
 
-/** The date of a turn after the rule for weekends. */
-export const settle = (rule: RepeatRule, date: string) =>
-  rule.weekend === 'monday' && weekdayOf(date) > 4 ? addDays(date, 7 - weekdayOf(date)) : date;
+/** The date of a turn after the rule for days without work. */
+export const settle = (rule: RepeatRule, date: string, calendar: WorkCalendar) =>
+  rule.weekend === 'monday' ? workday(calendar, date) : date;
+
+/** The next turns as they come. Those that move to the same day are only one. */
+export function nextTurns(rule: RepeatRule, base: string, amount: number, calendar: WorkCalendar): string[] {
+  // Enough for a long holiday in the middle of a rule of every day.
+  const dates = nextDates(rule, base, amount + 70).map((date) => settle(rule, date, calendar));
+
+  return [...new Set(dates)].slice(0, amount);
+}
 
 /** The names of the months as the server writes them in the name of the next record. */
 const months = () => t('core.format.months').split(',');
@@ -144,7 +154,10 @@ export function describe(rule: RepeatRule, base: string): string {
   if (rule.unit === 'week') {
     const days = rule.weekdays ?? [];
     parts.push(
-      t('core.repeat.on_days', { weekday: String(days[0]), days: formatList(days.map((day) => weekdayName(day))) }),
+      t('core.repeat.on_days', {
+        weekday: String(days[0]),
+        days: formatList(days.map((day) => weekdayName(day))),
+      }),
     );
   } else if (rule.unit !== 'day' && rule.by === 'weekday') {
     parts.push(

@@ -23,6 +23,8 @@ type Draft struct {
 	Minutes     int64
 	Note        string
 	Billable    bool
+	// Sure answers yes to the question about a long day.
+	Sure bool
 }
 
 // Saved says what changed, for the message.
@@ -108,6 +110,45 @@ func (d *desk) save(ctx context.Context, e *timesheet.Entry) error {
 	return err
 }
 
+// sure asks once about a day that gets longer than what the agency finds usual. It only asks whoever is logging:
+// nobody is stopped, and nobody else hears of it.
+func (d *desk) sure(ctx context.Context, draft Draft, before *timesheet.Entry, after timesheet.Entry) error {
+	if draft.Sure {
+		return nil
+	}
+	var limit, has int64
+	if err := d.tx.QueryRowContext(ctx, `SELECT long_day_hours * 60 FROM core.tenants WHERE id = $1`, d.tenant()).Scan(&limit); err != nil {
+		return err
+	}
+	if err := d.system(ctx, func() (err error) {
+		has, err = timesheet.Others(ctx, d.tx, d.tenant(), after)
+
+		return err
+	}); err != nil {
+		return err
+	}
+	total := has + after.Minutes
+	switch {
+	case limit == 0 || total <= limit || total > timesheet.DayMinutes: // The last one is refused, not asked about.
+		return nil
+	case before != nil && before.Day == after.Day && after.Minutes <= before.Minutes:
+		return nil
+	}
+	key, values := "core.hours.long_day", map[string]any{"time": sdk.Clock(total), "has": sdk.Clock(has)}
+	if after.Member != d.me() {
+		names, err := d.names(ctx, []entry{{Entry: after}})
+		if err != nil {
+			return err
+		}
+		key, values["person"] = key+"_of", names[after.Member]
+	}
+	if has > 0 {
+		key += "_more"
+	}
+
+	return &Refused{"long_day", key, values}
+}
+
 // Add logs time.
 func (s *Store) Add(ctx context.Context, who modules.Who, draft Draft) (saved Saved, err error) {
 	err = s.open(ctx, who, false, func(ctx context.Context, d *desk) error {
@@ -131,6 +172,9 @@ func (s *Store) Add(ctx context.Context, who modules.Who, draft Draft) (saved Sa
 			Member: member, Key: draft.Key, Record: draft.Record, Day: draft.Day, Minutes: draft.Minutes, Note: draft.Note,
 			Billable: rate.Billable && draft.Billable, Rate: rate.Minor, From: rate.From,
 		}}
+		if err := d.sure(ctx, draft, nil, saved.Entry); err != nil {
+			return err
+		}
 		if err := d.save(ctx, &saved.Entry); err != nil {
 			return err
 		}
@@ -201,6 +245,9 @@ func (s *Store) Edit(ctx context.Context, who modules.Who, id string, draft Draf
 			after.Key, after.Record, after.Rate, after.From = draft.Key, draft.Record, rate.Minor, rate.From
 			after.Billable = rate.Billable && draft.Billable
 		} else if after.Billable, err = d.charges(ctx, before, draft.Billable); err != nil {
+			return err
+		}
+		if err := d.sure(ctx, draft, &before.Entry, after); err != nil {
 			return err
 		}
 		if err := d.save(ctx, &after); err != nil {

@@ -202,6 +202,9 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 		return nil, err
 	}
 	props := inertia.Props{"statuses": statuses}
+	if props["workdays"], err = tx.Calendar(ctx); err != nil {
+		return nil, err
+	}
 	if list {
 		query := queryOf(r)
 		query.With, query.View = with, p.viewOf(r.URL.Query().Get("view"))
@@ -282,6 +285,9 @@ func (p pages) show(r *web.Request) *web.Response {
 			return err
 		}
 		props["statuses"] = statuses
+		if props["workdays"], err = tx.Calendar(ctx); err != nil {
+			return err
+		}
 		record, err := p.Show(ctx, tx, id, r.URL.Query().Get("tab"))
 		if err != nil {
 			return err
@@ -408,6 +414,7 @@ func (p pages) form(r *web.Request, operation sdk.Operation) *web.Response {
 
 	var fields []sdk.Field
 	var title string
+	var calendar sdk.WorkCalendar
 	return p.read(r, func(ctx context.Context, tx sdk.Tx) (err error) {
 		if target.ID != "" {
 			record, err := p.Show(ctx, tx, target.ID, "")
@@ -416,12 +423,15 @@ func (p pages) form(r *web.Request, operation sdk.Operation) *web.Response {
 			}
 			title = record.Title
 		}
+		if calendar, err = tx.Calendar(ctx); err != nil {
+			return err
+		}
 		fields, err = p.Form(ctx, tx, target)
 
 		return err
 	}, func(who modules.Who) *web.Response {
 		return p.render(r, who, "RecordForm", inertia.Props{
-			"operation": operation, "id": target.ID, "title": title, "fields": fields,
+			"operation": operation, "id": target.ID, "title": title, "fields": fields, "workdays": calendar,
 		})
 	})
 }

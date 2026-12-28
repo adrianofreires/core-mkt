@@ -14,6 +14,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/timesheet"
+	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -172,7 +173,11 @@ type Week struct {
 	Today string  `json:"today"`
 	From  string  `json:"from"`
 	Days  []int64 `json:"days"`
-	Goal  int64   `json:"goal"`
+	// Goal is what the person works in this week, without its holidays, and Each in one of its days.
+	Goal int64 `json:"goal"`
+	Each int64 `json:"each"`
+	// Holidays has the names of those in the week, by day.
+	Holidays map[string]string `json:"holidays"`
 }
 
 func (r report) list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, any, error) {
@@ -273,9 +278,16 @@ func (r report) list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List
 		return page, summary, d.sum(ctx, tx, f, summary)
 	}
 	page.Tab = week(q, f.today)
-	summary.Week = &Week{Today: f.today, From: page.Tab, Days: make([]int64, 7)}
+	calendar, err := workdays.Of(ctx, d.tx, d.tenant())
+	if err != nil {
+		return nil, nil, err
+	}
+	summary.Week = &Week{Today: f.today, From: page.Tab, Days: make([]int64, 7), Holidays: map[string]string{}}
 	for i := range summary.Week.Days {
 		day := addDays(page.Tab, i)
+		if holiday := calendar.HolidayOn(day); holiday != nil {
+			summary.Week.Holidays[day] = holiday.Name
+		}
 		for _, e := range f.all {
 			if e.Day == day {
 				summary.Week.Days[i] += e.Minutes
@@ -295,7 +307,9 @@ func (r report) list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List
 
 	return page, summary, d.system(ctx, func() error {
 		terms, err := timesheet.TermsOf(ctx, d.tx, d.tenant(), d.me())
-		summary.Week.Goal = terms[d.me()].Week
+		inAll := terms[d.me()].Week
+		summary.Week.Each = inAll / int64(calendar.WeekDays())
+		summary.Week.Goal = inAll * int64(len(calendar.Days(page.Tab, addDays(page.Tab, 6), 7))) / int64(calendar.WeekDays())
 
 		return err
 	})

@@ -1,0 +1,14 @@
+[
+  {"why": "from Monday to Friday", "week": [0, 1, 2, 3, 4], "holidays": [], "from": "2030-01-12", "workday": "2030-01-14"},
+  {"why": "a day with work stays", "week": [0, 1, 2, 3, 4], "holidays": [], "from": "2030-01-11", "workday": "2030-01-11"},
+  {"why": "who works on Saturday", "week": [0, 1, 2, 3, 4, 5], "holidays": [], "from": "2030-01-12", "workday": "2030-01-12"},
+  {"why": "who rests on Friday and Saturday", "week": [0, 1, 2, 3, 6], "holidays": [], "from": "2030-01-11", "workday": "2030-01-13"},
+  {"why": "a holiday before a weekend", "week": [0, 1, 2, 3, 4], "holidays": [{"name": "A", "from": "2030-01-11", "to": "2030-01-11", "yearly": false}], "from": "2030-01-11", "workday": "2030-01-14"},
+  {"why": "a holiday of another year", "week": [0, 1, 2, 3, 4], "holidays": [{"name": "A", "from": "2029-01-11", "to": "2029-01-11", "yearly": false}], "from": "2030-01-11", "workday": "2030-01-11"},
+  {"why": "a holiday of every year", "week": [0, 1, 2, 3, 4], "holidays": [{"name": "A", "from": "2026-01-11", "to": "2026-01-11", "yearly": true}], "from": "2030-01-11", "workday": "2030-01-14"},
+  {"why": "a recess that goes into the next year, in December", "week": [0, 1, 2, 3, 4], "holidays": [{"name": "A", "from": "2026-12-24", "to": "2027-01-02", "yearly": true}], "from": "2030-12-24", "workday": "2031-01-03"},
+  {"why": "a recess that goes into the next year, in January", "week": [0, 1, 2, 3, 4], "holidays": [{"name": "A", "from": "2026-12-24", "to": "2027-01-02", "yearly": true}], "from": "2030-01-01", "workday": "2030-01-03"},
+  {"why": "29 February exists only in some years", "week": [0, 1, 2, 3, 4], "holidays": [{"name": "A", "from": "2028-02-29", "to": "2028-02-29", "yearly": true}], "from": "2030-03-01", "workday": "2030-03-01"},
+  {"why": "two holidays in a row", "week": [0, 1, 2, 3, 4], "holidays": [{"name": "A", "from": "2030-01-08", "to": "2030-01-08", "yearly": false}, {"name": "B", "from": "2030-01-09", "to": "2030-01-10", "yearly": false}], "from": "2030-01-08", "workday": "2030-01-11"},
+  {"why": "no day at all", "week": [0], "holidays": [{"name": "A", "from": "2026-01-01", "to": "2026-12-31", "yearly": true}], "from": "2030-01-08", "workday": "2030-01-08"}
+]

@@ -44,7 +44,8 @@ type RepeatRule struct {
 	Count int    `json:"count"`
 	// When is "calendar", or "done" to wait until this one is done.
 	When string `json:"when"`
-	// Weekend is "keep", or "monday" for what would be on a Saturday or on a Sunday.
+	// Weekend is "keep", or "monday" for the next day with work when the date has none. It has this name because it
+	// was only about weekends before 0.5.0, and the rules that people saved have it.
 	Weekend string `json:"weekend"`
 	// Name is that of the next ones, where {month} and {year} are those of their date.
 	Name string `json:"name"`
@@ -178,11 +179,10 @@ func (r RepeatRule) inMonth(first time.Time) time.Time {
 	return first.AddDate(0, 0, (r.Weekday-weekdayOf(first)+7)%7+(r.Nth-1)*7)
 }
 
-// Settle returns the date of a turn after the rule for weekends.
-func (r RepeatRule) Settle(date string) string {
-	day := parseDay(date)
-	if at := weekdayOf(day); r.Weekend == "monday" && at > 4 {
-		return day.AddDate(0, 0, 7-at).Format(time.DateOnly)
+// Settle returns the date of a turn after the rule for days without work.
+func (r RepeatRule) Settle(date string, c WorkCalendar) string {
+	if r.Weekend == "monday" {
+		return c.Workday(date)
 	}
 
 	return date

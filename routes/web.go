@@ -183,6 +183,10 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Get(page.TagsPath, settings.Tags)
 			route.Post(page.TagsPath, settings.StoreTag)
 			route.Put(page.TagsPath+"/{tag}", settings.UpdateTag)
+			route.Get(page.HolidaysPath, settings.Holidays)
+			route.Post(page.HolidaysPath, settings.StoreHoliday)
+			route.Put(page.HolidaysPath+"/{holiday}", settings.UpdateHoliday)
+			route.Delete(page.HolidaysPath+"/{holiday}", settings.DestroyHoliday)
 			// Nobody can take these back.
 			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
 				route.Post(page.TagsPath+"/{tag}/join", settings.JoinTag)

@@ -33,7 +33,7 @@ func TestEachPersonSeesTheirSections(t *testing.T) {
 
 		return strings.Join(paths, " ")
 	}
-	const all = "settings/agency settings/brand settings/tags team roles"
+	const all = "settings/agency settings/brand settings/tags settings/holidays team roles"
 	if got := sections(a.open(a.owner, settingsPath).AssertInertia("Settings")); got != all+" projects-templates projects-tasks/statuses projects-tasks/channels" {
 		t.Errorf("the owner has %q", got)
 	}
@@ -60,7 +60,7 @@ func TestEachPersonSeesTheirSections(t *testing.T) {
 func TestTheDetailsOfTheAgency(t *testing.T) {
 	a := newTeam(t)
 	details := func(change url.Values) url.Values {
-		fields := url.Values{"name": {"Agência Nova"}, "country": {"PT"}, "timeZone": {"Europe/Lisbon"}, "locale": {"pt-BR"}, "currency": {"EUR"}}
+		fields := url.Values{"name": {"Agência Nova"}, "country": {"PT"}, "timeZone": {"Europe/Lisbon"}, "locale": {"pt-BR"}, "currency": {"EUR"}, "workDays[]": {"0", "1", "2", "3", "4"}, "longDay": {"12"}}
 		for name, value := range change {
 			fields[name] = value
 		}

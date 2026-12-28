@@ -616,6 +616,10 @@ func copyParts(ctx context.Context, tx sdk.Tx, original string, whole task, days
 	if err != nil {
 		return 0, err
 	}
+	calendar, err := tx.Calendar(ctx)
+	if err != nil {
+		return 0, err
+	}
 	last, day := "", ""
 	for _, part := range parts[original] {
 		from := part.ID
@@ -623,10 +627,10 @@ func copyParts(ctx context.Context, tx sdk.Tx, original string, whole task, days
 		part.Born, part.WaitsOn = whole.Born, last
 		start := later(part.StartsOn, days)
 		if whole.Dated && part.DueOn != "" { // Each step keeps its working days, wherever the weekends are now.
-			long := workdaysOf(cmp.Or(part.StartsOn, part.DueOn), part.DueOn)
-			first := max(day, workday(later(cmp.Or(part.StartsOn, part.DueOn), days)))
-			part.DueOn = workdaysLater(first, long-1)
-			day = workdaysLater(part.DueOn, 1)
+			long := workdaysOf(calendar, cmp.Or(part.StartsOn, part.DueOn), part.DueOn)
+			first := max(day, calendar.Workday(later(cmp.Or(part.StartsOn, part.DueOn), days)))
+			part.DueOn = calendar.Later(first, long-1)
+			day = calendar.Later(part.DueOn, 1)
 			if start != "" {
 				start = first
 			}
@@ -659,7 +663,11 @@ func partsPanel(ctx context.Context, tx sdk.Tx, known taskLookup, t task) (sdk.P
 	if t.FlowID != "" && len(inside) > 0 {
 		parts.Flow = &sdk.PartsFlow{Name: t.Flow, Dated: t.Dated}
 		if t.isFor(tx) {
-			parts.Flow.Moves = movesOf(t, inside)
+			calendar, err := tx.Calendar(ctx)
+			if err != nil {
+				return sdk.Panel{}, err
+			}
+			parts.Flow.Moves = movesOf(calendar, t, inside)
 		}
 	} else if len(inside) == 0 && isOpen(t) && tx.Can(write) {
 		var err error

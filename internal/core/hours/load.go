@@ -7,6 +7,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/timesheet"
+	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -36,31 +37,13 @@ type plan struct {
 	ids  map[string][]string // By kind of record.
 }
 
-func nextWorkday(day string) string {
-	for weekday(day) > 4 {
-		day = addDays(day, 1)
-	}
-
-	return day
-}
-
 // longest is until how far ahead the work of one record spreads, in work days.
 const longest = 260
 
-func workdays(from, to string) (days []string) {
-	for day := from; day <= to && len(days) < longest; day = addDays(day, 1) {
-		if weekday(day) < 5 {
-			days = append(days, day)
-		}
-	}
-
-	return days
-}
-
 // planOf splits what is left of each record in equal parts, between the people who do it and the work days until
 // it is due. What is late falls on the next work day.
-func planOf(key string, open []sdk.OpenWork, spent map[string]int64, today string, into *plan) {
-	now := nextWorkday(today)
+func planOf(key string, open []sdk.OpenWork, spent map[string]int64, today string, c sdk.WorkCalendar, into *plan) {
+	now := c.Workday(today)
 	for _, work := range open {
 		left := work.Planned - spent[work.ID]
 		out := leftOut{Key: key, ID: work.ID, People: work.People}
@@ -79,9 +62,9 @@ func planOf(key string, open []sdk.OpenWork, spent map[string]int64, today strin
 
 			continue
 		}
-		days := workdays(max(work.Start, now), work.Due)
+		days := c.Days(max(work.Start, now), work.Due, longest)
 		if len(days) == 0 {
-			days = []string{nextWorkday(max(work.Due, now))}
+			days = []string{c.Workday(max(work.Due, now))}
 		}
 		people := work.People
 		if len(people) == 0 {
@@ -114,11 +97,15 @@ type Load struct {
 	First string `json:"first"`
 	At    string `json:"at"`
 	Weeks bool   `json:"weeks"`
-	// Columns have the work days of each one.
+	// Columns have the days of each one on which the agency works, also those that a holiday takes.
 	Columns [][]string `json:"columns"`
-	Rows    []LoadRow  `json:"rows"`
-	Out     []LoadOut  `json:"out"`
-	Team    bool       `json:"team"`
+	// Holidays has the names of those in the columns, by day.
+	Holidays map[string]string `json:"holidays"`
+	// Days is how many of a week have work, for what fits in one of them.
+	Days int       `json:"days"`
+	Rows []LoadRow `json:"rows"`
+	Out  []LoadOut `json:"out"`
+	Team bool      `json:"team"`
 }
 
 // LoadRow is a person, or the work of nobody, which has no ID.
@@ -153,8 +140,25 @@ type LoadOut struct {
 	Over  int64  `json:"over"`
 }
 
-// columns is how many the table has.
-const columns = 5
+// weeksAhead is how many the table has at once.
+const weeksAhead = 5
+
+// columnsFrom are the days of the week that begins on a Monday, or that week and the next ones.
+func columnsFrom(c sdk.WorkCalendar, at string, weeks bool) (columns [][]string) {
+	c.Holidays = nil // They stay in the table, with their names.
+	if weeks {
+		for i := range weeksAhead {
+			columns = append(columns, c.Days(addDays(at, i*7), addDays(at, i*7+6), 7))
+		}
+
+		return columns
+	}
+	for _, day := range c.Days(at, addDays(at, 6), 7) {
+		columns = append(columns, []string{day})
+	}
+
+	return columns
+}
 
 // Load returns the load of the team, or of the person alone without [Team]. at is a date of the first column.
 func (s *Store) Load(ctx context.Context, who modules.Who, at string, weeks bool) (load *Load, err error) {
@@ -166,16 +170,24 @@ func (s *Store) Load(ctx context.Context, who modules.Who, at string, weeks bool
 		if err != nil {
 			return err
 		}
-		load = &Load{Today: today, First: monday(nextWorkday(today)), Weeks: weeks, Rows: []LoadRow{}, Out: []LoadOut{}, Team: seesTeam(who.Principal)}
+		calendar, err := workdays.Of(ctx, d.tx, d.tenant())
+		if err != nil {
+			return err
+		}
+		load = &Load{
+			Today: today, First: monday(calendar.Workday(today)), Weeks: weeks, Rows: []LoadRow{}, Out: []LoadOut{}, Team: seesTeam(who.Principal),
+			Holidays: map[string]string{}, Days: calendar.WeekDays(),
+		}
 		if load.At = load.First; isDay(at) && at > load.First && at < addDays(today, 3*366) {
 			load.At = monday(at)
 		}
-		for i := range columns {
-			days := []string{addDays(load.At, i)}
-			if weeks {
-				days = workdays(addDays(load.At, i*7), addDays(load.At, i*7+4))
+		load.Columns = columnsFrom(calendar, load.At, weeks)
+		for _, days := range load.Columns {
+			for _, day := range days {
+				if holiday := calendar.HolidayOn(day); holiday != nil {
+					load.Holidays[day] = holiday.Name
+				}
 			}
-			load.Columns = append(load.Columns, days)
 		}
 
 		all := &plan{days: map[string]map[string][]piece{}, ids: map[string][]string{}}
@@ -203,7 +215,7 @@ func (s *Store) Load(ctx context.Context, who modules.Who, at string, weeks bool
 					return err
 				}
 				all.ids[res.ListKey()] = ids
-				planOf(res.ListKey(), open, spent, today, all)
+				planOf(res.ListKey(), open, spent, today, calendar, all)
 			}
 			ids := []string{}
 			for id, one := range team {

@@ -17,7 +17,17 @@ import { addDays, clock, dayPart, halfHours, shortDay } from './time';
 import type { LoadCell, LoadOf } from './types';
 
 const PATH = '/app/hours';
-const GRID = 'grid grid-cols-5 gap-1 md:grid-cols-[13rem_repeat(5,minmax(0,1fr))] md:gap-2';
+const GRID = 'grid gap-1 md:gap-2';
+// By how many columns there are, from one: Tailwind only knows the names that it reads here.
+const COLUMNS = [
+  'grid-cols-1 md:grid-cols-[13rem_repeat(1,minmax(0,1fr))]',
+  'grid-cols-2 md:grid-cols-[13rem_repeat(2,minmax(0,1fr))]',
+  'grid-cols-3 md:grid-cols-[13rem_repeat(3,minmax(0,1fr))]',
+  'grid-cols-4 md:grid-cols-[13rem_repeat(4,minmax(0,1fr))]',
+  'grid-cols-5 md:grid-cols-[13rem_repeat(5,minmax(0,1fr))]',
+  'grid-cols-6 md:grid-cols-[13rem_repeat(6,minmax(0,1fr))]',
+  'grid-cols-7 md:grid-cols-[13rem_repeat(7,minmax(0,1fr))]',
+];
 
 /** An estimate has no minutes: the load shows in half hours. */
 const half = (minutes: number) =>
@@ -27,7 +37,7 @@ const half = (minutes: number) =>
 
 /** How much work waits for each person, in days or in weeks. */
 export function Load({ load }: { load: LoadOf }) {
-  const { today, first, at, weeks, columns, rows, out, team } = load;
+  const { today, first, at, weeks, columns, holidays, rows, out, team } = load;
   const [cell, setCell] = useState<{ row: string; column: number }>();
   const [tray, setTray] = useState(false);
   const step = weeks ? 35 : 7;
@@ -39,13 +49,19 @@ export function Load({ load }: { load: LoadOf }) {
     );
   const back = addDays(at, -step);
   const last = (days: string[]) => days[days.length - 1];
+  // What fits in the days without a holiday.
+  const room = (week: number, days: string[]) => (week / load.days) * days.filter((day) => !holidays[day]).length;
+  const grid = `${GRID} ${COLUMNS[columns.length - 1]}`;
   const open = cell && rows.find(({ id }) => id === cell.row);
 
   return (
     <div className="space-y-3 text-start">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className={`me-auto max-md:basis-full ${H2}`}>
-          {t('core.hours.range', { from: shortDay(columns[0][0]), to: shortDay(last(columns[columns.length - 1])) })}
+          {t('core.hours.range', {
+            from: shortDay(columns[0][0]),
+            to: shortDay(last(columns[columns.length - 1])),
+          })}
         </h2>
         {out.length > 0 && (
           <Button aria-expanded={tray} onClick={() => setTray(!tray)}>
@@ -81,17 +97,20 @@ export function Load({ load }: { load: LoadOf }) {
       <div className={CARD}>
         <div
           aria-hidden="true"
-          className={`border-b border-[var(--border-subtle)] px-3 py-2.5 text-center text-xs font-medium ${GRID} ${MUTED}`}
+          className={`border-b border-[var(--border-subtle)] px-3 py-2.5 text-center text-xs font-medium ${grid} ${MUTED}`}
         >
           <span className="text-start max-md:hidden">{t('core.hours.person')}</span>
           {columns.map((days) => (
-            <span key={days[0]} className={days.includes(today) ? 'text-[var(--text-primary)]' : ''}>
+            <span key={days[0]} className={`min-w-0 ${days.includes(today) ? 'text-[var(--text-primary)]' : ''}`}>
               {weeks ? (
                 <>
                   <span className="max-md:hidden">
                     {days[0] === first
                       ? t('core.hours.week_now')
-                      : t('core.hours.range', { from: shortDay(days[0]), to: shortDay(last(days)) })}
+                      : t('core.hours.range', {
+                          from: shortDay(days[0]),
+                          to: shortDay(last(days)),
+                        })}
                   </span>
                   <span className="md:hidden">{shortDay(days[0])}</span>
                 </>
@@ -99,6 +118,9 @@ export function Load({ load }: { load: LoadOf }) {
                 <>
                   <span className="max-md:hidden">{`${dayPart(days[0], { weekday: 'short' }).replace('.', '')}, `}</span>
                   {shortDay(days[0])}
+                  {holidays[days[0]] && (
+                    <bdi className="mt-0.5 block truncate font-normal max-md:hidden">{holidays[days[0]]}</bdi>
+                  )}
                 </>
               )}
             </span>
@@ -106,8 +128,8 @@ export function Load({ load }: { load: LoadOf }) {
         </div>
         <ul className="divide-y divide-[var(--border-subtle)]">
           {rows.map((row) => (
-            <li key={row.id} className={`items-stretch px-3 py-2.5 text-sm ${GRID}`}>
-              <span className="flex min-w-0 items-center gap-2.5 max-md:col-span-5 max-md:pb-1">
+            <li key={row.id} className={`items-stretch px-3 py-2.5 text-sm ${grid}`}>
+              <span className="flex min-w-0 items-center gap-2.5 max-md:col-span-full max-md:pb-1">
                 {row.id ? (
                   <Avatar name={row.name} />
                 ) : (
@@ -128,7 +150,8 @@ export function Load({ load }: { load: LoadOf }) {
                 <Cell
                   key={days[0]}
                   cell={row.cells[column]}
-                  room={row.id ? (row.week / 5) * days.length : undefined}
+                  room={row.id ? room(row.week, days) : undefined}
+                  holiday={days.every((day) => holidays[day]) ? holidays[days[0]] : undefined}
                   gone={last(days) < today}
                   name={t('core.hours.load_of', {
                     person: row.id ? row.name : t('core.hours.nobody'),
@@ -147,7 +170,7 @@ export function Load({ load }: { load: LoadOf }) {
           <Inside
             cell={open.cells[cell.column]}
             days={columns[cell.column]}
-            room={open.id ? (open.week / 5) * columns[cell.column].length : undefined}
+            room={open.id ? room(open.week, columns[cell.column]) : undefined}
           />
           <p className={`text-xs ${MUTED}`}>{t(team ? 'core.hours.load_change' : 'core.hours.load_change_own')}</p>
           <Button variant="ghost" onClick={() => setCell(undefined)}>
@@ -163,12 +186,25 @@ interface CellProps {
   cell: LoadCell;
   /** What fits, in minutes, or none for the work of nobody. */
   room?: number;
+  /** The name of the one that takes every day of it. */
+  holiday?: string;
   gone: boolean;
   name: string;
   onOpen: () => void;
 }
 
-function Cell({ cell: { minutes }, room, gone, name, onOpen }: CellProps) {
+function Cell({ cell: { minutes }, room, holiday, gone, name, onOpen }: CellProps) {
+  if (holiday && !minutes) {
+    return (
+      <span
+        title={holiday}
+        className={`flex min-h-14 min-w-0 items-center justify-center rounded-md border border-dashed border-[var(--border-strong)] px-0.5 text-xs max-md:text-[11px] ${MUTED}`}
+      >
+        <span className="sr-only">{`${name}: `}</span>
+        {t('core.hours.holiday')}
+      </span>
+    );
+  }
   const over = room !== undefined && minutes > room;
   let says = half(minutes);
   if (gone) says = t('core.hours.gone');

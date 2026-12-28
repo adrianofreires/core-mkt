@@ -34,7 +34,7 @@ type FlowStep struct {
 	// Person is one of the options of the field, or empty for nobody yet.
 	Person  string `json:"person"`
 	Minutes int64  `json:"minutes"`
-	// Days are working days: Saturdays and Sundays do not count.
+	// Days are days with work, as [WorkCalendar] counts them.
 	Days int `json:"days"`
 	// Who, Start, and Due are what the step would have in a new record. The Core never sends them back.
 	Who   string `json:"who,omitempty"`

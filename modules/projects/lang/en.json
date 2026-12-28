@@ -654,7 +654,7 @@
     "projects.template.steps_count": "{count, plural, one {# step} other {# steps}}",
     "projects.template.tasks": "{count, plural, one {# task} other {# tasks}}",
     "projects.template.undated": "no due date per step",
-    "projects.template.weekend": "Keep dates out of the weekend",
-    "projects.template.weekend_help": "Day 1 is the start of the project. What falls on a Saturday or a Sunday moves to Monday. Holidays do not count.",
+    "projects.template.weekend": "Keep dates out of days without work",
+    "projects.template.weekend_help": "Day 1 is the start of the project. What falls on a day when the agency does not work, or on a holiday, moves to the next working day.",
     "projects.template.workdays": "{count, plural, one {# working day} other {# working days}}"
 }

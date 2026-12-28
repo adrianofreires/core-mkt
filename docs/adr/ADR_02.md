@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
 - **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-74`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-74`, `EM-77`
 
 ## Context
 
@@ -73,6 +73,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - `core.comments` (`EM-64`): comentários da equipe em qualquer registro (`record_key`, `record_id`, `root_id`, `author_id`, `body`, `edited_at`, `deleted_at`), + `core.comment_marks`, com quem marcou "Ciente". Só o ator `system` os lê, depois que o módulo confirma que a pessoa vê o registro.
 - `core.time_entries`, `core.timers`, `core.hour_values` e `core.work_terms` (`EM-66`): o tempo lançado em qualquer registro (`record_key`, `record_id`, `day`, `minutes`, `rate`, `currency`), o cronômetro de cada pessoa, o valor da hora de uma tarefa ou de um projeto, e a jornada e o valor de cada pessoa. As políticas não os mostram a ninguém: o Core confere antes quem vê o registro.
 - `core.party_changes` (`EM-67`): o que um cliente ou contato tinha antes de cada mudança (`party_id`, `client_id`, `changes` com o valor antigo e o novo). Só mostra a quem vê o cliente, e some junto com ele. A coluna `core.permissions.always_on` marca as partes fixas do sistema.
+- `core.holidays` (`EM-77`): os dias sem trabalho da agência (`name`, `from`/`to`, `yearly`, e `source`, que diz se alguém o digitou ou se veio de um módulo). Os dias da semana com trabalho e o limite de horas de um dia ficam em `core.tenants` (`work_days`, `long_day_hours`).
 - `core.user_preferences`: preferências de UI por usuário/tenant (JSONB).
 
 #### Bloco F — Auditoria e Eventos Confiáveis

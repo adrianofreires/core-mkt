@@ -28,7 +28,7 @@ func TestTheDatesOfARepetition(t *testing.T) {
 			got = c.Rule.Next(c.Base, 10)
 		}
 		for i := range got {
-			got[i] = c.Rule.Settle(got[i])
+			got[i] = c.Rule.Settle(got[i], WorkCalendar{})
 		}
 		if !slices.Equal(got, c.Next) {
 			t.Errorf("%s: got %q, want %q", c.Why, got, c.Next)
@@ -41,7 +41,7 @@ func TestTheDatesOfARepetition(t *testing.T) {
 			if len(dates) == 0 {
 				break
 			}
-			base, rule, next = dates[0], rule.After(), append(next, rule.Settle(dates[0]))
+			base, rule, next = dates[0], rule.After(), append(next, rule.Settle(dates[0], WorkCalendar{}))
 		}
 		if !slices.Equal(next, c.Next) {
 			t.Errorf("%s, one at a time: got %q, want %q", c.Why, next, c.Next)

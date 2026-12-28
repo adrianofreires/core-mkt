@@ -1,4 +1,4 @@
-// Package settings has the pages about the whole agency: its details, its brand, and its tags.
+// Package settings has the pages about the whole agency: its details, its brand, its tags, and its holidays.
 package settings
 
 import (
@@ -54,6 +54,7 @@ func Agency(r *web.Request) *web.Response {
 
 	return page.Settings(r, "SettingsAgency", "core.settings.agency", inertia.Props{
 		"details": agency, "countries": clients.Countries, "currencies": settings.Currencies, "locales": i18n.Core().Locales(), "maxNameLength": maxAgencyName,
+		"longDays": []int{settings.ShortestLongDay, settings.LongestLongDay},
 	})
 }
 

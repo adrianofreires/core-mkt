@@ -654,7 +654,7 @@
     "projects.template.steps_count": "{count, plural, one {# passo} other {# passos}}",
     "projects.template.tasks": "{count, plural, one {# tarefa} other {# tarefas}}",
     "projects.template.undated": "sem prazo por passo",
-    "projects.template.weekend": "Tirar os prazos do fim de semana",
-    "projects.template.weekend_help": "O dia 1 é o início do projeto. O que cair no sábado ou no domingo passa para a segunda-feira. Feriados não são considerados.",
+    "projects.template.weekend": "Tirar os prazos dos dias sem trabalho",
+    "projects.template.weekend_help": "O dia 1 é o início do projeto. O que cair em um dia em que a agência não trabalha, ou em um feriado, passa para o próximo dia útil.",
     "projects.template.workdays": "{count, plural, one {# dia útil} other {# dias úteis}}"
 }

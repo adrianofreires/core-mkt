@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button, IconRepeat, formatDate, moduleText, t } from '../../../../web/ui-kit';
 import { MUTED } from '../look';
 import { describe, settle, type Repeating } from '../repeat';
+import { useWorkdays } from '../workdays';
 import { Box } from './Box';
 import { RepeatDrawer } from './RepeatDrawer';
 
@@ -14,8 +15,10 @@ interface RepetitionProps {
 
 /** The repetition of a record: its rule in words, and when the next one comes. */
 export function Repetition({ address, texts, title, repeating }: RepetitionProps) {
+  const calendar = useWorkdays();
   const [open, setOpen] = useState(false);
   const { rule, base, date, can, turn, last, born, next_start: start, next_due: due } = repeating;
+  const settled = rule && settle(rule, base, calendar);
   const next = {
     ...(born && { date: formatDate(born) }),
     ...(start && { start: formatDate(start) }),
@@ -31,8 +34,8 @@ export function Repetition({ address, texts, title, repeating }: RepetitionProps
             {turn > 1 && `${moduleText(`${texts}repeat_turn`, { turn })} `}
             {moduleText(`${texts}${last ? 'repeat_last' : born ? 'repeat_next' : 'repeat_next_done'}`, next)}
           </p>
-          {date && date !== settle(rule, base) && (
-            <p className="text-xs">{moduleText(`${texts}repeat_changed`, { date: formatDate(settle(rule, base)) })}</p>
+          {date && date !== settled && settled && (
+            <p className="text-xs">{moduleText(`${texts}repeat_changed`, { date: formatDate(settled) })}</p>
           )}
         </>
       ) : (

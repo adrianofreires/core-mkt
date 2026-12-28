@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { router } from '@inertiajs/react';
 import { Button, Drawer, SelectField, TextField, formatDate, moduleText, t } from '../../../../web/ui-kit';
+import { DayToggles } from '../DayToggles';
 import { MUTED } from '../look';
 import { inTurn } from '../queue';
 import {
@@ -9,8 +10,7 @@ import {
   fillName,
   localName,
   newRule,
-  nextDates,
-  settle,
+  nextTurns,
   storedName,
   weekdayName,
   weekdayOf,
@@ -19,6 +19,7 @@ import {
   type RepeatRule,
   type Unit,
 } from '../repeat';
+import { useWorkdays } from '../workdays';
 
 interface RepeatDrawerProps {
   address: string;
@@ -55,6 +56,7 @@ const isPlain = (rule: RepeatRule, base: string) =>
 /** Chooses when a record comes back. */
 export function RepeatDrawer({ address, texts, title, repeating, onClose }: RepeatDrawerProps) {
   const { base, start } = repeating;
+  const calendar = useWorkdays();
   const [rule, setRule] = useState<RepeatRule>(() => {
     const stored = repeating.rule ?? { ...newRule(base, start), name: withGaps(title, base) };
 
@@ -71,7 +73,7 @@ export function RepeatDrawer({ address, texts, title, repeating, onClose }: Repe
   const preset = PRESETS.find(({ unit, every }) => unit === rule.unit && every === rule.every);
   const shown = custom || !preset ? CUSTOM : preset.id;
   const name = storedName(rule.name);
-  const dates = nextDates(rule, base, 4).map((date) => settle(rule, date));
+  const dates = nextTurns(rule, base, 4, calendar);
   const weekdays = rule.weekdays ?? [];
   const send = (action: string, values: Record<string, string[]>) => {
     setBusy(true);
@@ -163,34 +165,11 @@ export function RepeatDrawer({ address, texts, title, repeating, onClose }: Repe
               </SelectField>
             </div>
             {rule.unit === 'week' && (
-              <fieldset>
-                <legend className="mb-2 text-sm font-medium">{t('core.repeat.weekdays')}</legend>
-                <div className="flex flex-wrap gap-1.5">
-                  {DAYS.map((day) => {
-                    const on = weekdays.includes(day);
-
-                    return (
-                      <button
-                        key={day}
-                        type="button"
-                        aria-pressed={on}
-                        aria-label={weekdayName(day)}
-                        onClick={() => {
-                          const left = on ? weekdays.filter((one) => one !== day) : [...weekdays, day];
-                          if (left.length > 0) put({ weekdays: left.sort((a, b) => a - b) });
-                        }}
-                        className={`min-h-10 rounded-md border px-3 text-sm focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] ${
-                          on
-                            ? 'border-[var(--accent-solid)] bg-[var(--accent-soft)] font-medium'
-                            : 'border-[var(--border-strong)] text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        {weekdayName(day, 'short')}
-                      </button>
-                    );
-                  })}
-                </div>
-              </fieldset>
+              <DayToggles
+                label={t('core.repeat.weekdays')}
+                value={weekdays}
+                onChange={(days) => put({ weekdays: days })}
+              />
             )}
             {(rule.unit === 'month' || rule.unit === 'year') && (
               <SelectField
@@ -241,7 +220,11 @@ export function RepeatDrawer({ address, texts, title, repeating, onClose }: Repe
                 label={t('core.repeat.end')}
                 value={rule.end}
                 onChange={(event) =>
-                  put({ end: event.target.value as RepeatRule['end'], count: rule.count || 10, until: rule.until })
+                  put({
+                    end: event.target.value as RepeatRule['end'],
+                    count: rule.count || 10,
+                    until: rule.until,
+                  })
                 }
               >
                 <option value="never">{t('core.repeat.end_never')}</option>
@@ -265,7 +248,9 @@ export function RepeatDrawer({ address, texts, title, repeating, onClose }: Repe
                   max={999}
                   value={rule.count || ''}
                   onChange={(event) =>
-                    put({ count: Math.min(999, Math.max(0, Math.trunc(Number(event.target.value)))) })
+                    put({
+                      count: Math.min(999, Math.max(0, Math.trunc(Number(event.target.value)))),
+                    })
                   }
                 />
               )}

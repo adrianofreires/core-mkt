@@ -322,6 +322,18 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.tags (id, tenant_id, name) VALUES ($1, $2, 'New')`, []any{f.fresh(), f.tenant()}
 		},
 	},
+	"holidays": {
+		// Everyone counts days with them, and only who sees the whole agency changes them.
+		rows: map[string]int{
+			"admin": 1, "staff_accounts": 1, "staff_records": 1, "staff_own": 1, "staff_no_scope": 1,
+			"api": 1, "preview_agency": 1, "system": 1,
+		},
+		writes: map[string]string{"admin": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.holidays (id, tenant_id, name, first_day, last_day) VALUES ($1, $2, 'New', '2030-01-01', '2030-01-01')`, []any{f.fresh(), f.tenant()}
+		},
+	},
 	"tag_links": {
 		// A module reads the links only of the records that its own policies show.
 		rows: map[string]int{
@@ -785,6 +797,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.tenant_logos (tenant_id, image, checksum) VALUES ($1, 'png', repeat('3', 64))`, tid)
 			exec(tx, `INSERT INTO core.sequences (tenant_id, scope_key, period_key, prefix_template) VALUES ($1, 'projects.project', '2026', 'PRJ-')`, tid)
 			exec(tx, `INSERT INTO core.tags (id, tenant_id, name) VALUES ($1, $2, 'Web')`, f.id(71), tid)
+			exec(tx, `INSERT INTO core.holidays (id, tenant_id, name, first_day, last_day) VALUES ($1, $2, 'New Year', '2026-01-01', '2026-01-01')`, f.id(86), tid)
 			exec(tx, `INSERT INTO core.tag_links (tenant_id, tag_id, entity_type, entity_id) VALUES ($1, $2, 'projects.project', $3)`, tid, f.id(71), f.resource())
 			exec(tx, `INSERT INTO core.tenant_secrets (id, tenant_id, namespace, secret_key, kek_id, wrapped_dek, ciphertext)
 				VALUES ($1, $2, 'core.smtp', 'password', 'v1', decode(repeat('00', 60), 'hex'), decode(repeat('00', 28), 'hex'))`, f.id(64), tid)
