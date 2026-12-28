@@ -1,0 +1,104 @@
+# Como criar um módulo
+
+*[In English](./modules.md)*
+
+Um módulo acrescenta uma parte ao Core MKT, como projetos ou financeiro: as tabelas, os registros e o que cada pessoa pode fazer com eles. É código Go que passa a fazer parte do mesmo programa. Este guia acompanha o [`modules/example`](../modules/example), um módulo pequeno que funciona e que você pode copiar.
+
+Um aplicativo que só troca dados com o Core MKT, em qualquer linguagem e com qualquer licença, não é um módulo: ele vai usar a API pública (ADR-06), que ainda não existe.
+
+## 1. O que é do módulo e o que é do Core
+
+| O módulo | O Core |
+| --- | --- |
+| Tabelas em um schema só dele, `mod_<id>` | Cria o schema, roda as migrations e separa as agências |
+| Quais registros existem e quais são os campos | Desenha a lista, a página e o formulário. Um módulo não tem React nem rotas |
+| Quais permissões existem | Mostra nas funções da equipe e confere em cada pedido |
+| Textos em inglês e em português | Mostra a cada pessoa os do idioma dela |
+| As regras do negócio | Sessões, transações, auditoria, avisos, comentários, horas, tags |
+
+O código de um módulo importa o pacote `sdk/` e uma lista curta de pacotes do Go. Ele nunca importa `internal/`, nunca abre uma conexão e nunca acessa a rede.
+
+## 2. Comece pelo exemplo
+
+Você precisa do [ambiente local](../README.md#local-development) funcionando. Neste guia, o módulo novo é `meetings`:
+
+```bash
+cp -r modules/example modules/meetings
+grep -rl example modules/meetings | xargs sed -i 's/example/meetings/g'   # No Mac: sed -i ''
+```
+
+Acrescente o módulo no [`modules.yaml`](../modules.yaml):
+
+```yaml
+    - id: meetings
+      source: ./modules/meetings
+      version: 0.1.0
+```
+
+Depois compile, certifique e crie as tabelas:
+
+```bash
+go generate ./bootstrap
+make certify MODULE=meetings
+make migrate
+```
+
+Inicie o sistema. O módulo começa desligado em todas as agências, até um proprietário ligar em **Configurações, Módulos**. A partir daí, os registros aparecem no menu.
+
+Um módulo de outro repositório tem o caminho do pacote Go em `source`, depois de um `go get`. O pacote precisa de uma função `New() sdk.Module`.
+
+## 3. Os arquivos
+
+**`module.json`** diz o que o módulo é. O `id` também dá nome ao schema e começa cada permissão, texto e endereço. `core_sdk_version` é a versão do SDK para a qual ele foi escrito (`sdk.Version`). Até a 1.0.0, um módulo só roda na mesma versão menor: um escrito para a 0.2.0 precisa de uma versão nova dele para a 0.3.0.
+
+**`migrations/`** tem as tabelas. Uma migration que já saiu em uma versão nunca mais muda: uma correção é uma migration nova, no fim de `Migrations()`. Toda tabela precisa de:
+
+- `tenant_id UUID NOT NULL REFERENCES core.tenants(id) ON DELETE CASCADE`.
+- `ENABLE` e `FORCE ROW LEVEL SECURITY`.
+- Policies `TO erp_app` que dizem quem vê o quê dentro de uma agência. `core.rls_in_scope(cliente, autor, pessoas)` dá ao escopo de dados de uma função o mesmo significado em todos os módulos.
+
+**`lang/en.json` e `lang/pt-BR.json`** têm todos os textos. Uma tela nunca tem texto fixo: o campo recebe a chave, como `meetings.idea.name`. `Resource.TextKeys` lista o que o Core pede, e o sistema não inicia enquanto faltar um.
+
+**`example.go`** monta o módulo, e `Resources()` descreve os registros.
+
+**`ideas.go`** tem as funções dos registros: `List`, `Show`, `Form`, `Save`, `SetStatus` e `Delete`. Cada uma recebe um `sdk.Tx`, que já está dentro da transação de quem pediu.
+
+## 4. Regras que evitam problemas
+
+- **O que a pessoa não vê não existe.** Responda `sdk.ErrNotFound`, e nunca "você não pode". As policies das tabelas fazem quase todo esse trabalho: a consulta simplesmente não encontra a linha.
+- **Trave antes de mudar** (`SELECT ... FOR UPDATE`) e compare o que está lá com o que a pessoa via. O `setStatus` do exemplo mostra como, com `sdk.Changed`.
+- **Escreva só nas suas tabelas.** As do Core você apenas lê, e o que precisa mudar lá passa pelo `sdk.Tx`: tags, códigos, avisos e horas. Nunca faça join com tabelas de outro módulo.
+- **Dinheiro é `BIGINT`** na menor unidade, com a moeda. Nunca `FLOAT`. O que já foi faturado nunca é apagado: a correção é um lançamento novo.
+- **Uma aprovação é um registro próprio**, que ninguém altera, com uma cópia do que foi aprovado.
+- **`WholeAgency` alcança o que a pessoa não vê.** Use para decidir, e nunca mostre o que ele lê.
+- **IDs vêm de `sdk.NewID`,** datas sem hora são `DATE`, e uma lista longa vai de página em página a partir do último registro, como no exemplo.
+
+O SDK tem muito mais do que o exemplo usa: quadros, filtros, mudanças em vários registros, importação, checklists, comentários, horas, modelos e fluxos. O [`modules/projects`](../modules/projects) usa tudo isso, e os comentários de [`sdk/resource.go`](../sdk/resource.go) explicam cada parte.
+
+## 5. Os sete portões
+
+`make certify` confere todos os módulos do `modules.yaml` e o exemplo, e o CI faz isso em cada pull request. Com `MODULE=meetings`, confere só esse. Ele precisa do PostgreSQL do ambiente local, onde cria um banco para cada módulo e apaga no fim.
+
+| Portão | O que ele recusa |
+| --- | --- |
+| 1. `contract` | `module.json` diferente do código, dependência que falta, licença que a AGPL não aceita, formulário que não salva os próprios valores, lista que não mostra um registro novo |
+| 2. `again` | Módulo que falha ao iniciar, migrar ou ser ligado pela segunda vez |
+| 3. `database` | Qualquer coisa fora do próprio schema, tabela sem Row-Level Security forçado, view ou função que lê como dona das tabelas, colunas `FLOAT`, imports fora da lista |
+| 4. `isolation` | Registro que aparece para outra agência, ou para um colega cujo escopo de dados não o alcança, em qualquer lista, página, exportação ou ação |
+| 5. `portal` | Registro novo que aparece para um cliente ou convidado, e qualquer mudança na Prévia do Portal |
+| 6. `texts` | Idioma que falta, texto que falta, texto fixo |
+| 7. `design` | Arquivos de tela, HTML, e ícones ou tons que o Core não tem |
+
+Os portões 4 e 5 criam um registro pelo formulário do módulo e depois o procuram como cada pessoa que não pode encontrá-lo. A resposta precisa ser igual à de um registro que não existe.
+
+### O que os portões não provam
+
+- **Não protegem você de quem age de má-fé.** Um módulo é código do mesmo programa e poderia driblar o que os portões procuram. Leia um módulo antes de acrescentar.
+- **Não conhecem as suas regras.** Teste cada uma como o `modules/projects` faz, em `tests/feature`.
+- **Criam um registro simples de cada tipo.** Linhas dentro de um registro, modelos, importações e trabalhos que rodam sozinhos precisam de testes próprios.
+- **O Portal do Cliente ainda não tem páginas de módulos.** O portão 5 prova que nada vaza por lá hoje, e ainda não que chega o que a agência compartilha.
+- **Widgets de módulos (`ui_mode: hybrid`) ainda não existem.** O portão 7 recusa.
+
+## 6. Contribuir com o módulo
+
+Leia o [`CONTRIBUTING.md`](../CONTRIBUTING.md) e o [`GOVERNANCE.md`](../GOVERNANCE.md). A licença precisa ser uma que a AGPL-3.0 aceite, porque o módulo e o Core viram um programa só. Os nomes no código, os comentários e os commits são em inglês.

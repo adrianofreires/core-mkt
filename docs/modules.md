@@ -1,0 +1,104 @@
+# How to create a module
+
+*[Em português](./modules.pt-BR.md)*
+
+A module adds a part to Core MKT, such as projects or finance: its tables, its records, and what each person may do with them. It is Go code that becomes a part of the same program. This guide follows [`modules/example`](../modules/example), a small module that works and that you can copy.
+
+An application that only exchanges data with Core MKT, in any language and with any license, is not a module: it will use the public API (ADR-06), which does not exist yet.
+
+## 1. What a module has, and what the Core does
+
+| The module | The Core |
+| --- | --- |
+| Tables in a schema of its own, `mod_<id>` | Creates the schema, runs the migrations, and keeps agencies apart |
+| Which records exist and what their fields are | Draws the list, the page, and the form. A module has no React and no routes |
+| Which permissions exist | Shows them in the roles, and checks them in every request |
+| Texts in English and in Portuguese | Shows each person those of their language |
+| The rules of the business | Sessions, transactions, audit trail, notices, comments, hours, tags |
+
+The code of a module imports the package `sdk/` and a short list of packages of Go. It never imports `internal/`, never opens a connection, and never reaches the network.
+
+## 2. Start from the example
+
+You need the [local development](../README.md#local-development) running. In this guide the new module is `meetings`:
+
+```bash
+cp -r modules/example modules/meetings
+grep -rl example modules/meetings | xargs sed -i 's/example/meetings/g'   # On a Mac: sed -i ''
+```
+
+Add it to [`modules.yaml`](../modules.yaml):
+
+```yaml
+    - id: meetings
+      source: ./modules/meetings
+      version: 0.1.0
+```
+
+Then compile it in, certify it, and create its tables:
+
+```bash
+go generate ./bootstrap
+make certify MODULE=meetings
+make migrate
+```
+
+Start the application. The module is off in every agency until an owner turns it on in **Settings, Modules**. After that, its records are in the menu.
+
+A module from another repository has the path of its Go package in `source`, after a `go get`. The package needs a function `New() sdk.Module`.
+
+## 3. The files
+
+**`module.json`** says what the module is. The `id` also names the schema, and starts every permission, text, and address. `core_sdk_version` is the version of the SDK that it was written for (`sdk.Version`). Until 1.0.0, a module runs only on the same minor version: one written for 0.2.0 needs a new version of itself for 0.3.0.
+
+**`migrations/`** has the tables. A migration that left in a version never changes again: a correction is a new one, at the end of `Migrations()`. Every table needs:
+
+- `tenant_id UUID NOT NULL REFERENCES core.tenants(id) ON DELETE CASCADE`.
+- `ENABLE` and `FORCE ROW LEVEL SECURITY`.
+- Policies `TO erp_app` that say who sees what inside an agency. `core.rls_in_scope(client, author, people)` gives the data scope of a role the same meaning in every module.
+
+**`lang/en.json` and `lang/pt-BR.json`** have every text. A screen never has a fixed text: a field has the key, such as `meetings.idea.name`. `Resource.TextKeys` lists what the Core asks for, and the application does not start while one is missing.
+
+**`example.go`** puts the module together, and `Resources()` describes the records.
+
+**`ideas.go`** has the functions of the records: `List`, `Show`, `Form`, `Save`, `SetStatus`, and `Delete`. Each one receives an `sdk.Tx`, which is already inside the transaction of the person who asked.
+
+## 4. Rules that save you trouble
+
+- **What someone does not see does not exist.** Answer `sdk.ErrNotFound`, and never "you may not". The policies of the tables do most of this work: a query simply does not find the row.
+- **Lock before you change** (`SELECT ... FOR UPDATE`), and compare what is there with what the person saw. `setStatus` of the example shows how, with `sdk.Changed`.
+- **Write only in your own tables.** From the Core you only read, and what you need to change there goes through `sdk.Tx`: tags, codes, notices, and hours. Never join tables of another module.
+- **Money is a `BIGINT`** in the smallest unit, with its currency. Never a `FLOAT`. What was invoiced is never deleted: a correction is a new entry.
+- **An approval is a record of its own**, which nobody changes, with a copy of what was approved.
+- **`WholeAgency` reaches what the person does not see.** Use it to decide, and never show what it reads.
+- **IDs come from `sdk.NewID`,** dates without a time are `DATE`, and a long list goes page by page after the last record, as in the example.
+
+The SDK has much more than the example uses: boards, filters, changes to many records, import, checklists, comments, hours, templates, and workflows. [`modules/projects`](../modules/projects) uses all of it, and the comments of [`sdk/resource.go`](../sdk/resource.go) explain each part.
+
+## 5. The seven gates
+
+`make certify` checks every module of `modules.yaml` and the example, and CI does it in each pull request. With `MODULE=meetings` it checks only that one. It needs the PostgreSQL of the local development, where it creates a database for each module and deletes it at the end.
+
+| Gate | What it refuses |
+| --- | --- |
+| 1. `contract` | A `module.json` that does not match the code, a missing dependency, a license that the AGPL does not accept, a form that does not save its own values, a list that does not show a new record |
+| 2. `again` | A module that fails when it starts, migrates, or is turned on for the second time |
+| 3. `database` | Anything outside of its own schema, a table without forced Row-Level Security, a view or a function that reads as the owner, `FLOAT` columns, imports out of the list |
+| 4. `isolation` | A record that shows to another agency, or to a colleague whose data scope does not reach it, in any list, page, export, or action |
+| 5. `portal` | A new record that shows to a client or to a guest, and any change in a Portal Preview |
+| 6. `texts` | A missing language, a missing text, a fixed text |
+| 7. `design` | Files of screens, HTML, and icons or tones that the Core does not have |
+
+Gates 4 and 5 create a record through the form of the module and then look for it as everyone who must not find it. The answer has to be the same as for a record that does not exist.
+
+### What the gates do not prove
+
+- **They do not protect you from someone who means harm.** A module is code of the same program, and could avoid what the gates look for. Read a module before you add it.
+- **They do not know your rules.** Test them as `modules/projects` does, in `tests/feature`.
+- **They create one simple record of each kind.** Lines inside a record, templates, imports, and work that runs by itself need tests of their own.
+- **The Client Portal has no pages for modules yet.** Gate 5 proves that nothing leaks there today, and not yet that what the agency shares arrives.
+- **Widgets of modules (`ui_mode: hybrid`) do not exist yet.** Gate 7 refuses them.
+
+## 6. Contribute it
+
+Read [`CONTRIBUTING.md`](../CONTRIBUTING.md) and [`GOVERNANCE.md`](../GOVERNANCE.md). The license has to be one that the AGPL-3.0 accepts, because the module and the Core become one program. The names in the code, the comments, and the commits are in English.

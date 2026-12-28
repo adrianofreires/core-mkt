@@ -5,7 +5,7 @@ Thank you for your interest in **Core MKT**. Because this project is a multi-ten
 ## Before You Start
 
 1. **Read the Architecture & Design System:**
-   - [`docs/adr/README.md`](./docs/adr/README.md) — All 8 ADRs (`v1.2`) and amendments (`EM-01` to `EM-72`)
+   - [`docs/adr/README.md`](./docs/adr/README.md) — All 8 ADRs (`v1.2`) and amendments (`EM-01` to `EM-73`)
    - [`docs/design-system.md`](./docs/design-system.md) — "Operational Calm" principles, tokens, 3 Shells, and 7 Archetypes
 2. **English-First Repository:** All code, identifiers, comments, commits, PRs, ADR titles/docs going forward, and source translation keys (`en`) must be written in **English**. Regional translations (e.g., `pt-BR`) live exclusively in `lang/` i18n files.
 3. **Respect the Code of Conduct:** Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
@@ -22,6 +22,7 @@ Before your first Pull Request can be merged, you must accept the applicable CLA
 Every PR is checked by automated CI gates (ADR-03, ADR-04, ADR-05):
 
 - **SDK Single Gate:** Domain modules must only import `github.com/adrianofreires/core-mkt/sdk`. Importing `internal/core` directly is prohibited and enforced by Go's `internal/` boundary and CI linters.
+- **Certification Gates:** Every module passes `make certify`. [`docs/modules.md`](./docs/modules.md) explains how to create one.
 - **Database Isolation & RLS:**
   - Never use `SET LOCAL app.current_tenant_id = $1` with parameterized queries; always use transaction-scoped `SELECT set_config(..., $1, true)` (`EM-34`).
   - Never create tables in `public`; framework tables reside in `framework`, core tables in `core`, and module tables in `mod_<slug>` with `ENABLE` + `FORCE ROW LEVEL SECURITY`.

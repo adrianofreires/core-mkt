@@ -2,7 +2,7 @@
 
 Open-source, multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture. Built with Go, PostgreSQL Row-Level Security (RLS), and React.
 
-> **Status:** Alpha (`0.1.0-alpha`). An agency can install it on its own server, sign in with a second factor, invite the team, manage roles, and register clients and contacts, with daily backups and a tested restore. There are no projects, tasks, finance, or Client Portal yet, and nobody outside the project has reviewed its security. Keep a copy of the backups outside the server.
+> **Status:** Alpha (`0.2.0-alpha`). An agency can install it on its own server, sign in with a second factor, invite the team, manage roles, register clients and contacts, and run its projects and tasks, with hours, templates, and workflows. It has daily backups and a tested restore. There are no attachments, finance, or Client Portal yet, and nobody outside the project has reviewed its security. Keep a copy of the backups outside the server.
 
 ## Vision & Core Principles
 
@@ -33,7 +33,8 @@ Open-source, multi-tenant ERP for marketing agencies with a white-label Client P
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-72`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-73`)](./docs/adr/amendments-log.md)
+- **How to create a module:** [`docs/modules.md`](./docs/modules.md) ([em português](./docs/modules.pt-BR.md))
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
 ## Local Development
@@ -81,7 +82,7 @@ A new agency has three roles: owner, administrator, and team member. The agency 
 1. **Milestone 0 (done):** Governance, ADRs, Design System, framework bootstrap, and CI architectural gates.
 2. **Milestone 1 (done):** Core schema with forced RLS, domain tenancy, RBAC and Data Scope, Portal Preview, Guest Links, Secrets Vault, and the 3 Shells, as tested libraries.
 3. **Milestone 2 (done), `0.1.0-alpha`:** The running application: single migration command, team login with second factor, invitations, clients and contacts, English and Portuguese, and installation with Docker, HTTPS, and backup.
-4. **Milestone 3 (in progress):** Domain modules on the ERP Module SDK, starting with projects and tasks. The binary already compiles, migrates, and turns modules on per agency, but it ships none yet.
+4. **Milestone 3 (done), `0.2.0-alpha`:** Domain modules on the ERP Module SDK, and the first one: projects and tasks, with subtasks, stages, boards, import from other tools, comments, notices, hours, templates, and workflows. Every module passes seven certification gates.
 5. **Next:** the Client Portal.
 
 ## Contributing & Governance
