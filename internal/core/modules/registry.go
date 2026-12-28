@@ -177,6 +177,14 @@ func (r *Registry) Pending(ctx context.Context, db *sql.DB) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	schemas := make([]string, len(r.nodes))
+	for i, node := range r.nodes {
+		schemas[i] = node.Schema
+	}
+	unshared, err := migrator.Unshared(ctx, db, schemas)
+	if err != nil {
+		return 0, err
+	}
 	var unregistered int
 	c := r.catalog()
 	err = db.QueryRowContext(ctx, `
@@ -188,7 +196,7 @@ func (r *Registry) Pending(ctx context.Context, db *sql.DB) (int, error) {
 		return 0, fmt.Errorf("modules: read the permissions: %w", err)
 	}
 
-	return pending + unregistered, nil
+	return pending + unshared + unregistered, nil
 }
 
 // columns are the rows of a catalog, as the arrays that UNNEST takes.

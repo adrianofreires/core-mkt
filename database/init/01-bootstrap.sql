@@ -1,6 +1,7 @@
 -- Core MKT PostgreSQL 16+ Bootstrap (ADR-02 / EM-35)
 -- Executed automatically on first initialization of the local dev container and CI.
--- For production/VPS deployments, rotate passwords and run with superuser once.
+-- For production/VPS deployments, rotate passwords and run with superuser. Running it again is safe, and a new
+-- version may need it: deploy/ does it in every update.
 
 -- 1. Lock down public schema: zero tables may be created in `public`.
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
@@ -13,8 +14,7 @@ BEGIN
       LOGIN
       PASSWORD 'erp_migrator_dev_only'
       NOSUPERUSER
-      NOCREATEDB
-      NOCREATEROLE;
+      NOCREATEDB;
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
@@ -38,8 +38,19 @@ BEGIN
       NOCREATEROLE
       NOBYPASSRLS;
   END IF;
+
+  -- What every module may read from the Core (EM-74). Nobody logs in with it: Core migrations grant it a few
+  -- tables, and the role of each module, such as erp_mod_projects, is a member of it.
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_module') THEN
+    CREATE ROLE erp_module NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+  END IF;
 END
 $$;
+
+-- erp_migrator creates the role of each module. In PostgreSQL 16, CREATEROLE reaches only the roles that it
+-- created itself, and never gives more than erp_migrator has.
+ALTER ROLE erp_migrator CREATEROLE;
+GRANT erp_module TO erp_migrator WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
 
 -- 3. Allow connecting to the database; allow erp_migrator to create module/pack schemas (mod_*, pack_*)
 --    while keeping `public` locked down and `erp_app` strictly DML-only.
@@ -56,7 +67,7 @@ CREATE SCHEMA IF NOT EXISTS core AUTHORIZATION erp_migrator;
 
 -- 5. Runtime usage grants (zero DDL for erp_app)
 GRANT USAGE ON SCHEMA framework, core TO erp_app;
-GRANT USAGE ON SCHEMA core TO erp_control;
+GRANT USAGE ON SCHEMA core TO erp_control, erp_module;
 
 -- 6. Automatic DML inheritance for future tables/sequences created by erp_migrator (EM-35)
 ALTER DEFAULT PRIVILEGES FOR ROLE erp_migrator IN SCHEMA framework

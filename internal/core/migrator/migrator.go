@@ -165,6 +165,13 @@ func (r Runner) Apply(ctx context.Context, db *sql.DB, nodes []ModuleNode, migra
 			if err := ensureSchema(ctx, conn, node.Schema); err != nil {
 				return 0, err
 			}
+			if err := ensureRole(ctx, conn, node.Schema); err != nil {
+				return 0, err
+			}
+			// Also for a module that arrived before its role existed, and has nothing else to migrate.
+			if err := shareNow(ctx, conn, node.Schema); err != nil {
+				return 0, err
+			}
 		}
 	}
 
@@ -239,7 +246,11 @@ func run(ctx context.Context, tx *sql.Tx, schema, statements string) error {
 		return err
 	}
 
-	return isolate(ctx, tx, schema)
+	if err := isolate(ctx, tx, schema); err != nil {
+		return err
+	}
+
+	return share(ctx, tx, schema)
 }
 
 // isolate refuses a table of a module without forced Row-Level Security or without a tenant_id, and
