@@ -223,10 +223,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The package has another name because core-mkt is public, and GitHub never makes one private again.
-      - name: Build & Push to a Private Package of ghcr.io
+      - name: Build & Push to ghcr.io
         env:
+          IMAGE: ghcr.io/${{ github.repository }}:${{ github.ref_name }}
           TOKEN: ${{ github.token }}
         run: |
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          ./scripts/publish-images.sh "ghcr.io/$GITHUB_REPOSITORY-private" "$GITHUB_REF_NAME"
+          args=(--pull --build-arg "VERSION=$(git describe --tags --always)" --build-arg "COMMIT=$GITHUB_SHA")
+          docker build "${args[@]}" --tag "$IMAGE" .
+          docker build "${args[@]}" --target operator --tag "$IMAGE-operator" .
+          docker push "$IMAGE"
+          docker push "$IMAGE-operator"
