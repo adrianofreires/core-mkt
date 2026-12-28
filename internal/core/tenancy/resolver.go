@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 )
@@ -60,6 +61,7 @@ func (r *PostgresResolver) ResolveHost(ctx context.Context, hostname string) (*R
 	var (
 		rt                 ResolvedTenant
 		hostScope          string
+		mailsOff           string
 		domainKind         string
 		verificationStatus string
 		tlsStatus          string
@@ -77,6 +79,7 @@ func (r *PostgresResolver) ResolveHost(ctx context.Context, hostname string) (*R
 				t.default_timezone,
 				t.default_currency,
 				t.branding,
+				ARRAY_TO_STRING(t.mails_off, ' '),
 				COALESCE(t.primary_agency_domain_id::text, ''),
 				COALESCE(t.primary_portal_domain_id::text, ''),
 				td.id::text,
@@ -101,6 +104,7 @@ func (r *PostgresResolver) ResolveHost(ctx context.Context, hostname string) (*R
 			&rt.DefaultTimezone,
 			&rt.DefaultCurrency,
 			&rt.BrandingJSON,
+			&mailsOff,
 			&rt.PrimaryAgencyDomainID,
 			&rt.PrimaryPortalDomainID,
 			&rt.DomainID,
@@ -116,6 +120,7 @@ func (r *PostgresResolver) ResolveHost(ctx context.Context, hostname string) (*R
 		if scanErr != nil {
 			return fmt.Errorf("tenancy: scan host lookup: %w", scanErr)
 		}
+		rt.MailsOff = strings.Fields(mailsOff)
 		found = true
 		return nil
 	})

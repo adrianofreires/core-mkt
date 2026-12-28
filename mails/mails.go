@@ -9,6 +9,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
+	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
 )
 
@@ -35,22 +36,28 @@ func Configured(cfg *config.Config) bool {
 type PasswordReset struct {
 	Reset *auth.PasswordReset
 	URL   string // Address of the agency.
+	Own   messages.Text
 }
 
 func (m PasswordReset) Build(ctx context.Context) mail.Message {
-	return notice(ctx, "reset", m.Reset.Locale, m.Reset.Agency, m.URL+ResetPasswordPath+"#"+m.Reset.Token,
-		map[string]any{"agency": m.Reset.Agency, "name": m.Reset.Name, "minutes": int(auth.PasswordResetTTL.Minutes())})
+	return notice(ctx, letter{
+		template: messages.Reset, locale: m.Reset.Locale, agency: m.Reset.Agency, link: m.URL + ResetPasswordPath + "#" + m.Reset.Token, own: m.Own,
+		values: map[string]any{"agency": m.Reset.Agency, "name": m.Reset.Name, "minutes": int(auth.PasswordResetTTL.Minutes())},
+	})
 }
 
 // Invitation carries the link to join a team.
 type Invitation struct {
 	Invitation *auth.IssuedInvitation
 	URL        string // Address of the agency.
+	Own        messages.Text
 }
 
 func (m Invitation) Build(ctx context.Context) mail.Message {
-	return notice(ctx, "invitation", m.Invitation.Locale, m.Invitation.Agency, m.URL+InvitationPath+"#"+m.Invitation.Token,
-		map[string]any{"agency": m.Invitation.Agency, "person": m.Invitation.InvitedBy, "days": int(auth.InvitationTTL.Hours() / 24)})
+	return notice(ctx, letter{
+		template: messages.Invitation, locale: m.Invitation.Locale, agency: m.Invitation.Agency, link: m.URL + InvitationPath + "#" + m.Invitation.Token, own: m.Own,
+		values: map[string]any{"agency": m.Invitation.Agency, "person": m.Invitation.InvitedBy, "days": int(auth.InvitationTTL.Hours() / 24)},
+	})
 }
 
 // Reminder is one that someone also wanted by e-mail.
@@ -60,31 +67,87 @@ type Reminder struct {
 }
 
 func (m Reminder) Build(ctx context.Context) mail.Message {
-	name, path := "reminder", m.Path
-	if m.From != "" {
-		name = "reminder_from"
-	}
+	path := m.Path
 	if path == "" {
 		path = RemindersPath
 	}
 
-	return notice(ctx, name, m.Locale, m.Agency, m.URL+path, map[string]any{"text": m.Text, "title": m.Title, "person": m.From, "agency": m.Agency})
+	return notice(ctx, letter{
+		template: m.Template(), locale: m.Locale, agency: m.Agency, link: m.URL + path, own: m.Own,
+		values: map[string]any{"name": m.Name, "text": m.Text, "title": m.Title, "person": m.From, "agency": m.Agency},
+	})
+}
+
+// Work is about notices that someone also wanted by e-mail.
+type Work struct {
+	notices.Letter
+	URL string // Address of the agency.
+}
+
+func (m Work) Build(ctx context.Context) mail.Message {
+	items := []Item{}
+	for _, one := range m.Items {
+		item := Item{Text: one.Text}
+		if one.Path != "" {
+			item.URL = m.URL + one.Path
+		}
+		items = append(items, item)
+	}
+
+	return notice(ctx, letter{
+		template: m.Template, locale: m.Locale, agency: m.Agency, link: m.URL + m.Path, action: m.Action, items: items, own: m.Own,
+		values: map[string]any{"name": m.Name, "summary": m.Summary, "agency": m.Agency},
+	})
+}
+
+// Sample shows a template with the data of an example, to who writes it. Its button works for nothing else.
+type Sample struct {
+	Template, Locale string
+	Name, Agency     string
+	URL              string // Address of the agency.
+	Own              messages.Text
+}
+
+func (m Sample) Build(ctx context.Context) mail.Message {
+	template, _ := messages.Find(m.Template)
+	locale := i18n.Core().Match(m.Locale)
+	items := []Item{}
+	for _, text := range template.Items(locale) {
+		items = append(items, Item{Text: text})
+	}
+
+	return notice(ctx, letter{
+		template: m.Template, locale: locale, agency: m.Agency, link: m.URL + "/app", items: items, own: m.Own, note: "core.mail.sample",
+		values: template.Examples(locale, m.Name, m.Agency),
+	})
 }
 
 // Test proves that the e-mail service works.
 type Test struct{ Locale string }
 
 func (m Test) Build(ctx context.Context) mail.Message {
-	return notice(ctx, "test", m.Locale, "", "", nil)
+	return notice(ctx, letter{template: "test", locale: m.Locale})
 }
 
-// notice builds an e-mail from the texts core.mail.<name>_*. The agency is the sender's name: the
-// name of this software never shows (ADR-01).
-func notice(ctx context.Context, name, locale, agency, link string, values map[string]any) mail.Message {
-	locale = i18n.Core().Match(locale)
+// Item is a line of the list of an e-mail. URL may be empty.
+type Item struct{ Text, URL string }
+
+type letter struct {
+	template, locale, agency, link string
+	action                         string // Key of the text of the button, when it is not that of the template.
+	note                           string // Key of a text after the explanation.
+	items                          []Item
+	values                         map[string]any
+	own                            messages.Text // What the agency wrote, or empty.
+}
+
+// notice builds an e-mail from the texts core.mail.<template>_*, or from those of the agency. The agency is the
+// sender's name: the name of this software never shows (ADR-01). The button and its link never come from a text
+// that somebody wrote.
+func notice(ctx context.Context, l letter) mail.Message {
+	locale := i18n.Core().Match(l.locale)
 	text := func(key string) string {
-		key = "core.mail." + key
-		translated, err := i18n.Core().Translate(locale, key, values)
+		translated, err := i18n.Core().Translate(locale, key, l.values)
 		if err != nil {
 			// Tests build every e-mail in every language, so this is only the last resort.
 			return key
@@ -92,20 +155,35 @@ func notice(ctx context.Context, name, locale, agency, link string, values map[s
 
 		return translated
 	}
+	name := "core.mail." + l.template
 
-	data := map[string]string{
-		"Locale":    locale,
-		"Direction": i18n.Direction(locale),
-		"Title":     text(name + "_subject"),
-		"Body":      text(name + "_body"),
-		"URL":       link,
+	words := messages.Text{Subject: text(name + "_subject"), Body: text(name + "_body")}
+	if template, ok := messages.Find(l.template); ok {
+		if own, ok := template.Write(l.own, l.values); ok {
+			words = own
+		}
 	}
-	if link != "" {
-		data["Action"], data["Footnote"], data["CopyLink"] = text(name+"_action"), text(name+"_footnote"), text("copy_link")
+	data := map[string]any{
+		"Locale":     locale,
+		"Direction":  i18n.Direction(locale),
+		"Title":      words.Subject,
+		"Paragraphs": messages.Paragraphs(words.Body),
+		"Items":      l.items,
+		"URL":        l.link,
 	}
-	message := mail.Message{Subject: data["Title"], View: "mails.notice", TextView: "mails.notice", Data: data}
-	if agency != "" {
-		message.From = mail.Address{Name: agency, Email: config.From(ctx).Mail.FromAddress}
+	if l.link != "" {
+		if l.action == "" {
+			l.action = name + "_action"
+		}
+		footnote := text(name + "_footnote")
+		if l.note != "" {
+			footnote += " " + text(l.note)
+		}
+		data["Action"], data["Footnote"], data["CopyLink"] = text(l.action), footnote, text("core.mail.copy_link")
+	}
+	message := mail.Message{Subject: words.Subject, View: "mails.notice", TextView: "mails.notice", Data: data}
+	if l.agency != "" {
+		message.From = mail.Address{Name: l.agency, Email: config.From(ctx).Mail.FromAddress}
 	}
 
 	return message

@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
 - **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-74`, `EM-77`, `EM-78`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-74`, `EM-77`, `EM-78`, `EM-79`
 
 ## Context
 
@@ -75,6 +75,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - `core.party_changes` (`EM-67`): o que um cliente ou contato tinha antes de cada mudança (`party_id`, `client_id`, `changes` com o valor antigo e o novo). Só mostra a quem vê o cliente, e some junto com ele. A coluna `core.permissions.always_on` marca as partes fixas do sistema.
 - `core.holidays` (`EM-77`): os dias sem trabalho da agência (`name`, `from`/`to`, `yearly`, e `source`, que diz se alguém o digitou ou se veio de um módulo). Os dias da semana com trabalho e o limite de horas de um dia ficam em `core.tenants` (`work_days`, `long_day_hours`).
 - `core.automations`, `core.automation_runs` e `core.automation_marks` (`EM-78`): o que a agência escolheu em cada regra pronta (`enabled`, `settings`, `done_on`), o histórico de 90 dias (`told`, `already`, `failed`, `next_at`) e o que cada pessoa já ouviu sobre cada registro. Só quem vê a agência inteira lê as duas primeiras, e só o sistema lê a última.
+- `core.mail_templates` (`EM-79`): o assunto e o texto que a agência escreveu para um e-mail, por idioma. Só quem vê a agência inteira muda, e o sistema só lê. `core.tenants.mails_off` tem os e-mails desligados, sem os que deixam alguém entrar.
 - `core.user_preferences`: preferências de UI por usuário/tenant (JSONB).
 
 #### Bloco F — Auditoria e Eventos Confiáveis

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { CheckboxField, SelectField, currentLocale, t, type MessageKey } from '../../../web/ui-kit';
+import type { SharedProps } from '../layouts/AgencyLayout';
 import { MUTED } from '../records/look';
 import { inTurn } from '../records/queue';
 import { AccountLayout } from '../settings/SectionLayout';
@@ -18,6 +19,9 @@ interface Chosen {
   every_day: boolean;
   tomorrow: boolean;
   days: number;
+  mail_assigned: boolean;
+  mail_mention: boolean;
+  mail_morning: boolean;
 }
 
 type Switch = 'repeat' | 'status' | 'due' | 'done' | 'morning' | 'tomorrow' | 'reply' | 'comment';
@@ -26,7 +30,15 @@ interface PreferencesProps {
   chosen: Chosen;
   hours: number[];
   days: number[];
+  /** Whether this installation sends e-mails. */
+  mailAvailable: boolean;
 }
+
+const MAIL_HELP: Record<'assigned' | 'mention' | 'morning', MessageKey> = {
+  assigned: 'core.notices.mail_assigned_help',
+  mention: 'core.notices.mail_mention_help',
+  morning: 'core.notices.mail_morning_help',
+};
 
 const hourText = (hour: number) =>
   new Intl.DateTimeFormat(currentLocale(), { timeStyle: 'short', timeZone: 'UTC' }).format(
@@ -34,7 +46,8 @@ const hourText = (hour: number) =>
   );
 
 /** What the person receives. Each choice is saved at once. */
-export default function NoticePreferences({ chosen: stored, hours, days }: PreferencesProps) {
+export default function NoticePreferences({ chosen: stored, hours, days, mailAvailable }: PreferencesProps) {
+  const { user, mailsOff } = usePage<SharedProps>().props;
   const [chosen, setChosen] = useState(stored);
   const put = (part: Partial<Chosen>) => {
     const next = { ...chosen, ...part };
@@ -63,8 +76,29 @@ export default function NoticePreferences({ chosen: stored, hours, days }: Prefe
     />
   );
 
+  /** Whether a notice also goes by e-mail, which the agency may have turned off for everyone. */
+  const mail = (kind: 'assigned' | 'mention' | 'morning') => {
+    const off = mailsOff.includes(kind) || !mailAvailable;
+    let hint = MAIL_HELP[kind];
+    if (!mailAvailable) hint = 'core.auth.mail_unavailable';
+    else if (off) hint = 'core.notices.mail_off';
+
+    return (
+      <div className="ps-7">
+        <CheckboxField
+          label={t('core.notices.mail')}
+          hint={t(hint)}
+          disabled={off}
+          checked={!off && chosen[`mail_${kind}`]}
+          onChange={(event) => put({ [`mail_${kind}`]: event.target.checked })}
+        />
+      </div>
+    );
+  };
+
   return (
     <AccountLayout help={t('core.notices.preferences_help')}>
+      <p className={`text-start text-sm break-words ${MUTED}`}>{t('core.notices.mails_to', { email: user.email })}</p>
       <Rows>
         <Row title={t('core.notices.group_work')}>
           <CheckboxField
@@ -74,9 +108,10 @@ export default function NoticePreferences({ chosen: stored, hours, days }: Prefe
             disabled
             readOnly
           />
+          {mail('assigned')}
           {check('repeat', 'core.notices.repeat')}
         </Row>
-        <Row title={t('core.notices.group_comments')} about={t('core.notices.group_comments_help')}>
+        <Row title={t('core.notices.group_comments')}>
           <CheckboxField
             label={t('core.notices.mention')}
             hint={t('core.notices.mention_help')}
@@ -84,6 +119,7 @@ export default function NoticePreferences({ chosen: stored, hours, days }: Prefe
             disabled
             readOnly
           />
+          {mail('mention')}
           {check('reply', 'core.notices.reply')}
           {check('comment', 'core.notices.comment', 'core.notices.comment_help')}
         </Row>
@@ -95,6 +131,7 @@ export default function NoticePreferences({ chosen: stored, hours, days }: Prefe
         </Row>
         <Row title={t('core.notices.group_dates')} about={t('core.notices.group_dates_help')}>
           {check('morning', 'core.notices.morning', 'core.notices.morning_help')}
+          {chosen.morning && mail('morning')}
           {chosen.morning && (
             <div className="grid gap-4 ps-7 sm:grid-cols-2">
               <SelectField

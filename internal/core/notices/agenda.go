@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
+	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/outbox"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
@@ -230,6 +232,9 @@ func morning(ctx context.Context, tx *sql.Tx, reg *modules.Registry, a agency, c
 		told = true
 	}
 	if len(summary.Details.Work) > 0 {
+		if wants.mails(Morning) {
+			summary.MailAt = &now
+		}
 		if err := write(ctx, tx, p, summary, now); err != nil {
 			return err
 		}
@@ -302,13 +307,24 @@ func tidy(ctx context.Context, tx *sql.Tx, tenant, member string, now time.Time)
 	return outbox.Tidy(ctx, tx, tenant, now)
 }
 
+// Template is the one that a reminder goes with.
+func (m Mail) Template() string {
+	if m.From != "" {
+		return messages.ReminderFrom
+	}
+
+	return messages.Reminder
+}
+
 // Mail is a reminder that also goes by e-mail.
 type Mail struct {
 	Tenant, ID     string
 	Email, Locale  string
 	Agency, Domain string
-	Text, From     string // From is who wrote it, when it was someone else.
-	Title, Path    string // Of the record, or empty.
+	Name           string        // Of who receives it.
+	Text, From     string        // From is who wrote it, when it was someone else.
+	Title, Path    string        // Of the record, or empty.
+	Own            messages.Text // What the agency wrote for it.
 }
 
 const maxMailTries = 5
@@ -317,13 +333,8 @@ const maxMailTries = 5
 // minutes later when send fails. Only a crash between the answer of the server of e-mail and the next line
 // would send it twice, which nobody can rule out with e-mail.
 func Mails(ctx context.Context, db *sql.DB, reg *modules.Registry, now time.Time, send func(context.Context, Mail) error) error {
-	var agencies []string
-	if err := rls.WithSchedulerTx(ctx, db, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id::text FROM core.tenants ORDER BY id`)
-		agencies, err = sdk.Collect(rows, err, scanText)
-
-		return err
-	}); err != nil {
+	agencies, err := everyAgency(ctx, db)
+	if err != nil {
 		return err
 	}
 	var failed error
@@ -356,6 +367,17 @@ func Mails(ctx context.Context, db *sql.DB, reg *modules.Registry, now time.Time
 	return failed
 }
 
+func everyAgency(ctx context.Context, db *sql.DB) (ids []string, err error) {
+	err = rls.WithSchedulerTx(ctx, db, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT id::text FROM core.tenants ORDER BY id`)
+		ids, err = sdk.Collect(rows, err, scanText)
+
+		return err
+	})
+
+	return ids, err
+}
+
 func takeMail(ctx context.Context, db *sql.DB, reg *modules.Registry, tenant string, now time.Time) (mail Mail, err error) {
 	err = rls.WithSystemTx(ctx, db, tenant, nil, func(ctx context.Context, tx *sql.Tx) error {
 		var author, member, key, record string
@@ -385,24 +407,27 @@ func takeMail(ctx context.Context, db *sql.DB, reg *modules.Registry, tenant str
 			}
 			mail.Title, mail.Path = brief.Title, pathOf(reg, key, record)
 		}
-		if err := tx.QueryRowContext(ctx, `
-			SELECT t.display_name, t.default_locale, COALESCE(d.hostname, '')
-			FROM core.tenants t LEFT JOIN core.tenant_domains d ON d.tenant_id = t.id AND d.id = t.primary_agency_domain_id
-			WHERE t.id = $1`, tenant).Scan(&mail.Agency, &mail.Locale, &mail.Domain); err != nil {
+		from, err := senderOf(ctx, tx, tenant)
+		if err != nil {
 			return err
 		}
+		mail.Agency, mail.Locale, mail.Domain, mail.Name = from.name, from.locale, from.domain, p.FullName
 		if author != member {
 			if err := tx.QueryRowContext(ctx, `
 				SELECT u.full_name FROM core.memberships m JOIN core.users u ON u.id = m.user_id WHERE m.tenant_id = $1 AND m.id = $2`, tenant, author).Scan(&mail.From); err != nil {
 				return err
 			}
 		}
-		mail.Email = p.Email
 		if p.Locale != "" {
 			mail.Locale = p.Locale
 		}
+		if slices.Contains(from.off, mail.Template()) {
+			return nil
+		}
+		mail.Email = p.Email
+		mail.Own, err = messages.Of(ctx, tx, tenant, mail.Template(), mail.Locale)
 
-		return nil
+		return err
 	})
 
 	return mail, err

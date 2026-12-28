@@ -16,14 +16,16 @@ const (
 
 // ResolvedTenant represents a verified, active tenant and domain resolved from the HTTP Host header.
 type ResolvedTenant struct {
-	TenantID              string
-	Slug                  string
-	DisplayName           string
-	Status                string
-	DefaultLocale         string
-	DefaultTimezone       string
-	DefaultCurrency       string
-	BrandingJSON          []byte
+	TenantID        string
+	Slug            string
+	DisplayName     string
+	Status          string
+	DefaultLocale   string
+	DefaultTimezone string
+	DefaultCurrency string
+	BrandingJSON    []byte
+	// MailsOff are the e-mails that the agency turned off: see internal/core/messages.
+	MailsOff              []string
 	DomainID              string
 	Hostname              string
 	HostScope             HostScope

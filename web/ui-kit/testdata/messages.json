@@ -1,0 +1,23 @@
+[
+  {"why": "a plain text", "template": "assigned", "locale": "pt-BR", "text": "Oi, {nome}! Chegou {resumo} em {ag\u00eancia}.", "refused": "", "stored": "Oi, {name}! Chegou {summary} em {agency}."},
+  {"why": "the names of the other language", "template": "assigned", "locale": "pt-BR", "text": "Hello, {name}", "refused": "core.messages.unknown", "stored": ""},
+  {"why": "the field of another e-mail", "template": "reset", "locale": "en", "text": "{summary}", "refused": "core.messages.unknown", "stored": ""},
+  {"why": "a field with other letters", "template": "reset", "locale": "en", "text": "{Name}", "refused": "core.messages.unknown", "stored": ""},
+  {"why": "nothing", "template": "reset", "locale": "en", "text": " \n ", "refused": "core.messages.empty", "stored": ""},
+  {"why": "a tag", "template": "reset", "locale": "en", "text": "Hello <b>you</b>", "refused": "core.messages.code", "stored": ""},
+  {"why": "a tag that nobody closed", "template": "reset", "locale": "en", "text": "Hello <img src=x onerror=alert(1)", "refused": "core.messages.code", "stored": ""},
+  {"why": "a comment of HTML", "template": "reset", "locale": "en", "text": "Hello <!-- hidden -->", "refused": "core.messages.code", "stored": ""},
+  {"why": "a script in capitals", "template": "reset", "locale": "en", "text": "<SCRIPT>x</SCRIPT>", "refused": "core.messages.code", "stored": ""},
+  {"why": "the address of a script", "template": "reset", "locale": "en", "text": "JavaScript:alert(1)", "refused": "core.messages.code", "stored": ""},
+  {"why": "a letter written as code", "template": "reset", "locale": "en", "text": "&#60;b&#62;", "refused": "core.messages.code", "stored": ""},
+  {"why": "a named letter written as code", "template": "reset", "locale": "en", "text": "&lt;b&gt;", "refused": "core.messages.code", "stored": ""},
+  {"why": "a letter that shows nothing", "template": "reset", "locale": "en", "text": "Hel\u200blo", "refused": "core.messages.invisible", "stored": ""},
+  {"why": "a text turned around", "template": "reset", "locale": "en", "text": "Hello \u202etxt.exe", "refused": "core.messages.invisible", "stored": ""},
+  {"why": "a tag character", "template": "reset", "locale": "en", "text": "Hello \udb40\udc41", "refused": "core.messages.invisible", "stored": ""},
+  {"why": "a brace that nobody closed", "template": "reset", "locale": "en", "text": "Hello {name", "refused": "core.messages.brace", "stored": ""},
+  {"why": "two braces", "template": "reset", "locale": "en", "text": "Hello {{name}}", "refused": "core.messages.brace", "stored": ""},
+  {"why": "an empty field", "template": "reset", "locale": "en", "text": "Hello {}", "refused": "core.messages.unknown", "stored": ""},
+  {"why": "signs that are no code", "template": "reset", "locale": "en", "text": "1 < 2 & 3 > 2, I <3 you", "refused": "", "stored": "1 < 2 & 3 > 2, I <3 you"},
+  {"why": "an emoji of a family", "template": "reset", "locale": "en", "text": "Hello \ud83d\udc68\u200d\ud83d\udc69", "refused": "", "stored": "Hello \ud83d\udc68\u200d\ud83d\udc69"},
+  {"why": "an accent typed apart", "template": "reset", "locale": "pt-BR", "text": "{age\u0302ncia}", "refused": "", "stored": "{agency}"}
+]

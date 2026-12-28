@@ -91,7 +91,8 @@ type Resource struct {
 	// needs it for notices and reminders.
 	Briefs Briefs
 	// Notices are the kinds that these records tell. Each one needs the text notice_<kind>, which receives how
-	// many records it is about in {count}, or how many days are left in {days}.
+	// many records it is about in {count}, or how many days are left in {days}. [NoticeAssigned] also needs
+	// notice_new, which names them on their own, such as "2 new tasks", for its e-mail.
 	Notices []NoticeKind
 	// Talk lets the team comment on these records, or is nil. It needs Briefs.
 	Talk *Talk
@@ -1045,6 +1046,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	for _, notice := range r.Notices {
 		names = append(names, "notice_"+string(notice))
+		if notice == NoticeAssigned {
+			names = append(names, "notice_new")
+		}
 	}
 	if len(r.Notices) > 0 {
 		names = append(names, "notice_mute")

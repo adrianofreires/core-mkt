@@ -1,6 +1,18 @@
 {{.Title}}
 
-{{.Body}}
+{{- range .Paragraphs}}
+{{range .}}
+{{.}}
+{{- end}}
+{{- end}}
+{{- if .Items}}
+{{range .Items}}
+- {{.Text}}
+{{- if .URL}}
+  {{.URL}}
+{{- end}}
+{{- end}}
+{{- end}}
 {{- if .URL}}
 
 {{.Action}}:

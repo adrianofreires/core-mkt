@@ -343,6 +343,15 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.automations (tenant_id, rule, enabled) VALUES ($1, 'projects.task.late', true)`, []any{f.tenant()}
 		},
 	},
+	"mail_templates": {
+		// The worker only reads them, and only who sees the whole agency writes them.
+		rows:   map[string]int{"admin": 1, "preview_agency": 1, "system": 1},
+		writes: map[string]string{"admin": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.mail_templates (tenant_id, template, locale, subject, body) VALUES ($1, 'reset', 'pt-BR', 'A', 'B')`, []any{f.tenant()}
+		},
+	},
 	"automation_runs": {
 		rows:   map[string]int{"admin": 1, "preview_agency": 1, "system": 1},
 		writes: map[string]string{"system": "IUD"},
@@ -825,6 +834,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.sequences (tenant_id, scope_key, period_key, prefix_template) VALUES ($1, 'projects.project', '2026', 'PRJ-')`, tid)
 			exec(tx, `INSERT INTO core.tags (id, tenant_id, name) VALUES ($1, $2, 'Web')`, f.id(71), tid)
 			exec(tx, `INSERT INTO core.automations (tenant_id, rule, enabled) VALUES ($1, 'projects.task.due', true)`, tid)
+			exec(tx, `INSERT INTO core.mail_templates (tenant_id, template, locale, subject, body) VALUES ($1, 'reset', 'en', 'A', 'B')`, tid)
 			exec(tx, `INSERT INTO core.holidays (id, tenant_id, name, first_day, last_day) VALUES ($1, $2, 'New Year', '2026-01-01', '2026-01-01')`, f.id(86), tid)
 			exec(tx, `INSERT INTO core.tag_links (tenant_id, tag_id, entity_type, entity_id) VALUES ($1, $2, 'projects.project', $3)`, tid, f.id(71), f.resource())
 			exec(tx, `INSERT INTO core.tenant_secrets (id, tenant_id, namespace, secret_key, kek_id, wrapped_dek, ciphertext)

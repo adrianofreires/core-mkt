@@ -49,7 +49,7 @@ A module from another repository has the path of its Go package in `source`, aft
 
 ## 3. The files
 
-**`module.json`** says what the module is. The `id` also names the schema, and starts every permission, text, and address. `core_sdk_version` is the version of the SDK that it was written for (`sdk.Version`). Until 1.0.0, a module runs only on the same minor version: one written for 0.5.0 needs a new version of itself for 0.6.0.
+**`module.json`** says what the module is. The `id` also names the schema, and starts every permission, text, and address. `core_sdk_version` is the version of the SDK that it was written for (`sdk.Version`). Until 1.0.0, a module runs only on the same minor version: one written for 0.6.0 needs a new version of itself for 0.7.0.
 
 **`migrations/`** has the tables. A migration that left in a version never changes again: a correction is a new one, at the end of `Migrations()`. Every table needs:
 
@@ -74,6 +74,7 @@ A module from another repository has the path of its Go package in `source`, aft
 - **`WholeAgency` reaches what the person does not see.** Use it to decide, and never show what it reads.
 - **IDs come from `sdk.NewID`,** dates without a time are `DATE`, and a long list goes page by page after the last record, as in the example.
 - **Count days with `Tx.Calendar`.** It has the days of the week with work and the holidays of the agency: `Later`, `Earlier`, `Workday`, and `Works` do the counting. Never assume a weekend, because each agency chooses its days. The table of holidays is closed to modules.
+- **Name new work in `notice_new`.** A kind of record that tells `NoticeAssigned` needs this text, such as "2 new tasks", because the e-mail about it uses it on its own.
 - **Say what happened with `Tx.Publish`,** in the transaction of the change, for each `sdk.Topic` of `Resource.Topics`. Give IDs, dates, and values of a list, and never a name or a text. A topic has a version: a new detail may enter, but one that leaves or changes its meaning takes the next version. Nothing listens to them yet, and the automations of the agency will. A `sdk.Bulk` with a `Version` is what they may do to a record, so do not give one to what cannot be undone.
 - **A rule of `Resource.Rules` only finds the records.** The Core chooses the hour, leaves out who does not see a record, repeats nothing, and has the screen. `Find` looks at the whole agency, and gives another `Mark` when the same record is news again, such as another due date.
 - **Search only what the person reads.** `Search` puts the records in the search of the top bar. It runs as the person, in a read-only transaction, for 3 seconds at most. Do not find a record by a name that they may not see, because the answer alone would tell them that it exists. `SearchTexts` does the same inside the texts, and gives the part that it found. With many long texts, keep their words in a column, as `sdk.InWords` explains. The Core already searches the comments.

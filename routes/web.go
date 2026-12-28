@@ -193,6 +193,12 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Put(page.AutomationsPath+"/{rule}/enabled", settings.TurnAutomation)
 			route.Get(page.AutomationsPath+"/{rule}/preview", settings.PreviewAutomation)
 			route.Post(page.AutomationsPath+"/{rule}/run", settings.RunAutomation)
+			route.Get(page.MessagesPath, settings.Messages)
+			route.Get(page.MessagesPath+"/{template}", settings.Message)
+			route.Put(page.MessagesPath+"/{template}", settings.SaveMessage)
+			route.Put(page.MessagesPath+"/{template}/enabled", settings.TurnMessage)
+			route.Post(page.MessagesPath+"/{template}/test", settings.TryMessage)
+			route.Delete(page.MessagesPath+"/{template}/{locale}", settings.ResetMessage)
 			// Nobody can take these back.
 			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
 				route.Post(page.TagsPath+"/{tag}/join", settings.JoinTag)

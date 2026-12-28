@@ -165,6 +165,8 @@ type one struct {
 	Kind    string
 	Key, ID string
 	Details Details
+	// MailAt is when it also goes by e-mail, or nil.
+	MailAt *time.Time
 }
 
 func deliver(ctx context.Context, tx *sql.Tx, reg *modules.Registry, tenant string, told modules.Told, at time.Time) error {
@@ -220,6 +222,10 @@ func tellOne(ctx context.Context, tx *sql.Tx, reg *modules.Registry, p *auth.Pri
 	}
 	written := false
 	for _, notice := range group(mine, told.Actor) {
+		if wants.mails(notice.Kind) {
+			after := at.Add(letterWait)
+			notice.MailAt = &after
+		}
 		if err := write(ctx, tx, p, notice, at); err != nil {
 			return err
 		}
@@ -383,9 +389,9 @@ func write(ctx context.Context, tx *sql.Tx, p *auth.Principal, notice one, at ti
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO core.notifications (id, tenant_id, membership_id, kind, record_key, record_id, details, happened_at)
-		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, '')::uuid, $7, $8)`,
-		sdk.NewID(), p.TenantID, p.MembershipID, notice.Kind, notice.Key, notice.ID, string(details), at)
+		INSERT INTO core.notifications (id, tenant_id, membership_id, kind, record_key, record_id, details, happened_at, mail_at)
+		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, '')::uuid, $7, $8, $9)`,
+		sdk.NewID(), p.TenantID, p.MembershipID, notice.Kind, notice.Key, notice.ID, string(details), at, notice.MailAt)
 
 	return err
 }
