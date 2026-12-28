@@ -76,7 +76,7 @@ func (a *agencyTeam) value(browser *laraveltest.Client, page, key string, rate i
 func (a *agencyTeam) profile(browser *laraveltest.Client, member string, week int, rate any, past bool) *webtest.Response {
 	a.t.Helper()
 
-	return a.send(browser, http.MethodPut, teamPath+"/"+member, teamPath+"/"+member+"/hours", map[string]any{"week": week, "rate": rate, "past": past})
+	return a.send(browser, http.MethodPut, teamPath+"/"+member, teamPath+"/"+member+"/profile", map[string]any{"week": week, "rate": rate, "past": past})
 }
 
 // card is what the page of a task shows of its hours.
@@ -304,7 +304,7 @@ func TestWhatAnHourIsWorth(t *testing.T) {
 	if got := worth(0); got.Money.Blank != 60 {
 		t.Errorf("got %d minutes without a value, want 60", got.Money.Blank)
 	}
-	a.open(a.owner, teamPath+"/"+ana).AssertInertia("TeamProfile").AssertProp("profile.logged", 60).AssertProp("profile.blank", 60)
+	a.open(a.owner, teamPath+"/"+ana).AssertInertia("Member").AssertProp("profile.logged", 60).AssertProp("profile.blank", 60)
 	a.profile(a.owner, ana, 2400, 10000, true)
 	worth(10000)
 	// A new value of the person changes only what comes next.

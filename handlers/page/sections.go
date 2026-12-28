@@ -22,7 +22,6 @@ const (
 	// ClientGroupsPath has the groups of clients, and ClientsPath what a new client needs.
 	ClientGroupsPath = SettingsPath + "/client-groups"
 	ClientsPath      = SettingsPath + "/clients"
-	TeamPath         = "/app/team"
 	RolesPath        = "/app/roles"
 	ModulesPath      = "/app/modules"
 )
@@ -59,7 +58,6 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageAgency(), MessagesPath, "messages", "mail", agency)
 	// Nobody needs an empty page when there is nothing to turn on or off.
 	add(p.CanManageAgency() && registry.Optional(), ModulesPath, "modules", "blocks", agency)
-	add(p.CanManageTeam(), TeamPath, "team", "users", people)
 	add(p.CanManageRoles(), RolesPath, "roles", "key", people)
 	add(p.CanManageAgency(), ClientGroupsPath, "client_groups", "folder", clients)
 	add(p.CanManageAgency(), ClientsPath, "clients", "form", clients)

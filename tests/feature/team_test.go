@@ -83,14 +83,26 @@ func (a *agencyTeam) role(name string) string {
 // member returns the ID of the membership of the person.
 func (a *agencyTeam) member(name string) string {
 	a.t.Helper()
-	for _, member := range a.open(a.owner, teamPath).AssertInertia("Team").Prop[[]listed]("members") {
-		if member.Email == a.email(name) {
+	for _, member := range a.people(a.owner, "?status=") {
+		if member.Within == a.email(name) {
 			return member.ID
 		}
 	}
 	a.t.Fatalf("%s is not on the team", name)
 
 	return ""
+}
+
+// people are the lines of the list of the team.
+func (a *agencyTeam) people(browser *laraveltest.Client, query string) []sdk.Row {
+	a.t.Helper()
+
+	return a.open(browser, teamPath+query).AssertInertia("RecordList").Prop[[]sdk.Row]("list.rows")
+}
+
+// access is the tab of a person that says what they may do.
+func (a *agencyTeam) access(member string) *webtest.Response {
+	return a.open(a.owner, teamPath+"/"+member+"/access").AssertInertia("Member")
 }
 
 // join brings someone in by invitation.
@@ -113,25 +125,25 @@ func (a *agencyTeam) joinAndSignIn(name, role string) *laraveltest.Client {
 }
 
 func (a *agencyTeam) giveAccess(browser *laraveltest.Client, member, role, scope string) *webtest.Response {
-	return browser.From(a.url(teamPath+"/"+member+"/access")).Put(a.url(teamPath+"/"+member), url.Values{"role": {role}, "dataScope": {scope}})
+	return browser.From(a.url(teamPath+"/"+member+"/access")).Put(a.url(teamPath+"/"+member+"/access"), url.Values{"role": {role}, "dataScope": {scope}})
 }
 
 func TestTheTeamPageShowsWhoHasAccess(t *testing.T) {
 	a := newTeam(t)
 	a.join("bia", "Team member")
 
-	a.open(a.owner, teamPath).AssertInertia("Team").AssertPropCount("members", 2).
-		AssertProp("members.0.name", "Ana").AssertProp("members.0.role", "Owner").AssertProp("members.0.self", true).
-		AssertProp("members.0.manageable", false).AssertProp("members.0.hasSecondFactor", true).
-		AssertProp("members.1.name", "bia").AssertProp("members.1.role", "Team member").
-		AssertProp("members.1.dataScope", "assigned_accounts").AssertProp("members.1.manageable", true).
-		AssertProp("members.1.hasSecondFactor", false)
+	a.open(a.owner, teamPath).AssertInertia("RecordList").AssertProp("list.total", 2).AssertProp("pages.1.count", 0).
+		AssertProp("list.rows.0.title", "Ana").AssertProp("list.rows.0.cells.0.label", "core.roles.owner").AssertPropMissing("list.rows.0.own").
+		AssertProp("list.rows.1.title", "bia").AssertProp("list.rows.1.cells.0.label", "core.roles.member").AssertProp("list.rows.1.own", true)
+	a.access(a.member("owner")).AssertProp("member.self", true).AssertProp("member.manageable", false).AssertProp("member.hasSecondFactor", true)
+	a.access(a.member("bia")).AssertProp("member.dataScope", "assigned_accounts").AssertProp("member.hasSecondFactor", false)
 
 	// Whoever does not manage the team sees neither it nor the roles.
 	bia := a.client.NewBrowser()
 	signIn(bia, a.domain, a.email("bia"), newPassword).AssertInertia("Home").
 		AssertProp("user.hasSettings", false)
-	for _, path := range []string{teamPath, teamPath + "/" + a.member("bia"), rolesPath, rolesPath + "/new", rolesPath + "/" + a.role("Owner")} {
+	a.open(bia, teamPath).AssertNotFound()
+	for _, path := range []string{invitationsPath, teamPath + "/" + a.member("bia"), rolesPath, rolesPath + "/new", rolesPath + "/" + a.role("Owner")} {
 		a.open(bia, path).AssertForbidden()
 	}
 	a.giveAccess(bia, a.member("bia"), a.role("Owner"), "all").AssertForbidden()
@@ -144,21 +156,22 @@ func TestAccessChangesAtOnce(t *testing.T) {
 	bia, id := a.client.NewBrowser(), a.member("bia")
 	signIn(bia, a.domain, a.email("bia"), newPassword).AssertInertia("Home")
 
-	a.giveAccess(a.owner, id, a.role("Administrator"), "all").AssertInertia("Team").
-		AssertProp("status", "The access changed, and it is already in effect.").AssertProp("members.1.role", "Administrator")
+	a.giveAccess(a.owner, id, a.role("Administrator"), "all").AssertInertia("Member").
+		AssertProp("status", "The access changed, and it is already in effect.").AssertProp("member.role", "Administrator")
 	// The new role requires the second factor, also in the session that was open.
 	a.open(bia, "/app").AssertInertia("TwoFactorSetup")
 	tests.SetUpTwoFactor(t, bia, a.domain, a.email("bia"))
 	a.open(bia, "/app").AssertProp("user.hasSettings", true)
 
 	// The role still allows it, but someone who sees part of the clients manages nobody.
-	a.giveAccess(a.owner, id, a.role("Administrator"), "own_only").AssertProp("members.1.dataScope", "own_only")
-	a.open(bia, teamPath).AssertForbidden()
+	a.giveAccess(a.owner, id, a.role("Administrator"), "own_only").AssertProp("member.dataScope", "own_only")
+	a.open(bia, teamPath).AssertNotFound()
+	a.open(bia, teamPath+"/"+id).AssertForbidden()
 
-	a.giveAccess(a.owner, id, a.role("Administrator"), "everything").AssertInertia("TeamMember").AssertProp("status", nil)
+	a.giveAccess(a.owner, id, a.role("Administrator"), "everything").AssertInertia("Member").AssertProp("status", nil)
 	a.giveAccess(a.owner, id, "invented", "all").AssertProp("errors.role", "You cannot give this role")
 	// Owners see everything, whatever the request says.
-	a.giveAccess(a.owner, id, a.role("Owner"), "own_only").AssertProp("members.1.role", "Owner").AssertProp("members.1.dataScope", "all")
+	a.giveAccess(a.owner, id, a.role("Owner"), "own_only").AssertProp("member.role", "Owner").AssertProp("member.dataScope", "all")
 
 	assertAudited(t, a.domain, "core.team.member_changed")
 }
@@ -171,7 +184,7 @@ func TestNobodyGivesAPowerThatTheyDoNotHave(t *testing.T) {
 	ownerRole, adminRole, memberRole := a.role("Owner"), a.role("Administrator"), a.role("Team member")
 
 	// An administrator does not make owners, by any way.
-	a.open(admin, teamPath+"/"+caio+"/access").AssertInertia("TeamMember").AssertPropCount("roles", 2)
+	a.open(admin, teamPath+"/"+caio+"/access").AssertInertia("Member").AssertPropCount("roles", 2)
 	a.giveAccess(admin, caio, ownerRole, "all").AssertProp("errors.role", "You cannot give this role")
 	submit(admin, a.domain, invitationsPath, url.Values{"email": {a.email("eva")}, "role": {ownerRole}}).
 		AssertProp("errors.role", "You cannot give this role")
@@ -225,10 +238,14 @@ func TestSuspendingAndRemoving(t *testing.T) {
 	enter := func() *webtest.Response { return signIn(browser, a.domain, a.email("bia"), newPassword) }
 	enter().AssertInertia("Home")
 
-	a.owner.Post(a.url(teamPath+"/"+id+"/suspension"), nil).AssertProp("members.1.suspended", true)
+	page := a.owner.From(a.url(teamPath + "/" + id + "/access"))
+	page.Post(a.url(teamPath+"/"+id+"/suspension"), nil).AssertProp("member.suspended", true)
+	if active, inactive := a.people(a.owner, ""), a.people(a.owner, "?status=suspended"); len(active) != 1 || len(inactive) != 1 || inactive[0].Title != "bia" {
+		t.Errorf("got %d active people, and %v inactive", len(active), inactive)
+	}
 	a.open(browser, "/app").AssertInertia("SignIn")
 	enter().AssertInertia("SignIn")
-	a.owner.Delete(a.url(teamPath+"/"+id+"/suspension")).AssertProp("members.1.suspended", false)
+	page.Delete(a.url(teamPath+"/"+id+"/suspension")).AssertProp("member.suspended", false)
 	// The old session does not come back.
 	a.open(browser, "/app").AssertInertia("SignIn")
 	enter().AssertInertia("Home")
@@ -240,7 +257,7 @@ func TestSuspendingAndRemoving(t *testing.T) {
 	asOwner(t, a, `INSERT INTO core.parties (id, tenant_id, kind, display_name) VALUES ($1, $2, 'organization', 'Client')`, party, tenantOf(t, a.domain))
 	asOwner(t, a, `INSERT INTO core.party_assignments (tenant_id, party_id, membership_id) VALUES ($1, $2, $3)`, tenantOf(t, a.domain), party, id)
 
-	a.owner.Delete(a.url(teamPath+"/"+id)).AssertInertia("Team").AssertPropCount("members", 1).AssertProp("status", "The person left the team.")
+	a.owner.Delete(a.url(teamPath+"/"+id)).AssertInertia("RecordList").AssertProp("list.total", 1).AssertProp("status", "The person left the team.")
 	a.open(browser, "/app").AssertInertia("SignIn")
 	enter().AssertInertia("SignIn")
 	a.owner.Delete(a.url(teamPath + "/" + id)).AssertNotFound()
@@ -261,7 +278,7 @@ func TestAColleagueWhoLostThePhone(t *testing.T) {
 	a := newTeam(t)
 	admin := a.joinAndSignIn("bia", "Administrator")
 	id := a.member("bia")
-	a.owner.Delete(a.url(teamPath+"/"+id+"/two-factor")).AssertInertia("Team").AssertProp("members.1.hasSecondFactor", false)
+	a.owner.From(a.url(teamPath+"/"+id+"/access")).Delete(a.url(teamPath+"/"+id+"/two-factor")).AssertInertia("Member").AssertProp("member.hasSecondFactor", false)
 	a.open(admin, "/app").AssertInertia("SignIn")
 	signIn(admin, a.domain, a.email("bia"), newPassword).AssertInertia("TwoFactorSetup")
 	assertAudited(t, a.domain, "core.auth.second_factor_reset")
@@ -290,7 +307,7 @@ func TestTeamChangesAskWhoIsThere(t *testing.T) {
 	const needed = "Confirm that it is you to go on"
 	page := a.owner.From(member)
 	for name, res := range map[string]*webtest.Response{
-		"update":     page.Put(member, nil),
+		"update":     page.Put(member+"/access", nil),
 		"remove":     page.Delete(member),
 		"suspend":    page.Post(member+"/suspension", nil),
 		"reactivate": page.Delete(member + "/suspension"),
@@ -318,7 +335,7 @@ func TestRolesOfTheAgency(t *testing.T) {
 
 	a.join("bia", "Designer")
 	designer := a.role("Designer")
-	a.open(a.owner, teamPath).AssertProp("members.1.dataScope", "assigned_records")
+	a.access(a.member("bia")).AssertProp("member.dataScope", "assigned_records")
 	bia := a.client.NewBrowser()
 	signIn(bia, a.domain, a.email("bia"), newPassword).AssertInertia("Home")
 
@@ -329,7 +346,7 @@ func TestRolesOfTheAgency(t *testing.T) {
 	update(designer, "Art director", "core.roles.manage").AssertProp("roles.3.name", "Art director").AssertProp("roles.3.members", 1)
 	a.open(bia, "/app").AssertInertia("TwoFactorSetup")
 	a.open(a.owner, rolesPath+"/"+designer).AssertProp("role.permissions", []string{"core.roles.manage"}).AssertProp("role.dataScope", "all")
-	a.open(a.owner, teamPath).AssertProp("members.1.dataScope", "assigned_records")
+	a.access(a.member("bia")).AssertProp("member.dataScope", "assigned_records")
 
 	// The role that comes with the system keeps its translation until it gets another name.
 	member := a.role("Team member")

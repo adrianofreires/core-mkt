@@ -98,6 +98,7 @@ try {
   await send(page, `${client}/contacts`, { name: 'Peter', jobTitle: 'Finance', locale: 'pt-BR' });
   await send(page, `${client}/notes`, { body: 'Maria decides.\nPeter pays.' });
   await send(page, '/app/settings/client-groups', { name: 'Monthly' });
+  await send(page, '/app/settings/fields', { key: 'core.member', name: 'Shift', kind: 'text', width: 6, after: 'last' });
   await page.goto(`${address}/app/projects/new`);
   const me = await page.getByLabel('Lead', { exact: true }).evaluate((field) => field.value);
   const project = await send(page, '/app/projects', values({
@@ -123,6 +124,13 @@ try {
 
   await send(page, '/app/settings/automations/projects.task.late/run', {});
 
+  const person = `/app/team/${me}`;
+  await send(page, `${person}/notes`, { body: 'Likes the mornings.' });
+  await page.goto(`${address}/app/invitations`);
+  const roles = await page.evaluate(() => JSON.parse(document.querySelector('script[data-page]').textContent).props.roles);
+  const role = roles.at(-1).id; // The first one is the owner's.
+  await send(page, '/app/invitations', { email: 'new@bakery.test', role });
+
   const paths = [
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
     ...['contacts', 'contacts/new', 'projects', 'projects-tasks', 'comments', 'notes', 'history'].map((tab) => `${client}/${tab}`),
@@ -134,7 +142,9 @@ try {
     task, `${task}?tab=comments`, `${task}?tab=activity`,
     '/app/hours', '/app/hours/mine', '/app/hours/team', '/app/notices', '/app/reminders', '/app/notices/preferences',
     '/app/account/profile', '/app/account/appearance', '/app/two-factor', '/app/sessions',
-    '/app/settings/agency', '/app/settings/brand', '/app/settings/fields', '/app/settings/fields?of=projects.task', '/app/settings/tags', '/app/settings/holidays', '/app/team', '/app/roles', '/app/projects-templates',
+    '/app/settings/agency', '/app/settings/brand', '/app/settings/fields', '/app/settings/fields?of=projects.task', '/app/settings/tags', '/app/settings/holidays', '/app/roles',
+    '/app/team', person, `${person}/edit`, ...['access', 'projects', 'projects-tasks', 'hours', 'notes'].map((tab) => `${person}/${tab}`),
+    '/app/invitations', '/app/invitations?new=1', `/app/roles/new?from=${role}`, '/app/projects-templates',
     '/app/projects-tasks/statuses', '/app/projects-tasks/channels',
     '/app/settings/automations', ...['projects.task.late', 'projects.task.bare', 'core.hours.timer'].map((rule) => `/app/settings/automations/${rule}`),
     '/app/settings/messages', ...['reset', 'assigned'].map((template) => `/app/settings/messages/${template}`),

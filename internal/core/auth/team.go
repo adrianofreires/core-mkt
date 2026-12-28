@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/sdk"
 )
 
 // MembershipStatus is what a person can do in an agency now.
@@ -24,6 +26,9 @@ const (
 	manageRoles  = "core.roles.manage"
 	manageAgency = "core.tenants.manage"
 )
+
+// MemberKey names the people of the team as records, which have custom fields.
+const MemberKey = "core.member"
 
 // withinReach limits p, whose role is $2, to the roles that hold nothing p lacks. Only owners reach
 // the owner's role, even when another role holds the same permissions.
@@ -47,6 +52,9 @@ type Member struct {
 	// Manageable reports that p may change this person: nobody changes their own access, or that of
 	// someone whose role holds more than theirs.
 	Manageable bool
+	// JoinedAt is when they accepted their first invitation, and SeenAt when they last did something, or nil.
+	JoinedAt time.Time
+	SeenAt   *time.Time
 }
 
 const selectMembers = `
@@ -55,7 +63,9 @@ const selectMembers = `
 		m.data_scope, m.status,
 		EXISTS (SELECT 1 FROM core.user_second_factors f WHERE f.tenant_id = m.tenant_id AND f.user_id = m.user_id),
 		m.id::text = $3,
-		m.id::text <> $3 AND ` + withinReach + `
+		m.id::text <> $3 AND ` + withinReach + `,
+		m.created_at,
+		(SELECT MAX(s.last_active_at) FROM core.user_sessions s WHERE s.tenant_id = m.tenant_id AND s.membership_id = m.id AND NOT s.is_preview)
 	FROM core.memberships m
 	JOIN core.users u ON u.id = m.user_id
 	JOIN core.roles r ON r.tenant_id = m.tenant_id AND r.id = m.role_id
@@ -64,34 +74,15 @@ const selectMembers = `
 func (m *Member) scan(row interface{ Scan(...any) error }) error {
 	return row.Scan(&m.ID, &m.UserID, &m.Name, &m.Email,
 		&m.Role.ID, &m.Role.NameKey, &m.Role.CustomName, &m.Role.DataScope, &m.Role.System,
-		&m.DataScope, &m.Status, &m.HasSecondFactor, &m.Self, &m.Manageable)
+		&m.DataScope, &m.Status, &m.HasSecondFactor, &m.Self, &m.Manageable, &m.JoinedAt, &m.SeenAt)
 }
 
-// Team lists the people of the agency, suspended ones included. The caller checks CanManageTeam.
-func (s *SessionStore) Team(ctx context.Context, p *Principal) ([]Member, error) {
-	var members []Member
-	// Second factors are visible only to the system.
-	err := rls.WithSystemTx(ctx, s.db, p.TenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, selectMembers+` ORDER BY LOWER(u.full_name), m.id`, p.TenantID, p.RoleID, p.MembershipID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var m Member
-			if err := m.scan(rows); err != nil {
-				return err
-			}
-			members = append(members, m)
-		}
+// MembersIn returns these people of the team, suspended ones included, by name. tx is of the system, because second
+// factors and sessions are visible only to it. The caller checks CanManageTeam.
+func MembersIn(ctx context.Context, tx *sql.Tx, p *Principal, ids ...string) ([]Member, error) {
+	rows, err := tx.QueryContext(ctx, selectMembers+` AND m.id = ANY($4::uuid[]) ORDER BY LOWER(u.full_name), m.id`, p.TenantID, p.RoleID, p.MembershipID, ids)
 
-		return rows.Err()
-	})
-	if err != nil {
-		return nil, fmt.Errorf("auth: list the team: %w", err)
-	}
-
-	return members, nil
+	return sdk.Collect(rows, err, func(row sdk.Scanner, m *Member) error { return m.scan(row) })
 }
 
 // TeamMember returns one person of the team, or ErrNotFound. The caller checks CanManageTeam.
@@ -127,20 +118,36 @@ func (s *SessionStore) ChangeMember(ctx context.Context, p *Principal, membershi
 // changeMember also gives fn the role that p has now.
 func (s *SessionStore) changeMember(ctx context.Context, p *Principal, membershipID string, fn func(ctx context.Context, tx *sql.Tx, mine string, m *Member) error) error {
 	return rls.WithSystemTx(ctx, s.db, p.TenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
-		mine, err := lockTeam(ctx, tx, p, manageTeam)
+		mine, m, err := reachMember(ctx, tx, p, membershipID)
 		if err != nil {
 			return err
 		}
-		var m Member
-		if err := m.find(ctx, tx, p, mine, membershipID); err != nil {
-			return err
-		}
-		if !m.Manageable {
-			return ErrForbidden
-		}
 
-		return fn(ctx, tx, mine, &m)
+		return fn(ctx, tx, mine, m)
 	})
+}
+
+// ReachMember checks, in a transaction of the system, that p may change this person now, and keeps the team as it is
+// until the end. It returns the errors of [SessionStore.ChangeMember].
+func ReachMember(ctx context.Context, tx *sql.Tx, p *Principal, membershipID string) (*Member, error) {
+	_, m, err := reachMember(ctx, tx, p, membershipID)
+
+	return m, err
+}
+
+func reachMember(ctx context.Context, tx *sql.Tx, p *Principal, membershipID string) (mine string, m *Member, err error) {
+	if mine, err = lockTeam(ctx, tx, p, manageTeam); err != nil {
+		return "", nil, err
+	}
+	m = &Member{}
+	if err := m.find(ctx, tx, p, mine, membershipID); err != nil {
+		return "", nil, err
+	}
+	if !m.Manageable {
+		return "", nil, ErrForbidden
+	}
+
+	return mine, m, nil
 }
 
 // UpdateMember gives someone another role or data scope, which works at once in their open sessions.
@@ -148,30 +155,36 @@ func (s *SessionStore) changeMember(ctx context.Context, p *Principal, membershi
 // a role that p may not give.
 func (s *SessionStore) UpdateMember(ctx context.Context, p *Principal, membershipID, roleID string, scope DataScope, ip string) error {
 	return s.changeMember(ctx, p, membershipID, func(ctx context.Context, tx *sql.Tx, mine string, m *Member) error {
-		role, err := findAssignableRole(ctx, tx, p.TenantID, mine, roleID)
-		if err != nil {
-			return err
-		}
-		if role.System {
-			scope = DataScopeAll
-		}
-		if role.ID == m.Role.ID && scope == m.DataScope {
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE core.memberships SET role_id = $3, data_scope = $4, updated_at = NOW(), updated_by = $5
-			WHERE tenant_id = $1 AND id = $2`, p.TenantID, m.ID, role.ID, scope, p.UserID); err != nil {
-			return err
-		}
+		return giveRole(ctx, tx, p, mine, m, roleID, scope, ip)
+	})
+}
 
-		return AuditChange(ctx, tx, p, "core.team.member_changed", "membership", m.ID, ip, map[string]any{
-			"role_id": Change{m.Role.ID, role.ID}, "data_scope": Change{m.DataScope, scope},
-		})
+// giveRole gives a role to someone within the reach of p, whose own role is mine. tx is of the system.
+func giveRole(ctx context.Context, tx *sql.Tx, p *Principal, mine string, m *Member, roleID string, scope DataScope, ip string) error {
+	role, err := findAssignableRole(ctx, tx, p.TenantID, mine, roleID)
+	if err != nil {
+		return err
+	}
+	if role.System {
+		scope = DataScopeAll
+	}
+	if role.ID == m.Role.ID && scope == m.DataScope {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE core.memberships SET role_id = $3, data_scope = $4, updated_at = NOW(), updated_by = $5
+		WHERE tenant_id = $1 AND id = $2`, p.TenantID, m.ID, role.ID, scope, p.UserID); err != nil {
+		return err
+	}
+
+	return AuditChange(ctx, tx, p, "core.team.member_changed", "membership", m.ID, ip, map[string]any{
+		"role_id": Change{m.Role.ID, role.ID}, "data_scope": Change{m.DataScope, scope},
 	})
 }
 
 // SetMemberStatus suspends someone, lets them back in, or removes them from the team. Suspending and
-// removing end their sessions. Removing also takes their client accounts away.
+// removing end their sessions. Removing also takes away their client accounts, and what the agency kept about them, which
+// nobody could see any more.
 func (s *SessionStore) SetMemberStatus(ctx context.Context, p *Principal, membershipID string, status MembershipStatus, ip string) error {
 	action, known := map[MembershipStatus]string{
 		MembershipActive:      "core.team.member_reactivated",
@@ -205,9 +218,17 @@ func (s *SessionStore) SetMemberStatus(ctx context.Context, p *Principal, member
 			}
 		}
 		if status == MembershipDeactivated {
-			if _, err := tx.ExecContext(ctx, `
-				DELETE FROM core.party_assignments WHERE tenant_id = $1 AND membership_id = $2`, p.TenantID, m.ID); err != nil {
-				return err
+			for _, statement := range []string{
+				`DELETE FROM core.party_assignments WHERE tenant_id = $1 AND membership_id = $2`,
+				`DELETE FROM core.member_profiles WHERE tenant_id = $1 AND membership_id = $2`,
+				`DELETE FROM core.member_photos WHERE tenant_id = $1 AND membership_id = $2`,
+				`DELETE FROM core.member_notes WHERE tenant_id = $1 AND about_id = $2`,
+				`DELETE FROM core.custom_values WHERE tenant_id = $1 AND record_key = '` + MemberKey + `' AND record_id = $2`,
+				`DELETE FROM core.custom_changes WHERE tenant_id = $1 AND record_key = '` + MemberKey + `' AND record_id = $2`,
+			} {
+				if _, err := tx.ExecContext(ctx, statement, p.TenantID, m.ID); err != nil {
+					return err
+				}
 			}
 		}
 

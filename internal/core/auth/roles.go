@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
 )
 
 // Role is an access level that a team member can have.
@@ -218,8 +220,10 @@ func (s *SessionStore) Permissions(ctx context.Context, p *Principal) ([]Permiss
 	return permissions, nil
 }
 
-// CreateRole adds a role. It returns ErrRoleNameTaken, or ErrForbidden for a permission that p lacks.
-func (s *SessionStore) CreateRole(ctx context.Context, p *Principal, params RoleParams, ip string) error {
+// CreateRole adds a role and, unless member is empty, gives it to that person, who keeps their data scope. It returns
+// ErrRoleNameTaken, ErrForbidden for a permission that p lacks or a person out of p's reach, or ErrNotFound for someone
+// who is not on the team.
+func (s *SessionStore) CreateRole(ctx context.Context, p *Principal, params RoleParams, member, ip string) error {
 	id, err := NewUUIDv7()
 	if err != nil {
 		return err
@@ -243,8 +247,19 @@ func (s *SessionStore) CreateRole(ctx context.Context, p *Principal, params Role
 			return err
 		}
 
-		return AuditChange(ctx, tx, p, "core.roles.created", "role", id, ip, map[string]any{
+		if err := AuditChange(ctx, tx, p, "core.roles.created", "role", id, ip, map[string]any{
 			"name": params.Name, "data_scope": params.DataScope, "permissions": params.Permissions,
+		}); err != nil || member == "" {
+			return err
+		}
+
+		return rls.AsSystem(ctx, tx, func() error {
+			mine, m, err := reachMember(ctx, tx, p, member)
+			if err != nil {
+				return err
+			}
+
+			return giveRole(ctx, tx, p, mine, m, id, m.DataScope, ip)
 		})
 	})
 }

@@ -12,6 +12,7 @@ import { useSaid } from '../records/Offered';
 import { RecordListing } from '../records/RecordListing';
 import type { List, Listing } from '../records/types';
 import { useCreate } from '../records/useCreate';
+import { Members } from '../team/Members';
 
 interface RecordListProps extends Listing {
   list: List;
@@ -60,6 +61,8 @@ export default function RecordList({ pages, heading, summary, ...props }: Record
         {/* Each list keeps its own search. */}
         {summary ? (
           <Entries key={list.tab} {...props} summary={summary} />
+        ) : path === '/app/team' ? (
+          <Members {...props} />
         ) : (
           <RecordListing key={list.tab} {...props} />
         )}

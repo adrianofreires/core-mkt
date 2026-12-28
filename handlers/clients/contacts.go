@@ -3,10 +3,8 @@ package clients
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"errors"
 	"net/http"
-	"strings"
 
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -107,24 +105,7 @@ func changeContacts(r *web.Request, done string, fn func(p *auth.Principal, id s
 }
 
 func photoInvalid(r *web.Request) *web.Response {
-	return form.RefuseField(r, "photo", "core.clients.logo_invalid", map[string]any{"max": picture.MaxBytes >> 20})
-}
-
-// photoOf reads an image that came inside the form, such as data:image/png;base64,iVBOR.
-func photoOf(text string) ([]byte, error) {
-	if text == "" {
-		return nil, nil
-	}
-	_, encoded, ok := strings.Cut(text, ";base64,")
-	if !ok || base64.StdEncoding.DecodedLen(len(encoded)) > picture.MaxBytes+3 {
-		return nil, picture.ErrInvalid
-	}
-	file, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(file) == 0 {
-		return nil, picture.ErrInvalid
-	}
-
-	return file, nil
+	return form.RefusePhoto(r)
 }
 
 func contactInput(r *web.Request) (clients.ContactParams, error) {
@@ -155,7 +136,7 @@ func contactInput(r *web.Request) (clients.ContactParams, error) {
 	if err != nil {
 		return params, err
 	}
-	params.Photo, err = photoOf(fields.Photo)
+	params.Photo, err = form.PhotoOf(fields.Photo)
 
 	return params, err
 }

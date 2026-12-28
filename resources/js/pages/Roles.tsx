@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, router } from '@inertiajs/react';
-import { IconButton, IconPencil, IconTrash, t } from '../../../web/ui-kit';
+import { IconCopy, IconEye, IconMore, IconPencil, IconTrash, Menu, t } from '../../../web/ui-kit';
 import { useIdentityCheck } from '../components/IdentityCheck';
 import { CARD, LINK, MUTED } from '../records/look';
 import { DeleteRole, type RoleEntry } from '../settings/DeleteRole';
@@ -45,22 +45,38 @@ export default function Roles({ roles, permissions }: RolesProps) {
                   : t('core.roles.allows', { count: role.allows, total: permissions })}
               </span>
             </Link>
-            {role.editable && (
-              <>
-                <IconButton
-                  label={t('core.roles.edit_named', { name: role.name })}
-                  onClick={() => router.visit(`${PATH}/${role.id}`)}
-                >
-                  <IconPencil />
-                </IconButton>
-                <IconButton label={t('core.roles.delete_named', { name: role.name })} onClick={() => setDeleting(role)}>
-                  <IconTrash />
-                </IconButton>
-              </>
-            )}
+            <Menu
+              label={t('core.roles.options_of', { name: role.name })}
+              icon={<IconMore />}
+              choices={[
+                {
+                  id: 'open',
+                  label: role.editable ? t('core.roles.edit') : t('core.roles.see'),
+                  icon: role.editable ? <IconPencil /> : <IconEye />,
+                  onSelect: () => router.visit(`${PATH}/${role.id}`),
+                },
+                {
+                  id: 'duplicate',
+                  label: t('core.roles.duplicate'),
+                  icon: <IconCopy />,
+                  onSelect: () => router.visit(`${PATH}/new?from=${role.id}`),
+                },
+                ...(role.editable
+                  ? [
+                      {
+                        id: 'delete',
+                        label: t('core.roles.delete'),
+                        icon: <IconTrash />,
+                        onSelect: () => setDeleting(role),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </li>
         ))}
       </ul>
+      <p className={`max-w-[65ch] text-xs ${MUTED}`}>{t('core.roles.no_exceptions')}</p>
     </SettingsLayout>
   );
 }

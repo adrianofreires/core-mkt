@@ -29,6 +29,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
+	"github.com/adrianofreires/core-mkt/internal/core/staff"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
 	"github.com/adrianofreires/core-mkt/internal/core/version"
@@ -48,7 +49,7 @@ func Options() laravel.Options { return OptionsWith(declared) }
 func OptionsWith(entries []modules.Entry) laravel.Options {
 	var proxies []string
 	var registry *modules.Registry
-	registry, registryErr := modules.New(entries, slices.Concat(directory.Resources(), hours.Resources(func() *modules.Registry { return registry }))...)
+	registry, registryErr := modules.New(entries, slices.Concat(directory.Resources(), staff.Resources(), hours.Resources(func() *modules.Registry { return registry }))...)
 
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
@@ -183,6 +184,7 @@ func share(r *web.Request) (inertia.Props, error) {
 			"timeZone":        principal.Timezone,
 			"theme":           principal.Theme,
 			"canSeeClients":   principal.CanSeeClients(),
+			"managesTeam":     principal.CanManageTeam(),
 			"hasSettings":     len(page.Sections(services.From(r.Context()).Modules, principal)) > 0,
 			"changesFields":   principal.CanManageAgency(),
 			"hasSecondFactor": principal.HasSecondFactor,

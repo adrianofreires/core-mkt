@@ -30,6 +30,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/staff"
 	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/middleware"
 )
@@ -128,6 +129,8 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		// Also for whoever sees only the projects of a client. Its checksum gives access.
 		route.Get(records.FieldsPath+"/{field}/records", records.Offered)
 		route.Get(clients.LogosPath+"/{client}/{checksum}", clients.Logo)
+		// Only one's own, unless one manages the team.
+		route.Get(staff.PhotosPath+"/{member}/{checksum}", team.Photo)
 		records.Routes(route, registry)
 
 		// Which clients each person sees is up to the database (EM-41). The others answer 404.
@@ -167,12 +170,17 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			})
 			route.Delete(invitations.Path+"/{invitation}", invitations.Destroy)
 
-			route.Get(team.Path, team.Index)
-			route.Get(team.Path+"/{member}", team.Profile)
-			route.Put(team.Path+"/{member}/hours", team.SaveHours)
-			route.Get(team.Path+"/{member}/access", team.Show)
+			// The list is a list of records of the Core.
+			route.Get(team.Path+"/new", team.New)
+			route.Get(team.Path+"/{member}", team.Show)
+			route.Get(team.Path+"/{member}/{tab}", team.Tab) // Each one asks whether the person may see it.
+			route.Get(team.Path+"/{member}/edit", team.Edit)
+			route.Get(team.Path+"/{member}/open-work", team.Work)
+			route.Put(team.Path+"/{member}/profile", team.Update)
+			route.Post(team.Path+"/{member}/notes", team.StoreNote)
+			route.Delete(team.Path+"/{member}/notes/{note}", team.DestroyNote)
 			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
-				route.Put(team.Path+"/{member}", team.Update)
+				route.Put(team.Path+"/{member}/access", team.SaveAccess)
 				route.Delete(team.Path+"/{member}", team.Destroy)
 				route.Post(team.Path+"/{member}/suspension", team.Suspend)
 				route.Delete(team.Path+"/{member}/suspension", team.Reactivate)

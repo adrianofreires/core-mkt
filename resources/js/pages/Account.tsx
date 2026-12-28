@@ -6,10 +6,15 @@ import { MUTED } from '../records/look';
 import { AccountLayout, useDraft } from '../settings/SectionLayout';
 import { LanguageField, TimeZoneField } from '../settings/fields';
 import { Row, Rows, SaveBar } from '../settings/parts';
+import { ContactFields, ProfilePhoto, SignatureField, draftOf, type ProfileDraft } from '../team/fields';
+import type { Limits, StaffProfile } from '../team/types';
 
 const PATH = '/app/account/profile';
 
 interface AccountProps {
+  /** What the agency where the person is now knows about them. */
+  own: StaffProfile;
+  limits: Limits;
   profile: { name: string; locale: string; timeZone: string };
   locales: string[];
   maxNameLength: number;
@@ -17,9 +22,15 @@ interface AccountProps {
   mailAvailable: boolean;
 }
 
-export default function Account({ profile, locales, maxNameLength, mailAvailable }: AccountProps) {
-  const { user, errors } = usePage<SharedProps & { errors: Record<string, string> }>().props;
-  const { value, dirty, set, reset } = useDraft(profile);
+export default function Account({ own, limits, profile, locales, maxNameLength, mailAvailable }: AccountProps) {
+  const { user, agency, errors } = usePage<SharedProps & { errors: Record<string, string> }>().props;
+  const { value, dirty, set, reset } = useDraft({ ...profile, own: draftOf(own) });
+  const part = {
+    value: value.own,
+    errors,
+    limits,
+    set: (some: Partial<ProfileDraft>) => set({ own: { ...value.own, ...some } }),
+  };
   const [busy, setBusy] = useState(false);
   const options = { preserveScroll: true, onStart: () => setBusy(true), onFinish: () => setBusy(false) };
 
@@ -50,6 +61,11 @@ export default function Account({ profile, locales, maxNameLength, mailAvailable
             onChange={(timeZone) => set({ timeZone })}
           />
         </Row>
+        <Row title={t('core.account.here')} about={t('core.account.here_help', { agency: agency.name })}>
+          <ProfilePhoto {...part} name={value.name} saved={own.photo} />
+          <ContactFields {...part} />
+          <SignatureField {...part} />
+        </Row>
         <Row title={t('core.account.entry')}>
           <p className="text-sm break-words">
             <bdi>{user.email}</bdi>
@@ -68,13 +84,7 @@ export default function Account({ profile, locales, maxNameLength, mailAvailable
         dirty={dirty}
         ready={!!value.name.trim()}
         busy={busy}
-        onSave={() =>
-          router.put(
-            PATH,
-            { ...value },
-            { ...options, onSuccess: reset },
-          )
-        }
+        onSave={() => router.put(PATH, { ...value }, { ...options, onSuccess: reset })}
         onCancel={reset}
       />
     </AccountLayout>

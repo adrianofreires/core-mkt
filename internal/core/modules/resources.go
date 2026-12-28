@@ -37,6 +37,10 @@ type Resource struct {
 	// for nothing. Without IDs, it looks at every one that the person sees. The list shows it with the required custom
 	// fields.
 	Lacks func(ctx context.Context, tx sdk.Tx, ids ...string) (map[string][]string, error)
+	// Counts returns how much is in the other Pages, by their path, or is nil.
+	Counts func(ctx context.Context, tx sdk.Tx) (map[string]int, error)
+	// Registers gives custom fields to a kind of record of the Core that nobody imports.
+	Registers bool
 	// Audits reports that Bulk records its own changes in the audit trail.
 	Audits bool
 	base   base
@@ -46,6 +50,8 @@ type Resource struct {
 type Page struct {
 	Path  string `json:"path"`
 	Label string `json:"label"`
+	// Count is how much is there, or nil.
+	Count *int `json:"count,omitempty"`
 }
 
 // CoreID takes the place of the module for the records of the Core. Their other pages, besides the list,
@@ -83,7 +89,7 @@ type Who struct {
 
 // corePaths are the pages of the Core below /app, which no module may take.
 var corePaths = []string{
-	"account", "clients", "comments", "contacts", "fields", "edit", "filters", "history", "hours", "invitations", "live", "logos", "modules", "notes", "notices", "reminders", "roles", "search", "sessions",
+	"account", "clients", "comments", "contacts", "fields", "edit", "filters", "history", "hours", "invitations", "live", "logos", "modules", "notes", "notices", "photos", "reminders", "roles", "search", "sessions",
 	"settings", "team", "two-factor",
 }
 

@@ -107,7 +107,7 @@ var statuses = []sdk.Status{
 
 func (module) Resources() []sdk.Resource {
 	return []sdk.Resource{{
-		Kind: kind, Path: "projects", Icon: sdk.IconFolder, Read: read, Write: write, OfClient: true,
+		Kind: kind, Path: "projects", Icon: sdk.IconFolder, Read: read, Write: write, OfClient: true, OfPerson: true,
 		Statuses: statuses, Library: templates(), Refills: []string{sdk.TemplateField, "start", "lead"},
 		Exports: []sdk.Option{
 			{Value: "project", Label: "projects.export.project"},

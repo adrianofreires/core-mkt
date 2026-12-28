@@ -2,6 +2,8 @@
 package account
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 
 	"go.laravel.com/config"
@@ -15,6 +17,8 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
+	"github.com/adrianofreires/core-mkt/internal/core/picture"
+	"github.com/adrianofreires/core-mkt/internal/core/staff"
 	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -40,7 +44,13 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	own, err := staff.NewStore(db.From(r).Pool()).Own(r, principal)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return page.Render(r, "Account", "core.account.title", inertia.Props{
+		"own": own, "limits": form.ProfileLimits(),
 		"profile": auth.Profile{Name: principal.FullName, Locale: principal.Locale, TimeZone: principal.Timezone},
 		"locales": i18n.Core().Locales(), "maxNameLength": maxNameLength, "mailAvailable": mails.Configured(config.From(r)),
 	})
@@ -52,13 +62,24 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	var fields auth.Profile
+	var fields struct {
+		auth.Profile
+		Own form.Profile `json:"own"`
+	}
 	if err := r.ValidateInto(&fields, rule.Field(&fields.Name, rule.Required, rule.Max(maxNameLength))); err != nil {
 		return web.Fail(err)
 	}
-	err = auth.NewSessionStore(db.From(r).Pool()).SaveProfile(r, principal, fields, r.IP())
+	params, err := fields.Own.Params()
+	if err == nil {
+		err = auth.NewSessionStore(db.From(r).Pool()).SaveProfile(r, principal, fields.Profile, r.IP(), func(ctx context.Context, tx *sql.Tx) error {
+			return staff.Save(ctx, tx, principal, principal.MembershipID, params, r.IP())
+		})
+	}
+	if errors.Is(err, picture.ErrInvalid) {
+		return form.RefusePhoto(r)
+	}
 	if field, ok := errors.AsType[*sdk.FieldError](err); ok {
-		return form.RefuseField(r, field.Field, field.Key, nil)
+		return form.RefuseField(r, field.Field, field.Key, field.Values)
 	}
 	if err != nil {
 		return web.Fail(err)
@@ -86,7 +107,7 @@ func SaveAppearance(r *web.Request) *web.Response {
 	}
 	err = auth.NewSessionStore(db.From(r).Pool()).SaveTheme(r.Context(), principal, fields.Theme, r.IP())
 	if field, ok := errors.AsType[*sdk.FieldError](err); ok {
-		return form.RefuseField(r, field.Field, field.Key, nil)
+		return form.RefuseField(r, field.Field, field.Key, field.Values)
 	}
 	if err != nil {
 		return web.Fail(err)

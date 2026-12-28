@@ -75,7 +75,7 @@ func Tab(r *web.Request) *web.Response {
 		case tabHistory:
 			return s.history(r)
 		default:
-			s.props["children"], err = records.ListOfClient(r, s.who, s.resource, id)
+			s.props["children"], err = records.ListOf(r, s.who, s.resource, records.OfClient(id))
 		}
 
 		return err
@@ -166,7 +166,7 @@ func (s *sheet) tabs(r *web.Request, works []*modules.Resource) ([]tab, error) {
 		{Name: tabContacts, Label: "core.clients.contacts", Group: register, Count: &contacts},
 	}
 	for _, resource := range works {
-		count, err := records.CountOfClient(r, s.who, resource, id)
+		count, err := records.CountOf(r, s.who, resource, records.OfClient(id))
 		if err != nil {
 			return nil, err
 		}

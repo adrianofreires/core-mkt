@@ -220,7 +220,7 @@ func (params Params) check(ctx context.Context, tx *sql.Tx, p *auth.Principal) e
 		return refuse("locale")
 	case params.Currency != "" && !slices.Contains(Currencies, params.Currency):
 		return refuse("currency")
-	case params.Website != "" && !isWebsite(params.Website):
+	case params.Website != "" && !IsWebsite(params.Website):
 		return &sdk.FieldError{Field: "website", Key: "core.form.link"}
 	}
 	if len(params.Groups) > 0 {
@@ -245,7 +245,8 @@ func CleanWebsite(text string) string {
 	return "https://" + text
 }
 
-func isWebsite(text string) bool {
+// IsWebsite reports whether a text is an address that a page may link to.
+func IsWebsite(text string) bool {
 	at, err := url.Parse(text)
 
 	return err == nil && (at.Scheme == "http" || at.Scheme == "https") && strings.Contains(strings.Trim(at.Host, "."), ".") &&

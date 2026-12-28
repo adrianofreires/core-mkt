@@ -38,7 +38,11 @@ interface RecordTableProps {
   selection?: Selection;
   /** What the lines do, for records that have no page of their own. */
   acts?: (row: Row) => LineActs;
+  drawLast?: DrawLast;
 }
+
+/** Draws the last column in another way, such as a switch. A phone has it beside the name. */
+export type DrawLast = (row: Row) => ReactNode;
 
 export interface LineActs {
   /** In place of going to the page of the record. */
@@ -78,7 +82,17 @@ function looksOf(columns: NonNullable<List['columns']>): string[] {
 }
 
 /** Records, one per line. On a phone each one becomes a block. */
-export function RecordTable({ kind, columns, rows, actions, open, onOpen, selection, acts }: RecordTableProps) {
+export function RecordTable({
+  kind,
+  columns,
+  rows,
+  actions,
+  open,
+  onOpen,
+  selection,
+  acts,
+  drawLast,
+}: RecordTableProps) {
   const hours = useHours();
   const { path, texts, statuses, canWrite, inline, deletion } = kind;
   const own = kind.module !== 'core'; // The Core has no generic copies or deletions.
@@ -191,7 +205,7 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
                 </td>
               )}
               <td
-                className={`${CELL} ${selection ? 'lg:ps-1' : 'lg:ps-4'} ${picking ? 'max-lg:w-[calc(100%-6rem)]' : 'max-lg:w-[calc(100%-3.5rem)]'}`}
+                className={`${CELL} ${selection ? 'lg:ps-1' : 'lg:ps-4'} ${picking ? 'max-lg:w-[calc(100%-6rem)]' : drawLast ? 'max-lg:w-[calc(100%-5rem)]' : 'max-lg:w-[calc(100%-3.5rem)]'}`}
               >
                 <span className="flex min-w-0 items-center gap-3">
                   {inside ? (
@@ -265,12 +279,13 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
               </td>
               {row.cells.map((cell, index) => {
                 const status = inline && cell.kind === 'status' && statuses?.find(({ value }) => value === cell.text);
+                const drawn = index === row.cells.length - 1 && drawLast?.(row);
 
                 return (
                   <td
                     key={index}
-                    onClick={status && changes ? (event) => event.stopPropagation() : undefined}
-                    className={`${CELL} max-lg:order-2 ${!inline && index === 0 ? 'max-lg:basis-full' : ''} ${
+                    onClick={drawn || (status && changes) ? (event) => event.stopPropagation() : undefined}
+                    className={`${CELL} ${drawn ? 'cursor-default max-lg:order-1 max-lg:ms-auto lg:py-0' : `max-lg:order-2 ${drawLast && index === 0 ? 'max-lg:ps-11' : ''}`} ${!inline && !drawLast && index === 0 ? 'max-lg:basis-full' : ''} ${
                       columns[index]?.text
                         ? cell.kind === 'none'
                           ? 'max-lg:hidden'
@@ -281,7 +296,9 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
                     {columns[index]?.text && (
                       <span className="me-1 text-[var(--text-secondary)] lg:hidden">{columns[index].text}:</span>
                     )}
-                    {!status ? (
+                    {drawn ? (
+                      drawn
+                    ) : !status ? (
                       <RecordCell cell={cell} statuses={statuses ?? []} compact />
                     ) : changes ? (
                       <Menu
@@ -339,11 +356,12 @@ export function RecordTable({ kind, columns, rows, actions, open, onOpen, select
   );
 }
 
-/** The client of a record, before its name. A record without one has an empty place, so that names align. */
+/** The client of a record, or the person that it is, before its name. A record without one has an empty place, so that names align. */
 function Picture({ row }: { row: Row }) {
   const cell = row.for ?? row.picture;
   if (!cell) return null;
   if (cell.kind === 'client') return <Avatar name={cell.text ?? ''} image={cell.image} square large />;
+  if (cell.kind === 'person') return <Avatar name={cell.text ?? ''} image={cell.image} large />;
 
   return (
     <span

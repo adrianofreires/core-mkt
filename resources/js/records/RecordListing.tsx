@@ -20,7 +20,7 @@ import { chosenOf, chosenText, queryOf, usedOf, type Chosen } from './filters';
 import { useHold } from './fresh';
 import { CARD, FLOATING, H2, INPUT, MUTED } from './look';
 import { inTurn } from './queue';
-import { RecordTable, type LineActs } from './RecordTable';
+import { RecordTable, type DrawLast, type LineActs } from './RecordTable';
 import { listedParts } from './parts';
 import { nameOf, type Bulk, type List, type Listing, type Period, type Row, type View } from './types';
 import { useRecordActions } from './useRecordActions';
@@ -40,6 +40,9 @@ interface RecordListingProps extends Listing {
   /** The title of a group whose name is not a text, such as a day. */
   groupTitle?: (name: string) => string;
   acts?: (row: Row) => LineActs;
+  drawLast?: DrawLast;
+  /** A button exports everything that passes the filters, in place of a box to select each record. */
+  exportsAll?: boolean;
 }
 
 /**
@@ -57,6 +60,8 @@ export function RecordListing(props: RecordListingProps) {
     saved = [],
     groupTitle,
     acts,
+    drawLast,
+    exportsAll,
     ...rest
   } = props;
   const { view, board, period, ...kind } = rest;
@@ -75,7 +80,7 @@ export function RecordListing(props: RecordListingProps) {
   const [open, setOpen] = useState(NOTHING);
   const [picking, setPicking] = useState(false);
   const [sheet, setSheet] = useState(false);
-  const [asking, setAsking] = useState<Bulk>();
+  const [asking, setAsking] = useState<{ action: Bulk; ids: string[] }>();
   const [result, setResult] = useState<BulkAnswer>();
   const [failed, setFailed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -139,7 +144,8 @@ export function RecordListing(props: RecordListingProps) {
   const order = groups.flatMap((group) =>
     group.rows.flatMap((row) => [row.id, ...(open.has(row.id) ? listedParts(row).map((part) => part.id) : [])]),
   );
-  const selectable = kind.bulk.length > 0;
+  const everything = exportsAll ? kind.bulk.find(({ name }) => name === 'export') : undefined;
+  const selectable = kind.bulk.length > 0 && !exportsAll;
   const whole = marked.size > 0 && marked.size === order.length && order.every((id) => marked.has(id));
   // Nobody knows here the state of a record of another page.
   const elsewhere = [...marked].some((id) => !order.includes(id));
@@ -163,7 +169,8 @@ export function RecordListing(props: RecordListingProps) {
     mark(range && from >= 0 ? order.slice(Math.min(from, to), Math.max(from, to) + 1) : [id], !marked.has(id));
     last.current = id;
   };
-  const markEverything = async () => {
+  // The IDs of what passes the filters, also on the other pages.
+  const reachEverything = async (then: (ids: string[]) => void) => {
     const all = new URLSearchParams(query(chosen, search));
     for (const [name, value] of Object.entries(within ?? {})) all.set(`with.${name}`, value);
     setFailed(false);
@@ -171,7 +178,7 @@ export function RecordListing(props: RecordListingProps) {
       const response = await fetch(`${kind.path}/ids?${all}`, { headers: { Accept: 'application/json' } });
       if (!response.ok) throw new Error(`The list answered ${response.status}`);
       const { ids } = (await response.json()) as { ids: string[] };
-      setMarked(new Set(ids));
+      then(ids);
     } catch {
       setFailed(true);
     }
@@ -242,7 +249,7 @@ export function RecordListing(props: RecordListingProps) {
           </Button>
         )}
         {filters.length > 0 && (
-          <div className="ms-auto flex items-center gap-1">
+          <div className="ms-auto flex items-center gap-2">
             <div ref={box} className="relative">
               <Button
                 className="min-h-10 max-md:min-h-11"
@@ -270,6 +277,14 @@ export function RecordListing(props: RecordListingProps) {
                 />
               )}
             </div>
+            {everything && list.total > 0 && (
+              <Button
+                className="min-h-10 max-md:min-h-11"
+                onClick={() => reachEverything((ids) => setAsking({ action: everything, ids }))}
+              >
+                {t('core.records.export_action')}
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -312,7 +327,11 @@ export function RecordListing(props: RecordListingProps) {
       {whole && list.total > order.length && (
         <p className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-center text-sm">
           {say('page_selected', order.length)}{' '}
-          <button type="button" className="font-medium underline underline-offset-4" onClick={markEverything}>
+          <button
+            type="button"
+            className="font-medium underline underline-offset-4"
+            onClick={() => reachEverything((ids) => setMarked(new Set(ids)))}
+          >
             {list.total > MOST ? t('core.bulk.select_first', { count: MOST }) : say('select_all', list.total)}
           </button>
         </p>
@@ -361,6 +380,7 @@ export function RecordListing(props: RecordListingProps) {
               rows={group.rows}
               actions={actions}
               acts={acts}
+              drawLast={drawLast}
               open={list.nested ? open : undefined}
               onOpen={
                 list.nested
@@ -434,7 +454,7 @@ export function RecordListing(props: RecordListingProps) {
                 key={action.name}
                 type="button"
                 disabled={marked.size === 0}
-                onClick={() => setAsking(action)}
+                onClick={() => setAsking({ action, ids: [...marked] })}
                 className="inline-flex min-h-9 items-center gap-2 rounded-md px-2.5 font-medium whitespace-nowrap hover:bg-[var(--surface-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] disabled:opacity-50"
               >
                 <ModuleIcon name={action.icon} className={`size-4 shrink-0 ${MUTED}`} />
@@ -460,7 +480,7 @@ export function RecordListing(props: RecordListingProps) {
                 className={CHOICE}
                 onClick={() => {
                   setSheet(false);
-                  setAsking(action);
+                  setAsking({ action, ids: [...marked] });
                 }}
               >
                 <ModuleIcon name={action.icon} className={`size-4 shrink-0 ${MUTED}`} />
@@ -477,8 +497,8 @@ export function RecordListing(props: RecordListingProps) {
         <BulkDialog
           path={kind.path}
           texts={kind.texts}
-          action={asking}
-          ids={[...marked]}
+          action={asking.action}
+          ids={asking.ids}
           customs={filters.some((filter) => filter.text)}
           onClose={() => setAsking(undefined)}
           onDone={(answer) => {

@@ -168,4 +168,6 @@ export interface LoadOf {
 export interface Page {
   path: string;
   label: string;
+  /** How much is there, for a page that says it. */
+  count?: number;
 }

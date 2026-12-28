@@ -1,43 +1,14 @@
 import { useState, type FormEvent } from 'react';
-import { Link, router, useForm, usePage } from '@inertiajs/react';
-import {
-  Avatar,
-  Button,
-  Dialog,
-  Notice,
-  SelectField,
-  TextField,
-  formatDateTime,
-  formatMoney,
-  formatNumber,
-  t,
-} from '../../../web/ui-kit';
-import type { DataScope } from '../components/DataScopeField';
+import { router, useForm, usePage } from '@inertiajs/react';
+import { Button, Dialog, Notice, SelectField, TextField, formatDateTime, t } from '../../../web/ui-kit';
 import { useIdentityCheck } from '../components/IdentityCheck';
-import type { SharedProps } from '../layouts/AgencyLayout';
+import { PageLinks } from '../hours/PageLinks';
+import type { Page } from '../hours/types';
+import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 import { CARD, MUTED } from '../records/look';
-import { SettingsLayout } from '../settings/SectionLayout';
 import { Item } from '../settings/parts';
 
 const INVITATIONS = '/app/invitations';
-
-export interface Member {
-  id: string;
-  name: string;
-  email: string;
-  roleId: string;
-  role: string;
-  dataScope: DataScope;
-  suspended: boolean;
-  hasSecondFactor: boolean;
-  self: boolean;
-  /** False for oneself, and for whoever has a role that allows more. */
-  manageable: boolean;
-  /** How many minutes the person works in a week. */
-  week: number;
-  /** What the agency charges for an hour, for whoever sees values. */
-  rate?: number;
-}
 
 interface Invitation {
   id: string;
@@ -48,8 +19,8 @@ interface Invitation {
   expiresAt: string;
 }
 
-interface TeamProps {
-  members: Member[];
+interface InvitationsProps {
+  pages: Page[];
   /** False when the installation cannot send e-mails. */
   available: boolean;
   /** Those that the person may give. */
@@ -57,17 +28,18 @@ interface TeamProps {
   invitations: Invitation[];
 }
 
-const LIST = `${CARD} divide-y divide-[var(--border-subtle)]`;
-
-export default function Team({ members, available, roles, invitations }: TeamProps) {
-  const { user, agency } = usePage<SharedProps>().props;
-  const [inviting, setInviting] = useState(false);
+/** Who was invited to the team and has not come yet. */
+export default function Invitations({ pages, available, roles, invitations }: InvitationsProps) {
+  const { url, props } = usePage<SharedProps & { errors: { form?: string } }>();
+  const { user, errors, status } = props;
+  const [inviting, setInviting] = useState(available && new URLSearchParams(url.split('?')[1]).has('new'));
   const { attempt, dialog } = useIdentityCheck();
 
   return (
-    <SettingsLayout
-      help={t('core.team.description')}
-      action={
+    <AgencyLayout
+      title={t('core.member.title')}
+      subtitle={t('core.member.description')}
+      actions={
         available && (
           <Button variant="primary" onClick={() => setInviting(true)}>
             {t('core.team.invite')}
@@ -75,13 +47,18 @@ export default function Team({ members, available, roles, invitations }: TeamPro
         )
       }
     >
-      {dialog}
-      {inviting && <InviteDialog roles={roles} onClose={() => setInviting(false)} attempt={attempt} />}
-      {!available && <Notice tone="warning">{t('core.auth.mail_unavailable')}</Notice>}
-      {invitations.length > 0 && (
-        <section className="space-y-2">
-          <h3 className="text-sm font-medium">{t('core.invitations.open')}</h3>
-          <ul className={LIST}>
+      <div className="space-y-4">
+        {dialog}
+        {inviting && <InviteDialog roles={roles} onClose={() => setInviting(false)} attempt={attempt} />}
+        <PageLinks current={INVITATIONS} pages={pages} />
+        {errors.form && <Notice tone="danger">{errors.form}</Notice>}
+        {status && !errors.form && <Notice tone="positive">{status}</Notice>}
+        {!available && <Notice tone="warning">{t('core.auth.mail_unavailable')}</Notice>}
+        {invitations.length === 0 && (
+          <p className={`${CARD} px-5 py-12 text-center text-sm ${MUTED}`}>{t('core.member.no_invitations')}</p>
+        )}
+        {invitations.length > 0 && (
+          <ul className={`${CARD} divide-y divide-[var(--border-subtle)]`}>
             {invitations.map(({ id, email, role, sent, expired, expiresAt }) => {
               const when = formatDateTime(expiresAt, user.timeZone);
 
@@ -127,60 +104,15 @@ export default function Team({ members, available, roles, invitations }: TeamPro
               );
             })}
           </ul>
-        </section>
-      )}
-      <section className="space-y-2">
-        {invitations.length > 0 && <h3 className="text-sm font-medium">{t('core.team.members')}</h3>}
-        <ul className={LIST}>
-          {members.map((member) => (
-            <Item
-              key={member.id}
-              title={
-                <span className="inline-flex items-center gap-2">
-                  <Avatar name={member.name} />
-                  <span>
-                    <bdi>{member.name}</bdi>
-                    {member.self && <span className={`font-normal ${MUTED}`}>{` (${t('core.team.you')})`}</span>}
-                  </span>
-                </span>
-              }
-              actions={
-                <Link
-                  href={`/app/team/${member.id}`}
-                  aria-label={t('core.team.profile_named', { name: member.name })}
-                  className={`rounded-md px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] ${MUTED}`}
-                >
-                  {t('core.team.profile_open')}
-                </Link>
-              }
-            >
-              <p>
-                <bdi>{member.email}</bdi>
-              </p>
-              <p>
-                <bdi>{member.role}</bdi>
-                {' · '}
-                {t(`core.data_scope.${member.dataScope}`)}
-                {!member.hasSecondFactor && ` · ${t('core.team.no_second_factor')}`}
-              </p>
-              <p>
-                {t('core.hours.per_week', { hours: formatNumber(member.week / 60) })}
-                {member.rate !== undefined &&
-                  ` · ${member.rate ? t('core.hours.rate_plain', { rate: formatMoney(member.rate, agency.currency) }) : t('core.team.no_rate')}`}
-              </p>
-              {member.suspended && (
-                <p className="font-medium text-[var(--status-warning)]">{t('core.team.suspended')}</p>
-              )}
-            </Item>
-          ))}
-        </ul>
-      </section>
-    </SettingsLayout>
+        )}
+        <p className={`max-w-[65ch] text-start text-xs ${MUTED}`}>{t('core.member.password_help')}</p>
+      </div>
+    </AgencyLayout>
   );
 }
 
 interface InviteDialogProps {
-  roles: TeamProps['roles'];
+  roles: InvitationsProps['roles'];
   onClose: () => void;
   attempt: ReturnType<typeof useIdentityCheck>['attempt'];
 }

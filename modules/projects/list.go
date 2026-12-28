@@ -29,6 +29,9 @@ func whichProjects(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where,
 	if client := q.With["client"]; client != "" {
 		where.And(`p.client_id = ?::uuid`, client)
 	}
+	if person := q.With["person"]; person != "" {
+		where.And(`?::uuid = ANY(p.team)`, person) // Who leads it is there too.
+	}
 	if chosen := q.Chosen("client"); len(chosen) > 0 {
 		where.And(`COALESCE(p.client_id::text, '`+nobody+`') = ANY(?::text[])`, chosen)
 	}
