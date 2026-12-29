@@ -17,7 +17,7 @@ import {
 } from '../../../../web/ui-kit';
 import { rowOf } from '../fields';
 import { MUTED } from '../look';
-import { nameOf, optionText } from '../types';
+import { optionText } from '../types';
 import { decimalText } from '../numbers';
 import { StatusIcon, periodText } from '../RecordCell';
 import { byKind, type ImportField, type Kind, type Wrong } from './convert';

@@ -209,7 +209,7 @@ export function variablesOf(colors: Pick<Color, 'name' | 'hex'>[]): string {
 export function mainColors(pixels: Uint8ClampedArray): string[] {
   const count = new Map<string, number>();
   for (let at = 0; at < pixels.length; at += 4) {
-    const color = [...pixels.slice(at, at + 3)];
+    const color = Array.from(pixels.slice(at, at + 3));
     if (pixels[at + 3] < 250 || Math.min(...color) > 240) continue;
     const hex = hexOf(color);
     count.set(hex, (count.get(hex) ?? 0) + 1);

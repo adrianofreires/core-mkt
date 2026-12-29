@@ -11,6 +11,7 @@
         "ssr": "node bootstrap/ssr/app.js",
         "test": "vp test",
         "i18n:check": "node scripts/check-i18n.mjs",
+        "lint": "vp lint",
         "types:check": "tsc --noEmit",
         "check": "vp check",
         "check:fix": "vp check --fix"

@@ -8,6 +8,12 @@ export default defineConfig(({ isSsrBuild }) => ({
     lint: {
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**'],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
+        rules: {
+            // A name that starts with `_` is there to be left out, as in `{ [key]: _, ...rest }`.
+            'no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+            // The server counts the length of a text in runes, and so does `[...text]`.
+            'typescript/no-misused-spread': ['warn', { allow: ['string'] }],
+        },
     },
     fmt: {
         printWidth: 120,
