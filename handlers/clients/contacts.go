@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
 
+	"go.laravel.com/db"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
@@ -15,7 +17,9 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/picture"
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // CreateContact has the contacts of a client, with the form for a new one.
@@ -75,10 +79,42 @@ func UpdateContact(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	id, contact := r.PathValue("client"), r.PathValue("contact")
+	id, contact, enters := r.PathValue("client"), r.PathValue("contact"), ""
 	return save(r, directory.Contact, sdk.Target{Operation: sdk.Edit, ID: contact}, nil, func(ctx context.Context, tx *sql.Tx, p *auth.Principal) (string, error) {
-		return contact, clients.UpdateContact(ctx, tx, p, id, contact, params, r.IP())
-	}, func() *web.Response { return form.Done(r, Path+"/"+id+"/"+tabContacts, "core.contacts.saved", nil) })
+		if err := clients.UpdateContact(ctx, tx, p, id, contact, params, r.IP()); err != nil {
+			return contact, err
+		}
+		var err error
+		enters, err = entersWithAnother(r, ctx, tx, p, id, contact, params.Email)
+
+		return contact, err
+	}, func() *web.Response {
+		if enters != "" {
+			return form.Done(r, Path+"/"+id+"/"+tabContacts, "core.contacts.saved_enters_with", map[string]any{"email": enters})
+		}
+
+		return form.Done(r, Path+"/"+id+"/"+tabContacts, "core.contacts.saved", nil)
+	})
+}
+
+// entersWithAnother returns the e-mail with which a contact enters the portal, when it is not the one of the record. The
+// account is of the person, so another e-mail in the record takes nobody out: whoever left the client would stay in.
+func entersWithAnother(r *web.Request, ctx context.Context, tx *sql.Tx, p *auth.Principal, client, contact, email string) (enters string, err error) {
+	if !services.From(ctx).Portal.Exists() || !p.CanInviteContacts() {
+		return "", nil
+	}
+	err = rls.AsSystem(ctx, tx, func() error {
+		all, err := auth.NewSessionStore(db.From(r).Pool()).PortalContacts(ctx, tx, p.TenantID, client, contact)
+		for _, one := range all {
+			if one.Status == auth.PortalActive && !strings.EqualFold(one.Email, strings.TrimSpace(email)) {
+				enters = one.Email
+			}
+		}
+
+		return err
+	})
+
+	return enters, err
 }
 
 // MainContact makes a contact the one who speaks for the client.

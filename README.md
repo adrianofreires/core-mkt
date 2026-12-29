@@ -2,7 +2,7 @@
 
 Multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture. Built with Go, PostgreSQL Row-Level Security (RLS), and React.
 
-> **Status:** Alpha (`0.3.0-alpha`). An agency can install it on its own server, sign in with a second factor, invite the team, manage roles, register clients and contacts, and run its projects and tasks, with hours, templates, and workflows. It has daily backups and a tested restore. There are no attachments, finance, or Client Portal yet, and nobody outside the project has reviewed its security. Keep a copy of the backups outside the server.
+> **Status:** Alpha (`0.3.0-alpha`). An agency can install it on its own server, sign in with a second factor, invite the team, manage roles, register clients and contacts, and run its projects and tasks, with hours, templates, and workflows. It has daily backups and a tested restore. `main` also has what `0.4.0-alpha` will bring: files, the brand of each client, versions and approval of pieces, announcements, notifications in the browser, and the Client Portal. **The Client Portal stays closed to real clients until a specialized company reviews the security, and nobody outside the project has done it yet.** There is no finance. Keep a copy of the backups outside the server.
 
 ## Vision & Core Principles
 
@@ -33,7 +33,7 @@ Multi-tenant ERP for marketing agencies with a white-label Client Portal and mod
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-98`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-100`)](./docs/adr/amendments-log.md)
 - **How to create a module:** [`docs/modules.md`](./docs/modules.md) ([em português](./docs/modules.pt-BR.md))
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
@@ -84,7 +84,8 @@ A new agency has three roles: owner, administrator, and team member. The agency 
 3. **Milestone 2 (done), `0.1.0-alpha`:** The running application: single migration command, team login with second factor, invitations, clients and contacts, English and Portuguese, and installation with Docker, HTTPS, and backup.
 4. **Milestone 3 (done), `0.2.0-alpha`:** Domain modules on the ERP Module SDK, and the first one: projects and tasks, with subtasks, stages, boards, import from other tools, comments, notices, hours, templates, and workflows. Every module passes seven certification gates.
 5. **Milestone 4A, `0.3.0-alpha`:** What every next module will use: custom fields, automations that come ready, templates of e-mails, search, holidays, dark theme, the pages of clients and of the team in tabs, the module Brazil, and a role of its own in the database for each module. The vault of accounts of clients is written and comes off: an artificial intelligence reviewed its security, no specialized company did, and whoever answers for the server decides to turn it on. The milestone closes after the agency uses it for two weeks.
-6. **Next:** the Client Portal, with files.
+6. **Milestone 4B, `0.4.0-alpha` (written, not released):** Files, the brand of each client, versions with comments on the image, approval by the client in the portal or by a link, projects and tasks in the portal, passwords that the client sends, announcements, and notifications in the browser. It closes after a specialized company reviews the security, what it finds of critical or high is fixed, and real clients approve pieces for a month.
+7. **Next:** finance.
 
 ## Contributing & Governance
 

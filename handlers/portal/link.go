@@ -205,6 +205,15 @@ func EnterLink(r *web.Request) *web.Response {
 
 // LeaveLink ends the session of the browser.
 func LeaveLink(r *web.Request) *web.Response {
+	tenant, err := tenancy.MustFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	if token := middleware.GuestToken(r); token != "" {
+		if err := middleware.GuestLinks(r).Leave(r.Context(), tenant.TenantID, token); err != nil {
+			return web.Fail(err)
+		}
+	}
 	r.Session().Forget(linkKey)
 	inertia.ClearHistory(r)
 

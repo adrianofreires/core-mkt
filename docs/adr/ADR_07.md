@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Secrets Management, Active Media Security, Session Hardening, White-Label Email, Multi-Tenant Operations, Backup & Observability
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-05, ADR-06
-- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-91`, `EM-92`, `EM-93`, `EM-94`, `EM-95`, `EM-98`
+- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-91`, `EM-92`, `EM-93`, `EM-94`, `EM-95`, `EM-98`, `EM-100`
 
 ## Context
 
@@ -29,6 +29,7 @@ Credenciais sensíveis (tokens de anúncios, chaves de gateways, senhas SMTP, se
 - **Cofre pelo portal (`EM-94`):** o portal só escreve no cofre. Nenhuma função que atende o portal abre um segredo, e enviar, trocar ou apagar pede o segundo fator do contato, com limite de 60 por hora. Depende das duas portas, `CLIENT_PORTAL` e `CLIENT_VAULT`.
 - **Anúncios por e-mail (`EM-95`):** levam só o título e o link, saem 5 minutos depois do começo, e o sistema confere de novo, para cada pessoa, se o anúncio continua no ar e é para ela.
 - **Notificações no navegador (`EM-98`):** a chave que assina as de cada agência fica no cofre, em `core.push`, e nasce no primeiro uso: é o único segredo que o Core escreve sozinho, e a policy só aceita esse. A mensagem vai cifrada para o navegador, sempre com o mesmo tamanho, e não tem nome, título nem texto. O endereço vem do navegador da pessoa, então o servidor só fala com os serviços conhecidos, por HTTPS, sem seguir desvios, e nunca escreve esse endereço em um registro.
+- **Textos que o banco não aceita (`EM-100`):** o caractere zero e bytes fora do UTF-8 respondem 404 ou 422, sem registro de falha, e nunca são retirados do texto.
 
 ### 2. Segurança de Mídia Ativa e Endurecimento de Sessão
 

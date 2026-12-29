@@ -10,6 +10,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/entity"
+	"github.com/adrianofreires/core-mkt/internal/core/guest"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/picture"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
@@ -251,6 +252,11 @@ func UpdateContact(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientID,
 			locale = NULLIF($6, ''), updated_at = NOW(), updated_by = $7
 		WHERE tenant_id = $1 AND id = $2`, p.TenantID, id, params.Name, params.Email, params.Phone, params.Locale, p.UserID); err != nil {
 		return err
+	}
+	if !strings.EqualFold(before.Email, params.Email) { // Whoever proved the address before may not have this one.
+		if err := rls.AsSystem(ctx, tx, func() error { return guest.EndSessions(ctx, tx, p.TenantID, id) }); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE core.party_relationships SET job_title = NULLIF($4, ''), updated_at = NOW(), updated_by = $5

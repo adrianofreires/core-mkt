@@ -32,6 +32,9 @@ func GuestCookie(r *web.Request, token string, until time.Time) *http.Cookie {
 	}
 }
 
+// GuestToken returns what the cookie of a browser has, or nothing.
+func GuestToken(r *web.Request) string { return r.CookieValue(guestCookie(r.IsSecure())) }
+
 // GuestLinks answers for the links of the contacts.
 func GuestLinks(r *web.Request) *guest.Service {
 	return guest.NewService(db.From(r).Pool())
@@ -40,7 +43,7 @@ func GuestLinks(r *web.Request) *guest.Service {
 // byLink finds out who came by a link. As with [Session], a visitor without a valid session goes on as nobody.
 func byLink(r *web.Request, next web.Next) *web.Response {
 	tenant, ok := tenancy.FromContext(r.Context())
-	token := r.CookieValue(guestCookie(r.IsSecure()))
+	token := GuestToken(r)
 	if token == "" || !ok {
 		return next(r)
 	}

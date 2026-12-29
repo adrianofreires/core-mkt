@@ -1030,6 +1030,7 @@
     "core.contacts.photo_remove": "Remove",
     "core.contacts.same_language": "The same as the client: {language}",
     "core.contacts.saved": "The contact was saved.",
+    "core.contacts.saved_enters_with": "The contact was saved. Their access to the portal is still that of {email}. If someone else took their place, suspend that access.",
     "core.country.fix_named": "Fix {name}",
     "core.country.lookups": "Searches",
     "core.country.more": "{count, plural, one {And # other client.} other {And # other clients.}} They appear here as you fix these.",
