@@ -7,7 +7,6 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/timesheet"
-	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -62,7 +61,7 @@ func (s *Store) Month(ctx context.Context, who modules.Who, member, day string) 
 		if err != nil {
 			return err
 		}
-		calendar, err := workdays.Of(ctx, d.tx, d.tenant())
+		calendar, err := d.reg.Calendar(ctx, d.tx, d.tenant(), d.who.Locale, day)
 		if err != nil {
 			return err
 		}

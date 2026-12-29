@@ -112,7 +112,7 @@ func TestBrazilStartsOff(t *testing.T) {
 	}
 	a.open(a.owner, modulesPath).AssertProp("modules.1.id", "brazil").AssertProp("modules.1.enabled", false)
 
-	activation(a.owner, a.domain, "brazil", true).AssertProp("status", "Brazil is on. The form of clients already checks CPF and CNPJ.").
+	activation(a.owner, a.domain, "brazil", true).AssertProp("status", "Brazil is on. The form of clients already checks CPF and CNPJ, and the national holidays are in the calendar.").
 		AssertProp("modules.1.settings", brazilPath)
 	// The agency never said its country, and this is the only one that it uses.
 	a.open(a.owner, clientsPath+"/new").AssertProp("start.country", "BR").AssertProp("packs.0.code", "BR")

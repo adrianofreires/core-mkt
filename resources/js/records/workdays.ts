@@ -70,19 +70,26 @@ const real = (date: string) => {
   return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === date;
 };
 
+/** A holiday of every year on the dates that start in one of them, or nothing in a year without it. */
+export function inYear<T extends Holiday>(holiday: T, year: number): T | undefined {
+  const span = Number(holiday.to.slice(0, 4)) - Number(holiday.from.slice(0, 4));
+  let from = `${year}${holiday.from.slice(4)}`;
+  let to = `${year + span}${holiday.to.slice(4)}`;
+  // Only 29 February does not exist every year.
+  if (!real(from) && !real(to)) return undefined;
+  if (!real(from)) from = `${year}-03-01`;
+  if (!real(to)) to = `${year + span}-02-28`;
+
+  return { ...holiday, from, to };
+}
+
 /** A holiday of every year on its next dates, and any other one as it is. */
 export function nextOf<T extends Holiday>(holiday: T, today: string): T {
   if (!holiday.yearly) return holiday;
-  const span = Number(holiday.to.slice(0, 4)) - Number(holiday.from.slice(0, 4));
   const now = Number(today.slice(0, 4));
   for (let year = now - 1; year < now + 9; year++) {
-    let from = `${year}${holiday.from.slice(4)}`;
-    let to = `${year + span}${holiday.to.slice(4)}`;
-    // Only 29 February does not exist every year.
-    if (!real(from) && !real(to)) continue;
-    if (!real(from)) from = `${year}-03-01`;
-    if (!real(to)) to = `${year + span}-02-28`;
-    if (to >= today) return { ...holiday, from, to };
+    const one = inYear(holiday, year);
+    if (one && one.to >= today) return one;
   }
 
   return holiday;

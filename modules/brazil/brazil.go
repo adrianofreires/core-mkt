@@ -1,5 +1,5 @@
 // Package brazil is the Country Pack of Brazil (EM-84): it knows how a CPF, a CNPJ, and a CEP are written and checked,
-// and how to ask a service for the company of a CNPJ and for the address of a CEP. It has no table: the numbers are of
+// how to ask a service for the company of a CNPJ and for the address of a CEP, and the national holidays. It has no table: the numbers are of
 // the clients, which are of the Core.
 package brazil
 
@@ -74,5 +74,6 @@ func (module) Country() sdk.Country {
 			"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN",
 			"RS", "RO", "RR", "SC", "SP", "SE", "TO",
 		},
+		Holidays: holidays(),
 	}
 }

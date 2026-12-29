@@ -14,7 +14,6 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
-	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -113,7 +112,7 @@ func (s *Store) list(ctx context.Context, tx *sql.Tx, p *auth.Principal, now tim
 	if err != nil {
 		return nil, err
 	}
-	calendar, err := workdays.Of(ctx, tx, p.TenantID)
+	calendar, err := s.reg.Calendar(ctx, tx, p.TenantID, "", a.today)
 	if err != nil {
 		return nil, err
 	}
@@ -402,7 +401,7 @@ func (s *Store) Look(ctx context.Context, p *auth.Principal, id string, now time
 		if err != nil {
 			return err
 		}
-		calendar, err := workdays.Of(ctx, tx, a.id)
+		calendar, err := s.reg.Calendar(ctx, tx, a.id, "", a.today)
 		if err != nil {
 			return err
 		}
