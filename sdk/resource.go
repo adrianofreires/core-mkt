@@ -103,6 +103,8 @@ type Resource struct {
 	Notices []NoticeKind
 	// Talk lets the team comment on these records, or is nil. It needs Briefs.
 	Talk *Talk
+	// Files lets the team keep files with these records, or is nil. It needs Briefs.
+	Files *Files
 	// Timed lets the team spend hours on these records, or is nil. It needs Briefs.
 	Timed *Timed
 	// Day returns what waits for the person of tx, for the summary of the morning, or is nil.
@@ -1116,6 +1118,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Talk != nil {
 		names = append(names, "talk_this", "talk_all")
+	}
+	if r.Files != nil {
+		names = append(names, "one", "title")
 	}
 	if r.Day != nil {
 		names = append(names, "day_late", "day_today", "day_tomorrow")

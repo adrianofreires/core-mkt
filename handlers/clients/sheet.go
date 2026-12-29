@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/comments"
+	"github.com/adrianofreires/core-mkt/handlers/files"
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/records"
@@ -28,6 +29,7 @@ import (
 const (
 	tabProfile  = ""
 	tabContacts = "contacts"
+	tabFiles    = "files"
 	tabComments = "comments"
 	tabNotes    = "notes"
 	tabAccesses = "accesses"
@@ -71,6 +73,8 @@ func Tab(r *web.Request) *web.Response {
 		switch id := s.client.ID; name {
 		case tabContacts:
 			return s.listContacts(r)
+		case tabFiles:
+			s.props["files"], err = files.StoreOf(r).Of(r.Context(), s.who, clients.ClientTags, id)
 		case tabComments:
 			s.props["talk"], err = comments.Of(r, s.who, clients.ClientTags, id)
 		case tabNotes:
@@ -118,7 +122,7 @@ func (s *sheet) head(r *web.Request, name string) error {
 	s.client = present(found)
 	registry := services.From(r.Context()).Modules
 	works := records.OfClients(registry, p)
-	known := name == tabProfile || name == tabContacts || name == tabComments || name == tabNotes || name == tabHistory || name == tabAccesses && seesAccesses(r, p)
+	known := name == tabProfile || name == tabContacts || name == tabFiles || name == tabComments || name == tabNotes || name == tabHistory || name == tabAccesses && seesAccesses(r, p)
 	for _, resource := range works {
 		if resource.Path == name {
 			s.resource, known = resource, true
@@ -177,6 +181,11 @@ func (s *sheet) tabs(r *web.Request, works []*modules.Resource) ([]tab, error) {
 		}
 		all = append(all, tab{Name: resource.Path, Label: records.TitleOf(resource), Group: work, Count: &count})
 	}
+	stored, err := files.Count(r, s.who, clients.ClientTags, id)
+	if err != nil {
+		return nil, err
+	}
+	all = append(all, tab{Name: tabFiles, Label: "core.files.title", Group: work, Count: &stored})
 	said, err := comments.Count(r, s.who, clients.ClientTags, id)
 	if err != nil {
 		return nil, err

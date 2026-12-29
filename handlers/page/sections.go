@@ -24,8 +24,10 @@ const (
 	ClientsPath      = SettingsPath + "/clients"
 	// AccessesPath has who saw each password of the clients.
 	AccessesPath = SettingsPath + "/accesses"
-	RolesPath    = "/app/roles"
-	ModulesPath  = "/app/modules"
+	// FilesPath has what the team may send.
+	FilesPath   = SettingsPath + "/files"
+	RolesPath   = "/app/roles"
+	ModulesPath = "/app/modules"
 )
 
 // Section is a page of the settings that a person may open.
@@ -56,6 +58,7 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageAgency(), FieldsPath, "fields", "form", agency)
 	add(p.CanManageAgency(), TagsPath, "tags", "tag", agency)
 	add(p.CanManageAgency(), HolidaysPath, "holidays", "calendar", agency)
+	add(p.CanManageAgency(), FilesPath, "files", "archive", agency)
 	add(p.CanManageAgency(), AutomationsPath, "automations", "zap", agency)
 	add(p.CanManageAgency(), MessagesPath, "messages", "mail", agency)
 	// Nobody needs an empty page when there is nothing to turn on or off.

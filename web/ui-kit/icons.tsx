@@ -356,6 +356,24 @@ export const IconBold = lucide('M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 
 export const IconItalic = lucide('M19 4h-9', 'M14 20H5', 'M15 4 9 20');
 export const IconUnderline = lucide('M6 4v6a6 6 0 0 0 12 0V4', 'M4 20h16');
 export const IconStrike = lucide('M16 4H9a3 3 0 0 0-2.83 4', 'M14 12a4 4 0 0 1 0 8H6', 'M4 12h16');
+export const IconGrid = lucide('M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z');
+const PAGE = ['M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z', 'M14 2v4a2 2 0 0 0 2 2h4'];
+export const IconFileText = lucide(...PAGE, 'M16 13H8', 'M16 17H8', 'M10 9H8');
+export const IconFileArchive = lucide(...PAGE, 'M10 7v1', 'M10 12v1', 'M10 17v1');
+export const IconImage = lucide(
+  'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z',
+  'M11 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+  'm21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21',
+);
+export const IconVideo = lucide(
+  'm16 13 5.22 3.48a.5.5 0 0 0 .78-.41V7.87a.5.5 0 0 0-.75-.43L16 10.5',
+  'M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z',
+);
+export const IconMusic = lucide(
+  'M9 18V5l12-2v13',
+  'M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  'M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+);
 export const IconList = lucide('M3 5h.01', 'M3 12h.01', 'M3 19h.01', 'M8 5h13', 'M8 12h13', 'M8 19h13');
 export const IconListOrdered = lucide(
   'M11 5h10',

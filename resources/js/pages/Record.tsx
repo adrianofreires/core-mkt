@@ -24,6 +24,8 @@ import { AgencyLayout } from '../layouts/AgencyLayout';
 import { CustomCard, Incomplete } from '../records/CustomCard';
 import { ExportDrawer } from '../records/ExportDrawer';
 import { Conflict } from '../records/Conflict';
+import { Files } from '../files/Files';
+import type { Folder } from '../files/files';
 import { Comments } from '../records/comments/Comments';
 import type { Talk } from '../records/comments/talk';
 import { Extras } from '../records/extras/Extras';
@@ -107,6 +109,8 @@ interface RecordProps extends Kind {
   groupHours?: GroupHoursOf;
   /** The comments, on the page or on the tab that has them. */
   talk?: Talk;
+  /** The files, on the page or on the tab that has them. */
+  files?: Folder;
 }
 
 /** One record of a module. The module chooses the tabs, the facts, the panels, and the fields. */
@@ -120,6 +124,7 @@ export default function RecordPage({
   stages,
   about,
   talk,
+  files,
   hours,
   groupHours,
   ...kind
@@ -134,7 +139,7 @@ export default function RecordPage({
   const create = useCreate(children, 'children');
 
   useFresh(
-    ['record', 'statuses', 'fields', 'children', 'stages', 'exports', 'about', 'talk', 'hours', 'groupHours'],
+    ['record', 'statuses', 'fields', 'children', 'stages', 'exports', 'about', 'talk', 'files', 'hours', 'groupHours'],
     kind.module,
   );
 
@@ -276,6 +281,7 @@ export default function RecordPage({
         .map((field) => (
           <InlineText key={field.name} inline={editor} field={field} />
         ))}
+      {files && <Files key={`files-${id}`} folder={files} compact={!files.tab} />}
       {panels.map((panel) => (
         <RecordPanel
           key={`${record.tab}-${panel.label}`}

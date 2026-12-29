@@ -19,6 +19,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/comments"
+	"github.com/adrianofreires/core-mkt/handlers/files"
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
@@ -305,7 +306,7 @@ func (p pages) show(r *web.Request) *web.Response {
 			return err
 		}
 		purify(record)
-		if err := errors.Join(p.countInRecord(ctx, tx, id, record), p.timeInRecord(ctx, tx, id, record)); err != nil {
+		if err := errors.Join(p.countInRecord(ctx, tx, id, record), p.countFiles(ctx, r, tx, id, record), p.timeInRecord(ctx, tx, id, record)); err != nil {
 			return err
 		}
 		if record.Parent != nil {
@@ -341,6 +342,11 @@ func (p pages) show(r *web.Request) *web.Response {
 		record := props["record"].(*sdk.Record) // The function above left it.
 		if p.Talk != nil && p.Talk.Tab == record.Tab {
 			if props["talk"], err = comments.Of(r, who, p.ListKey(), id); err != nil {
+				return failure(r, err)
+			}
+		}
+		if p.Files != nil && p.Files.Tab == record.Tab {
+			if props["files"], err = files.StoreOf(r).Of(r.Context(), who, p.ListKey(), id); err != nil {
 				return failure(r, err)
 			}
 		}

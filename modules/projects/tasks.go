@@ -68,6 +68,7 @@ func tasks() sdk.Resource {
 			return bearNow(ctx, tx, ofTask(id), false)
 		}},
 		Talk:   &sdk.Talk{Crowd: taskCrowd},
+		Files:  &sdk.Files{Keeps: keepsTaskFiles, OfClient: tasksOfClient, Clients: clientsOfTasks},
 		Timed:  timedTasks(),
 		Briefs: taskBriefs, Day: taskDay, Topics: topics(), Rules: taskRules(),
 		Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeStatus, sdk.NoticeDue, sdk.NoticeDone},

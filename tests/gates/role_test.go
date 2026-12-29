@@ -52,6 +52,7 @@ func TestTheDatabaseStopsAModule(t *testing.T) {
 		"reads invitations":              `SELECT * FROM core.invitations`,
 		"reads the e-mails of the team":  `SELECT email FROM core.users`,
 		"reads comments":                 `SELECT * FROM core.comments`,
+		"reads files":                    `SELECT * FROM core.attachments`,
 		"reads hours and their value":    `SELECT * FROM core.time_entries`,
 		"reads the audit trail":          `SELECT * FROM core.audit_logs`,
 		"reads the queue of the workers": `SELECT * FROM framework.jobs`,

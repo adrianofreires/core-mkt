@@ -47,6 +47,21 @@ export function formatDate(date: string, locale = currentLocale()): string {
   );
 }
 
+/** The size of a file, such as 2.4 MB. */
+export function formatSize(bytes: number, locale = currentLocale()): string {
+  const units = ['kilobyte', 'megabyte', 'gigabyte'];
+  let size = Math.max(bytes, bytes > 0 ? 1024 : 0) / 1024;
+  let at = 0;
+  for (; at < units.length - 1 && Math.round(size) >= 1024; at++) size /= 1024;
+
+  return new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit: units[at],
+    unitDisplay: 'short',
+    maximumFractionDigits: at === 0 ? 0 : 1,
+  }).format(size);
+}
+
 /** Names in a sentence, such as "Ana, Bia, and Caio". */
 export function formatList(names: string[], locale = currentLocale()): string {
   return new Intl.ListFormat(locale).format(names);

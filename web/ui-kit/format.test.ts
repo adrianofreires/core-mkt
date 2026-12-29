@@ -1,5 +1,5 @@
 import { expect, test } from 'vite-plus/test';
-import { formatDate, formatDateTime, formatMoney, formatNumber } from './format';
+import { formatDate, formatDateTime, formatMoney, formatNumber, formatSize } from './format';
 
 const plain = (text: string) => text.replace(/\s/g, ' ');
 
@@ -24,4 +24,10 @@ test('an instant moves to the time zone, and a civil date stays', () => {
 
 test('numbers use the separators of the language', () => {
   expect(formatNumber(1234.5, 'pt-BR')).toBe('1.234,5');
+});
+
+test('a size has the unit that people read', () => {
+  expect(
+    [0, 1, 50 * 1024, 1024 ** 2 - 1, 2.44 * 1024 ** 2, 1024 ** 3].map((size) => plain(formatSize(size, 'en'))),
+  ).toEqual(['0 kB', '1 kB', '50 kB', '1 MB', '2.4 MB', '1 GB']);
 });

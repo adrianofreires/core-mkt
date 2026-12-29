@@ -82,7 +82,7 @@ func New(entries []Entry, own ...*Resource) (*Registry, error) {
 		}
 	}
 	for _, resource := range own {
-		if err := errors.Join(resource.checkBulk(), resource.checkTalk(), r.checkKeys(resource)); err != nil {
+		if err := errors.Join(resource.checkBulk(), resource.checkTalk(), resource.checkFiles(), r.checkKeys(resource)); err != nil {
 			return nil, err
 		}
 		resource.customize()

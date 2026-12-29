@@ -33,7 +33,7 @@ func TestEachPersonSeesTheirSections(t *testing.T) {
 
 		return strings.Join(paths, " ")
 	}
-	const all = "settings/agency settings/brand settings/fields settings/tags settings/holidays settings/automations settings/messages modules roles settings/client-groups settings/clients settings/accesses"
+	const all = "settings/agency settings/brand settings/fields settings/tags settings/holidays settings/files settings/automations settings/messages modules roles settings/client-groups settings/clients settings/accesses"
 	if got := sections(a.open(a.owner, settingsPath).AssertInertia("Settings")); got != all+" projects-templates projects-tasks/statuses projects-tasks/channels" {
 		t.Errorf("the owner has %q", got)
 	}
