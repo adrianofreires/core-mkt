@@ -30,10 +30,11 @@ const (
 	Reminder Kind = "reminder" // It still waits, and the day comes.
 	Talk     Kind = "talk"     // The team answered.
 	News     Kind = "news"     // Something is new in the work.
+	Access   Kind = "access"   // The agency needs a password of theirs.
 )
 
 // Kinds are all of them.
-var Kinds = []Kind{Pieces, Reminder, Talk, News}
+var Kinds = []Kind{Pieces, Reminder, Talk, News, Access}
 
 // What happened, in a notice.
 const (
@@ -43,6 +44,7 @@ const (
 	EventShown   = "shown"
 	EventDone    = "done"
 	EventFiles   = "files"
+	EventAsked   = "asked"
 )
 
 // MailState is the choice about the e-mails of a kind.
@@ -57,8 +59,11 @@ const (
 
 // Template is the e-mail of a kind. Those of the team and the news go in one.
 func (k Kind) Template() string {
-	return map[Kind]string{Pieces: messages.ClientPieces, Reminder: messages.ClientReminder, Talk: messages.ClientNews, News: messages.ClientNews}[k]
+	return map[Kind]string{Pieces: messages.ClientPieces, Reminder: messages.ClientReminder, Talk: messages.ClientNews, News: messages.ClientNews, Access: messages.ClientAccess}[k]
 }
+
+// joins says that the same about the same record is one notice until they read it. Those are of whoever has an account.
+func (k Kind) joins() bool { return k == Talk || k == News || k == Access }
 
 const (
 	// LetterWait joins in one e-mail what the team does in a row, and lets them take it back.
@@ -122,6 +127,9 @@ func (l *Listener) Kinds() []Kind {
 	}
 	if l.Membership != "" {
 		kinds = append(kinds, Talk, News)
+	}
+	if l.Sees(auth.AreaAccesses) {
+		kinds = append(kinds, Access)
 	}
 
 	return kinds
@@ -235,7 +243,7 @@ func Tell(ctx context.Context, tx *sql.Tx, tenant string, h Heard) error {
 			return err
 		}
 		for _, l := range all {
-			if !slices.Contains(l.Kinds(), h.Kind) || (h.Kind == Talk || h.Kind == News) && !l.Sees(h.Area) {
+			if !slices.Contains(l.Kinds(), h.Kind) || h.Kind.joins() && !l.Sees(h.Area) {
 				continue
 			}
 			if err := tellOne(ctx, tx, tenant, l, h); err != nil {
@@ -257,7 +265,7 @@ func tellOne(ctx context.Context, tx *sql.Tx, tenant string, l *Listener, h Hear
 	if h.Kind == Reminder {
 		wait = 0
 	}
-	if h.Kind == Talk || h.Kind == News { // The same about the same record is one notice until they read it.
+	if h.Kind.joins() { // The same about the same record is one notice until they read it.
 		joined, err := tx.ExecContext(ctx, `
 			UPDATE core.contact_notices SET happened_at = NOW(), files = files || $7::uuid[], mail_tries = 0, mail_failed = NULL,
 				mail_at = CASE WHEN $8 THEN COALESCE(mail_at, NOW() + make_interval(secs => $9)) END

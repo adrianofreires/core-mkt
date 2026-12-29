@@ -15,6 +15,7 @@ var All = []any{
 	SendPasswordReset{},
 	SendSample{},
 	SendVaultWarning{},
+	SendAccessWarning{},
 }
 
 // WorkEveryQueue completes the command line of queue:work. Without --queue the framework works only

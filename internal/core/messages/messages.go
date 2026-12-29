@@ -33,6 +33,7 @@ const (
 	ClientPieces   = "client_pieces"
 	ClientReminder = "client_reminder"
 	ClientNews     = "client_news"
+	ClientAccess   = "client_access"
 )
 
 // Most characters of each part, as the person writes it.
@@ -72,6 +73,7 @@ var Templates = []Template{
 	{ID: ClientPieces, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: ClientReminder, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: ClientNews, Group: "clients", Fields: []string{"name", "summary", "agency"}},
+	{ID: ClientAccess, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: Reset, Group: "access", Fixed: true, Fields: []string{"name", "agency"}},
 	{ID: Invitation, Group: "access", Fixed: true, Fields: []string{"person", "agency"}},
 	{ID: PortalInvitation, Group: "access", Fixed: true, Fields: []string{"name", "client", "agency"}},

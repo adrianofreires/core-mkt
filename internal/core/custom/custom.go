@@ -106,7 +106,8 @@ type Field struct {
 	// Secret says that the values are encrypted. Only an access has such a field, and only the package accesses reads and
 	// writes its values: core.custom_values never has them (EM-85).
 	Secret bool `json:"secret,omitzero"`
-	// InPortal shows the field to the clients, in the records that the agency shows them. A restricted one never is.
+	// InPortal shows the field to the clients, in the records that the agency shows them. A restricted one never is, and a
+	// secret one they only write.
 	InPortal bool `json:"inPortal"`
 	// Off hides the field everywhere, and keeps its values.
 	Off bool `json:"off"`
@@ -138,6 +139,11 @@ func Seen(fields []Field, restricted bool) []Field {
 // Out returns the fields in use that the clients see.
 func Out(fields []Field) []Field {
 	return slices.DeleteFunc(Seen(fields, false), func(f Field) bool { return !f.InPortal || f.Secret || !f.Kind.Outward() })
+}
+
+// SecretOut returns the secret fields in use that the clients fill in, and never read back (EM-94).
+func SecretOut(fields []Field) []Field {
+	return slices.DeleteFunc(Seen(fields, false), func(f Field) bool { return !f.InPortal || !f.Secret })
 }
 
 // Outward reports whether the clients may see such a field. Not one that names the team, or another record.

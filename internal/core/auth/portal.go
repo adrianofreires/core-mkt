@@ -25,8 +25,12 @@ const AreaProjects = "projects"
 // AreaApprovals has the pieces that the client approves (EM-91). A contact who comes by a link has only this one.
 const AreaApprovals = "approvals"
 
+// AreaAccesses is where the client sends and changes the passwords of their accounts (EM-94). It exists only while the server
+// uses the vault, which auth does not know: ask [modules.Registry.OpensArea].
+const AreaAccesses = "accesses"
+
 // PortalAreas are the areas, in the order of the screens.
-var PortalAreas = []string{AreaBrand, AreaProjects, AreaApprovals}
+var PortalAreas = []string{AreaBrand, AreaProjects, AreaApprovals, AreaAccesses}
 
 // PortalPolicy is the key of the choice of the agency about an area.
 func PortalPolicy(area string) string { return "core.portal." + area }

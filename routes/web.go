@@ -162,6 +162,15 @@ func pages(route *routing.Router, registry *modules.Registry) {
 					route.Put(clients.Path+"/{client}/accesses/{access}", clients.UpdateAccess)
 					route.Delete(clients.Path+"/{client}/accesses/{access}", clients.DestroyAccess)
 				})
+				route.Middleware(clients.RequirePortalAccesses{}).Group(func(route *routing.Router) {
+					route.Post(clients.Path+"/{client}/accesses/asks", clients.StoreAsk)
+					route.Post(clients.Path+"/{client}/accesses/{access}/ask", clients.StoreAsk)
+					route.Post(clients.Path+"/{client}/accesses/{access}/ask/again", clients.RemindAsk)
+					route.Delete(clients.Path+"/{client}/accesses/{access}/ask", clients.CancelAsk)
+					route.Post(clients.Path+"/{client}/accesses/{access}/portal", clients.ShowAccess)
+					route.Delete(clients.Path+"/{client}/accesses/{access}/portal", clients.HideAccess)
+					route.Post(clients.Path+"/{client}/accesses/{access}/portal/undo", clients.UndoAccess)
+				})
 			})
 			route.Get(clients.Path+"/{client}/brand/files/{file}/open", brand.File)
 			route.Get(clients.Path+"/{client}/brand/files/{file}/picture", brand.Picture)
@@ -249,6 +258,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Put(page.PortalPath+"/areas/{area}", settings.TurnPortalArea)
 				route.Put(page.PortalPath+"/second-factor", settings.SavePortalFactor)
 				route.Put(page.PortalPath+"/welcome", settings.SavePortalWelcome)
+				route.Put(page.PortalPath+"/invite", settings.SavePortalInvite)
 				route.Put(page.PortalPath+"/rules", settings.SavePortalRules)
 				route.Put(page.PortalPath+"/links", settings.SavePortalLinks)
 				route.Put(page.PortalPath+"/fields/{field}", settings.TurnPortalField)
@@ -362,6 +372,19 @@ func clientPortal(route *routing.Router) {
 		route.Get(brand.PortalFontsPath+"/{family}/{weight}", brand.SampleFont)
 		route.Get(brand.PortalFontsPath+"/{family}/download", brand.DownloadFont)
 		route.Get(portal.AccountPath, portal.Account)
+		route.Middleware(portal.RequireAccesses{}).Group(func(route *routing.Router) {
+			route.Get(portal.AccessesPath, portal.Accesses)
+			route.Middleware(portal.Guarded{}, secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+				route.Post(portal.AccessesPath+"/protect", portal.Protect)
+			})
+			route.Middleware(portal.Guarded{}, portal.RequireAccesses{Writes: true}, secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+				route.Post(portal.AccessesPath, portal.SendAccess)
+				route.Post(portal.AccessesPath+"/{access}/send", portal.SendAccess)
+				route.Put(portal.AccessesPath+"/{access}/password", portal.ChangeAccess)
+				route.Delete(portal.AccessesPath+"/{access}/password", portal.EraseAccess)
+				route.Delete(portal.AccessesPath+"/{access}/invitation", portal.UninviteAccess)
+			})
+		})
 		// What the agency showed of its work. Each one is opened as the contact, whom the policies show only what is theirs.
 		route.Get(portal.FilesPath+"/{file}/open", portal.OpenFile)
 		route.Get(portal.Path+"/{kind}", portal.Works)

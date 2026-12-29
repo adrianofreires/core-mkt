@@ -3,12 +3,14 @@ package settings
 import (
 	"context"
 	"net/url"
+	"slices"
 
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/page"
+	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/custom"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
@@ -43,7 +45,7 @@ func Portal(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 		props["address"], props["allAreas"] = at.Host+portal.Path, services.From(r.Context()).Modules.PortalAreas(principal)
-		props["limits"] = map[string]int{"message": portal.MaxMessage, "phone": portal.MaxPhone}
+		props["limits"] = map[string]int{"message": portal.MaxMessage, "phone": portal.MaxPhone, "invite": portal.MaxInvite}
 		if props["fields"], err = portalFields(r, principal); err != nil {
 			return web.Fail(err)
 		}
@@ -66,6 +68,10 @@ func TurnPortalArea(r *web.Request) *web.Response {
 	}
 
 	return change(r, page.PortalPath, done, nil, func(p *auth.Principal) error {
+		if !services.From(r.Context()).Modules.OpensArea(area) {
+			return auth.ErrNotFound
+		}
+
 		return portalStore(r).SetArea(r, p, area, fields.On, r.IP())
 	})
 }
@@ -93,6 +99,24 @@ func SavePortalWelcome(r *web.Request) *web.Response {
 
 	return change(r, page.PortalPath, "core.portal_settings.saved", nil, func(p *auth.Principal) error {
 		return portalStore(r).SetWelcome(r, p, fields, r.IP())
+	})
+}
+
+// SavePortalInvite changes the account that the clients invite when a service gives access without a password (EM-94).
+func SavePortalInvite(r *web.Request) *web.Response {
+	var fields struct {
+		Invite *string `json:"invite"` // The framework turns an empty text into null.
+	}
+	if err := r.BindInto(&fields); err != nil {
+		return web.Fail(err)
+	}
+	account := ""
+	if fields.Invite != nil {
+		account = *fields.Invite
+	}
+
+	return change(r, page.PortalPath, "core.portal_settings.saved", nil, func(p *auth.Principal) error {
+		return portalStore(r).SetInvite(r, p, account, r.IP())
 	})
 }
 
@@ -124,7 +148,7 @@ func SavePortalLinks(r *web.Request) *web.Response {
 
 // outward reports that the clients may see records of a kind.
 func outward(res *modules.Resource) bool {
-	return res.Portal != nil || res.Review != nil && res.Review.Client != nil
+	return res.Portal != nil || res.Review != nil && res.Review.Client != nil || res.Area != "" && res.On != nil && res.On()
 }
 
 // portalField is a custom field that the agency may show to its clients. Label is the key of the name of the records.
@@ -134,6 +158,8 @@ type portalField struct {
 	Label      string `json:"label"`
 	On         bool   `json:"on"`
 	Restricted bool   `json:"restricted"`
+	// Secret says that the clients only write it.
+	Secret bool `json:"secret"`
 }
 
 func portalFields(r *web.Request, p *auth.Principal) ([]portalField, error) {
@@ -141,7 +167,7 @@ func portalFields(r *web.Request, p *auth.Principal) ([]portalField, error) {
 	registry := services.From(r.Context()).Modules
 	err := registry.Within(r.Context(), db.From(r).Pool(), whoIn(r, p), func(ctx context.Context, tx sdk.Tx) error {
 		raw, _ := modules.Core(tx)
-		for _, res := range registry.Resources() {
+		for _, res := range append(slices.Clone(registry.Resources()), registry.Core(accesses.Kind)) {
 			if !outward(res) {
 				continue
 			}
@@ -150,8 +176,8 @@ func portalFields(r *web.Request, p *auth.Principal) ([]portalField, error) {
 				return err
 			}
 			for _, one := range all {
-				if !one.Off && !one.Secret && one.Kind.Outward() {
-					found = append(found, portalField{one.ID, one.Name, res.Key(res.Module, "title"), one.InPortal, one.Restricted})
+				if !one.Off && one.Kind.Outward() {
+					found = append(found, portalField{one.ID, one.Name, res.Key(res.Module, "title"), one.InPortal, one.Restricted, one.Secret})
 				}
 			}
 		}

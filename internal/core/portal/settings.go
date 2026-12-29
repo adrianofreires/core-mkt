@@ -18,6 +18,7 @@ import (
 const (
 	MaxMessage = 1000
 	MaxPhone   = 40
+	MaxInvite  = 200
 	maxEmail   = 254
 )
 
@@ -31,6 +32,8 @@ type Settings struct {
 	Links bool `json:"links"`
 	Rules
 	Welcome
+	// Invite is the account that a client invites when a service gives access without a password (EM-94).
+	Invite string `json:"invite"`
 }
 
 // Rules are what the contacts may do with the projects and the tasks that they see (EM-90).
@@ -63,11 +66,11 @@ type Welcome struct {
 func (c *Settings) read(ctx context.Context, tx *sql.Tx, tenantID string) error {
 	var areas string
 	err := tx.QueryRowContext(ctx, `
-		SELECT portal_second_factor, portal_message, portal_email, portal_phone, portal_replies, portal_uploads, portal_names,
+		SELECT portal_second_factor, portal_message, portal_email, portal_phone, portal_replies, portal_uploads, portal_names, portal_invite,
 			ARRAY_TO_STRING(ARRAY(SELECT policy_key FROM core.portal_policy_values WHERE tenant_id = $1 AND party_id IS NULL AND enabled), ' '),
 			COALESCE((SELECT enabled FROM core.portal_policy_values WHERE tenant_id = $1 AND party_id IS NULL AND policy_key = $2), FALSE)
 		FROM core.tenants WHERE id = $1`, tenantID, guest.PolicyGuestLinksEnabled).
-		Scan(&c.SecondFactor, &c.Message, &c.Email, &c.Phone, &c.Replies, &c.Uploads, &c.Names, &areas, &c.Links)
+		Scan(&c.SecondFactor, &c.Message, &c.Email, &c.Phone, &c.Replies, &c.Uploads, &c.Names, &c.Invite, &areas, &c.Links)
 	c.Areas = []string{}
 	for _, area := range auth.PortalAreas {
 		if slices.Contains(strings.Fields(areas), auth.PortalPolicy(area)) {
@@ -136,6 +139,16 @@ func (s *Store) SetWelcome(ctx context.Context, p *auth.Principal, w Welcome, ip
 	}
 
 	return s.save(ctx, p, `portal_message = $2, portal_email = $3, portal_phone = $4`, ip, map[string]any{"welcome": true}, w.Message, w.Email, w.Phone)
+}
+
+// SetInvite changes the account that the clients invite.
+func (s *Store) SetInvite(ctx context.Context, p *auth.Principal, account, ip string) error {
+	account = strings.TrimSpace(account)
+	if utf8.RuneCountInString(account) > MaxInvite {
+		return wrong("invite", "core.portal_settings.long", map[string]any{"max": MaxInvite})
+	}
+
+	return s.save(ctx, p, `portal_invite = $2`, ip, map[string]any{"invite": account}, account)
 }
 
 func (s *Store) save(ctx context.Context, p *auth.Principal, change, ip string, details map[string]any, values ...any) error {

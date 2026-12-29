@@ -38,6 +38,11 @@ const (
 	// What a contact of a client did in the portal (EM-90).
 	ClientWrote = "client_wrote"
 	ClientSent  = "client_sent"
+
+	// The client gave, changed, or took back an access. The notice is about the client, and never names the account (EM-94).
+	AccessSent    = "access_sent"
+	AccessChanged = "access_changed"
+	AccessErased  = "access_erased"
 )
 
 // commentKinds go from the most important one. Someone receives only the first that they have.
@@ -289,6 +294,9 @@ func briefsAs(ctx context.Context, tx *sql.Tx, reg *modules.Registry, p *auth.Pr
 
 func who(p *auth.Principal) modules.Who { return modules.Who{Principal: p, Locale: p.Locale} }
 
+// fromClients are those that count how many times the client did it.
+var fromClients = []string{ClientWrote, ClientSent, AccessSent, AccessChanged, AccessErased}
+
 // group makes the notices of one person from the events of one change.
 func group(events []modules.Event, actor string) (notices []one) {
 	if len(events) > 0 && events[0].Comment != "" { // A comment is a change of its own.
@@ -326,7 +334,7 @@ func group(events []modules.Event, actor string) (notices []one) {
 		if actor != "" {
 			notice.Details.Actors = []string{actor}
 		}
-		if event.Notice == ClientWrote || event.Notice == ClientSent {
+		if slices.Contains(fromClients, string(event.Notice)) {
 			notice.Details.Changes = 1
 		}
 		if len(count[of]) >= many {
@@ -410,7 +418,7 @@ func joins(notice one) []string {
 	case notice.ID == "":
 	case slices.Contains(changes, notice.Kind):
 		return changes
-	case notice.Kind == Comment, notice.Kind == ClientWrote, notice.Kind == ClientSent:
+	case notice.Kind == Comment, slices.Contains(fromClients, notice.Kind):
 		return []string{notice.Kind}
 	}
 

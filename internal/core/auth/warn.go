@@ -11,18 +11,18 @@ import (
 
 // Warned is who receives a warning about their own account, or about the vault of the agency.
 type Warned struct {
-	Email, Name, Locale, Agency string
+	Email, Name, Locale, Agency, TimeZone string
 }
 
 const selectWarned = `
-	SELECT u.email, u.full_name, u.preferred_locale, t.display_name
+	SELECT u.email, u.full_name, u.preferred_locale, t.display_name, COALESCE(u.preferred_timezone, t.default_timezone)
 	FROM core.users u
 	JOIN core.memberships m ON m.user_id = u.id AND m.deleted_at IS NULL
 	JOIN core.tenants t ON t.id = m.tenant_id
 	WHERE m.tenant_id = $1 AND u.deleted_at IS NULL`
 
 func scanWarned(row sdk.Scanner, w *Warned) error {
-	return row.Scan(&w.Email, &w.Name, &w.Locale, &w.Agency)
+	return row.Scan(&w.Email, &w.Name, &w.Locale, &w.Agency, &w.TimeZone)
 }
 
 // PersonToWarn finds someone of the agency by the ID of the account or of the membership, or by the e-mail. It

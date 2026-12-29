@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/guest"
 	"github.com/adrianofreires/core-mkt/internal/core/messages"
@@ -92,11 +93,13 @@ func (s *Store) Work(ctx context.Context, now time.Time, send func(context.Conte
 	return failed
 }
 
-// Tidy deletes what is too old, in every agency.
+// Tidy deletes what is too old, and the accesses that nobody asks for any more, in every agency.
 func (s *Store) Tidy(ctx context.Context, now time.Time) error {
 	agencies, err := everyAgency(ctx, s.DB)
 	for _, tenant := range agencies {
-		err = errors.Join(err, s.system(ctx, tenant, func(ctx context.Context, tx *sql.Tx) error { return portal.TidyNotices(ctx, tx, tenant, now) }))
+		err = errors.Join(err, s.system(ctx, tenant, func(ctx context.Context, tx *sql.Tx) error {
+			return errors.Join(portal.TidyNotices(ctx, tx, tenant, now), accesses.Tidy(ctx, tx, tenant, now))
+		}))
 	}
 
 	return err
@@ -213,7 +216,9 @@ func (s *Store) write(ctx context.Context, tenant string, now time.Time, t taken
 		return letter, nil
 	}
 	way, email := portal.ByPortal, l.Email
-	if t.template != messages.ClientNews {
+	// Only what waits for an approval also goes to whoever has no account.
+	answers := t.template == messages.ClientPieces || t.template == messages.ClientReminder
+	if answers {
 		if way, email = s.Door.Way(l, auth.AreaApprovals); way == "" {
 			return letter, nil
 		}
@@ -236,7 +241,8 @@ func (s *Store) write(ctx context.Context, tenant string, now time.Time, t taken
 	}); err != nil {
 		return nil, err
 	}
-	if t.template != messages.ClientNews {
+	rows = slices.DeleteFunc(rows, func(row Row) bool { return row.Says == saysGiven })
+	if answers {
 		seen := map[string]bool{}
 		rows = slices.DeleteFunc(rows, func(row Row) bool { // Whoever has answered needs no e-mail.
 			again := seen[row.record]
@@ -344,6 +350,8 @@ func (w *writer) fill(letter *Letter, rows []Row) {
 	for _, row := range rows {
 		item := LetterItem{Text: row.Title, Path: row.Path}
 		switch {
+		case row.Says == "asked_"+accesses.AskChange:
+			item.Text = w.text(name+"_change", map[string]any{"title": row.Title})
 		case letter.Template == messages.ClientNews:
 			item.Text = w.text(name+"_"+row.Says, map[string]any{"title": row.Title, "count": row.Count})
 		case row.Due != "":

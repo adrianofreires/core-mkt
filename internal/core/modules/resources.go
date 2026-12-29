@@ -44,6 +44,10 @@ type Resource struct {
 	// Unlisted is a kind of record of the Core that has custom fields and nothing else here: no list, no search, no
 	// export, no import, and no address. Its own code shows it.
 	Unlisted bool
+	// Area is a part of the portal that only a kind of record of the Core has, and On reports whether the server has it at all
+	// (EM-94). Without On it always does.
+	Area string
+	On   func() bool
 	// Audits reports that Bulk records its own changes in the audit trail.
 	Audits bool
 	base   base

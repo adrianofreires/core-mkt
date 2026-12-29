@@ -2,7 +2,7 @@ import '../../../web/ui-kit/tokens.css';
 import type { ReactNode } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ClientPortalShell, Notice, moduleText, t, type PortalClient } from '../../../web/ui-kit';
-import { PORTAL, PORTAL_ACCOUNT, PORTAL_BRAND } from '../portal/look';
+import { PORTAL, PORTAL_ACCESSES, PORTAL_ACCOUNT, PORTAL_BRAND } from '../portal/look';
 import { PortalBell } from '../portal/notices';
 import type { Works } from '../portal/works';
 import type { Theme } from '../theme';
@@ -29,6 +29,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
     { href: PORTAL, label: t('core.nav.home') },
     ...portal.works.map((kind) => ({ href: kind.path, label: moduleText(`${kind.texts}portal_title`) })),
     ...(portal.areas.includes('brand') ? [{ href: PORTAL_BRAND, label: t('core.client_brand.tab') }] : []),
+    ...(portal.areas.includes('accesses') ? [{ href: PORTAL_ACCESSES, label: t('core.portal_accesses.title') }] : []),
   ];
 
   return (

@@ -73,7 +73,10 @@ func (s *sheet) accesses(r *web.Request) error {
 	s.props["keepsAccesses"] = s.who.Principal.CanKeepAccesses()
 
 	return read(r, s.who, func(ctx context.Context, _ sdk.Tx, store *accesses.Store) (err error) {
-		s.props["accesses"], err = store.List(ctx, s.client.ID, "")
+		if s.props["accesses"], err = store.List(ctx, s.client.ID, ""); err != nil {
+			return err
+		}
+		s.props["asking"], err = s.asking(r, ctx, store)
 
 		return err
 	})
@@ -263,6 +266,13 @@ var told = map[accesses.Deed]clients.Deed{
 	accesses.PasswordChanged: "access_password_changed",
 	accesses.AudienceChanged: "access_audience_changed",
 	accesses.Deleted:         "access_deleted",
+	accesses.Asked:           "access_asked",
+	accesses.AskCanceled:     "access_ask_canceled",
+	accesses.PutOut:          "access_shown",
+	accesses.TakenBack:       "access_hidden",
+	accesses.Invited:         "access_invited",
+	accesses.Erased:          "access_erased",
+	accesses.Uninvited:       "access_uninvited",
 }
 
 // addAccesses puts what changed in the accesses in the history, for whoever sees them.

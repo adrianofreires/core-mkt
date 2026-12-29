@@ -57,6 +57,36 @@ func (j SendAccountWarning) Handle(ctx context.Context) error {
 	return send(ctx, person.Email, mails.Warning{What: j.What, To: *person})
 }
 
+// SendAccessWarning tells a contact that their account in the portal changed or erased a password that the agency had
+// (EM-94). Whoever entered with a stolen account cannot stop this e-mail.
+type SendAccessWarning struct {
+	TenantID string `json:"tenant_id"`
+	// Person is the ID of the membership of the contact.
+	Person string `json:"person"`
+	// What is mails.AccessChanged or mails.AccessErased, and Access the name of what it was about.
+	What   string    `json:"what"`
+	Access string    `json:"access"`
+	At     time.Time `json:"at"`
+}
+
+func (SendAccessWarning) JobName() string           { return "core.accesses.send_access_warning" }
+func (SendAccessWarning) JobOptions() queue.Options { return warningOptions }
+
+func (j SendAccessWarning) Handle(ctx context.Context) error {
+	if j.What != mails.AccessChanged && j.What != mails.AccessErased {
+		return nil
+	}
+	person, err := auth.NewSessionStore(db.From(ctx).Pool()).PersonToWarn(ctx, j.TenantID, j.Person, "")
+	if errors.Is(err, auth.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	return send(ctx, person.Email, mails.Warning{What: j.What, To: *person, Access: j.Access, At: j.At})
+}
+
 // SendVaultWarning tells the owners of the agency that someone opened many passwords in a short time.
 type SendVaultWarning struct {
 	TenantID string `json:"tenant_id"`

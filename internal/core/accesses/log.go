@@ -2,9 +2,11 @@ package accesses
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -20,6 +22,15 @@ const (
 	Seen            Deed = "seen"
 	Copied          Deed = "copied"
 	Deleted         Deed = "deleted"
+
+	// Those of the portal (EM-94). The client also stores an access, and changes its password.
+	Asked       Deed = "asked"
+	AskCanceled Deed = "ask_canceled"
+	PutOut      Deed = "shown"
+	TakenBack   Deed = "hidden"
+	Invited     Deed = "invited"
+	Erased      Deed = "erased"
+	Uninvited   Deed = "uninvited"
 )
 
 // Shown is how many lines of the record a page has.
@@ -36,6 +47,8 @@ type Line struct {
 	ClientName string    `json:"clientName"`
 	// Gone says that the person is no longer on the team.
 	Gone bool `json:"gone"`
+	// OfClient says that a contact of the client did it, in the portal.
+	OfClient bool `json:"ofClient"`
 }
 
 // Filter narrows the record. What is empty narrows nothing.
@@ -57,11 +70,24 @@ type Choice struct {
 }
 
 func (s *Store) record(ctx context.Context, client, id, name string, onlySome bool, deed Deed) error {
-	err := s.asSystem(ctx, func() error {
-		_, err := s.raw.ExecContext(ctx, `
+	return write(ctx, s.raw, s.p().TenantID, entry{client, id, name, onlySome, deed, "agency_member", s.p().UserID, s.who.IP})
+}
+
+type entry struct {
+	client, id, name string
+	onlySome         bool
+	deed             Deed
+	// actor and user are who did it. The system deletes what nobody answered, without one.
+	actor, user, ip string
+}
+
+// write adds a line to the record, which nobody changes. tx is of anyone in the agency.
+func write(ctx context.Context, tx *sql.Tx, tenant string, e entry) error {
+	err := rls.AsSystem(ctx, tx, func() error {
+		_, err := tx.ExecContext(ctx, `
 			INSERT INTO core.client_access_log (id, tenant_id, party_id, access_id, access_name, deed, only_some, actor_type, user_id, ip_address)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, 'agency_member', $8, NULLIF($9, '')::inet)`,
-			sdk.NewID(), s.p().TenantID, client, id, name, deed, onlySome, s.p().UserID, s.who.IP)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, '')::inet)`,
+			sdk.NewID(), tenant, e.client, e.id, e.name, e.deed, e.onlySome, e.actor, e.user, e.ip)
 
 		return err
 	})
@@ -98,14 +124,15 @@ func (s *Store) Record(ctx context.Context, f Filter) (lines []Line, more bool, 
 		rows, err := s.raw.QueryContext(ctx, `
 			SELECT l.id::text, l.created_at, COALESCE(u.full_name, ''), l.deed, l.access_name, l.party_id::text, c.display_name,
 				l.actor_type = 'agency_member' AND NOT EXISTS (SELECT 1 FROM core.memberships m
-					WHERE m.tenant_id = l.tenant_id AND m.user_id = l.user_id AND m.status = 'active' AND m.deleted_at IS NULL)
+					WHERE m.tenant_id = l.tenant_id AND m.user_id = l.user_id AND m.status = 'active' AND m.deleted_at IS NULL),
+				l.actor_type = 'client_user'
 			FROM core.client_access_log l JOIN core.parties c ON c.tenant_id = l.tenant_id AND c.id = l.party_id
 			LEFT JOIN core.users u ON u.id = l.user_id
 			WHERE `+readable+` AND ($5 = '' OR l.access_id::text = $5) AND ($6 = '' OR l.user_id::text = $6) AND ($7 = '' OR l.id < NULLIF($7, '')::uuid)
 				AND (CARDINALITY($8::text[]) = 0 OR l.deed = ANY($8::text[]))
 			ORDER BY l.id DESC LIMIT $9`, s.p().TenantID, s.p().MembershipID, owner, clients, f.Access, f.User, f.After, deeds, f.Limit+1)
 		lines, err = sdk.Collect(rows, err, func(row sdk.Scanner, l *Line) error {
-			return row.Scan(&l.ID, &l.At, &l.Person, &l.Deed, &l.Access, &l.Client, &l.ClientName, &l.Gone)
+			return row.Scan(&l.ID, &l.At, &l.Person, &l.Deed, &l.Access, &l.Client, &l.ClientName, &l.Gone, &l.OfClient)
 		})
 
 		return err

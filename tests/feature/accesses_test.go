@@ -26,6 +26,7 @@ const (
 	vaultPath = settingsPath + "/accesses"
 	trigo     = "exemplo-Trigo-41-manha"
 	forno     = "exemplo-Forno-88-lenha"
+	milho     = "exemplo-Milho-19-verde"
 )
 
 type accessOf struct {
@@ -422,7 +423,16 @@ func TestAPasswordIsNowhereElse(t *testing.T) {
 	}
 	hides("the export", exported(a, a.owner, clientsPath, idIn(client)))
 	hides("the log of the server", logs.String())
+	assertInNoTable(t, secrets)
+	// The session is encrypted, so the tables would not tell.
+	if !slices.Contains(bootstrap.Options().Errors.DontFlash, "secrets") {
+		t.Error("a form with a mistake leaves its passwords in the session")
+	}
+}
 
+// assertInNoTable looks for secrets in the whole database.
+func assertInNoTable(t *testing.T, secrets []string) {
+	t.Helper()
 	// Neither as text nor as bytes, in any table, as whoever steals a backup would see.
 	db := openAs(t, tests.Shared(t).AdminURL)
 	rows, err := db.Query(`SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`)
@@ -440,9 +450,5 @@ func TestAPasswordIsNowhereElse(t *testing.T) {
 				t.Errorf("%s has %q", table, secret)
 			}
 		}
-	}
-	// The session is encrypted, so the loop above would not tell.
-	if !slices.Contains(bootstrap.Options().Errors.DontFlash, "secrets") {
-		t.Error("a form with a mistake leaves its passwords in the session")
 	}
 }

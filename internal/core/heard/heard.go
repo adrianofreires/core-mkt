@@ -14,7 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/custom"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/internal/core/reviews"
@@ -41,6 +43,7 @@ type Store struct {
 const (
 	saysAnswered = "answered" // It waited for an answer, and has one.
 	saysWrote    = "wrote"    // The team wrote to everyone.
+	saysGiven    = "given"    // The client has sent what the agency needed.
 )
 
 // Row is a notice for a page.
@@ -177,9 +180,14 @@ type about struct {
 	state               sdk.PortalState
 	// out is what waits for an answer about it, for a kind with versions.
 	out *reviews.Out
+	// asks is what a notice about an access says.
+	asks string
 }
 
 func (s *Store) about(ctx context.Context, tx *sql.Tx, who modules.Who, key string, ids []string) (map[string]*about, error) {
+	if key == custom.SecretKey {
+		return s.asks(ctx, tx, who, ids)
+	}
 	res, found := s.Reg.Find(key), map[string]*about{}
 	if res == nil {
 		return found, nil
@@ -226,6 +234,27 @@ func (s *Store) about(ctx context.Context, tx *sql.Tx, who modules.Who, key stri
 	return found, nil
 }
 
+// asks are what the agency needs of the accounts of the client (EM-94).
+func (s *Store) asks(ctx context.Context, tx *sql.Tx, who modules.Who, ids []string) (found map[string]*about, err error) {
+	found = map[string]*about{}
+	if !accesses.Opens(s.Reg, who.Principal) {
+		return found, nil
+	}
+
+	return found, rls.AsSystem(ctx, tx, func() error {
+		all, err := accesses.HearsOf(ctx, tx, who.Principal.TenantID, who.Principal.PartyID, ids...)
+		for id, one := range all {
+			says := saysGiven
+			if one.What != "" {
+				says = "asked_" + one.What
+			}
+			found[id] = &about{title: one.Name, path: portal.Path + "/" + auth.AreaAccesses, asks: says}
+		}
+
+		return err
+	})
+}
+
 // files are those of the notices that the client still sees.
 func (s *Store) files(ctx context.Context, tx *sql.Tx, who modules.Who, found []notice) (shown []string, err error) {
 	ids := []string{}
@@ -267,6 +296,10 @@ func (a *about) says(n *notice, contact string, files []string) bool {
 		if a.out == nil {
 			n.Says = saysWrote
 		}
+	case portal.EventAsked:
+		n.Says = a.asks
+
+		return a.asks != ""
 	case portal.EventDone:
 		return a.state == sdk.PortalDone
 	case portal.EventFiles:

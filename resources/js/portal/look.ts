@@ -1,5 +1,6 @@
 export const PORTAL = '/portal';
 export const PORTAL_BRAND = '/portal/brand';
+export const PORTAL_ACCESSES = '/portal/accesses';
 export const PORTAL_ACCOUNT = '/portal/account';
 export const PORTAL_H1 = 'text-2xl font-semibold tracking-tight break-words';
 export const ACCOUNT_LINK =

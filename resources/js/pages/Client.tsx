@@ -3,6 +3,7 @@ import { IconMore, Menu, Notice, formatList, moduleText, t } from '../../../web/
 import { BrandView } from '../clients/BrandView';
 import type { Brand } from '../clients/brand';
 import { Accesses } from '../clients/Accesses';
+import type { Asking } from '../clients/Asking';
 import type { Access, EditingAccess } from '../clients/vault';
 import { ClientHead } from '../clients/ClientHead';
 import { ClientTabs } from '../clients/ClientTabs';
@@ -60,6 +61,7 @@ interface ClientProps {
   notes?: Note[];
   about?: About;
   accesses?: Access[];
+  asking?: Asking | null;
   keepsAccesses?: boolean;
   history?: History;
 }
@@ -89,6 +91,7 @@ export default function ClientPage(props: ClientProps) {
       'notes',
       'about',
       'accesses',
+      'asking',
       'history',
     ],
     children?.module ?? 'core',
@@ -218,6 +221,8 @@ export default function ClientPage(props: ClientProps) {
                 editing={props.editing as EditingAccess | undefined}
                 path={path}
                 keeps={!!props.keepsAccesses}
+                asking={props.asking}
+                client={client.id}
                 attempt={attempt}
               />
             )}

@@ -82,7 +82,7 @@ func Shared(r *web.Request, p *auth.Principal) (inertia.Props, error) {
 			"name": p.FullName, "email": p.Email, "timeZone": p.Timezone, "theme": p.Theme, "hasSecondFactor": p.HasSecondFactor,
 		},
 		"portal": map[string]any{
-			"client": p.ClientName, "others": others, "areas": append([]string{}, p.Areas...), "works": menu, "preview": p.IsPreview,
+			"client": p.ClientName, "others": others, "areas": openAreas(r, p), "works": menu, "preview": p.IsPreview,
 		},
 		"unread": unread,
 	}, nil
@@ -103,6 +103,9 @@ func Home(r *web.Request) *web.Response {
 		return records.Failure(r, err)
 	}
 	if props["approvals"], err = approvalsAtHome(r); err != nil {
+		return records.Failure(r, err)
+	}
+	if props["asks"], err = asksAtHome(r, p); err != nil {
 		return records.Failure(r, err)
 	}
 	if p.SeesArea(auth.AreaBrand) {
