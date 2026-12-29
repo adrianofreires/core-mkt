@@ -69,6 +69,13 @@ func (s *Store) Reveal(ctx context.Context, who modules.Who, id string, shown bo
 		if err := audit(ctx, tx, who, deed, id, f.key, f.record); err != nil {
 			return err
 		}
+		if shown && f.shownTo != client {
+			if err := portal.Tell(ctx, tx, who.Principal.TenantID, portal.Heard{
+				Client: client, Kind: portal.News, Event: portal.EventFiles, Key: f.key, Record: f.record, Area: res.Portal.Area, Files: []string{id},
+			}); err != nil {
+				return err
+			}
+		}
 
 		return live.Tell(ctx, tx, who.Principal.TenantID, res.Module)
 	})

@@ -9,11 +9,14 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
+	"go.laravel.com/mail"
 
 	"github.com/adrianofreires/core-mkt/internal/core/automations"
 	"github.com/adrianofreires/core-mkt/internal/core/files"
+	"github.com/adrianofreires/core-mkt/internal/core/heard"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
+	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/services"
 )
@@ -25,6 +28,8 @@ const (
 	MailsTick   = "core.notice_mails"
 	FilesTick   = "core.files"
 	CopiesTick  = "core.file_copies"
+	HeardTick   = "core.contact_notices"
+	TidyTick    = "core.contact_notices_tidy"
 )
 
 // Ticks are what the worker does without a job of the queue: it delivers the events that the changes left in
@@ -47,6 +52,12 @@ func Ticks(registry *modules.Registry) []laravel.Tick {
 
 			return errors.Join(notices.Mails(ctx, pool, registry, now, sendReminder), notices.Letters(ctx, pool, registry, now, sendLetter))
 		}},
+		{Name: HeardTick, Every: 20 * time.Second, When: worker, Run: func(ctx context.Context) error {
+			return heardOf(ctx, registry).Work(ctx, time.Now(), sendToClient)
+		}},
+		{Name: TidyTick, Every: time.Hour, Immediately: true, When: worker, Run: func(ctx context.Context) error {
+			return heardOf(ctx, registry).Tidy(ctx, time.Now())
+		}},
 		{Name: FilesTick, Every: 2 * time.Second, When: worker, Run: func(ctx context.Context) error {
 			return files.Work(ctx, db.From(ctx).Pool(), registry, services.From(ctx).Disk)
 		}},
@@ -54,6 +65,20 @@ func Ticks(registry *modules.Registry) []laravel.Tick {
 			return files.CatchUp(ctx, db.From(ctx).Pool(), services.From(ctx).Disk)
 		}},
 	}
+}
+
+func heardOf(ctx context.Context, registry *modules.Registry) *heard.Store {
+	return &heard.Store{DB: db.From(ctx).Pool(), Reg: registry, Door: services.From(ctx).Portal}
+}
+
+// sendToClient returns the error as it is: the notice itself keeps when to try again.
+func sendToClient(ctx context.Context, letter heard.Letter) error {
+	address, err := portal.Address(ctx, db.From(ctx).Pool(), letter.Tenant, config.From(ctx).App.URL)
+	if err != nil {
+		return err
+	}
+
+	return mail.To(mail.Address{Email: letter.Email}).Send(ctx, mails.ToClient{Letter: letter, URL: address})
 }
 
 func sendReminder(ctx context.Context, reminder notices.Mail) error {

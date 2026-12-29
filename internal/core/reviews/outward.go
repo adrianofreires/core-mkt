@@ -2,9 +2,11 @@ package reviews
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"time"
 
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/guest"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
@@ -34,7 +36,10 @@ type Outward struct {
 	Sendings []Sent `json:"sendings"`
 	// Missing are who may still answer about the version that is with the client now.
 	Missing []Missing `json:"missing"`
-	Notes   []Note    `json:"notes"`
+	// Reminds lets the person send a reminder now, and Reminded is when one went today.
+	Reminds  bool   `json:"reminds"`
+	Reminded string `json:"reminded,omitempty"`
+	Notes    []Note `json:"notes"`
 	// Path is the address in the portal, for who may see it as the client does.
 	Path string `json:"path,omitempty"`
 	Max  int    `json:"max"`
@@ -47,6 +52,26 @@ type Missing struct {
 	Link bool `json:"link"`
 	// Sees says that they have an account in the portal, as whom somebody may look at it.
 	Sees bool `json:"sees"`
+	// Heard is how the e-mail about it reached them: suspended, off, and unwanted when none goes, or a state of
+	// [portal.Mailed]. It is empty when nobody knows. HeardAt is when it went.
+	Heard   string `json:"heard,omitempty"`
+	HeardAt string `json:"heardAt,omitempty"`
+}
+
+const heardSuspended = "suspended"
+
+// fill says how the version reached who has not answered, and whether somebody may remind them.
+func (m *Missing) fill(a portal.Approver, mailed portal.Mailed) {
+	switch {
+	case a.Why == heardSuspended:
+		m.Heard = heardSuspended
+	case a.Hears != portal.HearsMail:
+		m.Heard = a.Hears
+	case mailed.State != "":
+		if m.Heard = mailed.State; !mailed.At.IsZero() {
+			m.HeardAt = mailed.At.UTC().Format(time.RFC3339)
+		}
+	}
 }
 
 // Sent is a version that went to the client.
@@ -127,10 +152,27 @@ func (s *Store) outward(ctx context.Context, tx sdk.Tx, res *modules.Resource, i
 			page.Approvers = approvers
 		}
 		if now.State == sdk.ReviewWithClient {
+			mailed, err := portal.MailingsOf(ctx, raw, p.TenantID, out.id)
+			if err != nil {
+				return err
+			}
+			today, err := isToday(ctx, raw, p.TenantID, mailed.Reminded)
+			if err != nil {
+				return err
+			}
 			for _, left := range out.missing() {
 				at := slices.IndexFunc(approvers, func(a portal.Approver) bool { return a.ID == left.ID })
-				page.Missing = append(page.Missing, Missing{left, open && at >= 0 && approvers[at].Way == portal.ByLink, open && at >= 0 && approvers[at].Way == portal.ByPortal})
+				one := Missing{Named: left, Link: open && at >= 0 && approvers[at].Way == portal.ByLink, Sees: open && at >= 0 && approvers[at].Way == portal.ByPortal}
+				if open && at >= 0 {
+					one.fill(approvers[at], mailed.To[left.ID])
+				}
+				page.Reminds = page.Reminds || one.Heard == portal.MailSent
+				page.Missing = append(page.Missing, one)
 			}
+			if today && acts {
+				page.Reminds, page.Reminded = false, mailed.Reminded.UTC().Format(time.RFC3339)
+			}
+			page.Reminds = page.Reminds && acts
 		}
 		people := []string{}
 		for _, one := range h.sendings {
@@ -211,4 +253,75 @@ func firstOf(err, other error) error {
 	}
 
 	return other
+}
+
+// isToday reports whether something happened on the civil day of now in the agency.
+func isToday(ctx context.Context, tx *sql.Tx, tenant string, at time.Time) (is bool, err error) {
+	if at.IsZero() {
+		return false, nil
+	}
+	err = tx.QueryRowContext(ctx, `
+		SELECT ($2::timestamptz AT TIME ZONE default_timezone)::date = (NOW() AT TIME ZONE default_timezone)::date FROM core.tenants WHERE id = $1`, tenant, at).Scan(&is)
+
+	return is, err
+}
+
+// Remind asks once more, by e-mail and in the bell, for the answers that are missing. It goes at most once a day.
+func (s *Store) Remind(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string) error {
+	return s.waiting(ctx, tx, res, id, func(raw *sql.Tx, p *auth.Principal, of sdk.Reviewing, out *sending) error {
+		mailed, err := portal.MailingsOf(ctx, raw, p.TenantID, out.id)
+		if err != nil {
+			return err
+		}
+		if today, err := isToday(ctx, raw, p.TenantID, mailed.Reminded); err != nil || today {
+			return firstOf(err, &sdk.FieldError{Field: "form", Key: "core.reviews.reminded_today"})
+		}
+		all, err := s.Door.Approvers(ctx, raw, p.TenantID, of.Client, res.Review.Client.Area)
+		if err != nil {
+			return err
+		}
+		to, names := []string{}, []string{}
+		for _, one := range all {
+			if one.Way != "" && one.Hears == portal.HearsMail && out.waitsFor(one.ID) && mailed.To[one.ID].State == portal.MailSent {
+				to, names = append(to, one.ID), append(names, one.Name)
+			}
+		}
+		if len(to) == 0 {
+			return &sdk.FieldError{Field: "form", Key: "core.reviews.reminds_nobody"}
+		}
+		tx.Say("core.reviews.reminded", map[string]any{"count": len(names), "name": names[0]})
+
+		return portal.Tell(ctx, raw, p.TenantID, portal.Heard{
+			Client: of.Client, Kind: portal.Reminder, Event: portal.EventWaits, Key: res.ListKey(), Record: id, To: to, Sending: out.id, By: p.MembershipID,
+		})
+	})
+}
+
+// MailAgain tries once more the e-mail of a contact that did not go.
+func (s *Store) MailAgain(ctx context.Context, tx sdk.Tx, res *modules.Resource, id, contact string) error {
+	return s.waiting(ctx, tx, res, id, func(raw *sql.Tx, p *auth.Principal, _ sdk.Reviewing, out *sending) error {
+		tx.Say("core.reviews.mail_again", nil)
+
+		return portal.SendAgain(ctx, raw, p.TenantID, out.id, contact)
+	})
+}
+
+// waiting runs fn as the system about what waits for the client now, for someone who may send it there.
+func (s *Store) waiting(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string, fn func(raw *sql.Tx, p *auth.Principal, of sdk.Reviewing, out *sending) error) error {
+	of, _, err := speaks(ctx, tx, res, id)
+	if err != nil {
+		return err
+	}
+	if open, err := tx.InPortal(ctx, res.Review.Client.Area); err != nil || !open {
+		return firstOf(err, sdk.ErrNotFound)
+	}
+	_, _, who := modules.Inside(tx)
+
+	return locked(ctx, tx, res, id, func(raw *sql.Tx, _ string, h *history) error {
+		if h.standing(of).State != sdk.ReviewWithClient {
+			return movedOn
+		}
+
+		return fn(raw, who.Principal, of, h.out())
+	})
 }

@@ -23,7 +23,7 @@ import (
 )
 
 // samples is how many tests someone may send to themselves.
-var samples = rate.PerHour(20)
+var samples = rate.PerHour(30)
 
 func letters(r *web.Request) *messages.Store { return messages.NewStore(db.From(r).Pool()) }
 
@@ -137,6 +137,9 @@ func TurnMessage(r *web.Request) *web.Response {
 	path, done := page.MessagesPath, "core.messages.turned_off"
 	if !fields.List {
 		path += "/" + r.PathValue("template")
+	}
+	if template, _ := messages.Find(r.PathValue("template")); template.Group == "clients" {
+		done = "core.messages.turned_off_clients"
 	}
 	if fields.On {
 		done = "core.messages.turned_on"

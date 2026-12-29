@@ -20,62 +20,59 @@ const (
 	ByLink   = "link"
 )
 
+// How an e-mail of the portal reaches somebody.
+const (
+	// HearsMail is by e-mail too, HearsNot means that they do not want it, and HearsOff that it goes to nobody.
+	HearsMail = "mail"
+	HearsNot  = "unwanted"
+	HearsOff  = "off"
+)
+
 // Approver is a contact whom the agency chose to answer for a client.
 type Approver struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	JobTitle string `json:"jobTitle"`
-	// Way is ByPortal, ByLink, or empty for one who cannot answer now: Why is then links_off, no_email, or closed.
+	// Way is ByPortal, ByLink, or empty for one who cannot answer now: Why is then suspended, area_off, links_off, no_email, or closed.
 	Way string `json:"way"`
 	Why string `json:"why,omitempty"`
+	// Hears is how the e-mail about it reaches them.
+	Hears string `json:"hears"`
 	// Email is where the code of a link goes.
 	Email string `json:"-"`
 }
 
+// Hears is how the e-mails of a kind reach somebody.
+func (d Door) Hears(l *Listener, kind Kind) string {
+	switch {
+	case !d.Mails || l.Off(kind):
+		return HearsOff
+	case l.State(kind) != MailOn:
+		return HearsNot
+	}
+
+	return HearsMail
+}
+
 // Approvers returns those of a client, for an area of the portal. tx is of the system.
 func (d Door) Approvers(ctx context.Context, tx *sql.Tx, tenantID, client, area string) ([]Approver, error) {
-	links, err := guest.PolicyEnabledTx(ctx, tx, tenantID, client)
-	if err != nil {
-		return nil, err
+	all, err := Listeners(ctx, tx, tenantID, client)
+	approvers := []Approver{}
+	for _, l := range all {
+		if l.Approver {
+			way, why := d.way(l, area)
+			approvers = append(approvers, Approver{l.ID, l.Name, l.JobTitle, way, why, d.Hears(l, Pieces), l.own})
+		}
 	}
-	rows, err := tx.QueryContext(ctx, `
-		SELECT k.id::text, k.display_name, COALESCE(r.job_title, ''), COALESCE(k.primary_email, ''), COALESCE(u.email, '')
-		FROM core.review_approvers v
-		JOIN core.party_relationships r ON r.tenant_id = v.tenant_id AND r.source_party_id = v.contact_id AND r.target_party_id = v.party_id AND r.relation_type = v.relation_type
-		JOIN core.parties k ON k.tenant_id = v.tenant_id AND k.id = v.contact_id AND k.deleted_at IS NULL
-		LEFT JOIN core.portal_accesses a ON a.tenant_id = v.tenant_id AND a.party_id = v.party_id AND a.contact_id = v.contact_id AND $3 = ANY(a.areas)
-		LEFT JOIN core.memberships m ON m.tenant_id = a.tenant_id AND m.id = a.membership_id AND m.status = 'active' AND m.deleted_at IS NULL
-		LEFT JOIN core.users u ON u.id = m.user_id
-		WHERE v.tenant_id = $1 AND v.party_id = $2
-		ORDER BY r.is_primary DESC, LOWER(k.display_name), k.id`, tenantID, client, area)
 
-	return sdk.Collect(rows, err, func(row sdk.Scanner, one *Approver) error {
-		var account string
-		if err := row.Scan(&one.ID, &one.Name, &one.JobTitle, &one.Email, &account); err != nil {
-			return err
-		}
-		switch {
-		case account != "" && d.Lets(account):
-			one.Way = ByPortal
-		case !links:
-			one.Why = "links_off"
-		case one.Email == "":
-			one.Why = "no_email"
-		case !d.Lets(one.Email):
-			one.Why = "closed"
-		default:
-			one.Way = ByLink
-		}
-
-		return nil
-	})
+	return approvers, err
 }
 
 // Approves reports whether a contact still answers for a client. tx is of the system.
 func Approves(ctx context.Context, tx *sql.Tx, tenantID, client, contact string) (is bool, err error) {
 	err = tx.QueryRowContext(ctx, `
 		SELECT EXISTS (SELECT 1 FROM core.review_approvers v JOIN core.parties k ON k.tenant_id = v.tenant_id AND k.id = v.contact_id AND k.deleted_at IS NULL
-			WHERE v.tenant_id = $1 AND v.party_id = $2 AND v.contact_id::text = $3)`, tenantID, client, contact).Scan(&is)
+			WHERE v.tenant_id = $1 AND v.party_id = $2 AND v.contact_id::text = $3 AND `+guest.NotSuspended("v")+`)`, tenantID, client, contact).Scan(&is)
 
 	return is, err
 }

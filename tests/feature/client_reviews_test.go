@@ -186,7 +186,7 @@ func TestAnAnswerOfTheClientNeverChanges(t *testing.T) {
 	a.assertRefused("to", a.sendsOut(piece, 1, nil))
 	a.assertRefused("conflict", a.sendsOut(piece, 2, nil, contact))
 	a.assertRefused("due", a.sendsOut(piece, 1, map[string]any{"due": "2020-01-01"}, contact))
-	sent := a.sendsOut(piece, 1, nil, contact).AssertProp("status", "Version 1 sent to Marina.").Prop[reviews.Page]("review")
+	sent := a.sendsOut(piece, 1, nil, contact).AssertProp("status", "Version 1 sent to Marina. The e-mail goes in 5 minutes, with everything that you send until then.").Prop[reviews.Page]("review")
 	if sent.State != "client" || len(sent.Client.Missing) != 1 || sent.Client.Missing[0].Link || sent.Client.Sendings[0].Message != "Have a look." || !sent.Client.Withdraws || !sent.Client.Registers || sent.Client.Path != inPieces(piece) {
 		t.Fatalf("got %+v", sent.Client)
 	}
@@ -265,7 +265,7 @@ func TestTheClientAsksForAChange(t *testing.T) {
 	piece := a.ready(client, "Post")
 	reason := a.reasonOf("")
 	a.note(a.owner, piece, "Only for us", map[string]any{"version": 1})
-	a.sendsOut(piece, 1, map[string]any{"all": true, "due": "2099-01-05"}, contact, other).AssertProp("status", "Version 1 sent to 2 people.")
+	a.sendsOut(piece, 1, map[string]any{"all": true, "due": "2099-01-05"}, contact, other).AssertProp("status", "Version 1 sent to 2 people. The e-mail goes in 5 minutes, with everything that you send until then.")
 
 	if page := a.open(marina, inPieces(piece)); strings.Contains(page.Body, "Only for us") || strings.Contains(page.Body, a.member("owner")) {
 		t.Error("the client reads something of the team")

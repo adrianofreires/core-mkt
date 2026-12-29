@@ -10,6 +10,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/comments"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -103,8 +104,17 @@ func Reply(ctx context.Context, tx sdk.Tx, res *modules.Resource, id, note, text
 			SELECT $1, tenant_id, party_id, record_key, record_id, version, id, $6, $7, $8 FROM core.review_notes
 			WHERE tenant_id = $2 AND record_key = $3 AND record_id = $4 AND id = $5 AND root_id IS NULL AND party_id = $9`,
 			sdk.NewID(), tenant, res.ListKey(), id, note, who.Principal.MembershipID, who.Principal.FullName, text, of.Client)
+		if err := one(added, err); err != nil {
+			return err
+		}
+		var contact string // Only who wrote the comment is told of the answer to it.
+		if err := raw.QueryRowContext(ctx, `SELECT contact_id::text FROM core.review_notes WHERE tenant_id = $1 AND id = $2`, tenant, note).Scan(&contact); err != nil {
+			return err
+		}
 
-		return one(added, err)
+		return portal.Tell(ctx, raw, tenant, portal.Heard{
+			Client: of.Client, Kind: portal.Talk, Event: portal.EventReplied, Key: res.ListKey(), Record: id, To: []string{contact}, Area: res.Review.Client.Area,
+		})
 	})
 }
 

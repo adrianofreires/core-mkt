@@ -51,6 +51,7 @@ const (
 	PortalCanceled    Deed = "portal_canceled"
 	PortalUncanceled  Deed = "portal_uncanceled"
 	PortalAreas       Deed = "portal_areas"
+	PortalMails       Deed = "portal_mails"
 	PortalSuspended   Deed = "portal_suspended"
 	PortalRestored    Deed = "portal_restored"
 	PortalFactorReset Deed = "portal_factor_reset"
@@ -85,6 +86,7 @@ var deeds = map[string]Deed{
 	"core.portal.invitation_canceled": PortalCanceled,
 	"core.portal.invitation_restored": PortalUncanceled,
 	"core.portal.areas_changed":       PortalAreas,
+	"core.portal.mail_chosen":         PortalMails,
 	"core.portal.contact_suspended":   PortalSuspended,
 	"core.portal.contact_restored":    PortalRestored,
 	"core.portal.second_factor_reset": PortalFactorReset,

@@ -1,4 +1,5 @@
 import { formatDate, formatDateTime, formatList, t } from '../../../web/ui-kit';
+import type { MailChoice } from '../portal/notices';
 
 export type Area = 'brand' | 'projects' | 'approvals';
 
@@ -40,6 +41,32 @@ export interface ClientPortal {
   };
   /** The person may change the settings of the portal. */
   managesPortal: boolean;
+  /** What each contact receives by e-mail, by the ID of the contact (EM-92). */
+  receiving: Partial<Record<string, Receives>>;
+  /** The server can send e-mail. */
+  mails: boolean;
+}
+
+export interface Receives {
+  email: string;
+  suspended: boolean;
+  /** They have an account in the portal. */
+  account: boolean;
+  /** Empty for who hears of nothing. */
+  choices: MailChoice[];
+}
+
+/** What goes by e-mail to a contact, in one line. */
+export function mailsOf(one: Receives, sends: boolean): string {
+  if (one.suspended) return t('core.portal_access.mails_suspended');
+  if (one.choices.length === 0) return t('core.portal_access.mails_nothing');
+  if (!sends) return t('core.portal_access.mails_unavailable');
+  if (!one.email) return t('core.portal_access.mails_no_address');
+  const kinds = one.choices.filter(({ state, off }) => state === 'on' && !off);
+
+  return kinds.length > 0
+    ? t('core.portal_access.mails', { kinds: formatList(kinds.map(({ kind }) => t(`core.heard.kind_${kind}_short`))) })
+    : t('core.portal_access.mails_none');
 }
 
 export const areaNames = (areas: Area[]) => formatList(areas.map((area) => t(`core.portal_settings.area_${area}`)));

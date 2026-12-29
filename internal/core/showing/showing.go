@@ -264,6 +264,11 @@ func (s *Store) Write(ctx context.Context, who modules.Who, key, id, text string
 		if err := rls.AsSystem(ctx, tx, func() error { return add(ctx, tx, who.Principal, view.Client, key, id, text, false) }); err != nil {
 			return err
 		}
+		if err := portal.Tell(ctx, tx, who.Principal.TenantID, portal.Heard{
+			Client: view.Client, Kind: portal.Talk, Event: portal.EventReplied, Key: key, Record: id, Area: res.Portal.Area,
+		}); err != nil {
+			return err
+		}
 
 		return live.Tell(ctx, tx, who.Principal.TenantID, res.Module)
 	})

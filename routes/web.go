@@ -199,6 +199,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				})
 				route.Put(access, clients.SavePortalAreas)
 				route.Put(clients.Path+"/{client}/contacts/{contact}/approver", clients.SetApprover)
+				route.Put(clients.Path+"/{client}/contacts/{contact}/mails", clients.SetContactMail)
 				route.Put(clients.Path+"/{client}/approval-links", clients.SetApprovalLinks)
 				route.Delete(access+"/invitation", clients.CancelPortalInvitation)
 				route.Post(access+"/invitation/undo", clients.RestorePortalInvitation)
@@ -370,6 +371,12 @@ func clientPortal(route *routing.Router) {
 		route.Middleware(portal.Guarded{}).Group(func(route *routing.Router) {
 			route.Put(portal.AccountPath, portal.SaveAccount)
 			route.Post(portal.AccountPath+"/password", portal.SendPassword)
+			route.Put(portal.AccountPath+"/mails", portal.SaveMail)
+			// What the person hears of. In a preview there is none of it, because it is of the person.
+			route.Get(portal.NoticesPath, portal.Notices)
+			route.Get(portal.NoticesPath+"/latest", portal.LatestNotices)
+			route.Post(portal.NoticesPath+"/read", portal.ReadNotices)
+			route.Post(portal.NoticesPath+"/{notice}/open", portal.OpenNotice)
 			route.Delete(portal.AccountPath+"/sessions", portal.EndOthers)
 			route.Get(portal.PhotoPath+"/{checksum}", portal.Photo)
 			route.Post(portal.SwitchPath, portal.Switch)
@@ -406,6 +413,10 @@ func guestLinks(route *routing.Router) {
 	route.Post(portal.GuestPath+"/code", portal.SendCode)
 	route.Post(portal.GuestPath+"/enter", portal.EnterLink)
 	route.Post(portal.GuestPath+"/leave", portal.LeaveLink)
+	// The link at the end of an e-mail opens only the choice of e-mails, so it asks for no code.
+	route.Get(portal.MailsPath, portal.Mails)
+	route.Post(portal.MailsPath+"/open", portal.OpenMails)
+	route.Put(portal.MailsPath, portal.SaveMails)
 	route.Middleware(portal.RequireCode{}).Group(func(route *routing.Router) {
 		route.Get(portal.GuestPath+"/{kind}/{record}", portal.ByLink)
 		route.Get(portal.GuestPath+"/{kind}/{record}/files/{file}/open", portal.ApprovalFile)

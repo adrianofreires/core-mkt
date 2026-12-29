@@ -280,8 +280,8 @@ func (s *Store) Send(ctx context.Context, tx sdk.Tx, res *modules.Resource, id s
 	if count, err := shared.RowsAffected(); err != nil || count == 0 {
 		return firstOf(err, &sdk.FieldError{Field: "form", Key: "core.portal_access.archived"})
 	}
-	chosen := []portal.Approver{}
-	number := 0
+	chosen, to := []portal.Approver{}, []string{}
+	number, mailed := 0, false
 	if err := locked(ctx, tx, res, id, func(raw *sql.Tx, tenant string, h *history) error {
 		now, last := h.standing(of), h.last(true)
 		if last == nil || now.Version != c.Seen {
@@ -316,13 +316,19 @@ func (s *Store) Send(ctx context.Context, tx sdk.Tx, res *modules.Resource, id s
 			if _, err := raw.ExecContext(ctx, `INSERT INTO core.review_recipients (tenant_id, sending_id, contact_id, name) VALUES ($1, $2, $3, $4)`, tenant, sent, one.ID, one.Name); err != nil {
 				return err
 			}
+			to = append(to, one.ID)
+			mailed = mailed || one.Hears == portal.HearsMail
 		}
 
-		return nil
+		return portal.Tell(ctx, raw, tenant, portal.Heard{Client: of.Client, Kind: portal.Pieces, Event: portal.EventSent, Key: res.ListKey(), Record: id, To: to, Sending: sent})
 	}); err != nil {
 		return err
 	}
-	tx.Say("core.reviews.out_sent", map[string]any{"version": number, "count": len(chosen), "name": chosen[0].Name})
+	said := "core.reviews.out_sent"
+	if mailed {
+		said = "core.reviews.out_sent_mailed"
+	}
+	tx.Say(said, map[string]any{"version": number, "count": len(chosen), "name": chosen[0].Name, "minutes": int(portal.LetterWait.Minutes())})
 
 	return Settle(ctx, tx, res, id)
 }

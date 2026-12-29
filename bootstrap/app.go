@@ -145,8 +145,11 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 		Jobs:     jobs.All,
 		Ticks:    jobs.Ticks(registry),
 
-		Services: laravel.BuildServices(func(env *config.Env, _ *laravel.App) services.Services {
-			return services.New(env, registry)
+		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {
+			all := services.New(env, registry)
+			all.Portal.Mails = mails.Configured(app.Config())
+
+			return all
 		}),
 	}
 }

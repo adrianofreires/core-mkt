@@ -511,3 +511,33 @@ func (s *Store) Open(ctx context.Context, who modules.Who, res *modules.Resource
 
 	return s.Files.OpenShared(ctx, who, res.ListKey(), id, file, save)
 }
+
+// Out is what a client has of a record now.
+type Out struct {
+	// Sending is what an answer is about.
+	Sending string
+	Version int
+	Due     string
+	// Waits are the contacts who may still answer.
+	Waits []string
+}
+
+// Outs returns that of some records of a kind. One that is not with the client is left out. tx is of the system: the caller
+// says to whoever it tells what the policies of the module let them know.
+func Outs(ctx context.Context, tx *sql.Tx, tenant, client, key string, records ...string) (map[string]Out, error) {
+	all, err := readAll(ctx, tx, tenant, key, records...)
+	found := map[string]Out{}
+	for record, h := range all {
+		live := h.live(client)
+		if live == nil {
+			continue
+		}
+		out := Out{Sending: live.id, Version: h.version(live.version).number, Due: live.due}
+		for _, one := range live.missing() {
+			out.Waits = append(out.Waits, one.ID)
+		}
+		found[record] = out
+	}
+
+	return found, err
+}

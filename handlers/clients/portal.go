@@ -52,11 +52,16 @@ func (s *sheet) portalOf(r *web.Request) (any, error) {
 		return nil, err
 	}
 	answering, err := store.Answering(r, p, s.client.ID)
+	if err != nil {
+		return nil, err
+	}
+	receiving, err := store.Receiving(r, p, s.client.ID)
 
 	return map[string]any{
 		"accesses": accesses, "areas": services.From(r.Context()).Modules.PortalAreas(p), "open": settings.Areas, "invites": p.CanInviteContacts(), "previews": p.CanPreviewPortal() && !s.client.Archived,
 		"writesEmail": p.CanEditClients(), "days": int(auth.InvitationTTL.Hours() / 24), "maxNote": portal.MaxNote,
 		"answering": answering, "managesPortal": p.CanManagePortal(),
+		"receiving": receiving, "mails": store.Door.Mails,
 	}, err
 }
 
@@ -199,6 +204,21 @@ func SetApprover(r *web.Request) *web.Response {
 		}
 
 		return form.Done(r, contactsOf(r), done, map[string]any{"name": name})
+	})
+}
+
+// SetContactMail chooses whether a contact receives a kind of e-mail (EM-92). What they turned off themselves stays off.
+func SetContactMail(r *web.Request) *web.Response {
+	var fields struct {
+		Kind string `json:"kind"`
+		On   bool   `json:"on"`
+	}
+	if err := r.BindInto(&fields); err != nil {
+		return web.Fail(err)
+	}
+
+	return changePortal(r, "core.portal_access.mail_saved", func(p *auth.Principal, client, contact string) error {
+		return portalStore(r).SetMail(r, p, client, contact, portal.Kind(fields.Kind), fields.On, r.IP())
 	})
 }
 
