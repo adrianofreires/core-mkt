@@ -146,6 +146,24 @@ func SavePortalLinks(r *web.Request) *web.Response {
 	})
 }
 
+// SavePortalAnnouncements shows to the clients what the agency announces to them, or hides all of it at once (EM-95).
+func SavePortalAnnouncements(r *web.Request) *web.Response {
+	var fields struct {
+		On bool `json:"on"`
+	}
+	if err := r.BindInto(&fields); err != nil {
+		return web.Fail(err)
+	}
+	done := "core.portal_settings.announcements_off"
+	if fields.On {
+		done = "core.portal_settings.announcements_on"
+	}
+
+	return change(r, page.PortalPath, done, nil, func(p *auth.Principal) error {
+		return portalStore(r).SetAnnouncements(r, p, fields.On, r.IP())
+	})
+}
+
 // outward reports that the clients may see records of a kind.
 func outward(res *modules.Resource) bool {
 	return res.Portal != nil || res.Review != nil && res.Review.Client != nil || res.Area != "" && res.On != nil && res.On()

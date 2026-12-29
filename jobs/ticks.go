@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/mail"
 
+	"github.com/adrianofreires/core-mkt/internal/core/announcements"
 	"github.com/adrianofreires/core-mkt/internal/core/automations"
 	"github.com/adrianofreires/core-mkt/internal/core/files"
 	"github.com/adrianofreires/core-mkt/internal/core/heard"
@@ -29,6 +30,7 @@ const (
 	FilesTick   = "core.files"
 	CopiesTick  = "core.file_copies"
 	HeardTick   = "core.contact_notices"
+	NewsTick    = "core.announcements"
 	TidyTick    = "core.contact_notices_tidy"
 )
 
@@ -54,6 +56,11 @@ func Ticks(registry *modules.Registry) []laravel.Tick {
 		}},
 		{Name: HeardTick, Every: 20 * time.Second, When: worker, Run: func(ctx context.Context) error {
 			return heardOf(ctx, registry).Work(ctx, time.Now(), sendToClient)
+		}},
+		{Name: NewsTick, Every: 20 * time.Second, When: worker, Run: func(ctx context.Context) error {
+			store := &announcements.Store{DB: db.From(ctx).Pool(), Reg: registry, Door: services.From(ctx).Portal}
+
+			return store.Work(ctx, time.Now(), announcements.Senders{Team: sendLetter, Client: sendToClient})
 		}},
 		{Name: TidyTick, Every: time.Hour, Immediately: true, When: worker, Run: func(ctx context.Context) error {
 			return heardOf(ctx, registry).Tidy(ctx, time.Now())

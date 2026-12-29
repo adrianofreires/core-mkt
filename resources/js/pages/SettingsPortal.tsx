@@ -22,6 +22,7 @@ interface SettingsPortalProps {
         email: string;
         phone: string;
         links: boolean;
+        announcements: boolean;
         invite: string;
       } & Rules)
     | null;
@@ -134,6 +135,18 @@ function Choices({ portal, allAreas, limits, fields }: ChoicesProps) {
             </li>
           ))}
         </ul>
+      </section>
+      <section className={`${CARD} flex items-start gap-4 p-5`}>
+        <div className="min-w-0 flex-1">
+          <h3 className={H2}>{t('core.portal_settings.announcements')}</h3>
+          <p className={`mt-1 text-sm ${MUTED}`}>{t('core.portal_settings.announcements_about')}</p>
+        </div>
+        <Switch
+          label={t('core.portal_settings.announcements')}
+          on={portal.announcements}
+          disabled={busy}
+          onChange={(on) => router.put(`${PATH}/announcements`, { on }, options)}
+        />
       </section>
       <section className={`${CARD} p-5`}>
         <CheckboxField

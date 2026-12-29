@@ -687,6 +687,22 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.client_access_secrets (tenant_id, access_id, slot, kek_id, wrapped_dek, ciphertext) VALUES ($1, $2, 'note', 'v1', '\x00', '\x00')`, []any{f.tenant(), f.id(91)}
 		},
 	},
+	"announcements": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `title = 'Hi'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.announcements (id, tenant_id, title, draft) VALUES ($1, $2, 'New', TRUE)`, []any{f.fresh(), f.tenant()}
+		},
+	},
+	"announcement_people": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `read_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.announcement_people (tenant_id, announcement_id, membership_id) VALUES ($1, $2, $3)`, []any{f.tenant(), f.id(9), f.memberStaff()}
+		},
+	},
 	"client_access_asks": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "IUD"},
@@ -1156,6 +1172,8 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.client_accesses (id, tenant_id, party_id, name, kind, way, password_since) VALUES ($1, $2, $3, 'Site', 'site', 'password', NOW())`, f.id(91), tid, f.party1())
 			exec(tx, `INSERT INTO core.client_accesses (id, tenant_id, party_id, name, kind, way, state, in_portal) VALUES ($1, $2, $3, 'Host', 'hosting', 'password', 'waiting', TRUE)`, f.id(98), tid, f.party1())
 			exec(tx, `INSERT INTO core.client_access_asks (tenant_id, access_id, what, contacts) VALUES ($1, $2, 'change', ARRAY[$3::uuid])`, tid, f.id(91), f.party1())
+			exec(tx, `INSERT INTO core.announcements (id, tenant_id, title, html, for_team, starts_at, draft) VALUES ($1, $2, 'Break', '<p>Hi</p>', 'all', NOW(), FALSE)`, f.id(9), tid)
+			exec(tx, `INSERT INTO core.announcement_people (tenant_id, announcement_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(9), f.memberAdmin())
 			exec(tx, `INSERT INTO core.client_access_people (tenant_id, access_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(91), f.memberAdmin())
 			exec(tx, `INSERT INTO core.client_access_secrets (tenant_id, access_id, slot, kek_id, wrapped_dek, ciphertext) VALUES ($1, $2, 'password', 'v1', '\x00', '\x00')`, tid, f.id(91))
 			exec(tx, `INSERT INTO core.client_access_log (id, tenant_id, party_id, access_id, access_name, deed, only_some, actor_type) VALUES ($1, $2, $3, $4, 'Site', 'stored', FALSE, 'agency_member')`,

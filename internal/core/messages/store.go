@@ -146,7 +146,7 @@ func (t Template) minutes() int {
 }
 
 func (t Template) sample(locale, name string) string {
-	if !t.lists() {
+	if !slices.Contains(t.Fields, "summary") {
 		return ""
 	}
 

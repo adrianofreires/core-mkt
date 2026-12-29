@@ -9,6 +9,7 @@ import {
   IconEye,
   IconFolder,
   IconLock,
+  IconMegaphone,
   IconMessage,
   IconSettings,
   IconX,
@@ -53,7 +54,7 @@ export interface Told {
   read: boolean;
 }
 
-export type MailKind = 'pieces' | 'reminder' | 'talk' | 'news' | 'access';
+export type MailKind = 'pieces' | 'reminder' | 'talk' | 'news' | 'access' | 'announcement';
 
 export interface MailChoice {
   kind: MailKind;
@@ -63,7 +64,14 @@ export interface MailChoice {
   off: boolean;
 }
 
-const ICON = { pieces: IconEye, reminder: IconAlarm, talk: IconMessage, news: IconFolder, access: IconLock };
+const ICON = {
+  pieces: IconEye,
+  reminder: IconAlarm,
+  talk: IconMessage,
+  news: IconFolder,
+  access: IconLock,
+  announcement: IconMegaphone,
+};
 /** Stands for the title in a text, so that it can be shown in another weight wherever the language puts it. */
 const MARK = '\u0001';
 

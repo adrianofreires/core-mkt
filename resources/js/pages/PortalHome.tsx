@@ -1,10 +1,11 @@
 import { Link, usePage } from '@inertiajs/react';
 import { IconArrow, formatList, moduleText, t } from '../../../web/ui-kit';
+import { AtHome, type Item } from '../announcements/read';
 import { hasStyle, hasVoice, isEmpty, type Brand } from '../clients/brand';
 import { PortalLayout, type PortalProps } from '../layouts/PortalLayout';
 import { Turns, type Theirs } from '../portal/approvals';
 import { Asks, type OutAccess } from '../portal/accesses';
-import { PORTAL_ACCESSES, PORTAL_BRAND, PORTAL_H1 } from '../portal/look';
+import { PORTAL_ACCESSES, PORTAL_ANNOUNCEMENTS, PORTAL_BRAND, PORTAL_H1 } from '../portal/look';
 import { BACK, Cards, Lines, type WorkList, type Works } from '../portal/works';
 import { useFresh } from '../records/fresh';
 import { CARD, H2, LINK, MUTED } from '../records/look';
@@ -15,6 +16,8 @@ interface PortalHomeProps {
   works: (Works & WorkList)[];
   /** What waits for the answer of the person. Empty for who does not see that area. */
   approvals: { kind: Works; list: Theirs[] }[];
+  /** What the agency announces to this client. */
+  announcements: Item[];
   /** What the agency waits for, by those who see the accesses. */
   asks: OutAccess[];
   /** Missing for whoever does not see it. */
@@ -22,11 +25,11 @@ interface PortalHomeProps {
 }
 
 /** The first page of a contact. */
-export default function PortalHome({ welcome, works, approvals, asks, brand }: PortalHomeProps) {
-  const { user, portal } = usePage<PortalProps>().props;
+export default function PortalHome({ welcome, works, approvals, announcements, asks, brand }: PortalHomeProps) {
+  const { user, agency, portal } = usePage<PortalProps>().props;
   const some = works.filter(({ items }) => items.length > 0);
   const hasBrand = !!brand && !isEmpty(brand);
-  useFresh(['works', 'approvals', 'asks', 'brand']);
+  useFresh(['works', 'approvals', 'announcements', 'asks', 'brand']);
   const name = user.name.split(' ')[0] || t('core.portal.preview_someone');
 
   return (
@@ -40,6 +43,13 @@ export default function PortalHome({ welcome, works, approvals, asks, brand }: P
         </div>
         <div className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-6">
+            <AtHome
+              list={announcements}
+              base={PORTAL_ANNOUNCEMENTS}
+              timeZone={user.timeZone}
+              from={agency.name}
+              looking={portal.preview}
+            />
             {asks.length > 0 && (
               <section className="space-y-3">
                 <h2 className={H2}>{t('core.portal_accesses.needs_you')}</h2>
@@ -78,12 +88,16 @@ export default function PortalHome({ welcome, works, approvals, asks, brand }: P
               </section>
             ))}
             {hasBrand && <BrandCard brand={brand} client={portal.client} />}
-            {!hasBrand && some.length === 0 && approvals.length === 0 && asks.length === 0 && (
-              <section className={`${CARD} p-6`}>
-                <h2 className={H2}>{t('core.portal.nothing')}</h2>
-                <p className={`mt-1 text-sm ${MUTED}`}>{t('core.portal.nothing_help', { client: portal.client })}</p>
-              </section>
-            )}
+            {!hasBrand &&
+              some.length === 0 &&
+              approvals.length === 0 &&
+              asks.length === 0 &&
+              announcements.length === 0 && (
+                <section className={`${CARD} p-6`}>
+                  <h2 className={H2}>{t('core.portal.nothing')}</h2>
+                  <p className={`mt-1 text-sm ${MUTED}`}>{t('core.portal.nothing_help', { client: portal.client })}</p>
+                </section>
+              )}
           </div>
           {(welcome.email || welcome.phone) && (
             <section className={`${CARD} p-5`}>

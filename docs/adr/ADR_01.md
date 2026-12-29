@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Core (`tenancy`, `identity`, `portal`, `rbac`, `guest_links`)
 - **Related ADRs:** ADR-02, ADR-03, ADR-04, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`
 
 ## Context
 
@@ -64,6 +64,7 @@ Regras adicionais:
 - **O que ele aprova (`EM-91`):** só a versão que a equipe aprovou e enviou. A resposta é do contato, nunca da empresa, e ninguém a muda: nem a agência, nem o Core.
 - **O que ele recebe (`EM-92`):** avisos no portal e e-mails só do que ele vê naquele momento. O sistema confere o acesso, a área e o registro de novo, como o contato, quando o e-mail sai e quando o aviso é lido, então perder o acesso vale também para o que já estava na fila.
 - **Os acessos dele (`EM-94`):** o contato com a área envia, troca e apaga as senhas das contas da empresa, e nunca lê uma de volta. Precisa do segundo fator para isso. Só vê os acessos que a equipe mostrou, pediu ou que o próprio cliente enviou.
+- **Anúncios (`EM-95`):** a agência escolhe para quem é cada um, na equipe e nos clientes, e a pessoa vê só o que é para ela naquele momento. O contato não sabe quem escreveu, para quem mais é, nem que existe outro. Quem não vê todos os clientes não escreve para eles, nem sabe do que foi escrito.
 - **Consistência hierárquica e agregações (`EM-10`):** nenhum registro filho `client_visible` (subtarefa, comentário, anexo) pode vazar no portal quando seu registro-pai estiver `internal_only`. Contadores e barras de progresso do portal são calculados exclusivamente sobre o conjunto visível ao cliente.
 - **Troca confirmada em links multi-marca (`EM-03`):** quando um contato com acesso a múltiplas marcas (ex.: Marcas A e B) está logado na Marca A e abre um link direto da Marca B, o Core exibe uma tela intermediária explícita de confirmação de troca de marca (nunca troca silenciosamente e nunca retorna `404` seco).
 - **Anti-vazamento de existência:** quando o usuário não tem acesso ao registro em nenhuma marca (ou o registro é `internal_only`), o sistema responde **`404 Not Found`** (nunca `403 Forbidden`).

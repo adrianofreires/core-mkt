@@ -18,6 +18,7 @@ import (
 	"go.laravel.com/webtest"
 
 	"github.com/adrianofreires/core-mkt/internal/core/accesses"
+	"github.com/adrianofreires/core-mkt/internal/core/announcements"
 	"github.com/adrianofreires/core-mkt/internal/core/automations"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
@@ -40,7 +41,7 @@ const (
 var registry = sync.OnceValue(func() *modules.Registry {
 	found, err := modules.New([]modules.Entry{{ID: "projects", Version: "0.2.0", Module: projects.New(), Fixed: true}, {ID: "approvals", Version: "0.2.0", Module: approvals.New()},
 		{ID: "brazil", Version: "0.2.0", Module: brazil.New()}},
-		append(directory.Resources(), accesses.Resource(func() bool { return true }))...)
+		append(directory.Resources(), accesses.Resource(func() bool { return true }), announcements.Resource())...)
 	if err != nil {
 		panic(err)
 	}

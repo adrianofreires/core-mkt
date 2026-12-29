@@ -249,6 +249,9 @@ func TestAContactFindsNothingOfAnotherClient(t *testing.T) {
 
 	marina, contact := a.contact(ours, "Marina")
 	_, otherContact := a.contact(theirs, "Rafael")
+	a.showsAnnouncements(true)
+	a.announces("Secret rule of the team", map[string]any{"team": everybody()})
+	a.announces("News for Boreal", map[string]any{"clients": some("clients", strings.TrimPrefix(theirs, clientsPath+"/"))})
 	seen := a.open(marina, portalPath+"/brand").AssertInertia("PortalBrand")
 	brand := seen.Prop[seenBrand]("brand")
 	if len(brand.Sections.Colors) != 1 || brand.Sections.Colors[0]["name"] != "Coffee" || brand.Client != "Aurora" || brand.Edits || brand.Last != nil || brand.Files.Keeps {
@@ -258,7 +261,7 @@ func TestAContactFindsNothingOfAnotherClient(t *testing.T) {
 		t.Errorf("the files are %q, want only %s", ids, mine)
 	}
 	// Nothing says who works at the agency, what it calls the client inside, or that there is another client.
-	for _, page := range []string{portalPath, portalPath + "/brand", portalPath + "/account", portalPath + "/notices"} {
+	for _, page := range []string{portalPath, portalPath + "/brand", portalPath + "/account", portalPath + "/notices", portalPath + "/announcements"} {
 		a.open(marina, page).AssertOK().AssertDontSee("Boreal").AssertDontSee("Ana").AssertDontSee("owner@").AssertDontSee(theirs).AssertDontSee("Secret").
 			AssertPropMissing("menu").AssertPropMissing("searched").AssertProp("unread", float64(0)).AssertPropMissing("hourRights")
 	}
@@ -272,7 +275,7 @@ func TestAContactFindsNothingOfAnotherClient(t *testing.T) {
 	// Whatever is of the team asks to sign in there, or does not exist: the session of a contact opens none of it.
 	for _, path := range []string{
 		"/app", clientsPath, ours, ours + "/brand", ours + "/contacts", theirs, theirs + "/brand", contact, otherContact, project, task, teamPath,
-		"/app/settings", portalSettings, "/app/search?q=Boreal", "/app/fonts?q=Lora", ours + "/brand/files/" + mine + "/open", "/app/files/" + mine + "/open",
+		"/app/announcements", "/app/announcements/all", "/app/settings", portalSettings, "/app/search?q=Boreal", "/app/fonts?q=Lora", ours + "/brand/files/" + mine + "/open", "/app/files/" + mine + "/open",
 	} {
 		if page := a.open(marina, path); page.Status == http.StatusOK && !strings.Contains(page.Body, `"component":"SignIn"`) {
 			t.Errorf("%s answers a contact with %.200s", path, page.Body)

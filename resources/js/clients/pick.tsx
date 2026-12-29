@@ -35,7 +35,7 @@ interface RadioProps {
   name: string;
   checked: boolean;
   label: string;
-  help: string;
+  help?: string;
   onPick: () => void;
 }
 
@@ -51,7 +51,7 @@ export function Radio({ name, checked, label, help, onPick }: RadioProps) {
       />
       <span>
         {label}
-        <span className={`block text-xs ${MUTED}`}>{help}</span>
+        {help && <span className={`block text-xs ${MUTED}`}>{help}</span>}
       </span>
     </label>
   );
