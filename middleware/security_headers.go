@@ -2,11 +2,13 @@ package middleware
 
 import (
 	"crypto/rand"
+	"strings"
 
 	"go.laravel.com/config"
 	"go.laravel.com/vite"
 	"go.laravel.com/web"
 
+	"github.com/adrianofreires/core-mkt/internal/core/reviews"
 	"github.com/adrianofreires/core-mkt/services"
 )
 
@@ -14,6 +16,9 @@ import (
 // scripts and styles from the same origin only (ADR-04 / EM-36); the few inline
 // tags that the server writes carry the request's nonce.
 type SecurityHeaders struct{}
+
+// videos are the only sites that a page has in a frame, when somebody presses play (EM-88).
+var videos = " " + strings.Join(reviews.Embeds, " ")
 
 func (SecurityHeaders) Handle(r *web.Request, next web.Next) *web.Response {
 	nonce := rand.Text()
@@ -37,7 +42,7 @@ func (SecurityHeaders) Handle(r *web.Request, next web.Next) *web.Response {
 			"script-src 'self' 'nonce-" + nonce + "'; " +
 			"style-src 'self' 'nonce-" + nonce + "'; " +
 			"img-src 'self' data:" + files + "; " +
-			"connect-src 'self'" + files + "; media-src 'self'" + files + "; frame-src 'self'" + files + "; " +
+			"connect-src 'self'" + files + "; media-src 'self'" + files + "; frame-src 'self'" + files + videos + "; " +
 			"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	}
 	if r.IsSecure() {

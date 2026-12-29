@@ -106,6 +106,8 @@ func Store(r *web.Request) *web.Response {
 			ID   string  `json:"id"`
 			Root *string `json:"root"` // The framework turns an empty text into null.
 			Text *string `json:"text"`
+			// At is for a comment about a version (EM-88).
+			At *comments.At `json:"at"`
 		}
 		if err := r.BindInto(&fields); err != nil {
 			return nil, err
@@ -114,7 +116,7 @@ func Store(r *web.Request) *web.Response {
 		if !sdk.IsID(fields.ID) || root != "" && !sdk.IsID(root) {
 			return nil, sdk.ErrNotFound
 		}
-		_, err := store(r).Add(r.Context(), who, fields.Key, fields.ID, root, text(fields.Text))
+		_, err := store(r).Add(r.Context(), who, fields.Key, fields.ID, root, text(fields.Text), fields.At)
 
 		return web.Back(), err
 	})
@@ -173,6 +175,20 @@ func Mark(r *web.Request) *web.Response {
 		}
 
 		return web.Back(), store(r).Mark(r.Context(), who, id, fields.Aware)
+	})
+}
+
+// Resolve says that a conversation about a version is done, or opens it again.
+func Resolve(r *web.Request) *web.Response {
+	return on(r, func(who modules.Who, id string) (*web.Response, error) {
+		var fields struct {
+			Resolved bool `json:"resolved"`
+		}
+		if err := r.BindInto(&fields); err != nil {
+			return nil, err
+		}
+
+		return web.Back(), store(r).Resolve(r.Context(), who, id, fields.Resolved)
 	})
 }
 

@@ -106,3 +106,62 @@ func (s *Store) Picture(ctx context.Context, who modules.Who, key, record, id st
 
 	return io.ReadAll(io.LimitReader(file, maxPicture))
 }
+
+// Shown is a file for a page of the Core, which has already checked that the person sees its record.
+type Shown struct {
+	File
+	// Sum is the SHA-256 of what is inside, or empty until a worker has read it.
+	Sum string
+	// Opens is image, video, audio, pdf, or empty for one that the browser only saves.
+	Opens string
+}
+
+// Look returns files by ID, with their thumbnails. Those that somebody deleted are not there. tx is of the system.
+func (s *Store) Look(ctx context.Context, tx *sql.Tx, who modules.Who, ids []string) (map[string]Shown, error) {
+	found := map[string]Shown{}
+	if len(ids) == 0 {
+		return found, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT `+columns+` FROM core.attachments a WHERE a.tenant_id = $1 AND a.id = ANY($2::uuid[]) AND a.deleted_at IS NULL`, who.Principal.TenantID, ids)
+	all, err := sdk.Collect(rows, err, scan)
+	if err != nil {
+		return nil, err
+	}
+	sums, err := Sums(ctx, tx, who.Principal.TenantID, ids)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.finish(ctx, tx, who, all); err != nil {
+		return nil, err
+	}
+	for _, f := range all {
+		found[f.ID] = Shown{File: f, Sum: sums[f.ID], Opens: inline[f.mime]}
+	}
+
+	return found, nil
+}
+
+// Sums returns the SHA-256 of the files that are ready, by ID. tx is of the system.
+func Sums(ctx context.Context, tx *sql.Tx, tenant string, ids []string) (map[string]string, error) {
+	type summed struct{ id, sum string }
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id::text, sha256 FROM core.attachments
+		WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND state = 'ready' AND deleted_at IS NULL AND sha256 IS NOT NULL`, tenant, ids)
+	all, err := sdk.Collect(rows, err, func(row sdk.Scanner, one *summed) error { return row.Scan(&one.id, &one.sum) })
+	found := map[string]string{}
+	for _, one := range all {
+		found[one.id] = one.sum
+	}
+
+	return found, err
+}
+
+// Limits says what the agency takes now: the size of the largest file, in bytes, and the endings of the names.
+func (s *Store) Limits(ctx context.Context, tx *sql.Tx, who modules.Who) (limit int64, accepts []string, err error) {
+	limits, err := readLimits(ctx, tx, who.Principal.TenantID)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	return limits.bytes(), limits.accepts(s.Disk), nil
+}

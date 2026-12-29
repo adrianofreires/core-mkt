@@ -105,6 +105,13 @@ type Resource struct {
 	Talk *Talk
 	// Files lets the team keep files with these records, or is nil. It needs Briefs.
 	Files *Files
+	// Review lets the team approve these records in versions, or is nil. It needs Briefs, Talk, and Files.
+	Review *Review
+	// Beside names other kinds of records, such as projects.task, on whose page these ones also show, for whoever reads
+	// both. List then receives the key and the ID of that record in [ListQuery.With], as "beside_key" and "beside", and Form
+	// in [Target.With], for a new one. The Core has checked that the person sees that record. A person may also create one
+	// there with a file of that record, when these ones have a Review. It needs the text beside_file.
+	Beside []string
 	// Timed lets the team spend hours on these records, or is nil. It needs Briefs.
 	Timed *Timed
 	// Day returns what waits for the person of tx, for the summary of the morning, or is nil.
@@ -179,12 +186,13 @@ const (
 	IconShare     Icon = "share"
 	IconTemplate  Icon = "template"
 	IconFlow      Icon = "workflow"
+	IconImage     Icon = "image"
 )
 
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
 var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
 	IconHigh, IconUrgent, IconChecklist, IconLink, IconPeople, IconPerson, IconDate, IconTag, IconDelete, IconArchive, IconRestore,
-	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare, IconTemplate, IconFlow}
+	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare, IconTemplate, IconFlow, IconImage}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -492,6 +500,8 @@ type Row struct {
 	Waits *Waits `json:"waits,omitempty"`
 	// Stage is the name and the color of the one that it is in: see [Stages].
 	Stage *Tag `json:"stage,omitempty"`
+	// Cover is the address of a small image of it, for a kind with a [Review]. The Core fills it in.
+	Cover string `json:"cover,omitempty"`
 	// State is what [Bulk.Only] compares, and Muted shows a record that is out of use.
 	State string `json:"state,omitempty"`
 	Muted bool   `json:"muted,omitzero"`
@@ -988,6 +998,11 @@ type Tx interface {
 	ClientsByID(ctx context.Context, ids ...string) (map[string]Client, error)
 	FindClients(ctx context.Context, text string) ([]string, error)
 
+	// Others names records of another module, or of another kind, that the person sees: key is that of the kind, such as
+	// projects.task. Those that they do not see, or of a module that is off, are not there. Keep such an ID without a foreign
+	// key, and ask again each time.
+	Others(ctx context.Context, key string, ids ...string) (map[string]Other, error)
+
 	// Tags lists the tags of the agency, by name. TagsOf returns those of each record.
 	Tags(ctx context.Context) ([]Tag, error)
 	TagsOf(ctx context.Context, kind string, ids ...string) (map[string][]Tag, error)
@@ -1021,6 +1036,18 @@ type Tx interface {
 	WithTag(ctx context.Context, kind string, tagIDs ...string) ([]string, error)
 	FindByTag(ctx context.Context, kind, text string) ([]string, error)
 }
+
+// Other is a record of another module.
+type Other struct {
+	Brief
+	// Client is the ID of its client, or empty.
+	Client string
+	Href   string
+}
+
+// OthersPath is the [Field.Source] of a FieldRecord that finds records of another kind, such as projects.task. The kind of
+// the form has to name it in [Resource.Beside].
+func OthersPath(key string) string { return "/app/fields/" + key + "/records" }
 
 // Rows are the answer to a query, as those of database/sql. Close them, or read them until the end, before the
 // next statement: [Collect] does it.
@@ -1121,6 +1148,12 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Files != nil {
 		names = append(names, "one", "title")
+	}
+	if r.Review != nil {
+		names = append(names, "review_waits")
+	}
+	if len(r.Beside) > 0 {
+		names = append(names, "beside_file")
 	}
 	if r.Day != nil {
 		names = append(names, "day_late", "day_today", "day_tomorrow")

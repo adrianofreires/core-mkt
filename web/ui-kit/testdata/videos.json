@@ -1,0 +1,21 @@
+[
+  { "from": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "site": "youtube", "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" },
+  { "from": " https://youtu.be/dQw4w9WgXcQ?si=abc&t=12 ", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "site": "youtube", "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" },
+  { "from": "https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ&list=PL1", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "site": "youtube", "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" },
+  { "from": "youtube.com/shorts/dQw4w9WgXcQ", "url": "https://www.youtube.com/shorts/dQw4w9WgXcQ", "site": "youtube", "tall": true, "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" },
+  { "from": "https://www.youtube.com/embed/dQw4w9WgXcQ", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "site": "youtube", "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" },
+  { "from": "https://vimeo.com/123456789", "url": "https://vimeo.com/123456789", "site": "vimeo", "embed": "https://player.vimeo.com/video/123456789" },
+  { "from": "https://vimeo.com/123456789/abcdef0123?share=copy", "url": "https://vimeo.com/123456789/abcdef0123", "site": "vimeo", "embed": "https://player.vimeo.com/video/123456789?h=abcdef0123" },
+  { "from": "https://player.vimeo.com/video/123456789?h=abcdef0123", "url": "https://vimeo.com/123456789/abcdef0123", "site": "vimeo", "embed": "https://player.vimeo.com/video/123456789?h=abcdef0123" },
+  { "from": "", "url": "" },
+  { "from": "https://www.youtube.com/", "url": "" },
+  { "from": "https://www.youtube.com/watch?v=short", "url": "" },
+  { "from": "https://www.youtube.com/watch?v=dQw4w9WgXcQ\"onload=", "url": "" },
+  { "from": "https://youtube.com.example.com/watch?v=dQw4w9WgXcQ", "url": "" },
+  { "from": "https://example.com/https://youtu.be/dQw4w9WgXcQ", "url": "" },
+  { "from": "https://user@youtu.be/dQw4w9WgXcQ", "url": "" },
+  { "from": "https://youtu.be:8443/dQw4w9WgXcQ", "url": "" },
+  { "from": "javascript://youtu.be/dQw4w9WgXcQ", "url": "" },
+  { "from": "https://vimeo.com/channels/staffpicks", "url": "" },
+  { "from": "https://vimeo.com/123456789/../../evil", "url": "" }
+]

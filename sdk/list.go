@@ -14,6 +14,14 @@ type ListEditor struct {
 	// Items has them in order, each one with how many records use it, also those that the person does not see.
 	Items func(ctx context.Context, tx Tx) ([]ListItem, error)
 	Save  func(ctx context.Context, tx Tx, change ListChange) error
+	// Switches are rules that go with the names, on the same page, or nil. Each one has the texts <name> and <name>_about.
+	Switches func(ctx context.Context, tx Tx) ([]Switch, error)
+}
+
+// Switch is a rule that the agency turns on and off. Name is the end of the key of its text, in the kind of record.
+type Switch struct {
+	Name string `json:"name"`
+	On   bool   `json:"on"`
 }
 
 // ListItem is a name of a [ListEditor].
@@ -36,4 +44,6 @@ type ListChange struct {
 	Seen []ListItem
 	// Items are the new ones, in order. One that did not exist has a Value that is not in Seen.
 	Items []ListItem
+	// Switches are those of the page, as the person left them.
+	Switches []Switch
 }
