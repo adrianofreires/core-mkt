@@ -264,6 +264,8 @@ CLIENT_PORTAL_TESTERS=teste@exemplo.com.br,outro@exemplo.com.br
 
 O e-mail de teste precisa ser diferente do da equipe, porque a mesma pessoa não pode ser da equipe e contato de um cliente. Um apelido do seu e-mail, como `ana+portal@exemplo.com.br`, serve. Depois escolha em Configurações, Portal do cliente, o que os clientes podem ver, e convide o contato na página do cliente. O convite sai por e-mail, então a instalação precisa enviar e-mails. Quem você tirar da lista sai do portal na hora. `CLIENT_PORTAL=on` abre para todos os convidados, e `off` fecha.
 
+Com o cofre também ligado, os clientes podem enviar, trocar e apagar pelo portal as senhas das contas deles, e ninguém lê uma senha de volta por lá. Ligue **Acessos** em **Configurações › Portal do cliente**. O contato precisa da verificação em duas etapas para enviar. A revisão de segurança do cofre não cobriu esta parte, então vale a mesma regra: só para testes até uma empresa de fora revisar.
+
 O portal fica no endereço da agência, em `/portal`. Para dar a ele um endereço próprio, onde nada da equipe existe, aponte o DNS para o servidor e rode:
 
 ```bash

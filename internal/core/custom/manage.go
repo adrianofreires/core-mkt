@@ -234,7 +234,7 @@ func Save(ctx context.Context, tx *sql.Tx, p *auth.Principal, f Field, after str
 			ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, kind = EXCLUDED.kind, options = EXCLUDED.options, target = EXCLUDED.target,
 				currency = EXCLUDED.currency, help = EXCLUDED.help, default_value = EXCLUDED.default_value, width = EXCLUDED.width, required = EXCLUDED.required,
 				restricted = EXCLUDED.restricted, in_list = EXCLUDED.in_list, secret = EXCLUDED.secret,
-				in_portal = custom_fields.in_portal AND NOT EXCLUDED.restricted AND NOT EXCLUDED.secret AND $18::boolean, updated_at = NOW(), updated_by = EXCLUDED.updated_by,
+				in_portal = custom_fields.in_portal AND NOT EXCLUDED.restricted AND EXCLUDED.secret = custom_fields.secret AND $18::boolean, updated_at = NOW(), updated_by = EXCLUDED.updated_by,
 				disabled_at = CASE WHEN EXCLUDED.disabled_at IS NOT NULL THEN COALESCE(custom_fields.disabled_at, NOW()) END`,
 			f.ID, p.TenantID, f.Key, f.Name, f.Kind, string(options), f.Target, f.Currency, f.Help, append([]string{}, f.Default...), f.Width,
 			f.Required, f.Restricted, f.InList, f.Off, p.UserID, f.Secret, f.Kind.Outward())
@@ -264,7 +264,7 @@ func SetOut(ctx context.Context, tx *sql.Tx, p *auth.Principal, key, id string, 
 		return Field{}, err
 	}
 	f := Find(all, id)
-	if f == nil || f.Off || on && (f.Restricted || f.Secret || !f.Kind.Outward()) {
+	if f == nil || f.Off || on && (f.Restricted || !f.Kind.Outward()) {
 		return Field{}, auth.ErrNotFound
 	}
 	if f.InPortal == on {

@@ -278,15 +278,20 @@ func (s *Store) Suspend(ctx context.Context, p *auth.Principal, client, contact 
 	})
 }
 
-// ResetSecondFactor takes away the second factor of a contact who lost it, and ends their sessions.
-func (s *Store) ResetSecondFactor(ctx context.Context, p *auth.Principal, factors *twofactor.Store, client, contact, ip string) error {
-	return s.change(ctx, p, client, contact, "core.portal.second_factor_reset", ip, func(ctx context.Context, tx *sql.Tx, c *auth.PortalContact) (map[string]any, error) {
+// ResetSecondFactor takes away the second factor of a contact who lost it, and ends their sessions. It returns their account, for
+// whoever warns them.
+func (s *Store) ResetSecondFactor(ctx context.Context, p *auth.Principal, factors *twofactor.Store, client, contact, ip string) (user string, err error) {
+	err = s.change(ctx, p, client, contact, "core.portal.second_factor_reset", ip, func(ctx context.Context, tx *sql.Tx, c *auth.PortalContact) (map[string]any, error) {
 		if c.User == "" || !c.HasSecondFactor {
 			return nil, auth.ErrNotFound
 		}
 
+		user = c.User
+
 		return nil, factors.ResetContact(ctx, tx, p, c.User, ip)
 	})
+
+	return user, err
 }
 
 // Reader is a contact who sees an area of the portal of their client.

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useForm } from '@inertiajs/react';
 import { Button, CheckboxField, SelectField, TextAreaField, TextField, t } from '../../../web/ui-kit';
 import type { useIdentityCheck } from '../components/IdentityCheck';
@@ -8,6 +8,7 @@ import { FormFields } from '../records/FieldInput';
 import { valuesOf } from '../records/fields';
 import { FormDrawer } from '../records/FormDrawer';
 import { H2, MUTED, WEB } from '../records/look';
+import { Aside, Problem, Radio, Radios, Shown } from './pick';
 import { strongPassword, type AccessKind, type EditingAccess, type Way } from './vault';
 
 interface AccessDrawerProps {
@@ -156,10 +157,7 @@ export function AccessDrawer({ editing, path, attempt, onSaved, onClose }: Acces
               onChange={(event) => write('password', event.target.value)}
             />
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <label className={`flex min-h-9 items-center gap-2 text-sm ${MUTED}`}>
-                <input type="checkbox" checked={plain} onChange={(event) => setPlain(event.target.checked)} />
-                {t('core.auth.show_password')}
-              </label>
+              <Shown on={plain} onChange={setPlain} />
               <Button
                 onClick={() => {
                   write('password', strongPassword());
@@ -225,11 +223,7 @@ export function AccessDrawer({ editing, path, attempt, onSaved, onClose }: Acces
           </div>
         )}
         {data.onlySome && stays && <p className={`text-start text-xs ${MUTED}`}>{t('core.access.you_stay')}</p>}
-        {errors.people && (
-          <p role="alert" className="text-start text-xs text-[var(--status-danger)]">
-            {errors.people}
-          </p>
-        )}
+        <Problem>{errors.people}</Problem>
       </div>
       {(custom.length > 0 || (byPassword && secrets.length > 0)) && (
         <div className="space-y-5 border-t border-[var(--border-subtle)] pt-5 text-start">
@@ -275,42 +269,5 @@ export function AccessDrawer({ editing, path, attempt, onSaved, onClose }: Acces
       )}
       <FieldsLink kind="core.access" fields={custom} />
     </FormDrawer>
-  );
-}
-
-const Aside = ({ children }: { children: ReactNode }) => (
-  <p className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-start text-xs">{children}</p>
-);
-
-const Radios = ({ label, children }: { label: string; children: ReactNode }) => (
-  <fieldset className="space-y-2 text-start">
-    <legend className="mb-1.5 text-sm font-medium">{label}</legend>
-    {children}
-  </fieldset>
-);
-
-interface RadioProps {
-  name: string;
-  checked: boolean;
-  label: string;
-  help: string;
-  onPick: () => void;
-}
-
-function Radio({ name, checked, label, help, onPick }: RadioProps) {
-  return (
-    <label className="flex min-h-9 items-start gap-2.5 text-sm">
-      <input
-        type="radio"
-        name={name}
-        checked={checked}
-        onChange={onPick}
-        className="mt-0.5 size-4 accent-[var(--accent-solid)]"
-      />
-      <span>
-        {label}
-        <span className={`block text-xs ${MUTED}`}>{help}</span>
-      </span>
-    </label>
   );
 }

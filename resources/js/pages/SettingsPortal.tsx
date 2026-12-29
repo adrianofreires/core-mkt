@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { router, usePage } from '@inertiajs/react';
-import { CheckboxField, Notice, Switch, TextAreaField, TextField, moduleText, t } from '../../../web/ui-kit';
+import { useState, type FormEvent } from 'react';
+import { router, useForm, usePage } from '@inertiajs/react';
+import { Button, CheckboxField, Notice, Switch, TextAreaField, TextField, moduleText, t } from '../../../web/ui-kit';
 import type { Area } from '../clients/portal';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { CARD, H2, MUTED } from '../records/look';
@@ -15,10 +15,18 @@ interface SettingsPortalProps {
   address: string;
   /** Missing while the portal is closed. */
   portal:
-    | ({ areas: Area[]; secondFactor: boolean; message: string; email: string; phone: string; links: boolean } & Rules)
+    | ({
+        areas: Area[];
+        secondFactor: boolean;
+        message: string;
+        email: string;
+        phone: string;
+        links: boolean;
+        invite: string;
+      } & Rules)
     | null;
   allAreas?: Area[];
-  limits?: { message: number; phone: number };
+  limits?: { message: number; phone: number; invite: number };
   fields?: PortalField[];
 }
 
@@ -29,6 +37,8 @@ interface PortalField {
   label: string;
   on: boolean;
   restricted: boolean;
+  /** The clients only write it. */
+  secret: boolean;
 }
 
 type Rules = { replies: boolean; uploads: boolean; names: boolean };
@@ -109,6 +119,7 @@ function Choices({ portal, allAreas, limits, fields }: ChoicesProps) {
                   ))}
                 </div>
               )}
+              {area === 'accesses' && <Invite account={portal.invite} max={limits.invite} />}
               {area === 'approvals' && (
                 <div className="border-s border-[var(--border-strong)] ps-4">
                   <CheckboxField
@@ -144,7 +155,7 @@ function Choices({ portal, allAreas, limits, fields }: ChoicesProps) {
           <CheckboxField
             key={field.id}
             label={field.name}
-            hint={t(field.restricted ? 'core.portal_settings.field_restricted' : 'core.portal_settings.field_of', {
+            hint={t(`core.portal_settings.field_${field.restricted ? 'restricted' : field.secret ? 'secret' : 'of'}`, {
               records: moduleText(field.label),
             })}
             disabled={busy || field.restricted}
@@ -196,5 +207,34 @@ function Choices({ portal, allAreas, limits, fields }: ChoicesProps) {
         onCancel={reset}
       />
     </>
+  );
+}
+
+/** The account that a client invites when a service gives access without a password. */
+function Invite({ account, max }: { account: string; max: number }) {
+  const form = useForm({ invite: account });
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    form.put(`${PATH}/invite`, { preserveScroll: true, preserveState: true, onSuccess: () => form.setDefaults() });
+  };
+
+  return (
+    <form noValidate onSubmit={save} className="space-y-3 border-s border-[var(--border-strong)] ps-4">
+      <TextField
+        label={t('core.portal_settings.invite')}
+        hint={t('core.portal_settings.invite_help')}
+        dir="ltr"
+        autoComplete="off"
+        maxLength={max}
+        value={form.data.invite}
+        error={form.errors.invite}
+        onChange={(event) => form.setData('invite', event.target.value)}
+      />
+      {form.data.invite !== account && (
+        <Button type="submit" disabled={form.processing}>
+          {t('core.records.save')}
+        </Button>
+      )}
+    </form>
   );
 }

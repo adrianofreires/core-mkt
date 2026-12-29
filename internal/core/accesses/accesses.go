@@ -43,6 +43,13 @@ const (
 	SlotNote     = "note"
 )
 
+// What there is of an access. One that waits for the client, or whose password the client took back, opens nothing.
+const (
+	Kept      = "kept"
+	Waiting   = "waiting"
+	StateGone = "erased"
+)
+
 // Kinds are what an access opens.
 var Kinds = []string{"social", "ads", "site", "hosting", "domain", "email", "server", "other"}
 
@@ -52,6 +59,7 @@ func Resource(on func() bool) *modules.Resource {
 	return &modules.Resource{
 		Module: modules.CoreID, Registers: true, Unlisted: true,
 		Allow: func(p *auth.Principal) bool { return on() && p.CanSeeAccesses() },
+		Area:  auth.AreaAccesses, On: on,
 		Resource: sdk.Resource{
 			Kind: Kind, Path: "accesses", Icon: sdk.IconPerson, Read: "core.accesses.read", Write: "core.accesses.write",
 			// Only so that no custom field takes the name of one of these.
@@ -96,6 +104,14 @@ type Access struct {
 	// Exposed are the names of those who know the password and may no longer see it.
 	Exposed []string `json:"exposed"`
 
+	State string `json:"state"`
+	// InPortal says that the client sees that it exists.
+	InPortal bool `json:"inPortal"`
+	// Ask is what waits for the client, or nil.
+	Ask *Ask `json:"ask"`
+	// Theirs is what the client did last with it, or nil when it was the agency.
+	Theirs *Theirs `json:"theirs"`
+
 	Custom []sdk.CustomValue `json:"custom"`
 }
 
@@ -120,6 +136,12 @@ func (s *Store) p() *auth.Principal { return s.who.Principal }
 // mayReach is the rule about an access a, for a person whose membership is $2 and who is an owner when $3.
 const mayReach = `(NOT a.only_some OR $3 OR EXISTS (SELECT 1 FROM core.client_access_people w
 	WHERE w.tenant_id = a.tenant_id AND w.access_id = a.id AND w.membership_id = $2::uuid))`
+
+// asked finds the open ask of an access a.
+const asked = `SELECT 1 FROM core.client_access_asks q WHERE q.tenant_id = a.tenant_id AND q.access_id = a.id AND q.canceled_at IS NULL`
+
+// there leaves out what nobody asks for any more and the client never sent. It is deleted soon: see [Tidy].
+const there = `(a.state <> 'waiting' OR EXISTS (` + asked + `))`
 
 // inSight returns the clients that the person sees, or only this one, and whether the person is an owner.
 func (s *Store) inSight(ctx context.Context, client string) (clients []string, owner bool, err error) {
@@ -173,7 +195,7 @@ func (s *Store) Count(ctx context.Context, client string) (count int, err error)
 		return 0, err
 	}
 	err = s.asSystem(ctx, func() error {
-		return s.raw.QueryRowContext(ctx, `SELECT count(*) FROM core.client_accesses a WHERE a.tenant_id = $1 AND a.party_id = ANY($4::uuid[]) AND `+mayReach,
+		return s.raw.QueryRowContext(ctx, `SELECT count(*) FROM core.client_accesses a WHERE a.tenant_id = $1 AND a.party_id = ANY($4::uuid[]) AND `+there+` AND `+mayReach,
 			s.p().TenantID, s.p().MembershipID, owner, clients).Scan(&count)
 	})
 
@@ -195,18 +217,20 @@ func (s *Store) List(ctx context.Context, client, only string) (all []Access, er
 					WHERE w.tenant_id = a.tenant_id AND w.access_id = a.id AND m.status = 'active' AND m.deleted_at IS NULL), '[]')::text,
 				COALESCE((SELECT json_agg(x.slot ORDER BY x.slot) FROM core.client_access_secrets x WHERE x.tenant_id = a.tenant_id AND x.access_id = a.id), '[]')::text,
 				COALESCE((SELECT json_agg(u.full_name ORDER BY LOWER(u.full_name)) FROM (`+knows+`) k JOIN core.users u ON u.id = k.user_id
-					WHERE k.access_id = a.id AND `+lost+`), '[]')::text
+					WHERE k.access_id = a.id AND `+lost+`), '[]')::text,
+				a.state, a.in_portal, `+askOf+`, `+doneByClient+`
 			FROM core.client_accesses a
-			WHERE a.tenant_id = $1 AND a.party_id = ANY($4::uuid[]) AND ($5 = '' OR a.id::text = $5) AND `+mayReach+`
+			WHERE a.tenant_id = $1 AND a.party_id = ANY($4::uuid[]) AND ($5 = '' OR a.id::text = $5) AND `+there+` AND `+mayReach+`
 			ORDER BY LOWER(a.name), a.id`, s.p().TenantID, s.p().MembershipID, owner, clients, only)
 		all, err = sdk.Collect(rows, err, func(row sdk.Scanner, a *Access) error {
-			var people, kept, exposed string
+			var people, kept, exposed, ask, theirs string
 			if err := row.Scan(&a.ID, &a.Name, &a.Kind, &a.Way, &a.URL, &a.Host, &a.Port, &a.Username, &a.Holder, &a.SecondFactor, &a.OnlySome, &a.Since,
-				&people, &kept, &exposed); err != nil {
+				&people, &kept, &exposed, &a.State, &a.InPortal, &ask, &theirs); err != nil {
 				return err
 			}
 
-			return errors.Join(json.Unmarshal([]byte(people), &a.People), json.Unmarshal([]byte(kept), &a.Kept), json.Unmarshal([]byte(exposed), &a.Exposed))
+			return errors.Join(json.Unmarshal([]byte(people), &a.People), json.Unmarshal([]byte(kept), &a.Kept), json.Unmarshal([]byte(exposed), &a.Exposed),
+				json.Unmarshal([]byte(ask), &a.Ask), json.Unmarshal([]byte(theirs), &a.Theirs))
 		})
 
 		return err
@@ -352,7 +376,7 @@ func (s *Store) Reveal(ctx context.Context, client, id string, copied bool) (*Re
 	if err != nil {
 		return nil, err
 	}
-	if access.Way != Password {
+	if access.Way != Password || access.State != Kept {
 		return nil, sdk.ErrNotFound
 	}
 	fields, err := s.SecretFields(ctx)
@@ -418,17 +442,22 @@ func (s *Store) open(ctx context.Context, id, slot string) (string, error) {
 }
 
 func (s *Store) seal(ctx context.Context, id, slot, value string) error {
-	sealed, err := s.keys.Seal(s.p().TenantID, namespace, secretKey(id, slot), []byte(value))
+	return seal(ctx, s.raw, s.keys, s.p().TenantID, id, slot, value)
+}
+
+// seal keeps a secret encrypted, in the place of the one that was there.
+func seal(ctx context.Context, tx *sql.Tx, keys *vault.KeyRing, tenant, id, slot, value string) error {
+	sealed, err := keys.Seal(tenant, namespace, secretKey(id, slot), []byte(value))
 	if err != nil {
 		return fmt.Errorf("accesses: encrypt a secret: %w", err)
 	}
 
-	return s.asSystem(ctx, func() error {
-		_, err := s.raw.ExecContext(ctx, `
+	return rls.AsSystem(ctx, tx, func() error {
+		_, err := tx.ExecContext(ctx, `
 			INSERT INTO core.client_access_secrets (tenant_id, access_id, slot, field_id, kek_id, wrapped_dek, ciphertext)
 			VALUES ($1, $2, $3::text, CASE WHEN $3::text NOT IN ('password', 'note') THEN $3::text::uuid END, $4, $5, $6)
 			ON CONFLICT (tenant_id, access_id, slot) DO UPDATE SET kek_id = EXCLUDED.kek_id, wrapped_dek = EXCLUDED.wrapped_dek, ciphertext = EXCLUDED.ciphertext`,
-			s.p().TenantID, id, slot, sealed.KEKID, sealed.WrappedDEK, sealed.Ciphertext)
+			tenant, id, slot, sealed.KEKID, sealed.WrappedDEK, sealed.Ciphertext)
 
 		return err
 	})

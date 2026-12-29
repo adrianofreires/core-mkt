@@ -8,6 +8,7 @@ import {
   IconButton,
   IconEye,
   IconFolder,
+  IconLock,
   IconMessage,
   IconSettings,
   IconX,
@@ -30,7 +31,18 @@ const MOST = 10;
 export interface Told {
   id: string;
   kind: MailKind;
-  says: 'sent' | 'answered' | 'waits' | 'replied' | 'wrote' | 'shown' | 'done' | 'files';
+  says:
+    | 'sent'
+    | 'answered'
+    | 'waits'
+    | 'replied'
+    | 'wrote'
+    | 'shown'
+    | 'done'
+    | 'files'
+    | 'asked_send'
+    | 'asked_change'
+    | 'given';
   title: string;
   /** The project of a task. */
   within?: string;
@@ -41,7 +53,7 @@ export interface Told {
   read: boolean;
 }
 
-export type MailKind = 'pieces' | 'reminder' | 'talk' | 'news';
+export type MailKind = 'pieces' | 'reminder' | 'talk' | 'news' | 'access';
 
 export interface MailChoice {
   kind: MailKind;
@@ -51,7 +63,7 @@ export interface MailChoice {
   off: boolean;
 }
 
-const ICON = { pieces: IconEye, reminder: IconAlarm, talk: IconMessage, news: IconFolder };
+const ICON = { pieces: IconEye, reminder: IconAlarm, talk: IconMessage, news: IconFolder, access: IconLock };
 /** Stands for the title in a text, so that it can be shown in another weight wherever the language puts it. */
 const MARK = '\u0001';
 

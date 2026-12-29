@@ -74,24 +74,16 @@ func address(text string) bool {
 func (s *Store) Check(ctx context.Context, client, id string, params Params) ([]modules.Invalid, error) {
 	params = params.clean()
 	var kept []string
+	waits := false // Nobody needs a password to change the name of what the client still has to send.
 	if id != "" {
 		access, err := s.Find(ctx, client, id)
 		if err != nil {
 			return nil, err
 		}
-		kept = access.Kept
+		kept, waits = access.Kept, access.State != Kept
 	}
-	invalid := []modules.Invalid{}
-	refuse := func(when bool, field, key string, values map[string]any) {
-		if when && !slices.ContainsFunc(invalid, func(one modules.Invalid) bool { return one.Field == field }) {
-			invalid = append(invalid, modules.Invalid{Field: field, Key: key, Values: values})
-		}
-	}
-	long := func(field, text string, most int) {
-		// The database keeps no text with a zero byte, and would answer with an error of its own.
-		refuse(strings.ContainsRune(text, 0), field, "core.form.characters", nil)
-		refuse(utf8.RuneCountInString(text) > most, field, "core.form.too_long", map[string]any{"max": most})
-	}
+	invalid := problems{}
+	refuse, long := invalid.refuse, invalid.long
 	refuse(params.Name == "", "name", "core.form.required", nil)
 	long("name", params.Name, maxName)
 	refuse(!slices.Contains(Kinds, params.Kind), "kind", "core.form.choose", nil)
@@ -106,7 +98,7 @@ func (s *Store) Check(ctx context.Context, client, id string, params Params) ([]
 	long("holder", params.Holder, maxText)
 	long("secondFactor", params.SecondFactor, maxFactor)
 	if params.Way == Password {
-		refuse(params.Secrets[SlotPassword] == "" && !slices.Contains(kept, SlotPassword), "secrets.password", "core.form.required", nil)
+		refuse(params.Secrets[SlotPassword] == "" && !waits && !slices.Contains(kept, SlotPassword), "secrets.password", "core.form.required", nil)
 		long("secrets.password", params.Secrets[SlotPassword], maxPassword)
 		long("secrets.note", params.Secrets[SlotNote], maxNote)
 		fields, err := s.SecretFields(ctx)
@@ -129,6 +121,21 @@ func (s *Store) Check(ctx context.Context, client, id string, params Params) ([]
 	refuse(params.OnlySome && len(people) == 0, "people", "core.access.nobody", nil)
 
 	return invalid, err
+}
+
+// problems are what is wrong with a form, one for each field.
+type problems []modules.Invalid
+
+func (all *problems) refuse(when bool, field, key string, values map[string]any) {
+	if when && !slices.ContainsFunc(*all, func(one modules.Invalid) bool { return one.Field == field }) {
+		*all = append(*all, modules.Invalid{Field: field, Key: key, Values: values})
+	}
+}
+
+func (all *problems) long(field, text string, most int) {
+	// The database keeps no text with a zero byte, and would answer with an error of its own.
+	all.refuse(strings.ContainsRune(text, 0), field, "core.form.characters", nil)
+	all.refuse(utf8.RuneCountInString(text) > most, field, "core.form.too_long", map[string]any{"max": most})
 }
 
 // audience are the chosen people who may see an access. Whoever saves it stays among them, or it would vanish before
@@ -192,17 +199,29 @@ func (s *Store) Save(ctx context.Context, client, id string, params Params) (str
 			deeds = append(deeds, Changed)
 		}
 	}
+	// Whatever waited for the client is there now, if this brings it.
+	brings := params.Way == Invitation || params.Secrets[SlotPassword] != ""
+	state := Kept
+	if before.ID != "" && !brings {
+		state = before.State
+	}
 	if err := s.asSystem(ctx, func() error {
 		if _, err := s.raw.ExecContext(ctx, `
-			INSERT INTO core.client_accesses (id, tenant_id, party_id, name, kind, way, url, host, port, username, holder, second_factor, only_some, password_since, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6::text, $7, $8, NULLIF($9, '')::int, $10, $11, $12, $13, CASE WHEN $6::text = 'password' THEN CLOCK_TIMESTAMP() END, $14, $14)
+			INSERT INTO core.client_accesses (id, tenant_id, party_id, name, kind, way, url, host, port, username, holder, second_factor, only_some, password_since, created_by, updated_by, state)
+			VALUES ($1, $2, $3, $4, $5, $6::text, $7, $8, NULLIF($9, '')::int, $10, $11, $12, $13,
+				CASE WHEN $6::text = 'password' AND $16::text = 'kept' THEN CLOCK_TIMESTAMP() END, $14, $14, $16::text)
 			ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, kind = EXCLUDED.kind, way = EXCLUDED.way, url = EXCLUDED.url, host = EXCLUDED.host, port = EXCLUDED.port,
-				username = EXCLUDED.username, holder = EXCLUDED.holder, second_factor = EXCLUDED.second_factor, only_some = EXCLUDED.only_some,
-				password_since = CASE WHEN $15 OR EXCLUDED.password_since IS NULL THEN EXCLUDED.password_since ELSE client_accesses.password_since END,
+				username = EXCLUDED.username, holder = EXCLUDED.holder, second_factor = EXCLUDED.second_factor, only_some = EXCLUDED.only_some, state = EXCLUDED.state,
+				password_since = CASE WHEN $15 OR EXCLUDED.password_since IS NULL OR client_accesses.password_since IS NULL THEN EXCLUDED.password_since ELSE client_accesses.password_since END,
 				updated_at = NOW(), updated_by = EXCLUDED.updated_by`,
 			id, tenant, client, params.Name, params.Kind, params.Way, params.URL, params.Host, params.Port, params.Username, params.Holder, params.SecondFactor,
-			params.OnlySome, s.p().UserID, params.Secrets[SlotPassword] != ""); err != nil {
+			params.OnlySome, s.p().UserID, params.Secrets[SlotPassword] != "", state); err != nil {
 			return err
+		}
+		if brings {
+			if _, err := s.raw.ExecContext(ctx, `DELETE FROM core.client_access_asks WHERE tenant_id = $1 AND access_id = $2`, tenant, id); err != nil {
+				return err
+			}
 		}
 		if _, err := s.raw.ExecContext(ctx, `DELETE FROM core.client_access_people WHERE tenant_id = $1 AND access_id = $2 AND membership_id <> ALL($3::uuid[])`, tenant, id, people); err != nil {
 			return err

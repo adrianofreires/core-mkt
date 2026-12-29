@@ -3,10 +3,11 @@ import { IconArrow, formatList, moduleText, t } from '../../../web/ui-kit';
 import { hasStyle, hasVoice, isEmpty, type Brand } from '../clients/brand';
 import { PortalLayout, type PortalProps } from '../layouts/PortalLayout';
 import { Turns, type Theirs } from '../portal/approvals';
-import { PORTAL_BRAND, PORTAL_H1 } from '../portal/look';
+import { Asks, type OutAccess } from '../portal/accesses';
+import { PORTAL_ACCESSES, PORTAL_BRAND, PORTAL_H1 } from '../portal/look';
 import { BACK, Cards, Lines, type WorkList, type Works } from '../portal/works';
 import { useFresh } from '../records/fresh';
-import { CARD, H2, MUTED } from '../records/look';
+import { CARD, H2, LINK, MUTED } from '../records/look';
 
 interface PortalHomeProps {
   welcome: { message: string; email: string; phone: string };
@@ -14,16 +15,18 @@ interface PortalHomeProps {
   works: (Works & WorkList)[];
   /** What waits for the answer of the person. Empty for who does not see that area. */
   approvals: { kind: Works; list: Theirs[] }[];
+  /** What the agency waits for, by those who see the accesses. */
+  asks: OutAccess[];
   /** Missing for whoever does not see it. */
   brand: Brand | null;
 }
 
 /** The first page of a contact. */
-export default function PortalHome({ welcome, works, approvals, brand }: PortalHomeProps) {
+export default function PortalHome({ welcome, works, approvals, asks, brand }: PortalHomeProps) {
   const { user, portal } = usePage<PortalProps>().props;
   const some = works.filter(({ items }) => items.length > 0);
   const hasBrand = !!brand && !isEmpty(brand);
-  useFresh(['works', 'approvals', 'brand']);
+  useFresh(['works', 'approvals', 'asks', 'brand']);
   const name = user.name.split(' ')[0] || t('core.portal.preview_someone');
 
   return (
@@ -37,6 +40,22 @@ export default function PortalHome({ welcome, works, approvals, brand }: PortalH
         </div>
         <div className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-6">
+            {asks.length > 0 && (
+              <section className="space-y-3">
+                <h2 className={H2}>{t('core.portal_accesses.needs_you')}</h2>
+                <Asks
+                  list={asks}
+                  action={({ id }, label) => (
+                    <Link
+                      href={`${PORTAL_ACCESSES}?open=${id}`}
+                      className={`${LINK} inline-flex items-center justify-center max-md:min-h-11 max-sm:w-full`}
+                    >
+                      {label}
+                    </Link>
+                  )}
+                />
+              </section>
+            )}
             {approvals.map(({ kind, list }) => (
               <section key={kind.path} className="space-y-3">
                 <h2 className={H2}>{moduleText(`${kind.texts}portal_waiting`)}</h2>
@@ -59,7 +78,7 @@ export default function PortalHome({ welcome, works, approvals, brand }: PortalH
               </section>
             ))}
             {hasBrand && <BrandCard brand={brand} client={portal.client} />}
-            {!hasBrand && some.length === 0 && approvals.length === 0 && (
+            {!hasBrand && some.length === 0 && approvals.length === 0 && asks.length === 0 && (
               <section className={`${CARD} p-6`}>
                 <h2 className={H2}>{t('core.portal.nothing')}</h2>
                 <p className={`mt-1 text-sm ${MUTED}`}>{t('core.portal.nothing_help', { client: portal.client })}</p>

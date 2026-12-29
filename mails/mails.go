@@ -3,6 +3,9 @@ package mails
 
 import (
 	"context"
+	"strconv"
+	"strings"
+	"time"
 
 	"go.laravel.com/config"
 	"go.laravel.com/mail"
@@ -204,6 +207,8 @@ const (
 	SecondFactorOn  = "second_factor_on"
 	SecondFactorOff = "second_factor_off"
 	ManyPasswords   = "many_passwords"
+	AccessChanged   = "access_changed"
+	AccessErased    = "access_erased"
 )
 
 // Warning tells a person that something about their account changed, or an owner that the vault is being read fast.
@@ -214,13 +219,37 @@ type Warning struct {
 	// Who opened the passwords, and how many in the hour.
 	Person string
 	Opened int
+	// Access is the name of what a contact of a client changed in the portal, and At is when (EM-94).
+	Access string
+	At     time.Time
 }
 
 func (m Warning) Build(ctx context.Context) mail.Message {
+	at := m.At
+	if zone, err := time.LoadLocation(m.To.TimeZone); err == nil {
+		at = at.In(zone)
+	}
+
 	return notice(ctx, letter{
 		template: "warning_" + m.What, locale: m.To.Locale, agency: m.To.Agency,
-		values: map[string]any{"name": m.To.Name, "agency": m.To.Agency, "person": m.Person, "opened": m.Opened},
+		values: map[string]any{"name": m.To.Name, "agency": m.To.Agency, "person": m.Person, "opened": m.Opened, "access": m.Access, "date": dayIn(m.To.Locale, at), "time": at.Format("15:04")},
 	})
+}
+
+// dayIn writes a day, with its month by name.
+func dayIn(locale string, at time.Time) string {
+	texts, locale := i18n.Core(), i18n.Core().Match(locale)
+	months, err := texts.Translate(locale, "core.format.months", nil)
+	names := strings.Split(months, ",")
+	if err != nil || len(names) != 12 {
+		return at.Format(time.DateOnly)
+	}
+	day, err := texts.Translate(locale, "core.format.day", map[string]any{"day": strconv.Itoa(at.Day()), "month": names[at.Month()-1]})
+	if err != nil {
+		return at.Format(time.DateOnly)
+	}
+
+	return day
 }
 
 // Test proves that the e-mail service works.

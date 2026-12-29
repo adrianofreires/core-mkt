@@ -18,7 +18,9 @@ export function AccessLines({ lines, told = false }: { lines: Line[]; told?: boo
           <li key={line.id} className={`flex items-start gap-3 py-3 ${told ? 'px-5' : ''}`}>
             <Avatar name={person} />
             <p className="min-w-0 break-words">
-              <bdi className="font-medium">{person}</bdi> {t(`core.access.did_${line.deed}`)}
+              <bdi className="font-medium">{person}</bdi>
+              {line.ofClient && <span className={MUTED}>{t('core.access.of_the_client')}</span>}{' '}
+              {t(`core.access.did_${line.deed}`)}
               {told && `: ${t('core.access.of_client', { access: line.access, client: line.clientName })}`}
               <span className={`block text-xs tabular-nums ${MUTED}`}>
                 {[moment(line.at, timeZone), line.gone && t('core.access.gone')].filter(Boolean).join(' · ')}

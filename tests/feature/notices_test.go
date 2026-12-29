@@ -17,6 +17,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 
+	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/automations"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
@@ -36,7 +37,8 @@ const (
 
 // registry is that of the application, for the work that a test does at a moment of its choice.
 var registry = sync.OnceValue(func() *modules.Registry {
-	found, err := modules.New([]modules.Entry{{ID: "projects", Version: "0.2.0", Module: projects.New(), Fixed: true}, {ID: "approvals", Version: "0.2.0", Module: approvals.New()}}, directory.Resources()...)
+	found, err := modules.New([]modules.Entry{{ID: "projects", Version: "0.2.0", Module: projects.New(), Fixed: true}, {ID: "approvals", Version: "0.2.0", Module: approvals.New()}},
+		append(directory.Resources(), accesses.Resource(func() bool { return true }))...)
 	if err != nil {
 		panic(err)
 	}

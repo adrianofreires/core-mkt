@@ -65,5 +65,8 @@ func SaveWithCustom(ctx context.Context, tx sdk.Tx, res *modules.Resource, targe
 	return id, modules.SaveCustom(ctx, tx, res, target, id, values)
 }
 
+// Refused is what [Failure] answers with everything that is wrong with a form.
+func Refused(invalid []modules.Invalid) error { return refusal(invalid) }
+
 // Failure answers what a form, or a record that the person does not see, went wrong with.
 func Failure(r *web.Request, err error) *web.Response { return failure(r, err) }

@@ -36,10 +36,13 @@ func commentIn(reg *modules.Registry, key string, details Details) string {
 	return CommentQuery(res, details.last())
 }
 
-// circleOf opens the conversation with the client on the page of the record (EM-90).
+// circleOf opens the conversation with the client on the page of the record (EM-90), or the accesses of the client (EM-94).
 func circleOf(kind string) string {
-	if kind == ClientWrote {
+	switch kind {
+	case ClientWrote:
 		return "?circle=client"
+	case AccessSent, AccessChanged, AccessErased:
+		return "/accesses"
 	}
 
 	return ""

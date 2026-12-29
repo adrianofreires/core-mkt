@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
+  Button,
   Drawer,
   IconButton,
   IconCopy,
@@ -17,8 +18,10 @@ import type { useIdentityCheck } from '../components/IdentityCheck';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { CARD, H2, LINK, MUTED, PRIMARY_LINK } from '../records/look';
 import { RecordCell } from '../records/RecordCell';
+import { Seen } from '../records/showing/Seen';
 import { AccessDrawer } from './AccessDrawer';
 import { AccessLines } from './AccessLines';
+import { AskDrawer, ShowDialog, Unready, Waiting, askedOf, type Asking } from './Asking';
 import {
   Refused,
   copyWhenReady,
@@ -30,6 +33,7 @@ import {
   type Revealed,
 } from './vault';
 import { ANCHOR } from './parts';
+import { preview } from './PortalAccess';
 
 /** How long a password stays in sight, in seconds. */
 const SHOWN = 30;
@@ -43,6 +47,10 @@ interface AccessesProps {
   path: string;
   /** The person may save and delete them, and read who saw each one. */
   keeps: boolean;
+  /** Missing for whoever may not ask the client, and while the portal is closed. */
+  asking?: Asking | null;
+  /** The ID of the client. */
+  client: string;
   /** Of the page, which outlives the drawers. */
   attempt: ReturnType<typeof useIdentityCheck>['attempt'];
 }
@@ -53,12 +61,17 @@ interface Said {
 }
 
 /** How the agency enters the accounts of a client. */
-export function Accesses({ accesses, editing, path, keeps, attempt }: AccessesProps) {
+export function Accesses({ accesses, editing, path, keeps, asking, client, attempt }: AccessesProps) {
   const here = `${path}/accesses`;
   const [open, setOpen] = useState<{ id: string; secrets: Revealed }>();
   const [said, setSaid] = useState<Said>();
   const [past, setPast] = useState<Access>();
   const [leaving, setLeaving] = useState<Access>();
+  const [showing, setShowing] = useState<Access>();
+  const [requesting, setRequesting] = useState<{ access?: Access }>();
+  const waiting = accesses.filter(({ state }) => state === 'waiting');
+  const rest = accesses.filter(({ state }) => state !== 'waiting');
+  const nobody = !asking?.contacts.some(({ sees }) => sees);
   const go = (address: string) => router.visit(address, { preserveState: true, preserveScroll: true });
   const create = (look: string) => (
     <Link href={`${here}/new`} preserveState preserveScroll className={look}>
@@ -92,9 +105,64 @@ export function Accesses({ accesses, editing, path, keeps, attempt }: AccessesPr
       setSaid(copied ? { tone: 'positive', text: done } : { tone: 'danger', text: t('core.access.copy_failed') }),
     );
 
+  /** What changes in the portal. The page says how it went, unless the server refused. */
+  const change = (method: 'post' | 'delete', address: string) => {
+    setSaid(undefined);
+    router.visit(`${here}/${address}`, {
+      method,
+      preserveScroll: true,
+      preserveState: true,
+      onError: ({ form }) => form && setSaid({ tone: 'danger', text: form }),
+    });
+  };
+
+  /** Asking, and what the client sees. */
+  const outward = (access: Access) => {
+    if (!asking) return [];
+    const { id, way, state, ask: asked, inPortal } = access;
+    const erased = state === 'erased';
+
+    return [
+      ...(asked
+        ? [
+            {
+              id: 'again',
+              label: t('core.access.ask_again'),
+              onSelect: () => change('post', `${id}/ask/again`),
+            },
+            { id: 'cancel', label: t('core.access.ask_cancel'), onSelect: () => change('delete', `${id}/ask`) },
+          ]
+        : (erased || way === 'password') && !nobody
+          ? [
+              {
+                id: 'ask',
+                label: t(erased ? 'core.access.ask_send' : 'core.access.ask_change'),
+                onSelect: () => setRequesting({ access }),
+              },
+            ]
+          : []),
+      ...(erased
+        ? []
+        : [
+            {
+              id: 'portal',
+              label: t(inPortal ? 'core.access.hide_portal' : 'core.access.show'),
+              onSelect: () => (inPortal ? change('delete', `${id}/portal`) : setShowing(access)),
+            },
+          ]),
+    ];
+  };
+
   return (
     <>
       {said && <Notice tone={said.tone}>{said.text}</Notice>}
+      {waiting.length > 0 && (
+        <Waiting
+          list={waiting}
+          onAgain={asking ? ({ id }) => change('post', `${id}/ask/again`) : undefined}
+          onCancel={asking ? ({ id }) => change('delete', `${id}/ask`) : undefined}
+        />
+      )}
       <section aria-labelledby="accesses" className={CARD}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] py-3 ps-5 pe-3">
           <div className="min-w-0">
@@ -103,9 +171,22 @@ export function Accesses({ accesses, editing, path, keeps, attempt }: AccessesPr
             </h2>
             <p className={`text-[13px] ${MUTED}`}>{t('core.access.help')}</p>
           </div>
-          {keeps && accesses.length > 0 && create(LINK)}
+          {keeps && (rest.length > 0 || asking) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {asking && !nobody && <Button onClick={() => setRequesting({})}>{t('core.access.ask_client')}</Button>}
+              {rest.length > 0 && create(LINK)}
+            </div>
+          )}
         </div>
-        {accesses.length === 0 ? (
+        {asking && nobody && (
+          <p className={`border-b border-[var(--border-subtle)] px-5 py-3 text-start text-[13px] ${MUTED}`}>
+            {t('core.access.ask_needs_area')}{' '}
+            <Link href={`${path}/contacts`} className={ANCHOR}>
+              {t('core.access.ask_contacts')}
+            </Link>
+          </p>
+        )}
+        {rest.length === 0 ? (
           <div className="space-y-4 px-5 py-10 text-center">
             <p className="text-sm font-medium">{t('core.access.none')}</p>
             <p className={`mx-auto max-w-[48ch] text-sm ${MUTED}`}>
@@ -115,7 +196,7 @@ export function Accesses({ accesses, editing, path, keeps, attempt }: AccessesPr
           </div>
         ) : (
           <ul className="divide-y divide-[var(--border-subtle)]">
-            {accesses.map((access) => (
+            {rest.map((access) => (
               <Row
                 key={access.id}
                 access={access}
@@ -135,6 +216,7 @@ export function Accesses({ accesses, editing, path, keeps, attempt }: AccessesPr
                           label: t('core.clients.edit_action'),
                           onSelect: () => go(`${here}/${access.id}`),
                         },
+                        ...outward(access),
                         { id: 'log', label: t('core.access.see_log'), onSelect: () => setPast(access) },
                         { id: 'delete', label: t('core.access.delete'), onSelect: () => setLeaving(access) },
                       ]}
@@ -146,6 +228,13 @@ export function Accesses({ accesses, editing, path, keeps, attempt }: AccessesPr
           </ul>
         )}
       </section>
+      {asking?.previews && !nobody && (
+        <p className="text-start text-sm">
+          <button type="button" className={ANCHOR} onClick={() => preview(client, '', '/portal/accesses')}>
+            {t('core.portal.preview')}
+          </button>
+        </p>
+      )}
       {editing && keeps && (
         <AccessDrawer
           key={editing.access?.id ?? 'new'}
@@ -157,6 +246,22 @@ export function Accesses({ accesses, editing, path, keeps, attempt }: AccessesPr
         />
       )}
       {past && <Log access={past} path={here} onClose={() => setPast(undefined)} />}
+      {requesting && asking && (
+        <AskDrawer
+          key={requesting.access?.id ?? 'new'}
+          access={requesting.access}
+          asking={asking}
+          path={here}
+          onClose={() => setRequesting(undefined)}
+        />
+      )}
+      {showing && (
+        <ShowDialog
+          access={showing}
+          onShow={() => change('post', `${showing.id}/portal`)}
+          onClose={() => setShowing(undefined)}
+        />
+      )}
       {leaving && (
         <ConfirmDialog
           title={t('core.access.delete_question', { name: leaving.name })}
@@ -196,8 +301,9 @@ function Row({ access, secrets, onShow, onHide, onCopy, onCopyPlain, menu }: Row
     <li className="space-y-3 py-4 ps-5 pe-3">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-medium break-words">
-            <bdi>{name}</bdi>
+          <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium break-words">
+            <bdi className="min-w-0">{name}</bdi>
+            {access.inPortal && access.state === 'kept' && <Seen />}
           </h3>
           <p className={`flex flex-wrap items-center gap-x-1.5 text-[13px] ${MUTED}`}>
             <span>{t(`core.access.kind_${access.kind}`)}</span>
@@ -233,8 +339,21 @@ function Row({ access, secrets, onShow, onHide, onCopy, onCopyPlain, menu }: Row
           {t('core.access.exposed', { names: formatList(exposed), count: exposed.length })}
         </Notice>
       )}
+      {access.ask && (
+        <div>
+          <p className="text-start text-[13px] tabular-nums">{askedOf(access, timeZone)}</p>
+          <Unready access={access} />
+        </div>
+      )}
       <dl className="space-y-2 text-sm">
-        {access.way === 'invitation' ? (
+        {access.state === 'erased' ? (
+          <Fact name={t(access.way === 'password' ? 'core.access.password' : 'core.access.no_password')}>
+            {t(access.way === 'password' ? 'core.access.erased_by' : 'core.access.uninvited_by', {
+              name: access.theirs?.name || t('core.notices.someone'),
+              date: access.theirs ? passwordDay(access.theirs.at, timeZone) : '',
+            })}
+          </Fact>
+        ) : access.way === 'invitation' ? (
           <Fact name={t('core.access.no_password')}>
             {access.holder ? t('core.access.given_to', { holder: access.holder }) : t('core.access.invited')}
           </Fact>
@@ -328,7 +447,14 @@ function Row({ access, secrets, onShow, onHide, onCopy, onCopyPlain, menu }: Row
             )}
             {since && (
               <Fact name={t('core.access.since')}>
-                <span className="tabular-nums">{passwordDay(since, timeZone)}</span>
+                <span className="tabular-nums">
+                  {access.theirs
+                    ? t('core.access.since_sent', {
+                        date: passwordDay(since, timeZone),
+                        name: access.theirs.name || t('core.notices.someone'),
+                      })
+                    : passwordDay(since, timeZone)}
+                </span>
               </Fact>
             )}
           </>

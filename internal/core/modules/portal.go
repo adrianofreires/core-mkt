@@ -28,7 +28,7 @@ func (r *Resource) checkPortal() error {
 	switch {
 	case out == nil:
 		return nil
-	case !slices.Contains(auth.PortalAreas, out.Area) || out.Area == auth.AreaBrand || !pathRe.MatchString(out.Path) || slices.Contains(portalPaths, out.Path):
+	case !slices.Contains(auth.PortalAreas, out.Area) || out.Area == auth.AreaBrand || out.Area == auth.AreaAccesses || !pathRe.MatchString(out.Path) || slices.Contains(portalPaths, out.Path):
 		return errors.New("Portal needs an area of the portal, and a lowercase path of its own")
 	case out.Permission == "" || out.Views == nil || out.Show == nil || out.List == nil || out.Open == nil:
 		return errors.New("Portal needs Permission, Views, Show, List, and Open")
@@ -40,7 +40,7 @@ func (r *Resource) checkPortal() error {
 }
 
 // portalPaths are the pages of the Core below /portal.
-var portalPaths = []string{"account", "brand", "client", "files", "photo", "messages", "two-factor", "reviews", "notices"}
+var portalPaths = []string{"account", "brand", "client", "files", "photo", "messages", "two-factor", "reviews", "notices", "accesses"}
 
 // inPortal adds the changes that show the records to their clients, and take them back.
 func (r *Resource) inPortal() {
@@ -220,6 +220,9 @@ func (r *Registry) InPortal(ctx context.Context, tx *sql.Tx, who Who) (all []*Re
 // PortalAreas returns the areas of the portal that the agency of the person can open, without those of modules that are off.
 func (r *Registry) PortalAreas(p *auth.Principal) []string {
 	return slices.DeleteFunc(slices.Clone(auth.PortalAreas), func(area string) bool {
+		if !r.OpensArea(area) {
+			return true
+		}
 		off := false
 		for _, res := range r.resources {
 			if res.Portal != nil && res.Portal.Area == area || res.Review != nil && res.Review.Client != nil && res.Review.Client.Area == area {
@@ -232,6 +235,13 @@ func (r *Registry) PortalAreas(p *auth.Principal) []string {
 
 		return off
 	})
+}
+
+// OpensArea reports whether this server has an area of the portal, whatever the agency chose.
+func (r *Registry) OpensArea(area string) bool {
+	res := r.which(func(res *Resource) bool { return res.Area == area })
+
+	return res == nil || res.On == nil || res.On()
 }
 
 // PortalAt returns the kind of record that has an address below /portal, or nil.
@@ -329,6 +339,56 @@ func (r *Registry) CustomOut(ctx context.Context, tx *sql.Tx, who Who, res *Reso
 	}
 
 	return values, nil
+}
+
+// FormOut returns the custom fields that a client fills in, with what the record has, or as a new one without an ID. The
+// caller has checked that the contact reaches the record. The secret ones are never among them.
+func (r *Registry) FormOut(ctx context.Context, tx *sql.Tx, who Who, res *Resource, id string) ([]sdk.Field, error) {
+	c, err := r.inside(tx, who, res.Module).customs(ctx, res)
+	if err != nil {
+		return nil, err
+	}
+	now := map[string]map[string][]string{}
+	if id != "" {
+		if now, err = custom.Read(ctx, tx, who.Principal.TenantID, res.ListKey(), id); err != nil {
+			return nil, err
+		}
+	}
+	fields := []sdk.Field{}
+	for _, field := range custom.Out(c.all) {
+		value := now[id][field.ID]
+		if len(value) == 0 && id == "" {
+			value = c.usable(field, field.Default)
+		}
+		input, err := c.input(ctx, field, value)
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields, input)
+	}
+
+	return fields, nil
+}
+
+// SaveOut keeps what a client filled in, with the values that [CheckForm] checked against those of [Registry.FormOut].
+func (r *Registry) SaveOut(ctx context.Context, tx *sql.Tx, who Who, res *Resource, id string, values sdk.Values) error {
+	c, err := r.inside(tx, who, res.Module).customs(ctx, res)
+	if err != nil {
+		return err
+	}
+	found, err := custom.Read(ctx, tx, who.Principal.TenantID, res.ListKey(), id)
+	if err != nil {
+		return err
+	}
+	changes := []custom.Change{}
+	for _, field := range custom.Out(c.all) {
+		had, next := found[id][field.ID], kept(field, values[field.Input()])
+		if values.Has(field.Input()) && !slices.Equal(had, next) {
+			changes = append(changes, custom.Change{Record: id, Field: field.ID, From: had, To: next})
+		}
+	}
+
+	return custom.Write(ctx, tx, who.Principal.TenantID, res.ListKey(), "", changes)
 }
 
 // FieldsOut returns the names of the custom fields of a kind of record that the clients see.

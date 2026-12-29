@@ -264,6 +264,8 @@ CLIENT_PORTAL_TESTERS=test@example.com,other@example.com
 
 The test e-mail has to be different from those of the team, because the same person cannot be on the team and a contact of a client. An alias of your e-mail, such as `ana+portal@example.com`, works. Then choose what clients can see in Settings, Client portal, and invite the contact on the page of the client. The invitation goes by e-mail, so the installation has to send e-mails. Whoever you take off the list leaves the portal at once. `CLIENT_PORTAL=on` opens it to everyone invited, and `off` closes it.
 
+With the vault of accounts on too, clients can send, change, and erase the passwords of their accounts in the portal, and nobody reads one back there. Turn on **Accesses** in **Settings › Client portal**. The contact needs two-step verification to send one. The security review of the vault did not cover this part, so the same rule holds: only for tests until a company from outside reviews it.
+
 The portal is on the address of the agency, at `/portal`. To give it an address of its own, where nothing of the team exists, point the DNS to the server and run:
 
 ```bash

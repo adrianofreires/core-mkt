@@ -269,6 +269,8 @@ O certificado sai sozinho. Atrás do Traefik, acrescente também o endereço nov
 
 Os contatos recebem e-mails sobre o que espera por eles. As respostas vão para o e-mail de contato de **Configurações › Portal do cliente**, então preencha-o: sem ele, a resposta vai para o remetente da instalação, que talvez ninguém leia.
 
+Com o cofre também ligado, os clientes podem enviar, trocar e apagar pelo portal as senhas das contas deles, e ninguém lê uma senha de volta por lá. Ligue **Acessos** em **Configurações › Portal do cliente**. O contato precisa da verificação em duas etapas para enviar. A revisão de segurança do cofre não cobriu esta parte, então vale a mesma regra: só para testes até uma empresa de fora revisar.
+
 ## Atualizar
 
 ```bash

@@ -169,8 +169,13 @@ func RestorePortal(r *web.Request) *web.Response {
 func ResetPortalFactor(r *web.Request) *web.Response {
 	return changePortal(r, "core.portal_access.factor_reset", func(p *auth.Principal, client, contact string) error {
 		factors := twofactor.NewStore(db.From(r).Pool(), services.From(r.Context()).VaultKeys)
+		user, err := portalStore(r).ResetSecondFactor(r, p, factors, client, contact, r.IP())
+		if err == nil {
+			// Whoever sends passwords has to know that their account is weaker now.
+			jobs.Warn(r, jobs.SendAccountWarning{TenantID: p.TenantID, Person: user, What: mails.SecondFactorOff})
+		}
 
-		return portalStore(r).ResetSecondFactor(r, p, factors, client, contact, r.IP())
+		return err
 	})
 }
 

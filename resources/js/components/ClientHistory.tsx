@@ -71,6 +71,13 @@ export interface Past {
     | 'access_password_changed'
     | 'access_audience_changed'
     | 'access_deleted'
+    | 'access_asked'
+    | 'access_ask_canceled'
+    | 'access_shown'
+    | 'access_hidden'
+    | 'access_invited'
+    | 'access_erased'
+    | 'access_uninvited'
     | 'file_added'
     | 'file_deleted'
     | 'file_restored'
@@ -252,6 +259,20 @@ export function sentence({ deed, names }: Past): string {
       return t('core.history.access_password_changed', values);
     case 'access_audience_changed':
       return t('core.history.access_audience_changed', values);
+    case 'access_asked':
+      return t('core.history.access_asked', values);
+    case 'access_ask_canceled':
+      return t('core.history.access_ask_canceled', values);
+    case 'access_shown':
+      return t('core.history.access_shown', values);
+    case 'access_hidden':
+      return t('core.history.access_hidden', values);
+    case 'access_invited':
+      return t('core.history.access_invited', values);
+    case 'access_erased':
+      return t('core.history.access_erased', values);
+    case 'access_uninvited':
+      return t('core.history.access_uninvited', values);
     case 'access_deleted':
       return t('core.history.access_deleted', values);
     case 'file_added':

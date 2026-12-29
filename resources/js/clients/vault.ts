@@ -31,6 +31,21 @@ export interface Access {
   /** Who knows the password and may no longer see it. */
   exposed: string[];
   custom: CustomValue[];
+  /** One that waits has only been asked for, and one that is erased the client took back. */
+  state: 'kept' | 'waiting' | 'erased';
+  /** The client knows that the agency has it. */
+  inPortal: boolean;
+  ask: {
+    what: 'send' | 'change';
+    note: string;
+    at: string;
+    by: string;
+    contacts: string[];
+    /** Those who need a second factor before they can send anything. */
+    unready: string[];
+  } | null;
+  /** The client did the last thing with what opens it. */
+  theirs: { name: string; at: string; deed: Line['deed'] } | null;
 }
 
 /** An encrypted custom field. */
@@ -65,10 +80,26 @@ export interface Line {
   id: string;
   at: string;
   person: string;
-  deed: 'stored' | 'changed' | 'password_changed' | 'audience_changed' | 'seen' | 'copied' | 'deleted';
+  deed:
+    | 'stored'
+    | 'changed'
+    | 'password_changed'
+    | 'audience_changed'
+    | 'seen'
+    | 'copied'
+    | 'deleted'
+    | 'asked'
+    | 'ask_canceled'
+    | 'shown'
+    | 'hidden'
+    | 'invited'
+    | 'erased'
+    | 'uninvited';
   access: string;
   client: string;
   clientName: string;
+  /** A contact of the client did it, in the portal. */
+  ofClient: boolean;
   gone: boolean;
 }
 

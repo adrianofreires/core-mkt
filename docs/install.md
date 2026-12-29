@@ -269,6 +269,8 @@ The certificate comes on its own. Behind Traefik, add the new address to `DOMAIN
 
 Contacts receive e-mails about what waits for them. Replies go to the contact e-mail of **Settings › Client portal**, so fill it in: without it, a reply goes to the sender of the installation, which maybe nobody reads.
 
+With the vault of accounts on too, clients can send, change, and erase the passwords of their accounts in the portal, and nobody reads one back there. Turn on **Accesses** in **Settings › Client portal**. The contact needs two-step verification to send one. The security review of the vault did not cover this part, so the same rule holds: only for tests until a company from outside reviews it.
+
 ## Updating
 
 ```bash

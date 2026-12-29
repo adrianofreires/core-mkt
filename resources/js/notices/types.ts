@@ -17,7 +17,10 @@ export type NoticeKind =
   | 'reply'
   | 'comment'
   | 'client_wrote'
-  | 'client_sent';
+  | 'client_sent'
+  | 'access_sent'
+  | 'access_changed'
+  | 'access_erased';
 
 /** What someone did: sdk.Change. */
 export interface Said {
