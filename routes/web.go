@@ -305,6 +305,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Get(page.HolidaysPath, settings.Holidays)
 			route.Post(page.HolidaysPath, settings.StoreHoliday)
 			route.Put(page.HolidaysPath+"/{holiday}", settings.UpdateHoliday)
+			route.Put(page.HolidaysPath+"/country/{module}", settings.ChooseHoliday)
 			route.Delete(page.HolidaysPath+"/{holiday}", settings.DestroyHoliday)
 			route.Get(page.FilesPath, settings.Files)
 			route.Put(page.FilesPath, settings.SaveFiles)

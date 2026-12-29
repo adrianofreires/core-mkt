@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"context"
 	"net/http"
 
 	"go.laravel.com/db"
@@ -10,8 +11,10 @@ import (
 
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // Holidays lists the days on which the agency does not work.
@@ -25,8 +28,17 @@ func Holidays(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	packs := []modules.PackHolidays{}
+	if err := services.From(r.Context()).Modules.Within(r.Context(), db.From(r).Pool(), whoIn(r, principal), func(ctx context.Context, tx sdk.Tx) (err error) {
+		packs, err = modules.PublicHolidays(ctx, tx)
+
+		return err
+	}); err != nil {
+		return web.Fail(err)
+	}
+
 	return page.Settings(r, "SettingsHolidays", "core.settings.holidays", inertia.Props{
-		"holidays": append([]workdays.Holiday{}, all...), "week": week, "maxNameLength": workdays.MaxName,
+		"packs": packs, "holidays": append([]workdays.Holiday{}, all...), "week": week, "maxNameLength": workdays.MaxName,
 	})
 }
 
@@ -75,5 +87,21 @@ func DestroyHoliday(r *web.Request) *web.Response {
 
 	return change(r, page.HolidaysPath, "core.holidays.deleted", nil, func(p *auth.Principal) error {
 		return workdays.NewStore(db.From(r).Pool()).Delete(r, p, r.PathValue("holiday"), r.IP())
+	})
+}
+
+// ChooseHoliday says whether the agency rests on a holiday that a Country Pack brings, in one year or in all of them.
+func ChooseHoliday(r *web.Request) *web.Response {
+	var sent struct {
+		Key   string `json:"key"`
+		Year  int    `json:"year"`
+		Rests bool   `json:"rests"`
+	}
+	if err := r.BindInto(&sent); err != nil {
+		return web.Fail(err)
+	}
+
+	return change(r, page.HolidaysPath, "core.holidays.chosen", nil, func(p *auth.Principal) error {
+		return services.From(r.Context()).Modules.SaveHoliday(r, db.From(r).Pool(), p, r.PathValue("module"), sent.Key, sent.Year, sent.Rests, r.IP())
 	})
 }

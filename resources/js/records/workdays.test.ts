@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 import cases from '../../../web/ui-kit/testdata/workdays.json';
-import { nextOf, skipped, workday, type Holiday } from './workdays';
+import { inYear, nextOf, skipped, workday, type Holiday } from './workdays';
 
 test.each(cases)('$why', ({ week, holidays, from, workday: want }) => {
   expect(workday({ week, holidays }, from)).toBe(want);
@@ -20,6 +20,14 @@ test('a holiday of every year shows its next dates', () => {
   expect(next(holiday('2028-02-29', '2028-02-29', true), '2030-01-01')).toEqual(['2032-02-29', '2032-02-29']);
   expect(next(holiday('2028-02-27', '2028-02-29', true), '2030-01-01')).toEqual(['2030-02-27', '2030-02-28']);
   expect(next(holiday('2020-12-25'), '2030-01-01')).toEqual(['2020-12-25', '2020-12-25']);
+});
+
+test('a holiday of every year is in each one', () => {
+  expect(inYear(holiday('2020-12-24', '2021-01-02', true), 2030)).toMatchObject({
+    from: '2030-12-24',
+    to: '2031-01-02',
+  });
+  expect(inYear(holiday('2028-02-29', '2028-02-29', true), 2030)).toBeUndefined();
 });
 
 test('only what takes days with work was skipped', () => {

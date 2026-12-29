@@ -15,7 +15,6 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/timesheet"
-	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -104,7 +103,7 @@ func byClock(ctx context.Context, db *sql.DB, reg *modules.Registry, a agency, n
 		if err != nil || len(all) == 0 {
 			return err
 		}
-		calendar, err := workdays.Of(ctx, tx, a.id)
+		calendar, err := reg.Calendar(ctx, tx, a.id, "", a.today)
 		if err != nil || !calendar.Works(a.today) {
 			return err
 		}
@@ -173,7 +172,7 @@ func run(ctx context.Context, db *sql.DB, reg *modules.Registry, a agency, r rul
 		if by == nil && !one.due(settings, a, now) { // Another worker was faster.
 			return nil
 		}
-		calendar, err := workdays.Of(ctx, tx, a.id)
+		calendar, err := reg.Calendar(ctx, tx, a.id, "", a.today)
 		if err != nil {
 			return err
 		}

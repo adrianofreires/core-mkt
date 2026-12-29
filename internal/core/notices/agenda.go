@@ -16,7 +16,6 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/outbox"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/timesheet"
-	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -142,7 +141,7 @@ func mornings(ctx context.Context, db *sql.DB, reg *modules.Registry, a agency, 
 	var waiting []string
 	var calendar sdk.WorkCalendar
 	if err := rls.WithSystemTx(ctx, db, a.ID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) (err error) {
-		if calendar, err = workdays.Of(ctx, tx, a.ID); err != nil {
+		if calendar, err = reg.Calendar(ctx, tx, a.ID, "", a.Today); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, `

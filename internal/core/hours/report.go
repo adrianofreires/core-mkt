@@ -14,7 +14,6 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/timesheet"
-	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -278,7 +277,7 @@ func (r report) list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List
 		return page, summary, d.sum(ctx, tx, f, summary)
 	}
 	page.Tab = week(q, f.today)
-	calendar, err := workdays.Of(ctx, d.tx, d.tenant())
+	calendar, err := d.reg.Calendar(ctx, d.tx, d.tenant(), d.who.Locale, page.Tab)
 	if err != nil {
 		return nil, nil, err
 	}

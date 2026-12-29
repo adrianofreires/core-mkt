@@ -7,7 +7,6 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/timesheet"
-	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -170,7 +169,7 @@ func (s *Store) Load(ctx context.Context, who modules.Who, at string, weeks bool
 		if err != nil {
 			return err
 		}
-		calendar, err := workdays.Of(ctx, d.tx, d.tenant())
+		calendar, err := d.reg.Calendar(ctx, d.tx, d.tenant(), d.who.Locale, at)
 		if err != nil {
 			return err
 		}

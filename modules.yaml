@@ -7,7 +7,7 @@
 # External proprietary apps connect via `/api/v1/*`, Webhooks, and Level 2B iframe widgets.
 
 schema_version: 1
-core_sdk_version: '0.15.0'
+core_sdk_version: '0.16.0'
 
 modules:
     - id: projects
@@ -16,7 +16,7 @@ modules:
       fixed: true
     - id: brazil
       source: ./modules/brazil
-      version: 0.1.0
+      version: 0.2.0
     - id: approvals
       source: ./modules/approvals
       version: 0.2.0
