@@ -2,14 +2,17 @@ package services
 
 import (
 	"context"
+	"fmt"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 
+	"github.com/adrianofreires/core-mkt/internal/core/files"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
 	"github.com/adrianofreires/core-mkt/internal/core/lookup"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/storage"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
 )
 
@@ -30,6 +33,41 @@ type Services struct {
 	Lookups *lookup.Client
 	// ClientVault says that agencies may keep the passwords of their clients here.
 	ClientVault bool
+	// Disk has the files that the team sends, and who checks them (EM-86).
+	Disk *files.Disk
+}
+
+// diskOf reads where the files are. Without any of it, people only keep links.
+func diskOf(env *config.Env) (*files.Disk, error) {
+	bucket := func(prefix string) (*storage.Bucket, error) {
+		found, err := storage.New(storage.Config{
+			Endpoint: env.String(prefix+"ENDPOINT", ""), Bucket: env.String(prefix+"BUCKET", ""), Region: env.String(prefix+"REGION", ""),
+			AccessKey: env.String(prefix+"ACCESS_KEY", ""), SecretKey: env.String(prefix+"SECRET_KEY", ""),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%s*: %w", prefix, err)
+		}
+
+		return found, nil
+	}
+	disk := &files.Disk{Quota: int64(env.Int("STORAGE_QUOTA_GB", 10)) << 30}
+	if address := env.String("CLAMAV_ADDRESS", ""); address != "" {
+		disk.Antivirus = &storage.Antivirus{Address: address}
+	}
+	var err error
+	if disk.Files, err = bucket("STORAGE_"); err != nil {
+		return nil, err
+	}
+	disk.Copies, err = bucket("STORAGE_COPY_")
+
+	return disk, err
+}
+
+// CheckDisk refuses half of a configuration, before the application starts.
+func CheckDisk(env *config.Env) error {
+	_, err := diskOf(env)
+
+	return err
 }
 
 // VaultOn reports whether the server uses the vault of the clients. It stays off until someone outside reviews the
@@ -39,6 +77,10 @@ func VaultOn(env *config.Env) bool { return env.Bool("CLIENT_VAULT", false) }
 func New(env *config.Env, registry *modules.Registry) Services {
 	// Register refuses keys that do not parse.
 	keys, _ := vault.ParseKeyRing(env.String("VAULT_KEYS", ""), "")
+	disk, err := diskOf(env)
+	if err != nil {
+		disk = &files.Disk{}
+	}
 
 	return Services{
 		MigrationURL: env.String("DATABASE_MIGRATION_URL", ""),
@@ -48,6 +90,7 @@ func New(env *config.Env, registry *modules.Registry) Services {
 		Live:         &live.Hub{},
 		Lookups:      lookup.New(),
 		ClientVault:  VaultOn(env),
+		Disk:         disk,
 	}
 }
 

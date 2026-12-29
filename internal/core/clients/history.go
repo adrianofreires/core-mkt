@@ -35,6 +35,9 @@ const (
 	PhotoChanged   Deed = "photo_changed"
 	PhotoRemoved   Deed = "photo_removed"
 	Created        Deed = "created"
+	FileAdded      Deed = "file_added"
+	FileDeleted    Deed = "file_deleted"
+	FileRestored   Deed = "file_restored"
 )
 
 // deeds are the entries of the audit trail that the history tells. Changes to fields are not here, because
@@ -48,6 +51,10 @@ var deeds = map[string]Deed{
 	"core.clients.assigned":     Assigned,
 	"core.contacts.created":     ContactCreated,
 	"core.contacts.removed":     ContactRemoved,
+
+	"core.files.added":    FileAdded,
+	"core.files.deleted":  FileDeleted,
+	"core.files.restored": FileRestored,
 
 	"core.contacts.main_changed":  MainChanged,
 	"core.contacts.photo_changed": PhotoChanged,

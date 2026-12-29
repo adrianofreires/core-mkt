@@ -92,7 +92,7 @@ type Who struct {
 
 // corePaths are the pages of the Core below /app, which no module may take.
 var corePaths = []string{
-	"account", "clients", "comments", "contacts", "fields", "edit", "filters", "history", "hours", "invitations", "live", "logos", "modules", "notes", "notices", "photos", "reminders", "roles", "search", "sessions",
+	"account", "clients", "comments", "contacts", "fields", "edit", "files", "filters", "history", "hours", "invitations", "live", "logos", "modules", "notes", "notices", "photos", "reminders", "roles", "search", "sessions",
 	"settings", "team", "two-factor",
 }
 
@@ -196,7 +196,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
 		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
-	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkTimed(), r.checkAutomation()); err != nil {
+	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkTimed(), r.checkAutomation()); err != nil {
 		return err
 	}
 	icons := []sdk.Icon{r.Icon}
@@ -283,6 +283,17 @@ func (r *Resource) checkLibrary() error {
 func (r *Resource) checkTalk() error {
 	if r.Talk != nil && (r.Talk.Crowd == nil || r.Briefs == nil) {
 		return errors.New("Talk needs Crowd and Briefs")
+	}
+
+	return nil
+}
+
+func (r *Resource) checkFiles() error {
+	if r.Files != nil && (r.Files.Keeps == nil || r.Briefs == nil) {
+		return errors.New("Files needs Keeps and Briefs")
+	}
+	if r.Files != nil && (r.Files.OfClient == nil) != (r.Files.Clients == nil) {
+		return errors.New("Files needs OfClient and Clients, or none of them")
 	}
 
 	return nil

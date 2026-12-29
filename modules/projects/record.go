@@ -68,6 +68,10 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	if tab == talkTab {
 		record.Tab = tab
 	}
+	record.Tabs = slices.Insert(record.Tabs, at, sdk.Tab{Name: filesTab, Label: "projects.tabs.files"})
+	if tab == filesTab {
+		record.Tab = tab
+	}
 	record.Tabs = slices.Insert(record.Tabs, at, sdk.Tab{Name: hoursTab, Label: "projects.tabs.hours"})
 	stages, err := stagesOf(ctx, tx, id)
 	if err != nil {
@@ -101,7 +105,7 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	}
 	var panel sdk.Panel
 	switch record.Tab {
-	case "tasks", talkTab, hoursTab: // The Core shows them.
+	case "tasks", talkTab, hoursTab, filesTab: // The Core shows them.
 	case stagesTab:
 		record.Stages, err = showStages(ctx, tx, p, stages[id])
 	case "checklist":

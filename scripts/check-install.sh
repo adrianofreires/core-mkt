@@ -34,7 +34,7 @@ deploy_stack() {
     docker stack deploy --detach=true --resolve-image never --compose-file deploy/stack.yaml core-mkt
   )
   for _ in $(seq 90); do
-    [ "$(docker service ls --filter label=com.docker.stack.namespace=core-mkt --format '{{.Replicas}}' | sort -u)" = 1/1 ] &&
+    [ "$(docker service ls --filter label=com.docker.stack.namespace=core-mkt --format '{{.Replicas}}' | grep -vx 0/0 | sort -u)" = 1/1 ] &&
       [ "$(docker service ls --quiet --filter label=com.docker.stack.namespace=core-mkt | xargs docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' | grep -c updating)" = 0 ] &&
       docker exec "$(container operator)" wget -q -O /dev/null http://core-mkt-app:8000/ready 2>/dev/null && return
     sleep 1
@@ -70,7 +70,7 @@ apply_settings() { [ "$MODE" != stack ] || deploy_stack; }
 lose_stack() {
   docker stack rm core-mkt >/dev/null 2>&1 || true
   for _ in $(seq 60); do
-    docker volume rm core-mkt_postgres_data core-mkt_backups >/dev/null 2>&1 || true
+    docker volume rm core-mkt_postgres_data core-mkt_backups core-mkt_clamav_data >/dev/null 2>&1 || true
     [ -n "$(docker volume ls --quiet --filter name=core-mkt_)$(docker network ls --quiet --filter name=core-mkt_)" ] || break
     sleep 1
   done

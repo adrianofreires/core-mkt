@@ -52,7 +52,7 @@ func Resources() []*modules.Resource {
 		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Pages: pages, Heading: "core.client.title", Resource: sdk.Resource{
 			Kind: Client, Path: "clients", Icon: sdk.IconPeople, Read: read, Write: write,
 			List: listClients, Matching: matchingClients, Search: searchClients, Bulk: clientBulk(), ExportMany: exportClients, ExportHelp: "core.client.export_help",
-			Import: importClients(), Briefs: clientBriefs, Topics: clients.Topics(), Talk: &sdk.Talk{Crowd: clientCrowd},
+			Import: importClients(), Briefs: clientBriefs, Topics: clients.Topics(), Talk: &sdk.Talk{Crowd: clientCrowd}, Files: &sdk.Files{Keeps: keepsClientFiles},
 		}, Lacks: clientsLack},
 		{Module: modules.CoreID, Allow: allow, May: may, Audits: true, Pages: pages, Heading: "core.client.title", StartsElsewhere: true, Resource: sdk.Resource{
 			Kind: Contact, Path: "contacts", Icon: sdk.IconPerson, Read: read, Write: write,
@@ -60,6 +60,15 @@ func Resources() []*modules.Resource {
 			Import: importContacts(), Briefs: contactBriefs,
 		}},
 	}
+}
+
+// keepsClientFiles lets whoever changes clients change their files. The Core has checked that they see them.
+func keepsClientFiles(_ context.Context, tx sdk.Tx, ids []string) ([]string, error) {
+	if _, who := modules.Core(tx); !who.Principal.CanEditClients() {
+		return nil, nil
+	}
+
+	return ids, nil
 }
 
 // change runs a change of the package clients on one record.

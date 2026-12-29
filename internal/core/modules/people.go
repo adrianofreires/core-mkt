@@ -31,6 +31,54 @@ func (r *Registry) Crowd(ctx context.Context, tx *sql.Tx, who Who, res *Resource
 	return res.Talk.Crowd(ctx, r.inside(tx, who, res.Module), id)
 }
 
+// KeepsFiles returns those of these records whose files the person may change.
+func (r *Registry) KeepsFiles(ctx context.Context, tx *sql.Tx, who Who, res *Resource, ids []string) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	return res.Files.Keeps(ctx, r.inside(tx, who, res.Module), ids)
+}
+
+// FilesInside returns the records whose files appear with those of a record, by the key of their kind. Whoever asks
+// checks with [Registry.Briefs] which of them the person sees.
+func (r *Registry) FilesInside(ctx context.Context, tx *sql.Tx, who Who, res *Resource, id string) (map[string][]string, error) {
+	found := map[string][]string{}
+	if res.Files.Inside != nil {
+		kind, ids, err := res.Files.Inside(ctx, r.inside(tx, who, res.Module), id)
+		if err != nil {
+			return nil, err
+		}
+		if inner := r.Sibling(res, kind); inner != nil && inner.Files != nil {
+			found[inner.ListKey()] = ids
+		}
+	}
+	if res.Module != CoreID || res.Kind != "client" {
+		return found, nil
+	}
+	for _, other := range r.resources {
+		if other.Files == nil || other.Files.OfClient == nil || !other.Allows(who.Principal) {
+			continue
+		}
+		ids, err := other.Files.OfClient(ctx, r.inside(tx, who, other.Module), id)
+		if err != nil {
+			return nil, err
+		}
+		found[other.ListKey()] = ids
+	}
+
+	return found, nil
+}
+
+// FileClients returns the client of each of these records that has one.
+func (r *Registry) FileClients(ctx context.Context, tx *sql.Tx, who Who, res *Resource, ids []string) (map[string]string, error) {
+	if res.Files == nil || res.Files.Clients == nil {
+		return nil, nil
+	}
+
+	return res.Files.Clients(ctx, r.inside(tx, who, res.Module), ids)
+}
+
 // DayWork is what waits for a person in one kind of record.
 type DayWork struct {
 	Key string

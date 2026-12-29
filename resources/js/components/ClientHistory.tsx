@@ -70,7 +70,10 @@ export interface Past {
     | 'access_changed'
     | 'access_password_changed'
     | 'access_audience_changed'
-    | 'access_deleted';
+    | 'access_deleted'
+    | 'file_added'
+    | 'file_deleted'
+    | 'file_restored';
   /** Of the contact, which has none once it left, of who works with the client, or of the access. */
   names?: string[];
   fields?: PastField[];
@@ -235,6 +238,12 @@ export function sentence({ deed, names }: Past): string {
       return t('core.history.access_audience_changed', values);
     case 'access_deleted':
       return t('core.history.access_deleted', values);
+    case 'file_added':
+      return t('core.history.file_added');
+    case 'file_deleted':
+      return t('core.history.file_deleted');
+    case 'file_restored':
+      return t('core.history.file_restored');
   }
 }
 

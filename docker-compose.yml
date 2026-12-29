@@ -33,24 +33,36 @@ services:
       timeout: 3s
       retries: 10
 
-  minio:
-    image: minio/minio:latest
-    container_name: core-mkt-minio
+  # A storage that speaks S3, with the buckets files and copies. Any page may send files to it.
+  storage:
+    image: versity/versitygw:v1.12.0
+    container_name: core-mkt-storage
     restart: unless-stopped
-    command: server /data --console-address ":9001"
+    entrypoint: ["sh", "-c", "mkdir -p /data/files /data/copies && exec /usr/local/bin/docker-entrypoint.sh --cors-allow-origin '*' posix /data"]
     environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-coremkt_minio}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-coremkt_minio_dev_only}
+      ROOT_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-coremkt}
+      ROOT_SECRET_KEY: ${STORAGE_SECRET_KEY:-coremkt_dev_only}
     ports:
-      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
-      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${STORAGE_PORT:-7070}:7070"
     volumes:
-      - minio_data:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      - storage_data:/data
+
+  # It takes more than 1 GB of memory and some minutes to start: docker compose --profile antivirus up -d
+  clamav:
+    image: clamav/clamav:1.4
+    container_name: core-mkt-clamav
+    restart: unless-stopped
+    profiles: [antivirus]
+    environment:
+      CLAMD_CONF_StreamMaxLength: 1100M
+      CLAMD_CONF_MaxFileSize: 1100M
+      CLAMD_CONF_MaxScanSize: 3000M
+      CLAMD_CONF_MaxScanTime: "600000"
+      CLAMD_CONF_AlertExceedsMax: "yes"
+    ports:
+      - "127.0.0.1:${CLAMAV_PORT:-3310}:3310"
+    volumes:
+      - clamav_data:/var/lib/clamav
 
   mailpit:
     image: axllent/mailpit:latest
@@ -63,4 +75,5 @@ services:
 volumes:
   postgres_data:
   redis_data:
-  minio_data:
+  storage_data:
+  clamav_data:

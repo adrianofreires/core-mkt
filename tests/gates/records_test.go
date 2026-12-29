@@ -56,6 +56,11 @@ func (l *lab) try(t *testing.T, found problems) {
 		l.ownerFinds(t, found, owner, one)
 		l.strangersDoNot(t, found, one)
 		l.previewChangesNothing(t, found, one)
+		if one.res.Files != nil && l.keepsFiles(t, l.who(l.mine, l.colleague, sdk.DataScopeAll, func(p *auth.Principal) {
+			p.Permissions = map[string]struct{}{one.res.Read: {}}
+		}), one) {
+			found.add(isolation, "%s: who only reads a record of someone else changes its files", one.res.Kind)
+		}
 		if one.res.Own {
 			reader := l.who(l.mine, l.colleague, sdk.DataScopeAll, func(p *auth.Principal) { p.Permissions = map[string]struct{}{one.res.Read: {}} })
 			l.changesNothing(t, found, isolation, "who only reads the "+one.res.Kind+" of someone else", reader, one, l.changes(one, one.id))
@@ -200,6 +205,9 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 	if res.OfPerson {
 		all = append(all, within(res, "person", l.owner.membership)...)
 	}
+	if res.Files != nil {
+		all = append(all, filesOf(res, l.client)...)
+	}
 	if res.Briefs != nil {
 		all = append(all, attempt{"Briefs", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Briefs(ctx, tx, []string{id}) }})
 	}
@@ -243,6 +251,28 @@ func within(res *modules.Resource, owner, id string) []attempt {
 	}
 
 	return all
+}
+
+// filesOf are the records whose files the page of a client shows.
+func filesOf(res *modules.Resource, client string) (all []attempt) {
+	if res.Files.OfClient != nil {
+		all = append(all, attempt{"Files.OfClient", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Files.OfClient(ctx, tx, client) }})
+	}
+
+	return all
+}
+
+// keepsFiles reports that a person may add files to a record.
+func (l *lab) keepsFiles(t *testing.T, who modules.Who, one record) (keeps bool) {
+	t.Helper()
+	_, err := l.answer(t, who, one.res, attempt{"Files.Keeps", func(ctx context.Context, tx sdk.Tx) (any, error) {
+		ids, err := one.res.Files.Keeps(ctx, tx, []string{one.id})
+		keeps = slices.Contains(ids, one.id)
+
+		return ids, err
+	}})
+
+	return keeps && err == nil
 }
 
 // copiesInForm reports that a copy starts in the form, and not at once.
@@ -416,6 +446,12 @@ func (l *lab) ownerFinds(t *testing.T, found problems, owner modules.Who, one re
 	}
 	if one.res.OfPerson {
 		others = append(others, within(one.res, "person", l.colleague.membership)...)
+	}
+	if one.res.Files != nil {
+		others = append(others, filesOf(one.res, sdk.NewID())...)
+		if !l.keepsFiles(t, owner, one) {
+			found.add(contract, "%s: Files.Keeps leaves out a record of who may change it", one.res.Kind)
+		}
 	}
 	for _, try := range others {
 		text, err := l.answer(t, owner, one.res, try)

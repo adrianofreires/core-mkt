@@ -14,6 +14,8 @@ import { ClientHistory, type History } from '../components/ClientHistory';
 import { useIdentityCheck } from '../components/IdentityCheck';
 import type { Note } from '../components/PrivateNotes';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
+import { Files } from '../files/Files';
+import type { Folder } from '../files/files';
 import { Comments } from '../records/comments/Comments';
 import type { Talk } from '../records/comments/talk';
 import type { About } from '../records/extras/reminders';
@@ -48,6 +50,7 @@ interface ClientProps {
   /** The records of a module. */
   children?: Listing & { list: List };
   talk?: Talk;
+  files?: Folder;
   notes?: Note[];
   about?: About;
   accesses?: Access[];
@@ -74,6 +77,7 @@ export default function ClientPage(props: ClientProps) {
       'contacts',
       'children',
       'talk',
+      'files',
       'notes',
       'about',
       'accesses',
@@ -191,6 +195,7 @@ export default function ClientPage(props: ClientProps) {
                 <RecordListing key={`${tab}/${children.list.tab}`} {...children} />
               </>
             )}
+            {props.files && <Files key={client.id} folder={props.files} />}
             {props.talk && <Comments key={client.id} talk={props.talk} titled />}
             {props.notes && props.about && (
               <Notes notes={props.notes} about={props.about} client={client.id} path={path} />

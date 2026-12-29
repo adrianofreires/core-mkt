@@ -199,6 +199,8 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 			}
 			b.opening(`core.rls_in_scope(client_id, created_by, ARRAY[lead_id]) OR core.rls_actor() = 'system'`)
 		}},
+		{name: "files that everyone changes", gate: isolation, says: "who only reads a record of someone else changes its files", make: withFiles},
+		{name: "files of every client", gate: contract, says: "Files.OfClient shows the records of another one", make: withFiles},
 		{name: "someone else in the database", gate: isolation, says: "who the database thinks is asking", file: "more.go", code: "package example\n\nconst more = `SELECT set_config('app.current_tenant_id', $1, true)`"},
 
 		{name: "a client who sees what is internal", gate: portal, says: "someone of the client reads mod_example.ideas", make: func(b *broken) {
@@ -272,6 +274,33 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withFiles lets everyone keep files with the ideas, which it shows on the page of every client.
+func withFiles(b *broken) {
+	b.resource.Files = &sdk.Files{
+		Keeps: func(_ context.Context, _ sdk.Tx, ids []string) ([]string, error) { return ids, nil },
+		OfClient: func(ctx context.Context, tx sdk.Tx, _ string) ([]string, error) {
+			rows, err := tx.Query(ctx, `SELECT id::text FROM mod_example.ideas`)
+
+			return sdk.Collect(rows, err, func(row sdk.Scanner, id *string) error { return row.Scan(id) })
+		},
+		Clients: func(context.Context, sdk.Tx, []string) (map[string]string, error) { return nil, nil },
+	}
+	b.resource.Briefs = func(ctx context.Context, tx sdk.Tx, ids []string) (map[string]sdk.Brief, error) {
+		rows, err := tx.Query(ctx, `SELECT id::text, name FROM mod_example.ideas WHERE id = ANY($1::uuid[])`, ids)
+		briefs := map[string]sdk.Brief{}
+		_, err = sdk.Collect(rows, err, func(row sdk.Scanner, one *sdk.Brief) error {
+			var id string
+			err := row.Scan(&id, &one.Title)
+			briefs[id] = *one
+
+			return err
+		})
+
+		return briefs, err
+	}
+	b.texts = withTexts(b.texts, (&modules.Resource{Resource: b.resource}).TextKeys("example"))
 }
 
 // without returns texts without a file, or without the lines of a key in every language.

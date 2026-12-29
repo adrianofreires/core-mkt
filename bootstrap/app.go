@@ -112,6 +112,9 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 					return fmt.Errorf("VAULT_KEYS: %w", err)
 				}
 			}
+			if err := services.CheckDisk(app.Env()); err != nil {
+				return err
+			}
 			if app.Config().Mail.Mailer != "smtp" {
 				return nil
 			}

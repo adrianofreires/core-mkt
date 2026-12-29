@@ -10,6 +10,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/account"
 	"github.com/adrianofreires/core-mkt/handlers/clients"
 	"github.com/adrianofreires/core-mkt/handlers/comments"
+	"github.com/adrianofreires/core-mkt/handlers/files"
 	"github.com/adrianofreires/core-mkt/handlers/home"
 	"github.com/adrianofreires/core-mkt/handlers/hours"
 	"github.com/adrianofreires/core-mkt/handlers/invitations"
@@ -113,6 +114,14 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Delete(comments.Path+"/{comment}", comments.Destroy)
 		route.Post(comments.Path+"/{comment}/restore", comments.Restore)
 		route.Put(comments.Path+"/{comment}/aware", comments.Mark)
+		// The same for its files.
+		route.Post(files.Path, files.Start)
+		route.Post(files.Path+"/links", files.Link)
+		route.Post(files.Path+"/{file}/sent", files.Sent)
+		route.Get(files.Path+"/{file}/open", files.Open)
+		route.Put(files.Path+"/{file}", files.Update)
+		route.Delete(files.Path+"/{file}", files.Destroy)
+		route.Post(files.Path+"/{file}/restore", files.Restore)
 
 		// Each one checks what the person may do with the hours. The lists are records of the Core.
 		route.Get(hours.Path, hours.Index)
@@ -228,6 +237,8 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Post(page.HolidaysPath, settings.StoreHoliday)
 			route.Put(page.HolidaysPath+"/{holiday}", settings.UpdateHoliday)
 			route.Delete(page.HolidaysPath+"/{holiday}", settings.DestroyHoliday)
+			route.Get(page.FilesPath, settings.Files)
+			route.Put(page.FilesPath, settings.SaveFiles)
 			route.Get(page.AutomationsPath, settings.Automations)
 			route.Get(page.AutomationsPath+"/{rule}", settings.Automation)
 			route.Put(page.AutomationsPath+"/{rule}", settings.SaveAutomation)

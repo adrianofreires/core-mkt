@@ -33,7 +33,7 @@ Multi-tenant ERP for marketing agencies with a white-label Client Portal and mod
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-85`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-86`)](./docs/adr/amendments-log.md)
 - **How to create a module:** [`docs/modules.md`](./docs/modules.md) ([em português](./docs/modules.pt-BR.md))
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
@@ -43,7 +43,7 @@ Requires Go, Node.js 22+, and Docker.
 
 ```bash
 cp .env.example .env
-make stack-up                  # PostgreSQL with the least-privilege roles, Redis, MinIO, Mailpit
+make stack-up                  # PostgreSQL with the least-privilege roles, Redis, a storage of files, Mailpit
 go run . key:generate          # Fills APP_KEY in .env
 go run . vault:key             # Prints the master key: paste it after VAULT_KEYS= in .env
 make migrate                   # Applies framework and Core migrations as erp_migrator

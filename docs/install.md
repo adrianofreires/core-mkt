@@ -97,6 +97,60 @@ scp -r root@erp.example.com:/opt/core-mkt/deploy/backups ./core-mkt-backups
 
 The files hold the data of your clients and are not encrypted, so choose a place that encrypts them. Nobody warns you when a backup fails: look at the date of the latest file from time to time, and try a restore on another server before you need it.
 
+## 7. Files
+
+The files of clients, projects, and tasks stay outside the server, in a storage that speaks S3. Any one works. This example uses Cloudflare R2, where [the first 10 GB cost nothing](https://developers.cloudflare.com/r2/pricing/). Without a storage, people can only add links.
+
+1. In R2, create a bucket only for Core MKT. Never make it public.
+2. Create an API token with the permission **Object Read & Write**, only for this bucket. Save its two keys in the password manager.
+3. In the settings of the bucket, add this CORS policy, with the address of each agency. Without it, the browser cannot send files:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://erp.example.com"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["Content-Type"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+4. Fill in the variables in `deploy/.env` and run `./core-mkt start`:
+
+```bash
+STORAGE_ENDPOINT='https://<account>.r2.cloudflarestorage.com'
+STORAGE_BUCKET='core-mkt'
+STORAGE_REGION=auto
+STORAGE_ACCESS_KEY='the access key ID'
+STORAGE_SECRET_KEY='the secret access key'
+```
+
+5. Test it. The command says what is wrong:
+
+```bash
+./core-mkt run storage:check --origin https://erp.example.com
+```
+
+**The backup of the database does not have the files.** For a copy of them, create another bucket, better in another company, and fill in the same five variables with `STORAGE_COPY_` in place of `STORAGE_`. Each new file goes there too, within the hour. If the main storage loses files, `./core-mkt run files:check --restore` brings them back.
+
+**Never use the bucket of a server in another installation**, such as one for tests: it would delete the files that people deleted there, although the first one still needs them. Someone who deletes a file can bring it back for 30 days, and only then does it leave both buckets. So a backup older than 30 days may name files that no longer exist.
+
+Each agency has 10 GB, until you change `STORAGE_QUOTA_GB`. `0` takes the limit away.
+
+### The antivirus
+
+Without it, only images enter (PNG, JPG, WebP, and GIF), and the system opens each one to check it. With ClamAV, documents, videos, and the other types enter too. It takes 1 GB of memory, and up to 3 GB for a moment each time that its list of viruses changes. **Do not turn it on with less than 4 GB free**: without memory, the server may stop the database.
+
+To turn it on, fill in these two lines in `deploy/.env` and run `./core-mkt start`:
+
+```bash
+COMPOSE_PROFILES=antivirus
+CLAMAV_ADDRESS=clamav:3310
+```
+
+It takes some minutes to be ready, and until then the files wait. No antivirus finds everything: it does not replace the care with files from strangers.
+
 ## When the server already has Traefik
 
 If you manage the server with Portainer, use the [guide for Portainer](./install-portainer.md) instead. This section is for whoever prefers the terminal, when Traefik v3 in Docker Swarm already takes ports 80 and 443. The server must be a manager of the swarm. Follow the same guide, with another command in step 2:
@@ -132,7 +186,7 @@ cd /opt/core-mkt/deploy
 On a new server:
 
 1. Follow step 2 of this guide.
-2. In `deploy/.env`, replace the line `VAULT_KEYS` with the one that you kept, and fill in the e-mail data again.
+2. In `deploy/.env`, replace the line `VAULT_KEYS` with the one that you kept, and fill in the data of the e-mail and of the storage again.
 3. Copy the backup to the server and run `./core-mkt restore <file>`.
 4. Point the DNS of the domain to the new server.
 

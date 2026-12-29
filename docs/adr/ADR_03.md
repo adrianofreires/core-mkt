@@ -4,7 +4,7 @@
 - **Date:** 2026-12-22
 - **Scope:** Extensibility, Go Package Architecture, `sdk/`, Docker Build
 - **Related ADRs:** ADR-01, ADR-02, ADR-04, ADR-05, ADR-06, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-72`, `EM-73`, `EM-74`, `EM-75`, `EM-76`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-07`, `EM-09`, `EM-11`, `EM-12`, `EM-13`, `EM-14`, `EM-15`, `EM-17`, `EM-19`, `EM-21`, `EM-22`, `EM-23`, `EM-25`, `EM-26`, `EM-32`, `EM-36`, `EM-56`, `EM-57`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-72`, `EM-73`, `EM-74`, `EM-75`, `EM-76`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-86`
 
 ## Context
 
@@ -32,7 +32,7 @@ Apenas o `core/` conversa diretamente com o registrador irrestrito do Laravel Go
 
 ### 3. Contratos e Utilitários Opcionais do SDK
 - **`IsPreview(ctx)` (`EM-07`):** permite que o módulo iniba contadores internos e eventos próprios de visualização durante o modo *Portal Preview*.
-- **`AttachmentAuthorizer` (`EM-01`, `EM-26`):** consultado pelo Core antes de emitir URL pré-assinada (`private, no-store`, TTL curto), suportando todos os atores — inclusive **`actor_type = 'api_client'`** (`EM-26`). Valida módulo ativo, estado da entidade pai, `party_id`, `visibility`, `Data Scope`, `scan_status = 'clean'` e, em uploads multipart, **`core.tenant_quotas`** + tamanho máximo assinado na policy S3/MinIO antes de emitir a URL.
+- **`AttachmentAuthorizer` (`EM-01`, `EM-26`):** consultado pelo Core antes de emitir URL pré-assinada (`private, no-store`, TTL curto), suportando todos os atores — inclusive **`actor_type = 'api_client'`** (`EM-26`). Valida módulo ativo, estado da entidade pai, `party_id`, `visibility`, `Data Scope`, `scan_status = 'clean'` e, em uploads multipart, **`core.tenant_quotas`** + tamanho máximo assinado na policy S3 antes de emitir a URL.
 - **`GuestResourceResolver` (`EM-02`):** valida se um recurso ainda aceita `guest_token` e traduz o `resource_id` na rota/arquétipo do *Guest View Shell*.
 - **`InboundWebhookVerifier` (`EM-25`):** contrato opcional para módulos e *Country Packs* registrarem verificação criptográfica de assinatura e janela anti-replay na rota reservada `/webhooks/in/{provider_or_module}/{endpoint_or_tenant_id}`, consumindo segredos de `core.tenant_secrets` (ou segredo global de infra) antes da deduplicação e do enfileiramento `202 Accepted` pelo Core.
 - **`sdk.Search` (`EM-12`, `EM-75`):** cada tipo de registro diz em `Resource.Search` como a busca da barra o encontra. O Core pergunta a todos ao mesmo tempo, cada um em uma transação só de leitura, como a pessoa que busca e por no máximo 3 segundos. Substitui a interface `SearchProvider`, que nada usava. `Resource.SearchTexts` (`EM-76`) procura dentro do registro, como na descrição, e o Core procura nos comentários.

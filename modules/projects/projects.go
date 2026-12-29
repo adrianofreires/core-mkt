@@ -150,6 +150,7 @@ func (module) Resources() []sdk.Resource {
 			return bearNow(ctx, tx, ofProject(id), false)
 		}},
 		Talk:   &sdk.Talk{Tab: talkTab, Crowd: projectCrowd},
+		Files:  &sdk.Files{Tab: filesTab, Keeps: keepsProjectFiles, Inside: tasksWithFiles, OfClient: projectsOfClient, Clients: clientsOfProjects},
 		Briefs: projectBriefs, Day: projectDay, Topics: topics(), Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeDeadline, sdk.NoticeStage},
 		List: listProjects, Show: show, Form: form, Save: save, SetStatus: setStatus, Export: export, Document: document,
 		Matching: matchingProjects, Search: searchProjects, SearchTexts: searchInProjects, Bulk: projectBulk(), ExportMany: exportProjects,

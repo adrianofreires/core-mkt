@@ -94,6 +94,7 @@ export {
   formatMoment,
   formatMoney,
   formatNumber,
+  formatSize,
   languageName,
 } from './format';
 

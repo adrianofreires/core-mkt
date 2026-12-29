@@ -6,6 +6,8 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/vite"
 	"go.laravel.com/web"
+
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // SecurityHeaders sets the browser protections of every response. Pages load
@@ -26,10 +28,16 @@ func (SecurityHeaders) Handle(r *web.Request, next web.Next) *web.Response {
 		"X-Frame-Options":        "DENY",
 	}
 	if !usesViteServer(r) {
+		// The browser sends files to the storage of the server, and opens them there (EM-86).
+		files := ""
+		if disk := services.From(r.Context()).Disk; disk != nil && disk.Files != nil {
+			files = " " + disk.Files.Origin()
+		}
 		headers["Content-Security-Policy"] = "default-src 'self'; " +
 			"script-src 'self' 'nonce-" + nonce + "'; " +
 			"style-src 'self' 'nonce-" + nonce + "'; " +
-			"img-src 'self' data:; " +
+			"img-src 'self' data:" + files + "; " +
+			"connect-src 'self'" + files + "; media-src 'self'" + files + "; frame-src 'self'" + files + "; " +
 			"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	}
 	if r.IsSecure() {

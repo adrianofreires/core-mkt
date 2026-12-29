@@ -11,9 +11,11 @@ import (
 	"go.laravel.com/db"
 
 	"github.com/adrianofreires/core-mkt/internal/core/automations"
+	"github.com/adrianofreires/core-mkt/internal/core/files"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/mails"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // The names of the ticks of the worker.
@@ -21,6 +23,8 @@ const (
 	NoticesTick = "core.notices"
 	AgendaTick  = "core.agenda"
 	MailsTick   = "core.notice_mails"
+	FilesTick   = "core.files"
+	CopiesTick  = "core.file_copies"
 )
 
 // Ticks are what the worker does without a job of the queue: it delivers the events that the changes left in
@@ -42,6 +46,12 @@ func Ticks(registry *modules.Registry) []laravel.Tick {
 			pool, now := db.From(ctx).Pool(), time.Now()
 
 			return errors.Join(notices.Mails(ctx, pool, registry, now, sendReminder), notices.Letters(ctx, pool, registry, now, sendLetter))
+		}},
+		{Name: FilesTick, Every: 2 * time.Second, When: worker, Run: func(ctx context.Context) error {
+			return files.Work(ctx, db.From(ctx).Pool(), registry, services.From(ctx).Disk)
+		}},
+		{Name: CopiesTick, Every: time.Hour, Immediately: true, When: worker, Run: func(ctx context.Context) error {
+			return files.CatchUp(ctx, db.From(ctx).Pool(), services.From(ctx).Disk)
 		}},
 	}
 }
