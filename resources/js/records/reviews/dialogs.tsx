@@ -6,7 +6,7 @@ import { plain, type Comment } from '../comments/talk';
 import { MUTED } from '../look';
 import { optionText } from '../types';
 import { FOCUS, PLAIN_LINK } from './Picture';
-import type { Review, Version } from './review';
+import { nameOf, type Review, type Version } from './review';
 
 export interface Asked {
   address: string;
@@ -199,7 +199,7 @@ export function DownloadDialog({ version, name, onClose }: { version: Version; n
         {version.items.map((item, at) => (
           <li key={`${item.id}-${at}`} className={line}>
             <span className={`w-4 text-xs tabular-nums ${MUTED}`}>{at + 1}</span>
-            <bdi className="min-w-0 flex-1 truncate">{item.name}</bdi>
+            <bdi className="min-w-0 flex-1 truncate">{nameOf(item)}</bdi>
             {item.kind === 'link' ? (
               <a href={item.url} target="_blank" rel="noopener noreferrer" className={PLAIN_LINK}>
                 {t('core.reviews.video_open')}

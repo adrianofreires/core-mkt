@@ -95,7 +95,7 @@ func listReasons(ctx context.Context, tx sdk.Tx) ([]sdk.ListItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, sdk.ListItem{Value: one.id, Name: name, Off: one.off}) // A decision keeps the name, so none is in use.
+		items = append(items, sdk.ListItem{Value: one.id, Name: name, Off: one.off, Used: -1}) // Only the Core has the decisions.
 	}
 
 	return items, nil

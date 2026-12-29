@@ -256,7 +256,7 @@ export default function RecordPage({
         icon: <ModuleIcon name={icon} />,
         onSelect: () => editor.run(name),
       })),
-    ...(deletion
+    ...(deletion && !review?.decisions.length // What somebody decided stays.
       ? [
           {
             id: 'delete',

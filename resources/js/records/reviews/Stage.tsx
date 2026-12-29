@@ -4,7 +4,7 @@ import { openPath } from '../../files/files';
 import type { Comment } from '../comments/talk';
 import { MUTED } from '../look';
 import { FOCUS, PLAIN_LINK, Small } from './Picture';
-import { areaOf, drawn, lineOf, pathOf, roomIn, type Item, type Mark, type Place, type Tool } from './review';
+import { areaOf, drawn, lineOf, nameOf, pathOf, roomIn, type Item, type Mark, type Place, type Tool } from './review';
 
 /** The number of a comment. */
 export const Num = ({ number, done, on }: { number?: number; done?: boolean; on?: boolean }) => (
@@ -106,7 +106,7 @@ export function Stage(props: StageProps) {
               : item.state === 'gone'
                 ? 'core.reviews.item_gone'
                 : 'core.reviews.item_refused',
-            { name: item.name },
+            { name: nameOf(item) },
           )}
         </p>
       </div>
@@ -129,7 +129,7 @@ function Other({ item }: { item: Item }) {
           {plays ? (
             <iframe
               src={item.embed}
-              title={item.name}
+              title={nameOf(item)}
               sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
               allow="fullscreen; encrypted-media; picture-in-picture"
               allowFullScreen
@@ -145,7 +145,7 @@ function Other({ item }: { item: Item }) {
               <span className="flex size-14 items-center justify-center rounded-full bg-[var(--accent-solid)] text-[var(--accent-on-solid)]">
                 <IconPlay className="size-6" />
               </span>
-              {t('core.reviews.load_video', { name: item.name })}
+              {t('core.reviews.load_video', { name: nameOf(item) })}
             </button>
           )}
         </div>
@@ -168,7 +168,7 @@ function Other({ item }: { item: Item }) {
       {item.kind === 'pdf' && (
         <iframe
           src={address}
-          title={item.name}
+          title={nameOf(item)}
           className="h-[60vh] w-full rounded-md border border-[var(--border-subtle)] bg-[var(--surface-base)]"
         />
       )}
@@ -262,7 +262,7 @@ function ImageStage({ item, at, comments, place, onPlace, active, onPick, can }:
           ref={bar}
           role="toolbar"
           aria-label={t('core.reviews.tools')}
-          className="flex scroll-mt-32 items-center justify-center gap-1"
+          className="flex scroll-mt-32 flex-wrap items-center justify-center gap-1"
         >
           {TOOLS.map(({ id, name, d }) => (
             <button
@@ -318,7 +318,7 @@ function ImageStage({ item, at, comments, place, onPlace, active, onPick, can }:
       >
         <img
           src={openPath(item.id)}
-          alt={item.name}
+          alt={nameOf(item)}
           draggable={false}
           onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) =>
             setSize({ ratio: width && height ? width / height : 1, width })

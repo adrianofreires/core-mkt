@@ -115,6 +115,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	}
 	if !slices.ContainsFunc(clients, func(one sdk.Option) bool { return one.Value == p.ClientID }) {
 		p.ClientID = "" // That of a task whose client the person does not see.
+		clients = append([]sdk.Option{{Label: "approvals.piece.choose_client"}}, clients...)
 	}
 	team, err := tx.Team(ctx)
 	if err != nil {

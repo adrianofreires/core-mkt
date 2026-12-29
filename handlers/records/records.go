@@ -359,7 +359,7 @@ func (p pages) show(r *web.Request) *web.Response {
 			props["about"] = about
 		}
 		record := props["record"].(*sdk.Record) // The function above left it.
-		if p.Talk != nil && p.Talk.Tab == record.Tab {
+		if p.Talk != nil && (p.Review != nil || p.Talk.Tab == record.Tab) {
 			if props["talk"], err = comments.Of(r, who, p.ListKey(), id); err != nil {
 				return failure(r, err)
 			}

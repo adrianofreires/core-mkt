@@ -120,9 +120,11 @@ export default function RecordNames({ list: saved, most, address, about, switche
                 >
                   {one.off
                     ? t('core.lists.off')
-                    : one.used
-                      ? moduleText(`${about}_used`, { count: one.used })
-                      : t('core.lists.unused')}
+                    : one.used < 0 // Nobody counts them.
+                      ? ''
+                      : one.used
+                        ? moduleText(`${about}_used`, { count: one.used })
+                        : t('core.lists.unused')}
                 </span>
                 {one.off ? (
                   <Button variant="ghost" onClick={() => put(one.value, { off: false })}>

@@ -201,6 +201,8 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 		}},
 		{name: "files that everyone changes", gate: isolation, says: "who only reads a record of someone else changes its files", make: withFiles},
 		{name: "files of every client", gate: contract, says: "Files.OfClient shows the records of another one", make: withFiles},
+		{name: "a review of what the person does not see", gate: isolation, says: "finds the record in Review.Of", make: withReview},
+		{name: "a decision about what the person does not see", gate: isolation, says: "Review.Moved", make: withReview},
 		{name: "someone else in the database", gate: isolation, says: "who the database thinks is asking", file: "more.go", code: "package example\n\nconst more = `SELECT set_config('app.current_tenant_id', $1, true)`"},
 
 		{name: "a client who sees what is internal", gate: portal, says: "someone of the client reads mod_example.ideas", make: func(b *broken) {
@@ -299,6 +301,28 @@ func withFiles(b *broken) {
 		})
 
 		return briefs, err
+	}
+	b.texts = withTexts(b.texts, (&modules.Resource{Resource: b.resource}).TextKeys("example"))
+}
+
+// withReview asks nobody whether the person sees an idea before it says who reviews it.
+func withReview(b *broken) {
+	withFiles(b)
+	b.resource.Inline, b.resource.Copy = true, nil
+	b.resource.Notices = []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeStatus}
+	b.resource.Talk = &sdk.Talk{Crowd: func(context.Context, sdk.Tx, string) (sdk.Crowd, error) { return sdk.Crowd{}, nil }}
+	b.resource.Review = &sdk.Review{
+		Of: func(_ context.Context, _ sdk.Tx, ids []string) (map[string]sdk.Reviewing, error) {
+			all := map[string]sdk.Reviewing{}
+			for _, id := range ids {
+				all[id] = sdk.Reviewing{}
+			}
+
+			return all, nil
+		},
+		Moved:   func(context.Context, sdk.Tx, string, sdk.ReviewState) error { return nil },
+		Reasons: func(context.Context, sdk.Tx) ([]sdk.Option, error) { return nil, nil },
+		Waiting: func(context.Context, sdk.Tx) ([]string, error) { return nil, nil },
 	}
 	b.texts = withTexts(b.texts, (&modules.Resource{Resource: b.resource}).TextKeys("example"))
 }

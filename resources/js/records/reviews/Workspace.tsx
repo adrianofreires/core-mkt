@@ -288,7 +288,7 @@ export function Workspace(props: WorkspaceProps) {
           {choices.length > 0 && <Menu label={t('core.records.more')} choices={choices} />}
         </span>
       </div>
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-4">
           {version?.draft && <p className={`text-sm ${MUTED}`}>{t('core.reviews.shows_draft')}</p>}
           {!version ? (

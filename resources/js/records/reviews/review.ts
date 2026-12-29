@@ -1,3 +1,4 @@
+import { t } from '../../../../web/ui-kit';
 import type { Comment } from '../comments/talk';
 import type { Option } from '../types';
 
@@ -16,6 +17,10 @@ export interface Item {
   embed?: string;
   tall?: boolean;
 }
+
+/** What a person calls a video: the server only knows its site. */
+export const siteName = (site: string) => t(site === 'vimeo' ? 'core.reviews.on_vimeo' : 'core.reviews.on_youtube');
+export const nameOf = ({ url, name }: Pick<Item, 'url' | 'name'>) => (url ? siteName(name) : name);
 
 export interface Version {
   number: number;

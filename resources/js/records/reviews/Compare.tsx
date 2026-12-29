@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button, t } from '../../../../web/ui-kit';
 import { openPath } from '../../files/files';
 import { CARD, H2, MUTED } from '../look';
-import { words, type Item, type Version } from './review';
+import { nameOf, words, type Item, type Version } from './review';
 import { Stage } from './Stage';
 import { Strip } from './Strip';
 
@@ -41,7 +41,7 @@ export function Compare({ before, after, onClose }: { before: Version; after: Ve
               {same
                 ? t('core.reviews.same_file')
                 : old
-                  ? t('core.reviews.other_file', { version: before.number, name: old.name })
+                  ? t('core.reviews.other_file', { version: before.number, name: nameOf(old) })
                   : t('core.reviews.new_file', { version: after.number })}
             </p>
           )}
@@ -95,12 +95,12 @@ function Slider({ old, now, before, after }: { old: Item; now: Item; before: num
       >
         <img
           src={openPath(now.id)}
-          alt={now.name}
+          alt={nameOf(now)}
           onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => setRatio(naturalWidth / naturalHeight || 1)}
           className="absolute inset-0 size-full object-contain"
         />
         <span className="absolute inset-0 bg-[var(--surface-base)]" style={{ clipPath: `inset(0 ${100 - cut}% 0 0)` }}>
-          <img src={openPath(old.id)} alt={old.name} className="size-full object-contain" />
+          <img src={openPath(old.id)} alt={nameOf(old)} className="size-full object-contain" />
         </span>
         <span
           className="absolute inset-y-0 w-0.5 bg-[var(--qr-light)] shadow-[0_0_0_1px_var(--qr-dark)]"

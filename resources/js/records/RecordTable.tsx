@@ -62,7 +62,13 @@ interface Selection {
 }
 
 // The same in every group of the list, so that the columns stay in line.
-const WIDTHS: Partial<Record<Cell['kind'], string>> = { status: 'w-44', people: 'w-28', date: 'w-32', none: 'w-32' };
+const WIDTHS: Partial<Record<Cell['kind'], string>> = {
+  status: 'w-44',
+  people: 'w-28',
+  date: 'w-32',
+  none: 'w-32',
+  number: 'w-24',
+};
 const CELL = 'lg:px-3 lg:py-2.5';
 
 /**
@@ -123,7 +129,7 @@ export function RecordTable({
           {rows[0]?.cells.map((cell, index) => (
             <col key={index} className={`${columns[index]?.text ? 'w-32' : WIDTHS[cell.kind]} ${look[index]}`} />
           ))}
-          <col className="w-28" />
+          <col className={kind.reviews ? 'w-14' : 'w-28'} />
         </colgroup>
       )}
       <thead className="max-lg:hidden">
@@ -304,7 +310,11 @@ export function RecordTable({
                     {drawn ? (
                       drawn
                     ) : !status ? (
-                      <RecordCell cell={cell} statuses={statuses ?? []} compact />
+                      <RecordCell
+                        cell={cell}
+                        statuses={statuses ?? []}
+                        compact={!kind.reviews || cell.kind !== 'status'}
+                      />
                     ) : changes ? (
                       <Menu
                         label={t('core.records.status_of', { name: row.title, status: optionText(status) })}

@@ -99,15 +99,16 @@ func (s *Store) put(ctx context.Context, tx *sql.Tx, who modules.Who, key, recor
 		return nil, nil, nil, err
 	}
 	var id string
+	var captioned bool
 	if err := tx.QueryRowContext(ctx, `
-		SELECT id::text FROM core.review_versions WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3 AND number = $4 AND sent_at IS NOT NULL`,
-		tenant, key, record, at.Version).Scan(&id); errors.Is(err, sql.ErrNoRows) {
+		SELECT id::text, caption <> '' FROM core.review_versions WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3 AND number = $4 AND sent_at IS NOT NULL`,
+		tenant, key, record, at.Version).Scan(&id, &captioned); errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, nil, &Refused{Key: "core.reviews.no_version"}
 	} else if err != nil {
 		return nil, nil, nil, err
 	}
 	if p := at.Place; p != nil {
-		if !p.valid() {
+		if !p.valid() || p.Caption && !captioned {
 			return nil, nil, nil, &Refused{Key: "core.reviews.bad_place"}
 		}
 		if p.Slide != nil {

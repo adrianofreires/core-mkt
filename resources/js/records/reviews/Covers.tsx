@@ -23,7 +23,7 @@ export function Covers({ kind, rows }: { kind: Kind; rows: Row[] }) {
             {row.cells
               .filter((cell) => cell.kind === 'status')
               .map((cell, at) => (
-                <RecordCell key={at} cell={cell} statuses={kind.statuses ?? []} compact />
+                <RecordCell key={at} cell={cell} statuses={kind.statuses ?? []} />
               ))}
           </div>
         </li>

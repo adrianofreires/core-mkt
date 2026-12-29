@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { t, videoOf } from '../../../../web/ui-kit';
 import { PATH, Refusal, endingOf, forget, refusal, sendOne } from '../../files/files';
-import type { Item, Tray } from './review';
+import { nameOf, siteName, type Item, type Tray } from './review';
 
 /** A file or a video that somebody puts in a version. */
 export interface Held {
@@ -65,7 +65,7 @@ async function small(file: File): Promise<string | undefined> {
 export const heldOf = ({ id, name, kind, thumbnail, url, state }: Item): Held => ({
   key: `${id}-${made++}`,
   ...(url ? { url } : { file: id }),
-  name,
+  name: nameOf({ name, url }),
   kind,
   thumbnail,
   state: state === 'refused' || state === 'gone' ? 'refused' : 'ready',
@@ -146,7 +146,7 @@ export function useItems(tray: Tray, first: Held[]): Items {
         {
           key: `new-${made++}`,
           url: video.url,
-          name: t(video.site === 'vimeo' ? 'core.reviews.on_vimeo' : 'core.reviews.on_youtube'),
+          name: siteName(video.site),
           kind: 'link',
           state: 'ready',
           percent: 100,

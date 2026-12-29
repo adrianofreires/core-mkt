@@ -96,7 +96,7 @@ export function Beside({ kind, ref }: { kind: BesideOf; ref?: Ref<BesideHandle> 
               {row.cells
                 .filter((cell) => cell.kind === 'status')
                 .map((cell, at) => (
-                  <RecordCell key={at} cell={cell} statuses={statuses ?? []} compact />
+                  <RecordCell key={at} cell={cell} statuses={statuses ?? []} />
                 ))}
             </li>
           ))}

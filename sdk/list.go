@@ -29,8 +29,9 @@ type ListItem struct {
 	Value string `json:"value"`
 	Name  string `json:"name"`
 	// Off keeps it in the records that have it, and no longer offers it.
-	Off  bool `json:"off"`
-	Used int  `json:"used"`
+	Off bool `json:"off"`
+	// Used is how many records have it, or -1 when the module does not know: the page then says nothing about it.
+	Used int `json:"used"`
 }
 
 // Same reports that a person sees the same in both, whatever the records that use them.
