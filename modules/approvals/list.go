@@ -288,15 +288,20 @@ func (l lookup) due(p piece) sdk.Cell {
 	return sdk.DueCell(p.DueOn, &left)
 }
 
-func (l lookup) row(tx sdk.Tx, p piece, named bool) (sdk.Row, error) {
+func (l lookup) reviewers(p piece) sdk.Cell {
+	if len(p.Reviewers) == 0 {
+		return sdk.NoValue("approvals.piece.no_reviewers")
+	}
 	names := []string{}
 	for _, id := range p.Reviewers {
 		names = append(names, l.people[id].Name)
 	}
-	reviewers, state, version := sdk.PeopleCell(names), sdk.StatusCell(p.State), sdk.NoValue("approvals.piece.no_version")
-	if len(names) == 0 {
-		reviewers = sdk.NoValue("approvals.piece.no_reviewers")
-	}
+
+	return sdk.PeopleCell(names)
+}
+
+func (l lookup) row(tx sdk.Tx, p piece, named bool) (sdk.Row, error) {
+	state, version := sdk.StatusCell(p.State), sdk.NoValue("approvals.piece.no_version")
 	if p.Version > 0 {
 		version = sdk.NumberCell(int64(p.Version))
 	}
@@ -316,7 +321,7 @@ func (l lookup) row(tx sdk.Tx, p piece, named bool) (sdk.Row, error) {
 			state.Mark = &sdk.Mark{Text: text, Label: "approvals.piece.status"}
 		}
 	}
-	row := sdk.Row{ID: p.ID, Title: p.Name, Status: p.State, State: "active", Cells: []sdk.Cell{state, version, reviewers, l.due(p)}}
+	row := sdk.Row{ID: p.ID, Title: p.Name, Status: p.State, State: "active", Cells: []sdk.Cell{state, version, l.reviewers(p), l.due(p)}}
 	if p.Archived {
 		row.State, row.Muted = "archived", true
 	}

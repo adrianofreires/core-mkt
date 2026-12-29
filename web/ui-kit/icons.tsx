@@ -485,6 +485,7 @@ export const MODULE_ICONS = {
   'list-tree': IconListTree,
   repeat: IconRepeat,
   banknote: IconBanknote,
+  image: IconImage,
 } satisfies Record<string, ComponentType<IconProps>>;
 
 export type ModuleIconName = keyof typeof MODULE_ICONS;

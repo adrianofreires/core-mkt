@@ -198,7 +198,7 @@ func Put(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string, c Con
 		return sdk.ErrNotFound
 	}
 	if c.Send && len(of.Reviewers) == 0 {
-		return refuse("no_reviewer", nil)
+		return &sdk.FieldError{Field: "reviewers", Key: "core.reviews.no_reviewer"}
 	}
 	items, err := c.check()
 	if err != nil {

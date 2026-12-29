@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link } from '@inertiajs/react';
 import {
   Button,
@@ -11,6 +11,7 @@ import {
   IconTemplate,
   IconTrash,
   Menu,
+  ModuleIcon,
   Notice,
   SelectField,
   TabLinks,
@@ -45,6 +46,10 @@ import { PartOf } from '../records/PartOf';
 import { RecordPanel } from '../records/panels';
 import { RecordCell } from '../records/RecordCell';
 import { RecordListing } from '../records/RecordListing';
+import { Beside, type BesideHandle, type BesideOf } from '../records/reviews/Beside';
+import { askedOf } from '../records/reviews/NewDrawer';
+import type { Review } from '../records/reviews/review';
+import { Workspace } from '../records/reviews/Workspace';
 import { StagesTab } from '../records/stages/StagesTab';
 import {
   optionText,
@@ -114,6 +119,10 @@ interface RecordProps extends Kind {
   files?: Folder;
   /** Where the brand of its client is, once that has something. */
   brand?: string;
+  /** The versions of the record, and what was decided about them. */
+  review?: Review;
+  /** The records of other modules about this one. */
+  beside?: BesideOf[];
 }
 
 /** One record of a module. The module chooses the tabs, the facts, the panels, and the fields. */
@@ -131,6 +140,8 @@ export default function RecordPage({
   brand,
   hours,
   groupHours,
+  review,
+  beside = [],
   ...kind
 }: RecordProps) {
   const { path, texts, statuses, canWrite, inline, deletion } = kind;
@@ -156,10 +167,14 @@ export default function RecordPage({
       'brand',
       'hours',
       'groupHours',
+      'review',
+      'beside',
     ],
     kind.module,
   );
 
+  const maker = useRef<BesideHandle>(null);
+  const makes = beside.find((one) => one.reviews && one.creates);
   const address = `${path}/${id}`;
   const subject = { ...record, id, repeats: !!record.repeating?.rule, time: hours ?? undefined };
   const changes = canWrite || !!record.own;
@@ -193,7 +208,7 @@ export default function RecordPage({
           },
         ]
       : []),
-    ...(canWrite
+    ...(canWrite && !review
       ? [
           {
             id: 'copy',
@@ -233,6 +248,14 @@ export default function RecordPage({
           },
         ]
       : []),
+    ...(review ? kind.bulk : [])
+      .filter(({ name }) => name === (review?.closed ? 'restore' : 'archive'))
+      .map(({ name, label, icon }) => ({
+        id: name,
+        label: moduleText(label),
+        icon: <ModuleIcon name={icon} />,
+        onSelect: () => editor.run(name),
+      })),
     ...(deletion
       ? [
           {
@@ -303,7 +326,22 @@ export default function RecordPage({
         .map((field) => (
           <InlineText key={field.name} inline={editor} field={field} />
         ))}
-      {files && <Files key={`files-${id}`} folder={files} compact={!files.tab} />}
+      {beside.map((one) => (
+        <Beside key={one.path} kind={one} ref={one === makes ? maker : undefined} />
+      ))}
+      {files && (
+        <Files
+          key={`files-${id}`}
+          folder={files}
+          compact={!files.tab}
+          use={
+            makes && {
+              label: moduleText(`${makes.texts}beside_file`),
+              onSelect: (file) => maker.current?.withFile(file),
+            }
+          }
+        />
+      )}
       {panels.map((panel) => (
         <RecordPanel
           key={`${record.tab}-${panel.label}`}
@@ -405,6 +443,77 @@ export default function RecordPage({
     );
   }
 
+  const back = (
+    <Link href={record.parent?.href ?? path} className="underline">
+      {record.parent ? t('core.records.back_to', { name: record.parent.title }) : moduleText(`${texts}back`)}
+    </Link>
+  );
+  if (review && talk) {
+    const known = fields.filter((field) => field !== name);
+    const unknown = Object.entries(editor.errors).find(([field]) => !known.some((one) => one.name === field));
+
+    return (
+      <AgencyLayout title={record.title} subtitle={record.code}>
+        <div className="space-y-4">
+          {notice}
+          <Incomplete missing={record.missing} />
+          {record.hint && <p className={`text-start text-sm ${MUTED}`}>{moduleText(record.hint)}</p>}
+          {unknown && <Notice tone="danger">{unknown[1]}</Notice>}
+          <Workspace
+            key={id}
+            address={address}
+            title={record.title}
+            texts={texts}
+            review={review}
+            talk={talk}
+            entries={panels.find((panel) => panel.kind === 'events')?.entries ?? []}
+            above={back}
+            brand={brand && <BrandButton address={brand} />}
+            more={more}
+            details={
+              <>
+                <dl className="text-sm">
+                  <Fact name={moduleText(`${texts}status`)}>
+                    <RecordCell cell={{ kind: 'status', text: record.status }} statuses={statuses ?? []} />
+                  </Fact>
+                </dl>
+                {split(askedOf(known, editor.values), 'group').map((part) => (
+                  <section key={part.name} className="space-y-4">
+                    {part.name && <h2 className={H2}>{moduleText(part.name)}</h2>}
+                    <InlineFields inline={editor} fields={part.fields} />
+                  </section>
+                ))}
+                {facts.length > 0 && (
+                  <div className="border-t border-[var(--border-subtle)] pt-4">
+                    <dl className="space-y-3 text-sm">
+                      {facts.map((fact) => (
+                        <Fact key={fact.label} name={moduleText(fact.label)}>
+                          <RecordCell cell={fact.cell} statuses={statuses ?? []} />
+                        </Fact>
+                      ))}
+                    </dl>
+                  </div>
+                )}
+                {record.custom && <CustomCard values={record.custom} />}
+                {about && <Extras id={id} address={address} texts={texts} title={record.title} about={about} />}
+              </>
+            }
+          />
+          {clash && !renaming && (
+            <Conflict
+              text={clash.text}
+              onInsist={() => editor.save(clash.name, undefined, { insist: true })}
+              onDrop={() => editor.forget(clash.name)}
+            />
+          )}
+          {bar}
+        </div>
+        {actions.dialog}
+        {renaming && name && <RenameDialog inline={editor} field={name} onClose={() => setRenaming(false)} />}
+      </AgencyLayout>
+    );
+  }
+
   return (
     <AgencyLayout
       title={record.title}
@@ -431,9 +540,7 @@ export default function RecordPage({
     >
       <div className="space-y-4">
         <p className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-start text-sm ${MUTED}`}>
-          <Link href={record.parent?.href ?? path} className="underline">
-            {record.parent ? t('core.records.back_to', { name: record.parent.title }) : moduleText(`${texts}back`)}
-          </Link>
+          {back}
           {record.part_of && <PartOf whole={record.part_of} texts={texts} path={path} />}
         </p>
         {record.tabs.length > 0 && (

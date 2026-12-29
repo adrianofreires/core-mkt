@@ -183,7 +183,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		return fmt.Errorf("the path %q belongs to the Core", r.Path)
 	case r.List == nil || r.Show == nil || r.Form == nil || r.Save == nil:
 		return errors.New("List, Show, Form, and Save are required")
-	case (len(r.Statuses) > 0) != (r.SetStatus != nil), (len(r.Exports) > 0) != (r.Export != nil), r.Document != nil && r.Export == nil:
+	case r.Review == nil && (len(r.Statuses) > 0) != (r.SetStatus != nil), (len(r.Exports) > 0) != (r.Export != nil), r.Document != nil && r.Export == nil:
 		return errors.New("SetStatus goes with Statuses, and Export and Document with Exports")
 	case (r.Wholes != nil) != slices.ContainsFunc(r.Actions, func(action sdk.Action) bool { return action.Name == sdk.PartInto }):
 		return errors.New("Wholes goes with the action " + sdk.PartInto)

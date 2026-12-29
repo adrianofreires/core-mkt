@@ -347,16 +347,17 @@ func show(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	facts := []sdk.Fact{{Label: "approvals.piece.client", Cell: sdk.ClientCell(l.clients[p.ClientID])}}
+	facts := []sdk.Fact{}
+	if !tx.Can(write) { // Whoever may write changes these on the page.
+		facts = append(facts, sdk.Fact{Label: "approvals.piece.client", Cell: sdk.ClientCell(l.clients[p.ClientID])}, sdk.Fact{Label: "approvals.piece.channel", Cell: p.channelCell()},
+			sdk.Fact{Label: "approvals.piece.due", Cell: l.due(p)}, sdk.Fact{Label: "approvals.piece.reviewers", Cell: l.reviewers(p)})
+	}
 	if task, seen := l.tasks[p.TaskID]; seen {
 		cell := sdk.TextCell(task.Title)
 		cell.Href = task.Href
 		facts = append(facts, sdk.Fact{Label: "approvals.piece.task", Cell: cell})
 	}
-	facts = append(facts,
-		sdk.Fact{Label: "approvals.piece.channel", Cell: p.channelCell()},
-		sdk.Fact{Label: "approvals.piece.due", Cell: l.due(p)},
-		sdk.Fact{Label: "approvals.piece.author", Cell: sdk.PersonCell(l.people[p.AuthorID])})
+	facts = append(facts, sdk.Fact{Label: "approvals.piece.author", Cell: sdk.PersonCell(l.people[p.AuthorID])})
 	history, err := historyOf(ctx, tx, id)
 	record := &sdk.Record{
 		Title: p.Name, Status: p.State, Tab: "review", Tabs: []sdk.Tab{{Name: "review", Label: "approvals.piece.review"}}, Facts: facts,

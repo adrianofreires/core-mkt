@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
+import type { RequestPayload } from '@inertiajs/core';
 import { Avatar, Button, TalkField, draftOf, moduleText, t, type TalkCircle } from '../../../../web/ui-kit';
 import type { SharedProps } from '../../layouts/AgencyLayout';
 import { CARD, H2, MUTED } from '../look';
@@ -8,14 +9,14 @@ import { TONES } from '../RecordCell';
 import { Entry, type Shared } from './Entry';
 import { arrivals, callTo, folded, type Comment, type Talk } from './talk';
 
-const PATH = '/app/comments';
+export const PATH = '/app/comments';
 /** What a change to a comment brings back. */
 const FRESH = ['talk', 'record', 'status', 'offer', 'errors', 'unread'];
 const MORE = 100;
 // How long a comment that has just arrived stands out.
 const LIT = 4_000;
 
-type Data = Record<string, string | boolean | Record<string, string[]>>;
+type Data = RequestPayload;
 
 interface CommentsProps {
   talk: Talk;
@@ -25,11 +26,10 @@ interface CommentsProps {
   partsAt?: string;
 }
 
-/** What the team writes about a record: conversations of one level, the oldest first. */
-export function Comments({ talk, titled, partsAt }: CommentsProps) {
+/** The conversations of a record, and what the person does with them, however the page shows them. */
+export function useTalk(talk: Talk, partsAt?: string) {
   const { user } = usePage<SharedProps>().props;
   const { comments, me, focus } = talk;
-  const [all, setAll] = useState(false);
   const [circle, setCircle] = useState<TalkCircle>();
   const [error, setError] = useState<string>();
   const [said, setSaid] = useState('');
@@ -129,8 +129,6 @@ export function Comments({ talk, titled, partsAt }: CommentsProps) {
     if (root && !roots.some((one) => one.id === id)) roots.push({ ...root, gone: true, text: '' });
   }
   roots.sort((a, b) => (a.id < b.id ? -1 : 1));
-  const hidden = all ? 0 : folded(roots, comments, focus);
-  const earlier = hidden + talk.earlier;
 
   const field = {
     me,
@@ -151,6 +149,97 @@ export function Comments({ talk, titled, partsAt }: CommentsProps) {
       ? (values) => void send('post', partsAt, { values }, [...FRESH, 'about', 'children']).then(setError)
       : undefined,
   };
+
+  return {
+    user,
+    comments,
+    visible,
+    roots,
+    answers,
+    lit,
+    said,
+    held,
+    error,
+    show,
+    field,
+    shared,
+    send,
+    setBusy,
+    /** Opens the field that answers a conversation, or someone in it. */
+    answer: (root: string, to?: Comment) =>
+      setAnswers((now) => ({ ...now, [root]: to && to.author !== me ? callTo(to) : '' })),
+    close,
+    setError,
+    more: () => router.reload({ only: ['talk'], data: { talk: comments.filter(({ root }) => !root).length + MORE } }),
+  };
+}
+
+export type Talking = ReturnType<typeof useTalk>;
+
+/** The answers of a conversation, and the field for another one. */
+export function Answers({
+  talk,
+  talking,
+  root,
+  locked,
+}: {
+  talk: Talk;
+  talking: Talking;
+  root: Comment;
+  locked?: boolean;
+}) {
+  const { visible, answers, shared, field, lit, send, setBusy, answer, close } = talking;
+  const replies = visible.filter((one) => one.root === root.id);
+  const answering = root.id in answers;
+  const id = `${talk.me}/answer/${root.id}`;
+  if (replies.length === 0 && !answering) return null;
+
+  return (
+    <ul className="space-y-1 ps-6 md:ps-10">
+      {replies.map((one) => (
+        <li key={one.id}>
+          <Entry
+            {...shared}
+            one={one}
+            lit={lit.includes(one.id)}
+            locked={locked}
+            onAnswer={locked ? undefined : () => answer(root.id, one)}
+          />
+        </li>
+      ))}
+      {answering && (
+        <li className="pt-1">
+          <TalkField
+            {...field}
+            id={id}
+            label={t('core.comments.answer_hint')}
+            hint={t('core.comments.answer_hint')}
+            send={t('core.comments.answer')}
+            start={answers[root.id]}
+            autoFocus
+            onWriting={(now) => setBusy(id, now)}
+            onCancel={() => close(root.id)}
+            onSend={async (text) => {
+              const wrong = await send('post', PATH, { key: talk.key, id: talk.id, root: root.id, text });
+              if (!wrong) close(root.id);
+
+              return wrong;
+            }}
+          />
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/** What the team writes about a record: conversations of one level, the oldest first. */
+export function Comments({ talk, titled, partsAt }: CommentsProps) {
+  const talking = useTalk(talk, partsAt);
+  const { user, comments, roots, lit, said, held, error, show, field, shared, send, setBusy, answer, more } = talking;
+  const { me } = talk;
+  const [all, setAll] = useState(false);
+  const hidden = all ? 0 : folded(roots, comments, talk.focus);
+  const earlier = hidden + talk.earlier;
 
   return (
     <section aria-label={t('core.comments.title')} className={`${CARD} text-start`}>
@@ -175,9 +264,7 @@ export function Comments({ talk, titled, partsAt }: CommentsProps) {
             className="-ms-3"
             onClick={() => {
               setAll(true);
-              if (talk.earlier > 0) {
-                router.reload({ only: ['talk'], data: { talk: comments.filter(({ root }) => !root).length + MORE } });
-              }
+              if (talk.earlier > 0) more();
             }}
           >
             {t('core.comments.earlier', { count: earlier })}
@@ -188,49 +275,12 @@ export function Comments({ talk, titled, partsAt }: CommentsProps) {
         <ul
           className={`divide-y divide-[var(--border-subtle)] ${titled || earlier > 0 ? 'border-t border-[var(--border-subtle)]' : ''}`}
         >
-          {roots.slice(hidden).map((root) => {
-            const replies = visible.filter((one) => one.root === root.id);
-            const answering = root.id in answers;
-            const id = `${me}/answer/${root.id}`;
-            const start = (to?: Comment) =>
-              setAnswers((now) => ({ ...now, [root.id]: to && to.author !== me ? callTo(to) : '' }));
-
-            return (
-              <li key={root.id} className="space-y-1 px-3 py-3 md:px-5">
-                <Entry {...shared} one={root} lit={lit.includes(root.id)} onAnswer={() => start()} />
-                {(replies.length > 0 || answering) && (
-                  <ul className="space-y-1 ps-6 md:ps-10">
-                    {replies.map((one) => (
-                      <li key={one.id}>
-                        <Entry {...shared} one={one} lit={lit.includes(one.id)} onAnswer={() => start(one)} />
-                      </li>
-                    ))}
-                    {answering && (
-                      <li className="pt-1">
-                        <TalkField
-                          {...field}
-                          id={id}
-                          label={t('core.comments.answer_hint')}
-                          hint={t('core.comments.answer_hint')}
-                          send={t('core.comments.answer')}
-                          start={answers[root.id]}
-                          autoFocus
-                          onWriting={(now) => setBusy(id, now)}
-                          onCancel={() => close(root.id)}
-                          onSend={async (text) => {
-                            const wrong = await send('post', PATH, { key: talk.key, id: talk.id, root: root.id, text });
-                            if (!wrong) close(root.id);
-
-                            return wrong;
-                          }}
-                        />
-                      </li>
-                    )}
-                  </ul>
-                )}
-              </li>
-            );
-          })}
+          {roots.slice(hidden).map((root) => (
+            <li key={root.id} className="space-y-1 px-3 py-3 md:px-5">
+              <Entry {...shared} one={root} lit={lit.includes(root.id)} onAnswer={() => answer(root.id)} />
+              <Answers talk={talk} talking={talking} root={root} />
+            </li>
+          ))}
         </ul>
       )}
       <div className="space-y-2 border-t border-[var(--border-subtle)] p-3 md:p-5">

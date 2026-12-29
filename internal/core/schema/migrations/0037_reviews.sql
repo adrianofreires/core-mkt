@@ -103,7 +103,7 @@ ALTER TABLE core.comments
     ADD COLUMN place JSONB NULL CHECK (LENGTH(place::text) <= 60000),
     ADD COLUMN resolved_at TIMESTAMPTZ NULL,
     ADD COLUMN resolved_by UUID NULL,
-    ADD CONSTRAINT comments_place_check CHECK ((number IS NULL) = (version IS NULL) AND (place IS NULL OR number IS NOT NULL) AND (number IS NULL OR root_id IS NULL)),
+    ADD CONSTRAINT comments_position_check CHECK ((number IS NULL) = (version IS NULL) AND (place IS NULL OR number IS NOT NULL) AND (number IS NULL OR root_id IS NULL)),
     ADD CONSTRAINT comments_resolved_check CHECK (resolved_at IS NULL OR number IS NOT NULL),
     ADD CONSTRAINT comments_resolved_by_fkey FOREIGN KEY (tenant_id, resolved_by) REFERENCES core.memberships (tenant_id, id) ON DELETE SET NULL (resolved_by);
 CREATE UNIQUE INDEX uq_core_comments_number ON core.comments (tenant_id, record_key, record_id, number) WHERE number IS NOT NULL;

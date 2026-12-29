@@ -25,10 +25,12 @@ type Page struct {
 	Reviewers []Reviewer `json:"reviewers"`
 	NeedsAll  bool       `json:"needsAll"`
 	// Sends, Decides, and Reopens are what the person may do now. OwnWork says that they would decide, but sent it.
-	Sends   bool         `json:"sends"`
-	Decides bool         `json:"decides"`
-	Reopens bool         `json:"reopens"`
-	OwnWork bool         `json:"ownWork"`
+	Sends   bool `json:"sends"`
+	Decides bool `json:"decides"`
+	Reopens bool `json:"reopens"`
+	OwnWork bool `json:"ownWork"`
+	// Closed says that the record is out of use, so nobody sends or decides.
+	Closed  bool         `json:"closed,omitzero"`
 	Reasons []sdk.Option `json:"reasons"`
 	// Waiting counts the other records that wait for the person, and Next is the first of them.
 	Waiting int    `json:"waiting"`
@@ -111,7 +113,7 @@ func Of(ctx context.Context, tx sdk.Tx, store *files.Store, res *modules.Resourc
 	}
 	raw, _, who := modules.Inside(tx)
 	me := who.Principal.MembershipID
-	page := &Page{Key: res.ListKey(), Versions: []Version{}, Decisions: []Decision{}, Reviewers: []Reviewer{}, NeedsAll: of.NeedsAll}
+	page := &Page{Key: res.ListKey(), Versions: []Version{}, Decisions: []Decision{}, Reviewers: []Reviewer{}, NeedsAll: of.NeedsAll, Closed: of.Closed}
 	if err := rls.AsSystem(ctx, raw, func() error { return page.read(ctx, raw, store, who, res.ListKey(), id, of) }); err != nil {
 		return nil, err
 	}

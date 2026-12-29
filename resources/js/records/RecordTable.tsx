@@ -21,6 +21,7 @@ import {
 import { hourChoices, useHours } from '../hours/Hours';
 import { WaitsFor } from './flow/Waiting';
 import { PartOf, Share } from './PartOf';
+import { Small } from './reviews/Picture';
 import { CommentsSign, MarkText, RecordCell, RepeatSign, StatusIcon, StatusName, TimeSign } from './RecordCell';
 import { nameOf, optionText, type Cell, type Kind, type List, type Row } from './types';
 import { listedParts } from './parts';
@@ -157,7 +158,7 @@ export function RecordTable({
           const marked = !!selection?.marked.has(row.id);
           const line = acts?.(row);
           const view = line?.open ?? (() => router.visit(address));
-          const changes = !!statuses && (canWrite || !!row.own);
+          const changes = !!statuses && !kind.reviews && (canWrite || !!row.own);
           const choices = (mark: boolean) =>
             (statuses ?? []).map((status) => ({
               id: status.value,
@@ -183,7 +184,7 @@ export function RecordTable({
             : [];
           // The time of what is finished is still logged by hand.
           const clocks = timer && !(row.muted && !hours?.isOn({ key: texts.slice(0, -1), id: row.id })) ? [timer] : [];
-          const generic = [...(own && canWrite ? [copy] : []), ...(deletion ? [remove] : [])];
+          const generic = [...(own && canWrite && !kind.reviews ? [copy] : []), ...(deletion ? [remove] : [])];
           const shortcuts = line?.shortcuts ?? [...clocks, ...generic];
 
           return (
@@ -213,7 +214,7 @@ export function RecordTable({
                       <ModuleIcon name="list-tree" className="size-3.5" />
                     </span>
                   ) : (
-                    <Picture row={row} />
+                    <Picture row={row} covers={kind.reviews} />
                   )}
                   <span className="min-w-0 flex-1">
                     {row.for && !inside && (
@@ -278,7 +279,11 @@ export function RecordTable({
                 </span>
               </td>
               {row.cells.map((cell, index) => {
-                const status = inline && cell.kind === 'status' && statuses?.find(({ value }) => value === cell.text);
+                const status =
+                  inline &&
+                  !kind.reviews && // Its situation comes from the decisions.
+                  cell.kind === 'status' &&
+                  statuses?.find(({ value }) => value === cell.text);
                 const drawn = index === row.cells.length - 1 && drawLast?.(row);
 
                 return (
@@ -357,7 +362,8 @@ export function RecordTable({
 }
 
 /** The client of a record, or the person that it is, before its name. A record without one has an empty place, so that names align. */
-function Picture({ row }: { row: Row }) {
+function Picture({ row, covers }: { row: Row; covers?: boolean }) {
+  if (covers) return <Small src={row.cover} className="h-14 w-12" />;
   const cell = row.for ?? row.picture;
   if (!cell) return null;
   if (cell.kind === 'client') return <Avatar name={cell.text ?? ''} image={cell.image} square large />;

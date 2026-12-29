@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Avatar,
   IconCheck,
@@ -35,10 +35,18 @@ export interface Shared {
 interface EntryProps extends Shared {
   one: Comment;
   lit: boolean;
-  onAnswer: () => void;
+  onAnswer?: () => void;
+  /** In place of the picture of who wrote it, such as the number of a comment about an image. */
+  badge?: ReactNode;
+  /** Below the name. */
+  about?: ReactNode;
+  /** Beside the button that answers it. */
+  acts?: ReactNode;
+  /** Nobody changes it any more. */
+  locked?: boolean;
 }
 
-const ACTION = `inline-flex min-h-7 items-center rounded text-xs underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] max-md:min-h-10 ${MUTED}`;
+export const ACTION = `inline-flex min-h-7 items-center rounded text-xs underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] max-md:min-h-10 ${MUTED}`;
 // How long the answer to a copy shows.
 const SAID = 4_000;
 
@@ -55,6 +63,10 @@ export function Entry({
   onAware,
   onDelete,
   onPart,
+  badge,
+  about,
+  acts,
+  locked,
 }: EntryProps) {
   const draft = `${talk.me}/edit/${one.id}`;
   const [editing, setEditing] = useState(!!draftOf(draft));
@@ -92,9 +104,7 @@ export function Entry({
       aria-label={t('core.comments.of', { name: one.name })}
       className={`-mx-2 flex items-start gap-3 rounded-md px-2 py-1.5 transition-colors duration-700 motion-reduce:transition-none ${lit ? 'bg-[var(--accent-soft)]' : ''}`}
     >
-      <span className="pt-0.5">
-        <Avatar name={one.name} />
-      </span>
+      <span className="pt-0.5">{badge ?? <Avatar name={one.name} />}</span>
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
           <p className="min-w-0 flex-1 pt-1 text-sm break-words">
@@ -102,11 +112,16 @@ export function Entry({
             <span className={`text-xs tabular-nums ${MUTED}`}>
               <time dateTime={one.at}>{stamp(one.at, timeZone, currentLocale())}</time>
               {one.edited && (
-                <span title={t('core.comments.edited_at', { when: formatDateTime(new Date(one.edited), timeZone) })}>
+                <span
+                  title={t('core.comments.edited_at', {
+                    when: formatDateTime(new Date(one.edited), timeZone),
+                  })}
+                >
                   , {t('core.comments.edited')}
                 </span>
               )}
             </span>
+            {about && <span className={`block text-xs ${MUTED}`}>{about}</span>}
           </p>
           {!editing && (
             <Menu
@@ -114,7 +129,7 @@ export function Entry({
               icon={<IconMore />}
               className="has-[[aria-expanded=true]]:z-20"
               choices={[
-                ...(own
+                ...(own && !locked
                   ? [
                       {
                         id: 'edit',
@@ -140,7 +155,7 @@ export function Entry({
                       },
                     ]
                   : []),
-                ...(own || talk.moderates
+                ...((own || talk.moderates) && !locked
                   ? [
                       {
                         id: 'delete',
@@ -178,9 +193,12 @@ export function Entry({
           <>
             <RichText html={one.text} me={talk.me} />
             <div className="mt-0.5 flex flex-wrap items-center gap-x-4">
-              <button type="button" className={ACTION} onClick={onAnswer}>
-                {t('core.comments.answer')}
-              </button>
+              {onAnswer && (
+                <button type="button" className={ACTION} onClick={onAnswer}>
+                  {t('core.comments.answer')}
+                </button>
+              )}
+              {acts}
               {!own && (
                 <button
                   type="button"

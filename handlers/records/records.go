@@ -520,7 +520,7 @@ func (p pages) save(r *web.Request, operation sdk.Operation) *web.Response {
 
 		return id, p.startReview(ctx, tx, id, contents)
 	}, func() *web.Response {
-		if p.Inline {
+		if p.Inline && p.Review == nil { // Whoever creates one to review wants to see it.
 			return p.back(r, outcome, p.key(done), nil)
 		}
 		if outcome.Key != "" {

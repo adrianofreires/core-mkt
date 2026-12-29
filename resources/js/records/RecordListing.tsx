@@ -26,10 +26,14 @@ import { nameOf, type Bulk, type List, type Listing, type Period, type Row, type
 import { useRecordActions } from './useRecordActions';
 import { BoardView } from './boards/BoardView';
 import { ViewSwitch } from './boards/ViewSwitch';
+import { Covers, LookSwitch, type Look } from './reviews/Covers';
 
 // The most records that one change takes: modules.MaxBulk.
 const MOST = 500;
 const NOTHING: ReadonlySet<string> = new Set();
+
+// How the person looks at records with images, until they leave.
+let lastLook: Look = 'list';
 
 const onPhone = () => window.matchMedia('(width < 48rem)').matches;
 
@@ -71,6 +75,8 @@ export function RecordListing(props: RecordListingProps) {
   const filters = list.filters ?? [];
   const actions = useRecordActions(kind);
 
+  const [look, setLook] = useState(lastLook);
+  const covers = !!kind.reviews && look === 'covers';
   const [text, setText] = useState(search);
   // What the person chose shows at once, and then the server says the same.
   const [choosing, setChoosing] = useState<Chosen>();
@@ -236,7 +242,17 @@ export function RecordListing(props: RecordListingProps) {
             }}
           />
         )}
-        {selectable && order.length > 0 && (
+        {kind.reviews && (
+          <LookSwitch
+            value={look}
+            onChange={(next) => {
+              lastLook = next;
+              stop();
+              setLook(next);
+            }}
+          />
+        )}
+        {selectable && !covers && order.length > 0 && (
           <Button
             className="min-h-11 lg:hidden"
             onClick={() => {
@@ -373,37 +389,41 @@ export function RecordListing(props: RecordListingProps) {
               )}
             </h2>
           )}
-          <div className={CARD}>
-            <RecordTable
-              kind={kind}
-              columns={list.columns ?? []}
-              rows={group.rows}
-              actions={actions}
-              acts={acts}
-              drawLast={drawLast}
-              open={list.nested ? open : undefined}
-              onOpen={
-                list.nested
-                  ? (id) => {
-                      const next = new Set(open);
-                      if (!next.delete(id)) next.add(id);
-                      else
-                        mark(
-                          list.rows
-                            .filter((row) => row.id === id)
-                            .flatMap((row) => listedParts(row).map((part) => part.id)),
-                          false,
-                        );
-                      setOpen(next);
-                    }
-                  : undefined
-              }
-              selection={
-                selectable ? { marked, picking, onToggle: toggle, onMark: (rows, on) => mark(rows, on) } : undefined
-              }
-            />
-            {quickAdd && <QuickAdd address={quickAdd} label={moduleText(`${kind.texts}create`)} />}
-          </div>
+          {covers ? (
+            <Covers kind={kind} rows={group.rows} />
+          ) : (
+            <div className={CARD}>
+              <RecordTable
+                kind={kind}
+                columns={list.columns ?? []}
+                rows={group.rows}
+                actions={actions}
+                acts={acts}
+                drawLast={drawLast}
+                open={list.nested ? open : undefined}
+                onOpen={
+                  list.nested
+                    ? (id) => {
+                        const next = new Set(open);
+                        if (!next.delete(id)) next.add(id);
+                        else
+                          mark(
+                            list.rows
+                              .filter((row) => row.id === id)
+                              .flatMap((row) => listedParts(row).map((part) => part.id)),
+                            false,
+                          );
+                        setOpen(next);
+                      }
+                    : undefined
+                }
+                selection={
+                  selectable ? { marked, picking, onToggle: toggle, onMark: (rows, on) => mark(rows, on) } : undefined
+                }
+              />
+              {quickAdd && <QuickAdd address={quickAdd} label={moduleText(`${kind.texts}create`)} />}
+            </div>
+          )}
         </section>
       ))}
       {!view && groups.length === 0 && (

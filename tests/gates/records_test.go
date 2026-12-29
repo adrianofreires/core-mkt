@@ -449,7 +449,8 @@ func (l *lab) ownerFinds(t *testing.T, found problems, owner modules.Who, one re
 	}
 	if one.res.Files != nil {
 		others = append(others, filesOf(one.res, sdk.NewID())...)
-		if !l.keepsFiles(t, owner, one) {
+		// The files of a record with a review enter only through its versions.
+		if one.res.Review == nil && !l.keepsFiles(t, owner, one) {
 			found.add(contract, "%s: Files.Keeps leaves out a record of who may change it", one.res.Kind)
 		}
 	}
