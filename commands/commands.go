@@ -13,4 +13,5 @@ var All = []laravel.Command{
 	&TestMail{},
 	&VaultCheck{},
 	&VaultKey{},
+	&VaultRotate{},
 }

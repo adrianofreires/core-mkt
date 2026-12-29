@@ -171,6 +171,11 @@ func giveRole(ctx context.Context, tx *sql.Tx, p *Principal, mine string, m *Mem
 	if role.ID == m.Role.ID && scope == m.DataScope {
 		return nil
 	}
+	if role.ID != m.Role.ID && !m.HasSecondFactor {
+		if err := vaultWaits(ctx, tx, p.TenantID, role.ID, nil, ""); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE core.memberships SET role_id = $3, data_scope = $4, updated_at = NOW(), updated_by = $5
 		WHERE tenant_id = $1 AND id = $2`, p.TenantID, m.ID, role.ID, scope, p.UserID); err != nil {
@@ -271,4 +276,29 @@ func lockTeam(ctx context.Context, tx *sql.Tx, p *Principal, permission string) 
 	}
 
 	return roleID, err
+}
+
+// vaultPermissions open the passwords of the clients.
+var vaultPermissions = []string{"core.accesses.read", "core.accesses.write"}
+
+// vaultWaits returns ErrSecondFactorFirst when a role reads the vault, or would with the permissions in wanted, and
+// someone would get there without a second factor: the person who receives the role, or whoever has the role in
+// holders. A second factor that starts after the permission could be of whoever knows only the password.
+func vaultWaits(ctx context.Context, tx *sql.Tx, tenantID, roleID string, wanted []string, holders string) error {
+	var waits bool
+	err := tx.QueryRowContext(ctx, `
+		SELECT (EXISTS (SELECT 1 FROM core.role_permissions rp WHERE rp.tenant_id = $1 AND rp.role_id::text = $2 AND rp.permission_key = ANY ($3))
+		        OR COALESCE($4::text[], '{}') && $3)
+		   AND ($5 = '' OR EXISTS (SELECT 1 FROM core.memberships m
+		        WHERE m.tenant_id = $1 AND m.role_id::text = $5 AND m.status <> 'deactivated' AND m.deleted_at IS NULL
+		          AND NOT EXISTS (SELECT 1 FROM core.user_second_factors f WHERE f.tenant_id = m.tenant_id AND f.user_id = m.user_id)))`,
+		tenantID, roleID, vaultPermissions, wanted, holders).Scan(&waits)
+	if err != nil {
+		return err
+	}
+	if waits {
+		return ErrSecondFactorFirst
+	}
+
+	return nil
 }

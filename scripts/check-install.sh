@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Follows docs/install.md: installs with HTTPS, makes a backup, loses the server, installs another one,
-# restores, and signs in. It needs ports 80 and 443 and removes everything at the end.
+# Follows docs/install.md: installs with HTTPS and the vault of accounts on, makes a backup, loses the server,
+# installs another one, restores, signs in, and changes the master key. It needs ports 80 and 443 and removes
+# everything at the end.
 #   check-install.sh            Caddy takes the ports
 #   check-install.sh traefik    the server already has Docker Swarm with Traefik in front of everything
 #   check-install.sh stack      the same server, with deploy/stack.yaml, as Portainer deploys it
@@ -66,6 +67,14 @@ restore() {
 }
 # The other modes read deploy/.env at each command.
 apply_settings() { [ "$MODE" != stack ] || deploy_stack; }
+# Also for what only a new container reads, such as VAULT_KEYS in the application.
+restart_with_settings() {
+  if [ "$MODE" = stack ]; then deploy_stack; else ./deploy/core-mkt start; fi
+}
+# Which master keys the database needs.
+keys() {
+  if [ "$MODE" = stack ]; then operator keys; else ./deploy/core-mkt keys; fi
+}
 
 lose_stack() {
   docker stack rm core-mkt >/dev/null 2>&1 || true
@@ -143,6 +152,7 @@ install_server() {
   if [ "$MODE" = stack ]; then
     # A console of Portainer has no quotes to remove, so neither may the values.
     docker run --rm core-mkt:check-operator new-env "$DOMAIN" | sed "s/^TRAEFIK_NETWORK=.*/TRAEFIK_NETWORK=$PUBLIC/" >deploy/.env
+    echo CLIENT_VAULT=true >>deploy/.env
     deploy_stack
     return
   fi
@@ -152,6 +162,9 @@ install_server() {
     # The certificates come from an authority inside Caddy, because no public one knows demo.localhost.
     CADDY_OPTIONS=local_certs ./deploy/core-mkt install
   fi
+  # The vault comes off. This check keeps a password in it, which has to come back from the backup.
+  echo CLIENT_VAULT=true >>deploy/.env
+  ./deploy/core-mkt start
 }
 
 expect() {
@@ -189,12 +202,12 @@ if [ "$MODE" = stack ]; then
   docker build --tag core-mkt:check-operator --target operator --build-arg "COMMIT=$(git rev-parse HEAD)" .
 fi
 
-echo "[1/6] Installing on a clean server..."
+echo "[1/7] Installing on a clean server..."
 install_server
 operator agency:create --name Demo --domain "$DOMAIN" --owner-name "Demo Owner" --owner-email "$OWNER"
 PASSWORD=$(operator user:password --domain "$DOMAIN" --email "$OWNER" | tail -n 1 | tr -d '\r')
 
-echo "[2/6] Checking HTTPS..."
+echo "[2/7] Checking HTTPS..."
 if [ "$MODE" != caddy ]; then
   TRUST=(--insecure)
   wait_for_traefik
@@ -219,16 +232,16 @@ fi
 grep -q 'password authentication failed' "$KEPT/refusal" || { cat "$KEPT/refusal"; exit 1; }
 echo "OK: the database refuses the password of development"
 
-echo "[3/6] Working, and making a backup..."
+echo "[3/7] Working, and making a backup..."
 browse before "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app" "$VERSION"
 save_backup
 grep '^VAULT_KEYS=' deploy/.env | tr -d "'" >"$KEPT/vault-keys"
 
-echo "[4/6] Losing the server and installing another one..."
+echo "[4/7] Losing the server and installing another one..."
 lose_server
 install_server
 
-echo "[5/6] Refusing to restore without the master key..."
+echo "[5/7] Refusing to restore without the master key..."
 refuse() {
   if restore >"$KEPT/refusal" 2>&1; then
     echo "ERROR: restored a backup whose secrets it cannot open"
@@ -258,7 +271,7 @@ else
 fi
 echo "OK: refused, and the server is still running"
 
-echo "[6/6] Restoring with the master key, updating, and signing in..."
+echo "[6/7] Restoring with the master key, updating, and signing in..."
 sed -i '/^VAULT_KEYS=/d' deploy/.env
 cat "$KEPT/vault-keys" >>deploy/.env
 apply_settings
@@ -273,3 +286,25 @@ else
   ./deploy/core-mkt update
 fi
 browse after "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app"
+
+echo "[7/7] Changing the master key, as the guide says..."
+old=$(cut -d= -f2- "$KEPT/vault-keys")
+sleep 1 # The name of a key is the second when it was made.
+new=$(operator vault:key | tail -n 1 | tr -d '\r')
+[ "${new%%:*}" != "${old%%:*}" ] || { echo "ERROR: the new key has the name of the old one"; exit 1; }
+use_keys() {
+  sed -i '/^VAULT_KEYS=/d' deploy/.env
+  echo "VAULT_KEYS=$1" >>deploy/.env
+  restart_with_settings
+}
+use_keys "$new,$old"
+operator vault:rotate
+# Only the names of the keys are printed.
+keys | tee "$KEPT/keys"
+grep -q "^${new%%:*}: [1-9]" "$KEPT/keys" || { echo "ERROR: no secret is under the new key"; exit 1; }
+if grep -q "^${old%%:*}: " "$KEPT/keys"; then
+  echo "ERROR: a secret still needs the old key"
+  exit 1
+fi
+use_keys "$new"
+browse rotated "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app"

@@ -275,6 +275,12 @@ func (s *SessionStore) UpdateRole(ctx context.Context, p *Principal, id string, 
 		if err := checkRole(ctx, tx, p, mine, id, params); err != nil {
 			return err
 		}
+		// Only what is new: a role that already read the vault changes as before.
+		if !slices.ContainsFunc(role.Permissions, func(key string) bool { return slices.Contains(vaultPermissions, key) }) {
+			if err := rls.AsSystem(ctx, tx, func() error { return vaultWaits(ctx, tx, p.TenantID, "", params.Permissions, id) }); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE core.roles SET custom_name = NULLIF($3, ''), default_data_scope = $4, updated_at = NOW(), updated_by = $5
 			WHERE tenant_id = $1 AND id = $2`, p.TenantID, id, params.Name, params.DataScope, p.UserID); err != nil {

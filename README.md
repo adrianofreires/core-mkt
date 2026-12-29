@@ -33,7 +33,7 @@ Multi-tenant ERP for marketing agencies with a white-label Client Portal and mod
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-92`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-93`)](./docs/adr/amendments-log.md)
 - **How to create a module:** [`docs/modules.md`](./docs/modules.md) ([em português](./docs/modules.pt-BR.md))
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
@@ -71,7 +71,7 @@ Owners, and everyone whose role holds a dangerous permission, set up an authenti
 
 A new agency has three roles: owner, administrator, and team member. The agency can change the last two and create others. Nobody can give a permission they do not have, or change their own access, and only owners can change owners, so an agency always keeps one.
 
-`VAULT_KEYS` encrypts these secrets in the database. If it is lost, everyone needs that command, so keep a copy outside the server, and never next to a backup of the database. To change the key, put the new one first and keep the old ones after a comma: secrets encrypted with them still need them.
+`VAULT_KEYS` encrypts these secrets in the database. If it is lost, everyone needs that command, so keep a copy outside the server, and never next to a backup of the database. To change the key, put the new one first, keep the old ones after a comma, and run `vault:rotate`, which moves every secret to the new key and can stop and start again. The installation guide has each step.
 
 ### Docker image
 
@@ -83,7 +83,7 @@ A new agency has three roles: owner, administrator, and team member. The agency 
 2. **Milestone 1 (done):** Core schema with forced RLS, domain tenancy, RBAC and Data Scope, Portal Preview, Guest Links, Secrets Vault, and the 3 Shells, as tested libraries.
 3. **Milestone 2 (done), `0.1.0-alpha`:** The running application: single migration command, team login with second factor, invitations, clients and contacts, English and Portuguese, and installation with Docker, HTTPS, and backup.
 4. **Milestone 3 (done), `0.2.0-alpha`:** Domain modules on the ERP Module SDK, and the first one: projects and tasks, with subtasks, stages, boards, import from other tools, comments, notices, hours, templates, and workflows. Every module passes seven certification gates.
-5. **Milestone 4A, `0.3.0-alpha`:** What every next module will use: custom fields, automations that come ready, templates of e-mails, search, holidays, dark theme, the pages of clients and of the team in tabs, the module Brazil, and a role of its own in the database for each module. The vault of accounts of clients is written, and stays off until someone outside reviews the security. The milestone closes after the agency uses it for two weeks.
+5. **Milestone 4A, `0.3.0-alpha`:** What every next module will use: custom fields, automations that come ready, templates of e-mails, search, holidays, dark theme, the pages of clients and of the team in tabs, the module Brazil, and a role of its own in the database for each module. The vault of accounts of clients is written and comes off: an artificial intelligence reviewed its security, no specialized company did, and whoever answers for the server decides to turn it on. The milestone closes after the agency uses it for two weeks.
 6. **Next:** the Client Portal, with files.
 
 ## Contributing & Governance

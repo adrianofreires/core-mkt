@@ -199,6 +199,30 @@ func (m Sample) Build(ctx context.Context) mail.Message {
 	return notice(ctx, sample)
 }
 
+// The warnings that [Warning] writes.
+const (
+	SecondFactorOn  = "second_factor_on"
+	SecondFactorOff = "second_factor_off"
+	ManyPasswords   = "many_passwords"
+)
+
+// Warning tells a person that something about their account changed, or an owner that the vault is being read fast.
+// It has no button, and no agency writes it or turns it off: it is not in messages.Templates.
+type Warning struct {
+	What string
+	To   auth.Warned
+	// Who opened the passwords, and how many in the hour.
+	Person string
+	Opened int
+}
+
+func (m Warning) Build(ctx context.Context) mail.Message {
+	return notice(ctx, letter{
+		template: "warning_" + m.What, locale: m.To.Locale, agency: m.To.Agency,
+		values: map[string]any{"name": m.To.Name, "agency": m.To.Agency, "person": m.Person, "opened": m.Opened},
+	})
+}
+
 // Test proves that the e-mail service works.
 type Test struct{ Locale string }
 

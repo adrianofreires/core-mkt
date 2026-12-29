@@ -12,6 +12,8 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/internal/core/twofactor"
+	"github.com/adrianofreires/core-mkt/jobs"
+	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/services"
 )
 
@@ -50,6 +52,7 @@ func (c *ResetTwoFactor) Run(ctx context.Context, out *console.Console) error {
 	case err != nil:
 		return err
 	}
+	jobs.Warn(ctx, jobs.SendAccountWarning{TenantID: tenant.TenantID, Email: c.email, What: mails.SecondFactorOff})
 	out.Success("The second factor is gone. Whoever needs one sets it up at the next sign-in.")
 
 	return nil

@@ -19,7 +19,7 @@ In the terminal of the server, with your domain:
 docker run --rm ghcr.io/adrianofreires/core-mkt:main-operator new-env erp.example.com
 ```
 
-It prints the variables of the stack. **Save all of them in the password manager now.** `VAULT_KEYS` matters the most: it encrypts the second factors, and after a restore without it nobody who has one can sign in.
+It prints the variables of the stack. **Save all of them in the password manager now.** `VAULT_KEYS` matters the most: it encrypts the second factors and the passwords of the vault of accounts, and after a restore without it nobody who has a second factor can sign in and every password of the vault is lost.
 
 Run this only once for each installation. The passwords go into the database on the first start, so new ones do not work with it.
 
@@ -206,15 +206,54 @@ docker compose down --volumes
 cd ~ && rm -rf ~/core-mkt-test /tmp/core-mkt-test
 ```
 
+## Changing the master key
+
+Change it when someone who should not have it may have seen it, or when whoever took care of the server leaves. The secrets stay in the database and move to the new key.
+
+1. Make a backup and a new key:
+
+   ```bash
+   core-mkt backup
+   core-mkt vault:key
+   ```
+
+2. In the variables of the stack, put the new key first in `VAULT_KEYS` and keep the old one after a comma, as in `<new>,<old>`, and choose **Update the stack**. The commands run in the console of the container `operator`. Save the new value in the password manager now, next to the old one.
+3. Move the secrets:
+
+   ```bash
+   core-mkt vault:rotate
+   ```
+
+   It can stop at any moment, and nothing is lost: run it again and it goes on from where it stopped.
+4. Check that the database needs only the new key:
+
+   ```bash
+   core-mkt keys
+   ```
+
+5. Only then take the old key out of `VAULT_KEYS` and update the stack again.
+
+Keep the old key in the password manager while you keep backups from before the change: a restore of one of them needs it in `VAULT_KEYS`, after the new one. **A new key does not protect what already leaked.** Whoever has the old key and an old backup still opens the passwords of that backup, so change those passwords at the clients too.
+
 ## The vault of accounts
 
-Each client can have a tab with the passwords that the agency keeps for them, encrypted with the master key. **It comes turned off.** Turn it on for real passwords only after a company from outside reviews the security of the system and no critical or high flaw is left. Until then, use it only on a test server, with invented passwords.
+Each client can have a tab with the passwords that the agency keeps for them, encrypted with the master key. **It comes turned off, and turning it on is a decision of whoever answers for the server.**
+
+In December 2026 the code of the vault went through a security review made by artificial intelligence, the same kind of tool that wrote it. The review found no critical or high flaw, and what it found of medium severity was fixed or reduced in the same version. **No specialized company reviewed it**, and a review like this one can miss what an experienced person would find. Turning the vault on means accepting that risk.
+
+Before you turn it on:
+
+- Keep the master key away from the server and from the backups, and copy the backups to a place that encrypts them. Whoever has a backup and the key opens every password.
+- Turn on the e-mail. The owners get a warning when someone opens passwords 40 times in one hour, and each person gets one when their two-step verification is turned on or removed.
+- Put the number of a version in `CORE_MKT_VERSION`, and change it when you decide to update. With `main`, the server takes whatever code is the newest each time the stack updates.
+
+A role that opens passwords goes only to a person who already has two-step verification. Each person opens passwords at most 200 times in 24 hours.
 
 To turn it on, add the variable `CLIENT_VAULT` with the value `true` to the stack and choose **Update the stack**. Whoever controls the server and the master key can open every password, and losing the master key loses all of them.
 
 ## The client portal
 
-The portal is where the contacts of your clients enter, with a password of their own, to see what the agency shows them. **It comes closed**, and while it is closed every address of it answers "page not found". Open it to real clients only after the same security review as the vault.
+The portal is where the contacts of your clients enter, with a password of their own, to see what the agency shows them. **It comes closed**, and while it is closed every address of it answers "page not found". Open it to real clients only after a company from outside reviews the security of the system and no critical or high flaw is left.
 
 To try it before, use the test mode: only the e-mails that you list can enter. Add these variables to the stack and update it:
 

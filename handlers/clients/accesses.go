@@ -3,6 +3,7 @@ package clients
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/jobs"
 	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/services"
 )
@@ -25,6 +27,9 @@ import (
 
 // reveals stops someone from collecting every password of the agency at once.
 var reveals = rate.PerMinute(20)
+
+// warnings is how often the owners hear that the same person opens many passwords.
+var warnings = rate.PerHour(1)
 
 // RequireAccesses answers 404 unless the server uses the vault and the person may see passwords, or also Keeps them.
 type RequireAccesses struct{ Keeps bool }
@@ -213,8 +218,16 @@ func RevealAccess(r *web.Request) *web.Response {
 		shown, err = store.Reveal(ctx, r.PathValue("client"), r.PathValue("access"), fields.Copy)
 
 		return err
-	}); err != nil {
+	}); errors.Is(err, accesses.ErrTooManyReveals) {
+		return form.Refuse(r, "core.vault.too_many_today", nil)
+	} else if err != nil {
 		return records.Failure(r, err)
+	}
+	// One warning an hour for each person, however many passwords come after it.
+	if shown.OpenedInTheHour >= accesses.RevealsWorthAWarning {
+		if _, err := rate.Attempt(r, form.Key("reveal-warning", p.TenantID, p.MembershipID), warnings); err == nil {
+			jobs.Warn(r, jobs.SendVaultWarning{TenantID: p.TenantID, Person: p.MembershipID, Opened: shown.OpenedInTheHour})
+		}
 	}
 
 	return web.JSON(shown).WithHeader("Cache-Control", "no-store")

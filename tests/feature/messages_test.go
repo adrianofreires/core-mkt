@@ -18,6 +18,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/jobs"
+	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/tests"
 )
 
@@ -90,7 +91,7 @@ func TestATemplateWithHiddenCodeIsRefused(t *testing.T) {
 	a.write("reset", written{"xx", "Mine", "Mine"}).AssertNotFound()
 	a.write("nothing", written{"en", "Mine", "Mine"}).AssertNotFound()
 	a.try("reset", written{"en", "Mine", "<b>Mine</b>"}).AssertSee("body.en")
-	a.emails.AssertNothingSent()
+	a.emails.AssertNotSent[mails.Sample]()
 	for id, one := range a.mailTemplates() {
 		if len(one.Changed) != 0 {
 			t.Errorf("%s changed: %v", id, one.Changed)
@@ -171,7 +172,7 @@ func TestTheTemplatesOfTheAgency(t *testing.T) {
 		t.Errorf("got %+v", page)
 	}
 	a.join("bia", "Administrator")
-	if email := a.emails.Emails()[0]; email.Subject != "Come, says Ana" || !strings.Contains(email.Text, "Come to Acme") {
+	if email := a.emails.Sent[mails.Invitation]()[0].Email; email.Subject != "Come, says Ana" || !strings.Contains(email.Text, "Come to Acme") {
 		t.Errorf("got %q\n%s", email.Subject, email.Text)
 	}
 

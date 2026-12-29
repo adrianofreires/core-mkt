@@ -64,6 +64,7 @@ var (
 	ErrRoleNameTaken       = errors.New("auth: another role already has this name")
 	ErrRoleInUse           = errors.New("auth: the role is in use")
 	ErrAlreadyInvited      = errors.New("auth: the person already has an open invitation")
+	ErrSecondFactorFirst   = errors.New("auth: the person needs a second factor before the role opens the vault")
 )
 
 // Principal represents a verified, active session bound to a tenant, hostname, role, and permissions.
