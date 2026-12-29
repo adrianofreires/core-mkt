@@ -57,6 +57,8 @@ Base estritamente **acromática** (sem subtom azulado nem amarelado) para coexis
 
 Todo texto tem contraste de pelo menos `4.5:1` sobre cada superfície, nos dois temas, inclusive o terciário e o dos estados sobre o seu próprio fundo suave (`EM-75`). `web/ui-kit/tokens.test.ts` calcula cada par, e `scripts/check-themes.mjs` abre as telas nos dois temas.
 
+**Atrás do logo de um cliente (`EM-87`):** `--logo-on-light` e `--logo-on-dark` não mudam com o tema, porque cada versão do logo foi feita para um dos fundos. As cores da marca de um cliente são conteúdo, não interface: aparecem só como faixa ou amostra, sem texto por cima.
+
 O tema é de cada pessoa: claro (o padrão), escuro ou igual ao do aparelho. O servidor já escreve o tema em `<html data-theme>`, então a página não pisca.
 
 ### 3.2 Motor de White-Label Seguro em OKLCH (Regra 90 / 8 / 2)
