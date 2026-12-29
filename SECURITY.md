@@ -27,7 +27,13 @@ To help us reproduce and fix the issue quickly, please include:
 
 ## Supported Versions
 
-Core MKT is currently in pre-`1.0` active foundation development. Security fixes apply directly to the `main` branch until the first tagged release.
+Core MKT is in alpha. Security fixes go to `main` and to the next release, and only the latest release is supported: there are no fixes for earlier ones.
+
+No specialized company has reviewed the security yet. An artificial intelligence did, as part of the development, which does not replace it. Until that review, the Client Portal (`CLIENT_PORTAL`) stays closed to real clients.
+
+## Testing Needs Permission
+
+The [license](./LICENSE) does not let you install Core MKT, not even for a test, without written permission. Ask for it in a private report. Never test an installation that somebody uses.
 
 ## High-Priority Security Invariants
 
@@ -35,6 +41,8 @@ Reports involving any violation of the following invariants are treated as **Cri
 
 1. **Multi-tenant & RLS isolation:** any cross-tenant read/write or leakage across pooled database connections (`set_config(..., true)`).
 2. **Portal Transparency Matrix:** exposing `internal_only` records, leaking child items under an `internal_only` parent, returning `403` instead of `404` for unauthorized records, or allowing mutations while `is_preview = true`.
-3. **Guest Links (`/g/*`):** exposing client metadata on `GET` before human confirmation, exceeding `allowed_actions`, or bypassing optional email OTP.
+3. **Client Portal and Guest Links (`/portal/*`, `/g/*`):** a contact who reaches anything of another client, anything internal, or anything after losing the access; exposing client metadata before human confirmation and the code; exceeding what the link allows; or changing or deleting an answer that a client gave.
 4. **Active Media & CSP:** XSS execution via uploaded attachments (`.svg`, `.pdf`, `.html`) or violation of strict `script-src 'self'` CSP.
 5. **Webhooks & Secrets Vault:** SSRF to internal/metadata networks, `Data Scope` bypass in webhook fan-out, or plaintext secret exposure from `core.tenant_secrets`.
+6. **Vault of client accounts:** a password that leaves the server in any way other than being revealed to someone allowed, with a line in the record, or that ever comes back to the Client Portal.
+7. **Files and notifications:** a file served before it is checked, or to who does not see its record, or a browser notification that says anything about what is inside.

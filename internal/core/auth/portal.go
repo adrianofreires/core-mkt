@@ -71,6 +71,17 @@ func (p *Principal) enterPortal(ctx context.Context, tx *sql.Tx, contact string)
 		if !p.HasPermission(PermissionPortalImpersonate) || !p.HasPermission("core.parties.read") {
 			return ErrUnauthenticated
 		}
+		person := *p
+		person.ActorType, person.PartyID, person.IsPreview = sdk.ActorAgencyMember, "", false
+		var sees bool // Somebody may have taken the client from them since the preview began.
+		if err := rls.AsPerson(ctx, tx, person.ToTenantContext(), func() error {
+			return tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM core.parties WHERE tenant_id = $1 AND id = $2)`, p.TenantID, p.PartyID).Scan(&sees)
+		}); err != nil {
+			return fmt.Errorf("auth: ask whether they still see the client: %w", err)
+		}
+		if !sees {
+			return ErrUnauthenticated
+		}
 		p.Permissions = map[string]struct{}{permissionPortalAccess: {}}
 		p.ActorScope, p.DataScope, p.Theme = ActorScopePortal, DataScopeOwnOnly, Themes[0]
 		p.HasSecondFactor = false

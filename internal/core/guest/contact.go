@@ -226,6 +226,30 @@ func (s *Service) Enter(ctx context.Context, tenantID, hostname, token string) (
 	return in, err
 }
 
+// Leave ends the session of a browser, which a copy of its cookie would otherwise go on using.
+func (s *Service) Leave(ctx context.Context, tenantID, token string) error {
+	return rls.WithSystemTx(ctx, s.db, tenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+			UPDATE core.guest_sessions SET revoked_at = NOW() WHERE tenant_id = $1 AND token_hash = $2 AND revoked_at IS NULL`, tenantID, auth.HashToken(token))
+
+		return err
+	})
+}
+
+// EndSessions takes out whoever is in by a link of a contact, and stops the codes on their way. The links go on, and the
+// next code goes to the e-mail that the contact has then. tx is of the system.
+func EndSessions(ctx context.Context, tx *sql.Tx, tenantID, contact string) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE core.guest_sessions SET revoked_at = NOW() WHERE tenant_id = $1 AND revoked_at IS NULL
+			AND guest_link_id IN (SELECT id FROM core.guest_links WHERE tenant_id = $1 AND contact_id = $2)`, tenantID, contact); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+		UPDATE core.guest_links SET otp_code_hash = NULL, updated_at = NOW() WHERE tenant_id = $1 AND contact_id = $2 AND otp_code_hash IS NOT NULL`, tenantID, contact)
+
+	return err
+}
+
 type insideKey struct{}
 
 // WithInside keeps who came by a link in the context of a request to /g. They are never the auth.Principal of it.

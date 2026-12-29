@@ -1030,6 +1030,7 @@
     "core.contacts.photo_remove": "Tirar",
     "core.contacts.same_language": "Igual ao do cliente: {language}",
     "core.contacts.saved": "O contato foi salvo.",
+    "core.contacts.saved_enters_with": "O contato foi salvo. O acesso dele ao portal continua sendo o de {email}. Se outra pessoa assumiu o lugar, suspenda esse acesso.",
     "core.country.fix_named": "Corrigir {name}",
     "core.country.lookups": "Consultas",
     "core.country.more": "{count, plural, one {E mais # cliente.} other {E mais # clientes.}} Eles aparecem aqui conforme você corrige estes.",

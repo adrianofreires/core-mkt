@@ -110,7 +110,7 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 		},
 		Translations: lang.Framework,
 		// The passwords of clients never go to the session, not even for a form with a mistake.
-		Errors: web.Errors{DontFlash: []string{"secrets"}},
+		Errors: web.Errors{DontFlash: []string{"secrets"}, Ignore: middleware.NotText, Respond: middleware.RefuseNotText},
 
 		Register: func(app *laravel.Registrar) error {
 			if registryErr != nil {
