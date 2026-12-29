@@ -30,13 +30,15 @@ async function openSection(page, area, section) {
   await page.getByRole('link', { name: section, exact: true }).click();
 }
 
-// Waits for the e-mail to a person and returns the address of its link.
+// Waits for the newest e-mail with a link to a person and returns its address.
 async function linkSentTo(person) {
   for (let attempt = 0; attempt < 40; attempt++) {
     const found = await (await fetch(`${mailbox}/api/v1/search?query=${encodeURIComponent(`to:${person}`)}`)).json();
-    if (found.messages.length > 0) {
-      const { Text } = await (await fetch(`${mailbox}/api/v1/message/${found.messages[0].ID}`)).json();
-      return Text.match(/http\S+#\S+/)[0];
+    // The newest one comes first. A warning, such as the one about the second factor, has no link.
+    for (const message of found.messages) {
+      const { Text } = await (await fetch(`${mailbox}/api/v1/message/${message.ID}`)).json();
+      const link = Text.match(/http\S+#\S+/);
+      if (link) return link[0];
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
