@@ -4,11 +4,13 @@ import (
 	"context"
 
 	"go.laravel.com/inertia"
+	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/files"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/reviews"
+	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/services"
 )
@@ -33,13 +35,7 @@ func contentsOf(r *web.Request) (reviews.Contents, error) {
 	if err := r.BindInto(&sent); err != nil {
 		return reviews.Contents{}, err
 	}
-	text := func(value *string) string {
-		if value == nil {
-			return ""
-		}
-
-		return clean(*value)
-	}
+	text := textOf
 	from := sent.Contents
 	c := reviews.Contents{Caption: text(from.Caption), Note: text(from.Note), Resolves: from.Resolves, Send: from.Send, Seen: from.Seen}
 	for _, one := range from.Items {
@@ -184,5 +180,143 @@ func (p pages) reviewOf(ctx context.Context, tx sdk.Tx, r *web.Request, id strin
 		return nil, nil
 	}
 
-	return reviews.Of(ctx, tx, files.StoreOf(r), services.From(r.Context()).Modules.Find(p.ListKey()), id)
+	return outwards(r).Of(ctx, tx, services.From(r.Context()).Modules.Find(p.ListKey()), id)
+}
+
+func outwards(r *web.Request) *reviews.Store {
+	return &reviews.Store{Files: files.StoreOf(r), Door: services.From(r.Context()).Portal}
+}
+
+// toClient has what the team does with the client of a record (EM-91). The store checks the permission of each one.
+func (p pages) toClient(route *routing.Router) {
+	base := p.path() + "/{record}/client"
+	route.Middleware(middleware.RequirePortal{}).Group(func(route *routing.Router) {
+		route.Post(base, p.sendOut)
+		route.Delete(base, p.takeBack)
+		route.Post(base+"/answers", p.registerAnswer)
+		route.Post(base+"/links", p.linkOut)
+		route.Post(base+"/notes/{note}", p.answerNote)
+		route.Put(base+"/notes/{note}/resolved", p.resolveNote)
+	})
+}
+
+// outward runs one of those changes, which says itself what it did.
+func (p pages) outward(r *web.Request, action string, fn func(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string) error) *web.Response {
+	id, res := r.PathValue("record"), p.here(r).Resource
+	if !sdk.IsID(id) || res.Review == nil || res.Review.Client == nil {
+		return failure(r, sdk.ErrNotFound)
+	}
+	var outcome modules.Outcome
+
+	return p.change(r, "", action, &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) { return id, fn(ctx, tx, res, id) },
+		func() *web.Response { return p.back(r, outcome, "", nil) })
+}
+
+func (p pages) sendOut(r *web.Request) *web.Response {
+	var sent struct {
+		To      []string `json:"to"`
+		All     bool     `json:"all"`
+		Due     *string  `json:"due"`
+		Message *string  `json:"message"`
+		Seen    int      `json:"seen"`
+	}
+	if err := r.BindInto(&sent); err != nil {
+		return web.Fail(err)
+	}
+
+	return p.outward(r, "sent_to_client", func(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string) error {
+		return outwards(r).Send(ctx, tx, res, id, reviews.Sending{To: sent.To, All: sent.All, Due: textOf(sent.Due), Message: textOf(sent.Message), Seen: sent.Seen})
+	})
+}
+
+func (p pages) takeBack(r *web.Request) *web.Response {
+	return p.outward(r, "taken_from_client", reviews.Withdraw)
+}
+
+func (p pages) registerAnswer(r *web.Request) *web.Response {
+	var sent struct {
+		Contact string  `json:"contact"`
+		Kind    string  `json:"kind"`
+		Message *string `json:"message"`
+		Seen    int     `json:"seen"`
+	}
+	if err := r.BindInto(&sent); err != nil {
+		return web.Fail(err)
+	}
+
+	return p.outward(r, "client_answer_registered", func(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string) error {
+		return reviews.Register(ctx, tx, res, id, reviews.Registered{Contact: sent.Contact, Kind: sent.Kind, Message: textOf(sent.Message), Seen: sent.Seen})
+	})
+}
+
+// linkOut answers with a new link for a contact, once: nothing else ever has it.
+func (p pages) linkOut(r *web.Request) *web.Response {
+	var sent struct {
+		Contact string `json:"contact"`
+	}
+	if err := r.BindInto(&sent); err != nil {
+		return web.Fail(err)
+	}
+	root, err := middleware.PortalRoot(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	var token string
+
+	id, res := r.PathValue("record"), p.here(r).Resource
+	if !sdk.IsID(id) || res.Review == nil || res.Review.Client == nil {
+		return failure(r, sdk.ErrNotFound)
+	}
+	var outcome modules.Outcome
+
+	return p.change(r, "", "client_link", &outcome, func(ctx context.Context, tx sdk.Tx) (_ string, err error) {
+		token, err = outwards(r).Link(ctx, tx, res, id, sent.Contact)
+
+		return id, err
+	}, func() *web.Response {
+		return web.JSON(map[string]string{"link": root + "/g#" + token}).WithHeader("Cache-Control", "no-store")
+	})
+}
+
+func (p pages) answerNote(r *web.Request) *web.Response {
+	var sent struct {
+		Text *string `json:"text"`
+	}
+	if err := r.BindInto(&sent); err != nil {
+		return web.Fail(err)
+	}
+
+	return p.outward(r, "client_answered", func(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string) error {
+		if !sdk.IsID(r.PathValue("note")) {
+			return sdk.ErrNotFound
+		}
+
+		return reviews.Reply(ctx, tx, res, id, r.PathValue("note"), textOf(sent.Text))
+	})
+}
+
+func (p pages) resolveNote(r *web.Request) *web.Response {
+	var sent struct {
+		Resolved bool `json:"resolved"`
+	}
+	if err := r.BindInto(&sent); err != nil {
+		return web.Fail(err)
+	}
+
+	return p.outward(r, "client_note_resolved", func(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string) error {
+		if !sdk.IsID(r.PathValue("note")) {
+			return sdk.ErrNotFound
+		}
+
+		return reviews.Resolve(ctx, tx, res, id, r.PathValue("note"), sent.Resolved)
+	})
+}
+
+// textOf reads a text of a form, because the framework turns an empty one into null.
+func textOf(value *string) string {
+	if value == nil {
+		return ""
+	}
+
+	return clean(*value)
 }

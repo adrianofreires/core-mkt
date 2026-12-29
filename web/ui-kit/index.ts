@@ -93,6 +93,7 @@ export {
   currencyName,
   formatDate,
   formatDateTime,
+  formatChoice,
   formatList,
   formatMoment,
   formatMoney,

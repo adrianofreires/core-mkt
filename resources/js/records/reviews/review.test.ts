@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vite-plus/test';
 import type { Comment } from '../comments/talk';
-import { areaOf, drawn, eventsOf, lineOf, pathOf, threads, words } from './review';
+import { areaOf, drawn, eventsOf, isLocked, lineOf, pathOf, threads, words } from './review';
 
 const mark = (before: string, after: string) =>
   words(before, after)
@@ -118,4 +118,51 @@ test('the history has no drafts, and the newest comes first', () => {
     ],
   });
   expect(events.map(({ kind }) => kind)).toEqual(['change', 'sent']);
+});
+
+describe('the client', () => {
+  const at = (minute: number) => `2026-12-29T10:0${minute}:00Z`;
+  const answer = { reasons: [], fingerprint: 'f' };
+
+  test('the history has what went to them, what came back, and what they said, the last one first', () => {
+    const events = eventsOf({
+      versions: [{ number: 1, by: 'Ana', at: at(0), draft: false, note: '' }],
+      decisions: [],
+      client: {
+        sendings: [
+          { version: 1, by: 'Ana', at: at(1), to: ['Marina'], backBy: 'Bia', backAt: at(2), answers: [] },
+          {
+            version: 1,
+            by: 'Ana',
+            at: at(3),
+            to: ['Marina', 'Rafael'],
+            answers: [
+              { ...answer, name: 'Marina', at: at(4), kind: 'approve', via: 'portal' },
+              { ...answer, name: 'Rafael', at: at(5), kind: 'change', via: 'team', by: 'Ana' },
+            ],
+          },
+        ],
+      },
+    } as unknown as Parameters<typeof eventsOf>[0]);
+    expect(events.map(({ kind, by }) => `${kind} ${by}`)).toEqual([
+      'change Rafael',
+      'approve Marina',
+      'out_sent Ana',
+      'out_back Bia',
+      'out_sent Ana',
+      'sent Ana',
+    ]);
+    // Whoever wrote down an answer from outside is always there.
+    expect(events[0]).toMatchObject({ written: 'Ana', via: 'team' });
+  });
+
+  test.each([
+    ['draft', false],
+    ['review', false],
+    ['changes', false],
+    ['approved', true],
+    ['client', true],
+    ['client_changes', true],
+    ['client_approved', true],
+  ] as const)('a version in %s is locked: %s', (state, want) => expect(isLocked({ state })).toBe(want));
 });

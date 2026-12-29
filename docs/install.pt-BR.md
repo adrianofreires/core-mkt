@@ -210,7 +210,7 @@ Para ligar, acrescente a linha `CLIENT_VAULT=true` em `deploy/.env` e rode `./co
 
 ## O portal do cliente
 
-O portal é onde os contatos dos clientes entram, com a senha deles, para ver o que a agência mostra. **Ele vem fechado**, e fechado todo endereço dele responde "página não encontrada". Só o abra para clientes de verdade depois da mesma revisão de segurança do cofre.
+O portal é onde os contatos dos clientes entram, com a senha deles, para ver o que a agência mostra. **Ele vem fechado**, e fechado todo endereço dele responde "página não encontrada", e um link de aprovação também. Só o abra para clientes de verdade depois da mesma revisão de segurança do cofre.
 
 Para experimentar antes, use o modo de teste: só entram os e-mails que você listar. Acrescente em `deploy/.env` e rode `./core-mkt start`:
 

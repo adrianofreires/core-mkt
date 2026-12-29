@@ -33,6 +33,7 @@ type Registry struct {
 	resources  []*Resource
 	unlisted   []*Resource
 	packs      []*Pack
+	noPortal   bool // The server keeps the Client Portal closed: see WithoutPortal.
 }
 
 type module struct {

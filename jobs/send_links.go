@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/queue"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/guest"
 	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -93,6 +94,31 @@ func (j SendInvitation) Handle(ctx context.Context) error {
 	}
 
 	return store.MarkInvitationSent(ctx, j.TenantID, issued.Token)
+}
+
+// SendApprovalCode e-mails the code of the link of a contact. It is made here, so the queue never stores one.
+type SendApprovalCode struct {
+	TenantID string `json:"tenant_id"`
+	LinkID   string `json:"link_id"`
+}
+
+func (SendApprovalCode) JobName() string           { return "core.guest.send_approval_code" }
+func (SendApprovalCode) JobOptions() queue.Options { return linkOptions }
+
+func (j SendApprovalCode) Handle(ctx context.Context) error {
+	pool := db.From(ctx).Pool()
+	code, err := guest.NewService(pool).NewCode(ctx, j.TenantID, j.LinkID)
+	if errors.Is(err, guest.ErrGuestLinkNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !services.From(ctx).Portal.Lets(code.Email) {
+		return nil
+	}
+
+	return send(ctx, code.Email, mails.ApprovalCode{Code: code, Own: messages.ForLink(ctx, pool, j.TenantID, messages.ApprovalCode, code.Locale)})
 }
 
 // send delivers now, because this already runs on the queue.

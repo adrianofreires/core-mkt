@@ -110,9 +110,11 @@ type Version struct {
 	// Own is the text of the agency, or nil.
 	Own *Text `json:"own"`
 	// What always goes with the text.
-	Items    []string `json:"items"`
-	Action   string   `json:"action"`
-	Footnote string   `json:"footnote"`
+	Items  []string `json:"items"`
+	Action string   `json:"action,omitempty"`
+	// Code is an example of one, in place of the button.
+	Code     string `json:"code,omitempty"`
+	Footnote string `json:"footnote"`
 }
 
 // Page is a template with every language.
@@ -121,12 +123,26 @@ type Page struct {
 	Versions []Version `json:"versions"`
 }
 
+// ExampleCode is what a preview and a test show.
+const ExampleCode = "482913"
+
+// CodeMinutes is how long the code of an approval works.
+const CodeMinutes = 10
+
 // Examples are the values of a preview and of a test. The name and the agency are those of who looks.
 func (t Template) Examples(locale, name, agency string) map[string]any {
 	return map[string]any{
 		"name": name, "agency": agency, "person": core(locale, "core.messages.example_person", nil), "text": core(locale, "core.messages.example_text", nil),
-		"summary": t.sample(locale, "example"), "minutes": int(auth.PasswordResetTTL.Minutes()), "days": int(auth.InvitationTTL.Hours() / 24),
+		"summary": t.sample(locale, "example"), "minutes": t.minutes(), "days": int(auth.InvitationTTL.Hours() / 24),
 	}
+}
+
+func (t Template) minutes() int {
+	if t.Coded {
+		return CodeMinutes
+	}
+
+	return int(auth.PasswordResetTTL.Minutes())
 }
 
 func (t Template) sample(locale, name string) string {
@@ -162,7 +178,12 @@ func (s *Store) Show(ctx context.Context, p *auth.Principal, id, agency string) 
 			t, examples := page.Template, page.Examples(locale, p.FullName, agency)
 			one := Version{
 				Locale: locale, Original: t.Shown(locale, t.Original(locale)), Items: t.Items(locale),
-				Action: core(locale, "core.mail."+t.ID+"_action", examples), Footnote: core(locale, "core.mail."+t.ID+"_footnote", examples),
+				Footnote: core(locale, "core.mail."+t.ID+"_footnote", examples),
+			}
+			if t.Coded {
+				one.Code = ExampleCode
+			} else {
+				one.Action = core(locale, "core.mail."+t.ID+"_action", examples)
 			}
 			for _, field := range t.Fields {
 				example, _ := examples[field].(string)

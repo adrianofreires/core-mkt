@@ -89,6 +89,47 @@ func Lock(ctx context.Context, tx *sql.Tx, key, record string) error {
 	return err
 }
 
+// PlaceIn checks a place of a version that somebody sent, and returns it as the database keeps it, or nil for the whole
+// version. tx is of the system.
+func PlaceIn(ctx context.Context, tx *sql.Tx, tenant, key, record string, at *At) (any, error) {
+	var id string
+	var captioned bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT id::text, caption <> '' FROM core.review_versions WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3 AND number = $4 AND sent_at IS NOT NULL`,
+		tenant, key, record, at.Version).Scan(&id, &captioned); errors.Is(err, sql.ErrNoRows) {
+		return nil, &Refused{Key: "core.reviews.no_version"}
+	} else if err != nil {
+		return nil, err
+	}
+	if p := at.Place; p != nil {
+		if !p.valid() || p.Caption && !captioned {
+			return nil, &Refused{Key: "core.reviews.bad_place"}
+		}
+		if p.Slide != nil {
+			var there bool
+			if err := tx.QueryRowContext(ctx, `
+				SELECT EXISTS (SELECT 1 FROM core.review_items WHERE tenant_id = $1 AND version_id = $2 AND position = $3 AND (NOT $4 OR attachment_id IS NOT NULL))`,
+				tenant, id, *p.Slide, p.X != nil).Scan(&there); err != nil {
+				return nil, err
+			}
+			if !there {
+				return nil, &Refused{Key: "core.reviews.bad_place"}
+			}
+		}
+		written, err := json.Marshal(p)
+		if err != nil {
+			return nil, err
+		}
+		if len(written) > 50000 {
+			return nil, &Refused{Key: "core.reviews.bad_place"}
+		}
+
+		return string(written), nil
+	}
+
+	return nil, nil
+}
+
 // put gives a new conversation its number, and checks the place, which has to be in a version that was sent.
 func (s *Store) put(ctx context.Context, tx *sql.Tx, who modules.Who, key, record string, at *At) (number, version, place any, err error) {
 	tenant := who.Principal.TenantID
@@ -98,38 +139,8 @@ func (s *Store) put(ctx context.Context, tx *sql.Tx, who modules.Who, key, recor
 	if err := Lock(ctx, tx, key, record); err != nil {
 		return nil, nil, nil, err
 	}
-	var id string
-	var captioned bool
-	if err := tx.QueryRowContext(ctx, `
-		SELECT id::text, caption <> '' FROM core.review_versions WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3 AND number = $4 AND sent_at IS NOT NULL`,
-		tenant, key, record, at.Version).Scan(&id, &captioned); errors.Is(err, sql.ErrNoRows) {
-		return nil, nil, nil, &Refused{Key: "core.reviews.no_version"}
-	} else if err != nil {
+	if place, err = PlaceIn(ctx, tx, tenant, key, record, at); err != nil {
 		return nil, nil, nil, err
-	}
-	if p := at.Place; p != nil {
-		if !p.valid() || p.Caption && !captioned {
-			return nil, nil, nil, &Refused{Key: "core.reviews.bad_place"}
-		}
-		if p.Slide != nil {
-			var there bool
-			if err := tx.QueryRowContext(ctx, `
-				SELECT EXISTS (SELECT 1 FROM core.review_items WHERE tenant_id = $1 AND version_id = $2 AND position = $3 AND (NOT $4 OR attachment_id IS NOT NULL))`,
-				tenant, id, *p.Slide, p.X != nil).Scan(&there); err != nil {
-				return nil, nil, nil, err
-			}
-			if !there {
-				return nil, nil, nil, &Refused{Key: "core.reviews.bad_place"}
-			}
-		}
-		written, err := json.Marshal(p)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if len(written) > 50000 {
-			return nil, nil, nil, &Refused{Key: "core.reviews.bad_place"}
-		}
-		place = string(written)
 	}
 	var next int
 	err = tx.QueryRowContext(ctx, `

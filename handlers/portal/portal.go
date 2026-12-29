@@ -92,6 +92,9 @@ func Home(r *web.Request) *web.Response {
 	if props["works"], err = homeWorks(r); err != nil {
 		return records.Failure(r, err)
 	}
+	if props["approvals"], err = approvalsAtHome(r); err != nil {
+		return records.Failure(r, err)
+	}
 	if p.SeesArea(auth.AreaBrand) {
 		if props["brand"], err = brand.Theirs(r); err != nil {
 			return records.Failure(r, err)

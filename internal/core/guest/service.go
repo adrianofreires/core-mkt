@@ -149,7 +149,7 @@ func (s *Service) CreateLink(ctx context.Context, actor *auth.Principal, req Cre
 	txCtx := sdk.WithTenantContext(ctx, actor.ToTenantContext())
 	err = rls.WithTenantTx(txCtx, s.db, nil, func(innerCtx context.Context, tx *sql.Tx) error {
 		// 1. Enforce closed-by-default core.guest_links.enabled policy (party override > tenant default > FALSE).
-		enabled, polErr := isGuestPolicyEnabledTx(innerCtx, tx, actor.TenantID, req.PartyID)
+		enabled, polErr := PolicyEnabledTx(innerCtx, tx, actor.TenantID, req.PartyID)
 		if polErr != nil {
 			return polErr
 		}
@@ -287,7 +287,7 @@ func (s *Service) IssueOTP(ctx context.Context, tenantID, rawToken string) (*OTP
 			return ErrGuestLinkNotFound
 		}
 
-		enabled, polErr := isGuestPolicyEnabledTx(innerCtx, tx, tenantID, partyID)
+		enabled, polErr := PolicyEnabledTx(innerCtx, tx, tenantID, partyID)
 		if polErr != nil {
 			return polErr
 		}
@@ -416,7 +416,7 @@ func (s *Service) ConfirmEntry(ctx context.Context, req ConfirmEntryRequest) (*C
 			return ErrGuestLinkNotFound
 		}
 
-		enabled, polErr := isGuestPolicyEnabledTx(innerCtx, tx, req.TenantID, partyID)
+		enabled, polErr := PolicyEnabledTx(innerCtx, tx, req.TenantID, partyID)
 		if polErr != nil {
 			return polErr
 		}
@@ -597,7 +597,7 @@ func (s *Service) AuthenticateGuestSession(ctx context.Context, tenantID, hostna
 			return ErrGuestSessionInvalid
 		}
 
-		enabled, polErr := isGuestPolicyEnabledTx(innerCtx, tx, tenantID, p.PartyID)
+		enabled, polErr := PolicyEnabledTx(innerCtx, tx, tenantID, p.PartyID)
 		if polErr != nil {
 			return polErr
 		}
@@ -683,25 +683,19 @@ func (s *Service) RevokeLink(ctx context.Context, actor *auth.Principal, linkID,
 	})
 }
 
-func isGuestPolicyEnabledTx(ctx context.Context, tx *sql.Tx, tenantID, partyID string) (bool, error) {
-	var enabled bool
+// PolicyEnabledTx reports whether links work for a client. The agency allows them, and then somebody allows them again for
+// this client: one of the two is not enough (EM-91). tx is of the system.
+func PolicyEnabledTx(ctx context.Context, tx *sql.Tx, tenantID, partyID string) (bool, error) {
+	var agency, client bool
 	err := tx.QueryRowContext(ctx, `
-		SELECT pv.enabled
-		FROM core.portal_policy_values pv
-		JOIN core.portal_policy_definitions pd ON pd.policy_key = pv.policy_key
-		WHERE pv.tenant_id = $1
-		  AND pv.policy_key = $2
-		  AND (pv.party_id = $3 OR pv.party_id IS NULL)
-		ORDER BY (pv.party_id IS NOT NULL) DESC
-		LIMIT 1
-	`, tenantID, PolicyGuestLinksEnabled, partyID).Scan(&enabled)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
+		SELECT COALESCE(BOOL_OR(enabled) FILTER (WHERE party_id IS NULL), FALSE), COALESCE(BOOL_OR(enabled) FILTER (WHERE party_id = $3), FALSE)
+		FROM core.portal_policy_values
+		WHERE tenant_id = $1 AND policy_key = $2 AND (party_id = $3 OR party_id IS NULL)
+	`, tenantID, PolicyGuestLinksEnabled, partyID).Scan(&agency, &client)
 	if err != nil {
 		return false, fmt.Errorf("guest: query portal policy %s: %w", PolicyGuestLinksEnabled, err)
 	}
-	return enabled, nil
+	return agency && client, nil
 }
 
 func generateNumericOTP(digits int) (string, error) {

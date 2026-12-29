@@ -67,6 +67,11 @@ export function formatList(names: string[], locale = currentLocale()): string {
   return new Intl.ListFormat(locale).format(names);
 }
 
+/** Names of whom one is enough, such as "Ana or Bia". */
+export function formatChoice(names: string[], locale = currentLocale()): string {
+  return new Intl.ListFormat(locale, { type: 'disjunction' }).format(names);
+}
+
 export function currencyName(currency: string, locale = currentLocale()): string {
   return new Intl.DisplayNames(locale, { type: 'currency' }).of(currency) ?? currency;
 }

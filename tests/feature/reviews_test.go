@@ -27,9 +27,9 @@ const (
 )
 
 // newPieceTeam is an agency that turned the pieces on, whose team members read and write them.
-func newPieceTeam(t *testing.T) *agencyTeam {
+func newPieceTeam(t *testing.T, with ...laraveltest.Option) *agencyTeam {
 	t.Helper()
-	a := newProjectTeam(t, tests.NewDisk(t).Env())
+	a := newProjectTeam(t, append(with, tests.NewDisk(t).Env())...)
 	activation(a.owner, a.domain, "approvals", true)
 	a.allowMembers("core.parties.read", "projects.read", "projects.write", "approvals.read", "approvals.write")
 
@@ -71,7 +71,7 @@ func (a *agencyTeam) newPiece(browser *laraveltest.Client, client, name string, 
 func (a *agencyTeam) sendVersion(browser *laraveltest.Client, piece string, next contents) *webtest.Response {
 	a.t.Helper()
 
-	return a.sendJSON(browser.From(a.url(piece)), http.MethodPost, piece+"/versions", map[string]any{"contents": next})
+	return a.sendFrom(browser, piece, http.MethodPost, piece+"/versions", map[string]any{"contents": next})
 }
 
 func (a *agencyTeam) decide(browser *laraveltest.Client, piece, decision string, seen int, more map[string]any) *webtest.Response {
@@ -81,7 +81,7 @@ func (a *agencyTeam) decide(browser *laraveltest.Client, piece, decision string,
 		body[name] = value
 	}
 
-	return a.sendJSON(browser, http.MethodPost, piece+"/decisions", body)
+	return a.sendFrom(browser, piece, http.MethodPost, piece+"/decisions", body)
 }
 
 func (a *agencyTeam) review(browser *laraveltest.Client, piece string) reviews.Page {
@@ -112,7 +112,7 @@ func (a *agencyTeam) trayed(browser *laraveltest.Client, name, body string) stri
 func (a *agencyTeam) note(browser *laraveltest.Client, piece, text string, at any) *webtest.Response {
 	a.t.Helper()
 
-	return a.sendJSON(browser.From(a.url(piece)), http.MethodPost, commentsPath, map[string]any{"key": ofPiece, "id": idIn(piece), "text": "<p>" + text + "</p>", "at": at})
+	return a.sendFrom(browser, piece, http.MethodPost, commentsPath, map[string]any{"key": ofPiece, "id": idIn(piece), "text": "<p>" + text + "</p>", "at": at})
 }
 
 // The proof of the delivery: a version that somebody sent never changes, and a new one does not delete the one before.
@@ -289,7 +289,7 @@ func TestWhoDecides(t *testing.T) {
 	own := a.newPiece(a.owner, client, "Mine", version("Bread", 0), url.Values{"reviewers": {a.member("owner")}})
 	reasons := piecesPath + "/reasons"
 	list := a.open(a.owner, reasons).Prop[[]sdk.ListItem]("list")
-	a.sendJSON(a.owner.From(a.url(reasons)), http.MethodPut, reasons, map[string]any{"seen": list, "items": list, "switches": []sdk.Switch{{Name: "own_work"}}}).AssertValid()
+	a.sendFrom(a.owner, reasons, http.MethodPut, reasons, map[string]any{"seen": list, "items": list, "switches": []sdk.Switch{{Name: "own_work"}}}).AssertValid()
 	a.assertRefused("contents", a.decide(a.owner, own, "approve", 1, nil))
 	if got := a.review(a.owner, own); !got.OwnWork || got.State != "review" {
 		t.Errorf("got %+v", got)
@@ -361,7 +361,7 @@ func TestWhereACommentPoints(t *testing.T) {
 	}
 	path := commentsPath + "/" + second.ID + "/resolved"
 	for _, on := range []bool{true, false} {
-		a.sendJSON(a.owner.From(a.url(piece)), http.MethodPut, path, map[string]any{"resolved": on}).AssertValid()
+		a.sendFrom(a.owner, piece, http.MethodPut, path, map[string]any{"resolved": on}).AssertValid()
 		for _, one := range a.talk(a.owner, piece).Comments {
 			if one.ID == second.ID && (one.Resolved != "") != on {
 				t.Errorf("resolved %v: got %+v", on, one)

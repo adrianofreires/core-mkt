@@ -37,8 +37,17 @@ export function Past({ review, entries, timeZone }: { review: Review; entries: E
                 </p>
               )}
               {one?.kind === 'sent' && one.note && <p className="mt-1 break-words whitespace-pre-line">{one.note}</p>}
-              {one && one.kind !== 'sent' && (
+              {one?.kind === 'out_sent' && (
                 <>
+                  <p className="mt-1">{t('core.reviews.out_for', { names: formatList(one.to) })}</p>
+                  {one.message && <p className="mt-1 break-words whitespace-pre-line">{one.message}</p>}
+                </>
+              )}
+              {one && 'reasons' in one && (
+                <>
+                  {'via' in one && (
+                    <p className="mt-1">{t(`core.reviews.past_${one.via}`, { name: one.written ?? '' })}</p>
+                  )}
                   {one.reasons.length > 0 && <p className="mt-1">{formatList(one.reasons)}</p>}
                   {one.message && <p className="mt-1 break-words whitespace-pre-line">{one.message}</p>}
                   {one.kind !== 'reopen' && (

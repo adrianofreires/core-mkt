@@ -14,7 +14,9 @@ interface SettingsPortalProps {
   mode: 'off' | 'test' | 'on';
   address: string;
   /** Missing while the portal is closed. */
-  portal: ({ areas: Area[]; secondFactor: boolean; message: string; email: string; phone: string } & Rules) | null;
+  portal:
+    | ({ areas: Area[]; secondFactor: boolean; message: string; email: string; phone: string; links: boolean } & Rules)
+    | null;
   allAreas?: Area[];
   limits?: { message: number; phone: number };
   fields?: PortalField[];
@@ -105,6 +107,17 @@ function Choices({ portal, allAreas, limits, fields }: ChoicesProps) {
                       }
                     />
                   ))}
+                </div>
+              )}
+              {area === 'approvals' && (
+                <div className="border-s border-[var(--border-strong)] ps-4">
+                  <CheckboxField
+                    label={t('core.portal_settings.links')}
+                    hint={t('core.portal_settings.links_help')}
+                    disabled={busy || !portal.areas.includes(area)}
+                    checked={portal.links}
+                    onChange={(event) => router.put(`${PATH}/links`, { on: event.target.checked }, options)}
+                  />
                 </div>
               )}
             </li>

@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/guest"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 )
@@ -22,6 +23,8 @@ func (Locale) Handle(r *web.Request, next web.Next) *web.Response {
 		person = principal.Locale
 	} else if principal, ok := auth.PendingPrincipalFromContext(r.Context()); ok {
 		person = principal.Locale
+	} else if in, ok := guest.InsideOf(r.Context()); ok {
+		person = in.Locale
 	}
 	if tenant, ok := tenancy.FromContext(r.Context()); ok {
 		agency = tenant.DefaultLocale

@@ -36,6 +36,8 @@ type Page struct {
 	Waiting int    `json:"waiting"`
 	Next    string `json:"next,omitempty"`
 	Tray    *Tray  `json:"tray,omitempty"`
+	// Client is nil for a record that never goes to one.
+	Client *Outward `json:"client,omitempty"`
 }
 
 // Version is one as the page shows it. Draft is only for whoever may send it.
@@ -106,7 +108,8 @@ func TrayOf(ctx context.Context, tx sdk.Tx, store *files.Store) (*Tray, error) {
 }
 
 // Of returns the review of a record that the person sees.
-func Of(ctx context.Context, tx sdk.Tx, store *files.Store, res *modules.Resource, id string) (*Page, error) {
+func (s *Store) Of(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string) (*Page, error) {
+	store := s.Files
 	of, err := modules.Reviewing(ctx, tx, res, id)
 	if err != nil {
 		return nil, err
@@ -114,14 +117,24 @@ func Of(ctx context.Context, tx sdk.Tx, store *files.Store, res *modules.Resourc
 	raw, _, who := modules.Inside(tx)
 	me := who.Principal.MembershipID
 	page := &Page{Key: res.ListKey(), Versions: []Version{}, Decisions: []Decision{}, Reviewers: []Reviewer{}, NeedsAll: of.NeedsAll, Closed: of.Closed}
-	if err := rls.AsSystem(ctx, raw, func() error { return page.read(ctx, raw, store, who, res.ListKey(), id, of) }); err != nil {
+	var h *history
+	if err := rls.AsSystem(ctx, raw, func() error {
+		if h, err = read(ctx, raw, who.Principal.TenantID, res.ListKey(), id); err != nil {
+			return err
+		}
+
+		return page.fill(ctx, raw, store, who, h, of)
+	}); err != nil {
+		return nil, err
+	}
+	if page.Client, err = s.outward(ctx, tx, res, id, h, of); err != nil {
 		return nil, err
 	}
 	waits := page.State == sdk.ReviewWaiting && decides(of, me) && !slices.ContainsFunc(page.Reviewers, func(one Reviewer) bool { return one.ID == me && one.Approved })
-	page.Sends = of.Sends && !of.Closed && page.State != sdk.ReviewApproved
+	page.Sends = of.Sends && !of.Closed && page.State != sdk.ReviewWithClient && !approved(page.State)
 	page.Decides = waits
 	page.OwnWork = waits && page.OwnWork && !of.OwnWork
-	page.Reopens = (page.State == sdk.ReviewApproved || page.State == sdk.ReviewChanges) && (decides(of, me) || !of.Closed && who.Principal.CanManageAgency())
+	page.Reopens = (approved(page.State) || page.State == sdk.ReviewChanges) && (decides(of, me) || !of.Closed && who.Principal.CanManageAgency())
 	if page.Decides {
 		if page.Reasons, err = res.Review.Reasons(ctx, tx); err != nil {
 			return nil, err
@@ -141,11 +154,7 @@ func Of(ctx context.Context, tx sdk.Tx, store *files.Store, res *modules.Resourc
 	return page, err
 }
 
-func (p *Page) read(ctx context.Context, tx *sql.Tx, store *files.Store, who modules.Who, key, id string, of sdk.Reviewing) error {
-	h, err := read(ctx, tx, who.Principal.TenantID, key, id)
-	if err != nil {
-		return err
-	}
+func (p *Page) fill(ctx context.Context, tx *sql.Tx, store *files.Store, who modules.Who, h *history, of sdk.Reviewing) error {
 	now := h.standing(of)
 	p.State, p.Version = now.State, now.Version
 	people, ids := slices.Clone(of.Reviewers), []string{}

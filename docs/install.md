@@ -210,7 +210,7 @@ To turn it on, add the line `CLIENT_VAULT=true` to `deploy/.env` and run `./core
 
 ## The client portal
 
-The portal is where the contacts of your clients enter, with a password of their own, to see what the agency shows them. **It comes closed**, and while it is closed every address of it answers "page not found". Open it to real clients only after the same security review as the vault.
+The portal is where the contacts of your clients enter, with a password of their own, to see what the agency shows them. **It comes closed**, and while it is closed every address of it answers "page not found", and so does a link to approve a piece. Open it to real clients only after the same security review as the vault.
 
 To try it before, use the test mode: only the e-mails that you list can enter. Add these lines to `deploy/.env` and run `./core-mkt start`:
 

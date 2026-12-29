@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/guest"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -26,6 +27,8 @@ type Settings struct {
 	Areas []string `json:"areas"`
 	// SecondFactor asks it of every contact.
 	SecondFactor bool `json:"secondFactor"`
+	// Links lets contacts without an account answer by a link and a code, where somebody also allows it for the client (EM-91).
+	Links bool `json:"links"`
 	Rules
 	Welcome
 }
@@ -61,8 +64,10 @@ func (c *Settings) read(ctx context.Context, tx *sql.Tx, tenantID string) error 
 	var areas string
 	err := tx.QueryRowContext(ctx, `
 		SELECT portal_second_factor, portal_message, portal_email, portal_phone, portal_replies, portal_uploads, portal_names,
-			ARRAY_TO_STRING(ARRAY(SELECT policy_key FROM core.portal_policy_values WHERE tenant_id = $1 AND party_id IS NULL AND enabled), ' ')
-		FROM core.tenants WHERE id = $1`, tenantID).Scan(&c.SecondFactor, &c.Message, &c.Email, &c.Phone, &c.Replies, &c.Uploads, &c.Names, &areas)
+			ARRAY_TO_STRING(ARRAY(SELECT policy_key FROM core.portal_policy_values WHERE tenant_id = $1 AND party_id IS NULL AND enabled), ' '),
+			COALESCE((SELECT enabled FROM core.portal_policy_values WHERE tenant_id = $1 AND party_id IS NULL AND policy_key = $2), FALSE)
+		FROM core.tenants WHERE id = $1`, tenantID, guest.PolicyGuestLinksEnabled).
+		Scan(&c.SecondFactor, &c.Message, &c.Email, &c.Phone, &c.Replies, &c.Uploads, &c.Names, &areas, &c.Links)
 	c.Areas = []string{}
 	for _, area := range auth.PortalAreas {
 		if slices.Contains(strings.Fields(areas), auth.PortalPolicy(area)) {

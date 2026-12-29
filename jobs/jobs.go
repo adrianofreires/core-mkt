@@ -9,6 +9,7 @@ import (
 )
 
 var All = []any{
+	SendApprovalCode{},
 	SendInvitation{},
 	SendPasswordReset{},
 	SendSample{},

@@ -6,7 +6,7 @@ import type { SharedProps } from '../layouts/AgencyLayout';
 import { CARD, H2, LINK, MUTED, PRIMARY_LINK } from '../records/look';
 import type { Option } from '../records/types';
 import { ContactDrawer, type Editing } from './ContactDrawer';
-import { preview, usePortal } from './PortalAccess';
+import { Answering, preview, usePortal } from './PortalAccess';
 import { ANCHOR, Face, Reach, Tags } from './parts';
 import { areaNames, statusOf, type ClientPortal } from './portal';
 import { speaks, type Client, type Contact, type Ways } from './types';
@@ -147,6 +147,9 @@ export function Contacts(props: ContactsProps) {
           </ul>
         )}
       </section>
+      {portal?.areas.includes('approvals') && !client.archived && contacts.length > 0 && (
+        <Answering client={client.id} portal={portal} contacts={contacts} />
+      )}
       {editing && canEdit && (
         <ContactDrawer
           key={editing.contact?.id ?? 'new'}

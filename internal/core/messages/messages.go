@@ -21,11 +21,13 @@ const (
 	Invitation = "invitation"
 	// PortalInvitation is for a contact of a client.
 	PortalInvitation = "portal_invitation"
-	Assigned         = "assigned"
-	Mention          = "mention"
-	Morning          = "morning"
-	Reminder         = "reminder"
-	ReminderFrom     = "reminder_from"
+	// ApprovalCode has the code that opens the link of a contact who approves without an account.
+	ApprovalCode = "approval_code"
+	Assigned     = "assigned"
+	Mention      = "mention"
+	Morning      = "morning"
+	Reminder     = "reminder"
+	ReminderFrom = "reminder_from"
 )
 
 // Most characters of each part, as the person writes it.
@@ -48,6 +50,8 @@ type Template struct {
 	Fixed bool `json:"fixed"`
 	// Personal goes only to who turned it on for themselves.
 	Personal bool `json:"personal"`
+	// Coded shows a code where the others have a button.
+	Coded bool `json:"coded"`
 	// Fields are what the text may have between braces, by their names in the code. Each language has its own
 	// names for them, core.messages.field_<name>.
 	Fields []string `json:"-"`
@@ -63,6 +67,7 @@ var Templates = []Template{
 	{ID: Reset, Group: "access", Fixed: true, Fields: []string{"name", "agency"}},
 	{ID: Invitation, Group: "access", Fixed: true, Fields: []string{"person", "agency"}},
 	{ID: PortalInvitation, Group: "access", Fixed: true, Fields: []string{"name", "client", "agency"}},
+	{ID: ApprovalCode, Group: "access", Fixed: true, Coded: true, Fields: []string{"name", "agency"}},
 }
 
 // Find returns a template.

@@ -1,9 +1,8 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { IconButton, IconPlay, IconPlus, IconUndo, t, type MessageKey } from '../../../../web/ui-kit';
-import { openPath } from '../../files/files';
 import type { Comment } from '../comments/talk';
 import { MUTED } from '../look';
-import { FOCUS, PLAIN_LINK, Small } from './Picture';
+import { FOCUS, PLAIN_LINK, Small, useAddress } from './Picture';
 import { areaOf, drawn, lineOf, nameOf, pathOf, roomIn, type Item, type Mark, type Place, type Tool } from './review';
 
 /** The number of a comment. */
@@ -82,7 +81,7 @@ interface StageProps {
   item: Item;
   /** The position of the item in the version. */
   at: number;
-  comments: Comment[];
+  comments: (Pick<Comment, 'id' | 'number' | 'place'> & { resolved?: unknown })[];
   place?: Place;
   /** Done says that the hand left the image. */
   onPlace: (place: Place | undefined, done: boolean) => void;
@@ -119,7 +118,8 @@ export function Stage(props: StageProps) {
 
 function Other({ item }: { item: Item }) {
   const [plays, setPlays] = useState(false);
-  const address = openPath(item.id);
+  const at = useAddress();
+  const address = at(item.id);
   if (item.kind === 'link') {
     return (
       <div className="space-y-3">
@@ -181,7 +181,7 @@ function Other({ item }: { item: Item }) {
           <>
             <Small kind="file" className="size-16" />
             <p className="text-sm">{t('core.files.cannot_show')}</p>
-            <a href={openPath(item.id, true)} className={`text-sm ${PLAIN_LINK}`}>
+            <a href={at(item.id, true)} className={`text-sm ${PLAIN_LINK}`}>
               {t('core.files.download')}
             </a>
           </>
@@ -194,6 +194,7 @@ function Other({ item }: { item: Item }) {
 type Point = [number, number];
 
 function ImageStage({ item, at, comments, place, onPlace, active, onPick, can }: StageProps) {
+  const address = useAddress();
   const box = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const from = useRef<Point>(undefined);
@@ -317,7 +318,7 @@ function ImageStage({ item, at, comments, place, onPlace, active, onPick, can }:
         }}
       >
         <img
-          src={openPath(item.id)}
+          src={address(item.id)}
           alt={nameOf(item)}
           draggable={false}
           onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) =>

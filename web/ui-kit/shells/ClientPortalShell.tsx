@@ -78,14 +78,14 @@ export function ClientPortalShell(props: ClientPortalShellProps) {
           </Item>
           <nav
             aria-label={t('core.portal.navigation')}
-            className="flex gap-1 max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:border-t max-md:border-[var(--border-subtle)]"
+            className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none] max-md:order-last max-md:-mx-2 max-md:w-[calc(100%+1rem)] max-md:border-t max-md:border-[var(--border-subtle)]"
           >
             {navItems.map(({ href, label, active }) => (
               <Item
                 key={href}
                 href={href}
                 aria-current={active ? 'page' : undefined}
-                className={`inline-flex min-h-16 items-center border-b-2 px-3 text-sm max-md:min-h-11 ${FOCUS} ${
+                className={`inline-flex min-h-16 shrink-0 items-center border-b-2 px-3 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-solid)] max-md:min-h-11 max-md:px-2.5 ${
                   active
                     ? 'border-[var(--accent-solid)] font-medium'
                     : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

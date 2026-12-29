@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Core (`tenancy`, `identity`, `portal`, `rbac`, `guest_links`)
 - **Related ADRs:** ADR-02, ADR-03, ADR-04, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`, `EM-89`, `EM-90`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`, `EM-89`, `EM-90`, `EM-91`
 
 ## Context
 
@@ -51,6 +51,7 @@ Permite aprovações ou aceites pontuais (ex.: link enviado no WhatsApp) sem obr
 - **Troca segura do token bruto:** `GET /g/{token}` exibe apenas uma tela neutra de abertura (sem metadados do cliente e sem consumir `use_count` ou disparar OTP, defendendo contra *link unfurling* de WhatsApp/Slack/scanners). Apenas o `POST` de confirmação humana cria a sessão restrita em cookie *host-only* (`HttpOnly`, `Secure`, `SameSite=Lax`) e redireciona para `/g/s/{link_id}`.
 - **OTP opcional por link:** para ações sensíveis (como `approve` ou aceite contratual), a agência pode exigir verificação por código temporário enviado ao `recipient_email`.
 - **Proteções de borda:** `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` e *rate limiting* por IP e hash do token.
+- **O que existe (`EM-91`):** a aprovação de peças por link. O token vai depois do `#` (`/g#…`) e nunca chega ao servidor em um endereço. O link é de um contato, o código por e-mail é sempre obrigatório, e a trava `core.guest_links.enabled` precisa estar ligada na agência **e** no cliente. O navegador fica com uma sessão de até 12 horas (`core.guest_sessions`), que só alcança o que espera uma resposta daquele contato.
 
 ### 4. Matriz de Transparência do Portal (Regra de **E Lógico**, `EM-04`, `EM-10`)
 Qualquer dado ou ação só é exposto/executado no Portal do Cliente quando **todas** as condições abaixo forem verdadeiras simultaneamente:
@@ -60,6 +61,7 @@ Qualquer dado ou ação só é exposto/executado no Portal do Cliente quando **t
 Regras adicionais:
 - **Quem entra (`EM-89`):** só um contato que a agência convidou, por cliente, em `core.portal_accesses`. O Core confere esse acesso, o cliente e a porta do servidor (`CLIENT_PORTAL`) a cada requisição, e as páginas nunca recebem o cliente pelo endereço: quem diz é a sessão.
 - **O que aparece (`EM-90`):** projetos e tarefas nascem internos, e uma pessoa mostra cada um àquele cliente. As políticas do módulo, para o ator `client_user`, exigem a marca no registro **e** no projeto dele, então uma tarefa interna não entra em lista, busca, total nem endereço.
+- **O que ele aprova (`EM-91`):** só a versão que a equipe aprovou e enviou. A resposta é do contato, nunca da empresa, e ninguém a muda: nem a agência, nem o Core.
 - **Consistência hierárquica e agregações (`EM-10`):** nenhum registro filho `client_visible` (subtarefa, comentário, anexo) pode vazar no portal quando seu registro-pai estiver `internal_only`. Contadores e barras de progresso do portal são calculados exclusivamente sobre o conjunto visível ao cliente.
 - **Troca confirmada em links multi-marca (`EM-03`):** quando um contato com acesso a múltiplas marcas (ex.: Marcas A e B) está logado na Marca A e abre um link direto da Marca B, o Core exibe uma tela intermediária explícita de confirmação de troca de marca (nunca troca silenciosamente e nunca retorna `404` seco).
 - **Anti-vazamento de existência:** quando o usuário não tem acesso ao registro em nenhuma marca (ou o registro é `internal_only`), o sistema responde **`404 Not Found`** (nunca `403 Forbidden`).

@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/custom"
 	"github.com/adrianofreires/core-mkt/internal/core/entity"
@@ -276,6 +277,19 @@ func (r *request) Today(ctx context.Context) (day string, err error) {
 		SELECT (NOW() AT TIME ZONE default_timezone)::date::text FROM core.tenants WHERE id = $1`, r.tenant()).Scan(&day)
 
 	return day, err
+}
+
+func (r *request) InPortal(ctx context.Context, area string) (open bool, err error) {
+	if r.reg.noPortal || !slices.Contains(auth.PortalAreas, area) {
+		return false, nil
+	}
+	err = rls.AsSystem(ctx, r.tx, func() error {
+		return r.tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM core.portal_policy_values WHERE tenant_id = $1 AND policy_key = $2 AND party_id IS NULL AND enabled)`,
+			r.tenant(), auth.PortalPolicy(area)).Scan(&open)
+	})
+
+	return open, err
 }
 
 func (r *request) Calendar(ctx context.Context) (c sdk.WorkCalendar, err error) {

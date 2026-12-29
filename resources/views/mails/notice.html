@@ -18,6 +18,10 @@
                 {{- end}}
             </ul>
             {{- end}}
+            {{- if .Code}}
+            <p style="margin: 24px 0; font-family: 'JetBrains Mono', Menlo, Consolas, monospace; font-size: 28px; font-weight: 600; letter-spacing: 6px;" dir="ltr">{{.Code}}</p>
+            <p style="margin: 0; font-size: 13px;">{{.Footnote}}</p>
+            {{- end}}
             {{- if .URL}}
             <p style="margin: 24px 0;"><a href="{{.URL}}" style="display: inline-block; padding: 10px 16px; border: 1px solid; border-radius: 8px; color: inherit; font-weight: 600; text-decoration: none;">{{.Action}}</a></p>
             <p style="margin: 0 0 24px; font-size: 13px;">{{.Footnote}}</p>

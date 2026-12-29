@@ -6,7 +6,7 @@ import type { Tray } from './reviews/review';
 
 // The types of sdk/resource.go, as the server sends them. A Label or a Hint is the key of a text.
 
-export type Tone = '' | 'positive' | 'warning' | 'danger';
+export type Tone = '' | 'positive' | 'warning' | 'danger' | 'portal';
 
 export interface Status {
   value: string;
