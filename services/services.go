@@ -2,18 +2,23 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 
+	"github.com/adrianofreires/core-mkt/internal/core/announcements"
 	"github.com/adrianofreires/core-mkt/internal/core/files"
 	"github.com/adrianofreires/core-mkt/internal/core/fonts"
+	"github.com/adrianofreires/core-mkt/internal/core/heard"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
 	"github.com/adrianofreires/core-mkt/internal/core/lookup"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
+	"github.com/adrianofreires/core-mkt/internal/core/push"
 	"github.com/adrianofreires/core-mkt/internal/core/storage"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
 )
@@ -35,6 +40,8 @@ type Services struct {
 	Lookups *lookup.Client
 	// Fonts brings those of Google, so that no browser asks for them (EM-87).
 	Fonts *fonts.Client
+	// Push sends to the services of the browsers (EM-98).
+	Push *push.Client
 	// ClientVault says that agencies may keep the passwords of their clients here.
 	ClientVault bool
 	// Portal says whether the contacts of the clients may enter, and which ones (EM-89).
@@ -108,6 +115,7 @@ func New(env *config.Env, registry *modules.Registry) Services {
 		Live:         &live.Hub{},
 		Lookups:      lookup.New(),
 		Fonts:        fonts.New(),
+		Push:         push.New(),
 		ClientVault:  VaultOn(env),
 		Portal:       door,
 		Disk:         disk,
@@ -116,6 +124,30 @@ func New(env *config.Env, registry *modules.Registry) Services {
 
 func From(ctx context.Context) *Services {
 	return laravel.ServicesOf[*Services](ctx)
+}
+
+// PushSender has what sends a notice to the browsers. root is the address of this installation.
+func (s *Services) PushSender(pool *sql.DB, root string) push.Sender {
+	contacts := &heard.Store{DB: pool, Reg: s.Modules, Door: s.Portal}
+	news := &announcements.Store{DB: pool, Reg: s.Modules, Door: s.Portal}
+
+	return push.Sender{
+		Client: s.Push, Text: s.Modules.Texts().Translate,
+		Address: func(ctx context.Context, tenant string) (string, error) {
+			return portal.AgencyAddress(ctx, pool, tenant, root)
+		},
+		Works: func(ctx context.Context, tx *sql.Tx, tenant, date string) (bool, error) {
+			calendar, err := s.Modules.Calendar(ctx, tx, tenant, "", date)
+
+			return calendar.Works(date), err
+		},
+		Readers: map[string]push.Reader{
+			push.OfNotice: func(ctx context.Context, tenant, member string, ids []string) ([]string, error) {
+				return notices.Unseen(ctx, pool, s.Modules, tenant, member, ids)
+			},
+			push.OfContact: contacts.Unseen, push.OfAnnouncement: news.Unseen,
+		},
+	}
 }
 
 // Texts returns the translations of the Core and of the modules.

@@ -222,7 +222,7 @@ func tellOne(ctx context.Context, tx *sql.Tx, reg *modules.Registry, p *auth.Pri
 	}
 	mine := []modules.Event{}
 	for _, event := range told.Events {
-		if slices.Contains(event.To, p.MembershipID) && wants.wants(event.Notice) {
+		if slices.Contains(event.To, p.MembershipID) && (wants.wants(event.Notice) || answered(event.Change)) {
 			mine = append(mine, event)
 		}
 	}
@@ -392,8 +392,11 @@ func write(ctx context.Context, tx *sql.Tx, p *auth.Principal, notice one, at ti
 			_, err = tx.ExecContext(ctx, `
 				UPDATE core.notifications SET kind = $3, details = $4, happened_at = GREATEST(happened_at, $5) WHERE tenant_id = $1 AND id = $2`,
 				p.TenantID, id, notice.Kind, string(details), at)
+			if err != nil {
+				return err
+			}
 
-			return err
+			return enqueue(ctx, tx, p, notice, id, at)
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -403,12 +406,15 @@ func write(ctx context.Context, tx *sql.Tx, p *auth.Principal, notice one, at ti
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `
+	id := sdk.NewID()
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO core.notifications (id, tenant_id, membership_id, kind, record_key, record_id, details, happened_at, mail_at)
 		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, '')::uuid, $7, $8, $9)`,
-		sdk.NewID(), p.TenantID, p.MembershipID, notice.Kind, notice.Key, notice.ID, string(details), at, notice.MailAt)
+		id, p.TenantID, p.MembershipID, notice.Kind, notice.Key, notice.ID, string(details), at, notice.MailAt); err != nil {
+		return err
+	}
 
-	return err
+	return enqueue(ctx, tx, p, notice, id, at)
 }
 
 // joins returns the kinds that a notice becomes one with, or nil.

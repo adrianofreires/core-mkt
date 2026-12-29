@@ -4,7 +4,9 @@ import { Button, IconLock, TextField, formatDateTime, t } from '../../../web/ui-
 import { PhotoField } from '../components/PhotoField';
 import { PortalLayout, type PortalProps } from '../layouts/PortalLayout';
 import { PORTAL_ACCOUNT, PORTAL_H1 } from '../portal/look';
-import { MailChoices, type MailChoice } from '../portal/notices';
+import { WhatToReceive, type MailChoice } from '../portal/notices';
+import { BrowserNotices } from '../push/parts';
+import type { Browsers } from '../push/push';
 import { CARD, H2, LINK, MUTED } from '../records/look';
 import { LanguageField, TimeZoneField } from '../settings/fields';
 
@@ -17,6 +19,7 @@ interface Own {
   mailAvailable: boolean;
   secondFactorRequired: boolean;
   mails: MailChoice[];
+  push: Browsers;
   devices: { id: string; browser: string; system: string; lastActiveAt: string; current: boolean }[];
 }
 
@@ -28,7 +31,13 @@ export default function PortalAccount({ own }: { own: Own | null }) {
         <div className="mx-auto max-w-2xl space-y-4">
           <h1 className={`mb-6 ${PORTAL_H1}`}>{t('core.account.title')}</h1>
           <Profile own={own} />
-          <Mails choices={own.mails} />
+          <section aria-labelledby="browser" className={`${CARD} space-y-4 p-5`}>
+            <h2 id="browser" className={H2}>
+              {t('core.push.here')}
+            </h2>
+            <BrowserNotices browsers={own.push} only={['own']} />
+          </section>
+          <Receives own={own} />
           <Security own={own} />
         </div>
       ) : (
@@ -100,22 +109,23 @@ function Profile({ own }: { own: Own }) {
   );
 }
 
-/** What goes by e-mail. The notices themselves are always in the bell. */
-function Mails({ choices }: { choices: MailChoice[] }) {
+/** What goes by e-mail and to the browsers. The notices themselves are always in the bell. */
+function Receives({ own }: { own: Own }) {
   const { user } = usePage<PortalProps>().props;
 
   return (
-    <section aria-labelledby="mails" className={`${CARD} space-y-4 p-5`}>
-      <div>
-        <h2 id="mails" className={H2}>
-          {t('core.heard.by_mail')}
-        </h2>
-        <p className={`mt-1 text-sm break-words ${MUTED}`}>{t('core.heard.by_mail_help', { email: user.email })}</p>
-      </div>
-      {choices.length > 0 ? (
-        <MailChoices choices={choices} path={`${PORTAL_ACCOUNT}/mails`} />
+    <section aria-labelledby="receives" className={`${CARD} p-5`}>
+      <h2 id="receives" className={H2}>
+        {t('core.push.receive')}
+      </h2>
+      <p className={`mt-1 text-sm break-words ${MUTED}`}>
+        {t('core.push.receive_help', { email: user.email })}
+        {own.push.devices.length === 0 && ` ${t('core.push.receive_first')}`}
+      </p>
+      {own.mails.length > 0 ? (
+        <WhatToReceive choices={own.mails} browsers={own.push} path={`${PORTAL_ACCOUNT}/mails`} />
       ) : (
-        <p className="text-sm">{t('core.heard.nothing')}</p>
+        <p className="mt-4 text-sm">{t('core.heard.nothing')}</p>
       )}
       <p className={`border-t border-[var(--border-subtle)] pt-4 text-xs ${MUTED}`}>{t('core.heard.always')}</p>
     </section>

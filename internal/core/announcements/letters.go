@@ -64,7 +64,9 @@ func (s *Store) Work(ctx context.Context, now time.Time, send Senders) (failed e
 		if ctx.Err() != nil {
 			break
 		}
-		failed = errors.Join(failed, s.system(ctx, tenant, func(ctx context.Context, tx *sql.Tx) error { return s.start(ctx, tx, tenant, now) }), s.letters(ctx, tenant, now, send))
+		failed = errors.Join(failed, s.system(ctx, tenant, func(ctx context.Context, tx *sql.Tx) error {
+			return errors.Join(s.start(ctx, tx, tenant, now), s.knock(ctx, tx, tenant, now))
+		}), s.letters(ctx, tenant, now, send))
 	}
 
 	return failed

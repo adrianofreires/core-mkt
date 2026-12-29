@@ -12,7 +12,7 @@ func TestDevice(t *testing.T) {
 		"curl/8.5.0": {},
 		"":           {},
 	} {
-		if browser, system := device(userAgent); browser != want[0] || system != want[1] {
+		if browser, system := Device(userAgent); browser != want[0] || system != want[1] {
 			t.Errorf("%s: got %s on %s", userAgent, browser, system)
 		}
 	}

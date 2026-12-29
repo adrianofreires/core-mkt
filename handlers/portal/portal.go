@@ -20,6 +20,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
+	"github.com/adrianofreires/core-mkt/handlers/push"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/sessions"
 	"github.com/adrianofreires/core-mkt/handlers/signin"
@@ -167,12 +168,16 @@ func Account(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	browsers, err := push.Of(r, p)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	return page.Render(r, "PortalAccount", "core.account.title", inertia.Props{"own": map[string]any{
 		"photo":   photo,
 		"profile": auth.Profile{Name: p.FullName, Locale: p.Locale, TimeZone: p.Timezone},
 		"locales": i18n.Core().Locales(), "maxNameLength": maxNameLength, "mailAvailable": mails.Configured(config.From(r)),
-		"secondFactorRequired": p.RequiresSecondFactor, "devices": devices, "mails": choices,
+		"secondFactorRequired": p.RequiresSecondFactor, "devices": devices, "mails": choices, "push": browsers,
 	}})
 }
 
@@ -265,7 +270,12 @@ func Switch(r *web.Request) *web.Response {
 	if err := r.BindInto(&fields); err != nil {
 		return web.Fail(err)
 	}
-	token, err := sessionsOf(r).SwitchClient(r, p, fields.Client, r.IP(), r.UserAgent())
+
+	return switchTo(r, p, fields.Client, Path)
+}
+
+func switchTo(r *web.Request, p *auth.Principal, client, path string) *web.Response {
+	token, err := sessionsOf(r).SwitchClient(r, p, client, r.IP(), r.UserAgent())
 	if errors.Is(err, auth.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
 	}
@@ -278,7 +288,7 @@ func Switch(r *web.Request) *web.Response {
 	// The back button must not bring back pages of the other client.
 	inertia.ClearHistory(r)
 
-	return web.Redirect(Path).WithCookie(signin.Cookie(r, token, time.Until(p.ExpiresAt)))
+	return web.Redirect(path).WithCookie(signin.Cookie(r, token, time.Until(p.ExpiresAt)))
 }
 
 // Enter is where someone of the agency arrives, with a token that works once.

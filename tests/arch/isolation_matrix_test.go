@@ -626,6 +626,33 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.contact_mail_links (token_hash, tenant_id, contact_id) VALUES ($1, $2, $3)`, []any{"link-" + f.fresh(), f.tenant(), f.contact1()}
 		},
 	},
+	// Only the person has these, and the Core asks who they are first.
+	"push_devices": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `used_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.push_devices (id, tenant_id, user_id, session_id, endpoint, p256dh, auth)
+				SELECT $1::uuid, tenant_id, user_id, session_id, endpoint || 'x', decode(repeat('00', 65), 'hex'), decode(repeat('00', 16), 'hex') FROM core.push_devices WHERE tenant_id = $2`, []any{f.fresh(), f.tenant()}
+		},
+	},
+	"push_choices": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `dismissed = TRUE`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.push_choices (tenant_id, membership_id) VALUES ($1, $2)`, []any{f.tenant(), f.memberClient1()}
+		},
+	},
+	"push_waiting": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `tries = 1`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.push_waiting (tenant_id, membership_id, source, source_id, kind, send_at) VALUES ($1, $2, 'notice', $3, 'mention', NOW())`,
+				[]any{f.tenant(), f.memberAdmin(), f.fresh()}
+		},
+	},
 	// As the comments: only the Core reads them, after it asked the module.
 	"attachments": {
 		rows:   map[string]int{"system": 1},
@@ -1218,6 +1245,10 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				exec(tx, `INSERT INTO core.guest_links (id, tenant_id, party_id, module_id, resource_type, resource_id, token_hash, expires_at) VALUES ($1, $2, $3, 'projects', 'task', $4, $5, $6)`, c.link, tid, c.party, f.resource(), "link-"+key, exp)
 				exec(tx, `INSERT INTO core.guest_sessions (id, tenant_id, guest_link_id, party_id, module_id, resource_type, resource_id, hostname, token_hash, allowed_actions, expires_at) VALUES ($1, $2, $3, $4, 'projects', 'task', $5, 'portal.matrix.test', $6, '{view}', $7)`, f.id(74+i), tid, c.link, c.party, f.resource(), "guest-"+key, exp)
 			}
+			exec(tx, `INSERT INTO core.push_devices (id, tenant_id, user_id, session_id, endpoint, p256dh, auth)
+				VALUES ($1, $2, $3, $4, 'https://web.push.apple.com/x', decode(repeat('00', 65), 'hex'), decode(repeat('00', 16), 'hex'))`, f.id(49), tid, f.userClient1(), f.id(72))
+			exec(tx, `INSERT INTO core.push_choices (tenant_id, membership_id) VALUES ($1, $2)`, tid, f.memberAdmin())
+			exec(tx, `INSERT INTO core.push_waiting (tenant_id, membership_id, source, source_id, kind, send_at) VALUES ($1, $2, 'notice', $3, 'mention', NOW() + INTERVAL '1 year')`, tid, f.memberAdmin(), f.id(48))
 			return nil
 		}); err != nil {
 			t.Fatalf("seed system: %v", err)

@@ -424,3 +424,6 @@ func ink(hex string) (red, green, blue int) {
 
 	return red, green, blue
 }
+
+// SemiBold is the font of the headings, for whoever draws a letter.
+func SemiBold() []byte { return bold }

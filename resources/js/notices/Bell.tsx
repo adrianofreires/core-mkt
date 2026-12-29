@@ -3,6 +3,7 @@ import { router, usePage } from '@inertiajs/react';
 import { Button, IconBell, IconButton, IconSettings, IconX, t, useDismiss } from '../../../web/ui-kit';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { useLive } from '../live';
+import { PushOffer } from '../push/parts';
 import { MarkAll, NoNotices, NoticeRows, Which, countText } from './NoticeRows';
 import type { NoticeList } from './types';
 
@@ -121,6 +122,7 @@ export function Bell() {
               {said}
             </p>
           )}
+          <PushOffer offers={list?.offer ?? false} />
           <div className="min-h-0 flex-1 overflow-y-auto pb-2">
             {failed && !shown ? (
               <div className="space-y-3 px-6 py-12 text-center text-sm">

@@ -6,6 +6,7 @@ import { Loud, hasList, type Strip } from '../announcements/read';
 import { PORTAL, PORTAL_ACCESSES, PORTAL_ACCOUNT, PORTAL_ANNOUNCEMENTS, PORTAL_BRAND } from '../portal/look';
 import { PortalBell } from '../portal/notices';
 import type { Works } from '../portal/works';
+import { usePresence } from '../push/push';
 import type { Theme } from '../theme';
 
 /** What every page of the portal has. Nothing else of the agency goes there: handlers/portal.Shared. */
@@ -15,6 +16,8 @@ export interface PortalProps {
   /** In a preview, the name is that of the contact, or empty for someone who sees every area. */
   user: { name: string; email: string; timeZone: string; theme: Theme; hasSecondFactor: boolean };
   portal: { client: string; others: PortalClient[]; areas: string[]; works: Works[]; preview: boolean };
+  /** Another text each time that somebody enters. Absent in a preview. */
+  entrance?: string;
   /** Notices that the person has not read, up to 10. */
   unread: number;
   /** What stands out for the person and they have not read. */
@@ -28,6 +31,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
   const { props, url } = usePage<PortalProps>();
   const { agency, user, portal, status } = props;
   const path = url.split('?')[0];
+  usePresence(props.entrance);
   const pages = [
     { href: PORTAL, label: t('core.nav.home') },
     ...portal.works.map((kind) => ({ href: kind.path, label: moduleText(`${kind.texts}portal_title`) })),

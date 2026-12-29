@@ -16,6 +16,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
+	"github.com/adrianofreires/core-mkt/handlers/push"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
@@ -79,7 +80,10 @@ func Latest(r *web.Request) *web.Response {
 		if err != nil {
 			return nil, err
 		}
-		props["unread"], err = notices.Unread(r.Context(), db.From(r).Pool(), who.Principal)
+		if props["unread"], err = notices.Unread(r.Context(), db.From(r).Pool(), who.Principal); err != nil {
+			return nil, err
+		}
+		props["offer"], err = push.Offers(r, who.Principal)
 
 		return web.JSON(props), err
 	})
@@ -192,7 +196,12 @@ func Preferences(r *web.Request) *web.Response {
 			return nil, err
 		}
 
-		return page.Render(r, "NoticePreferences", "core.notices.preferences", inertia.Props{"chosen": chosen, "hours": notices.Hours, "days": notices.Days, "mailAvailable": mails.Configured(config.From(r))}), nil
+		browsers, err := push.Of(r, who.Principal)
+		if err != nil {
+			return nil, err
+		}
+
+		return page.Render(r, "NoticePreferences", "core.notices.preferences", inertia.Props{"push": browsers, "chosen": chosen, "hours": notices.Hours, "days": notices.Days, "mailAvailable": mails.Configured(config.From(r))}), nil
 	})
 }
 

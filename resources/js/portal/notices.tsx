@@ -20,6 +20,8 @@ import {
 import type { PortalProps } from '../layouts/PortalLayout';
 import { stampOf } from '../notices/stamp';
 import { MUTED } from '../records/look';
+import { PushOffer, useKinds } from '../push/parts';
+import type { Browsers } from '../push/push';
 import { inTurn } from '../records/queue';
 import { PORTAL_ACCOUNT } from './look';
 
@@ -177,6 +179,7 @@ export function PortalBell() {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<Told[]>();
   const [failed, setFailed] = useState(false);
+  const [offers, setOffers] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => setUnread(first), [first]);
@@ -185,8 +188,9 @@ export function PortalBell() {
     try {
       const response = await fetch(`${PORTAL_NOTICES}/latest`, { headers: { Accept: 'application/json' } });
       if (!response.ok) throw new Error(`The notices answered ${response.status}`);
-      const found = (await response.json()) as { notices: Told[]; unread: number };
+      const found = (await response.json()) as { notices: Told[]; unread: number; offer: boolean };
       setList(found.notices);
+      setOffers(found.offer);
       setUnread(found.unread);
       setFailed(false);
     } catch (error) {
@@ -253,6 +257,7 @@ export function PortalBell() {
               <IconX />
             </IconButton>
           </div>
+          <PushOffer offers={offers} />
           <div className="min-h-0 flex-1 overflow-y-auto pb-2">
             {failed && !list ? (
               <div className="space-y-3 px-6 py-12 text-center text-sm">
@@ -284,13 +289,13 @@ interface ChoicesProps {
   path: string;
 }
 
+const chooseMail = (path: string, kind: MailKind, on: boolean) =>
+  inTurn((done) =>
+    router.put(path, { kind, on }, { preserveScroll: true, preserveState: true, onFinish: () => done() }),
+  );
+
 /** What somebody receives by e-mail, which the page of the account and that of the link in an e-mail share. */
 export function MailChoices({ choices, path }: ChoicesProps) {
-  const choose = (kind: MailKind, on: boolean) =>
-    inTurn((done) =>
-      router.put(path, { kind, on }, { preserveScroll: true, preserveState: true, onFinish: () => done() }),
-    );
-
   return (
     <div className="space-y-4">
       {choices.map(({ kind, state, off }) => (
@@ -300,9 +305,79 @@ export function MailChoices({ choices, path }: ChoicesProps) {
           hint={t(off ? 'core.heard.agency_off' : `core.heard.kind_${kind}_about`)}
           disabled={off}
           checked={!off && state === 'on'}
-          onChange={(event) => choose(kind, event.target.checked)}
+          onChange={(event) => chooseMail(path, kind, event.target.checked)}
         />
       ))}
     </div>
   );
 }
+
+/** The same with the browsers beside it, for whoever has an account. */
+export function WhatToReceive({ choices, browsers, path }: ChoicesProps & { browsers: Browsers }) {
+  const kinds = useKinds(browsers);
+  const columns = 'sm:grid-cols-[minmax(0,1fr)_5rem_5.5rem]';
+
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        className={`mt-4 hidden ${columns} gap-2 text-center text-xs font-medium sm:grid ${MUTED}`}
+      >
+        <span />
+        <span>{t('core.push.column_mail')}</span>
+        <span>{t('core.push.column')}</span>
+      </div>
+      <div className="divide-y divide-[var(--border-subtle)] max-sm:mt-2">
+        {choices.map(({ kind, state, off }) => (
+          <div
+            key={kind}
+            role="group"
+            aria-label={t(`core.heard.kind_${kind}`)}
+            className={`grid grid-cols-2 items-center gap-x-2 py-3 ${columns}`}
+          >
+            <div className="max-sm:col-span-2">
+              <p className="text-sm font-medium">{t(`core.heard.kind_${kind}`)}</p>
+              <p className={`text-xs ${MUTED}`}>
+                {t(kind === 'announcement' ? 'core.push.announcement_about' : `core.heard.kind_${kind}_about`)}
+                {off && ` ${t('core.heard.agency_off')}`}
+              </p>
+            </div>
+            <Tick
+              label={t('core.push.column_mail')}
+              checked={!off && state === 'on'}
+              disabled={off}
+              onChange={(on) => chooseMail(path, kind, on)}
+            />
+            <Tick
+              label={t('core.push.column')}
+              checked={kinds.has(kind)}
+              disabled={!kinds.any}
+              onChange={(on) => kinds.choose(kind, on)}
+            />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+interface TickProps {
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+}
+
+/** On a phone the label is beside it. Elsewhere the head of the column says it. */
+const Tick = ({ label, checked, disabled, onChange }: TickProps) => (
+  <label className="flex min-h-9 items-center gap-2 text-sm max-md:min-h-11 sm:justify-center">
+    <input
+      type="checkbox"
+      className={`size-4 accent-[var(--accent-solid)] disabled:opacity-50 ${FOCUS}`}
+      checked={checked}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.checked)}
+    />
+    <span className="sm:sr-only">{label}</span>
+  </label>
+);
