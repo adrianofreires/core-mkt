@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ClientPortalShell, Notice, moduleText, t, type PortalClient } from '../../../web/ui-kit';
 import { PORTAL, PORTAL_ACCOUNT, PORTAL_BRAND } from '../portal/look';
+import { PortalBell } from '../portal/notices';
 import type { Works } from '../portal/works';
 import type { Theme } from '../theme';
 
@@ -13,6 +14,8 @@ export interface PortalProps {
   /** In a preview, the name is that of the contact, or empty for someone who sees every area. */
   user: { name: string; email: string; timeZone: string; theme: Theme; hasSecondFactor: boolean };
   portal: { client: string; others: PortalClient[]; areas: string[]; works: Works[]; preview: boolean };
+  /** Notices that the person has not read, up to 10. */
+  unread: number;
   status?: string | null;
   [key: string]: unknown;
 }
@@ -41,6 +44,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
       client={portal.client}
       others={portal.others}
       onSwitch={(client) => router.post('/portal/client', { client })}
+      bell={portal.preview ? undefined : <PortalBell />}
       person={{
         name: user.name,
         onAccount: () => router.visit(PORTAL_ACCOUNT),

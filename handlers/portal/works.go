@@ -239,6 +239,7 @@ func Work(r *web.Request) *web.Response {
 	}); err != nil {
 		return failed(r, err)
 	}
+	opened(r, res.ListKey(), id)
 
 	return page.Render(r, "PortalWork", res.Key(res.Module, "portal_title"), props)
 }

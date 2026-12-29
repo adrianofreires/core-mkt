@@ -28,6 +28,9 @@
             <p style="margin: 0; font-size: 13px;">{{.CopyLink}}</p>
             <p style="margin: 0; font-size: 13px; word-break: break-all;" dir="ltr">{{.URL}}</p>
             {{- end}}
+            {{- if .Choose}}
+            <p style="margin: 24px 0 0; font-size: 13px;"><a href="{{.ChooseURL}}" style="color: inherit;">{{.Choose}}</a></p>
+            {{- end}}
         </div>
     </body>
 </html>

@@ -41,6 +41,12 @@ func IssueForContact(ctx context.Context, tx *sql.Tx, actor *auth.Principal, l C
 	if actor.IsPreview || actor.ActorType != sdk.ActorAgencyMember {
 		return "", auth.ErrForbidden
 	}
+
+	return IssueFrom(ctx, tx, actor.TenantID, actor.UserID, l)
+}
+
+// IssueFrom is [IssueForContact] for an e-mail, where user is who sent the record.
+func IssueFrom(ctx context.Context, tx *sql.Tx, tenantID, user string, l ContactLink) (string, error) {
 	raw, hash, err := auth.GenerateOpaqueToken(32)
 	if err != nil {
 		return "", err
@@ -50,15 +56,15 @@ func IssueForContact(ctx context.Context, tx *sql.Tx, actor *auth.Principal, l C
 		INSERT INTO core.guest_links (id, tenant_id, party_id, contact_id, module_id, resource_type, resource_id, token_hash, allowed_actions, require_otp, otp_channel,
 			otp_recipient_hint, otp_max_attempts, expires_at, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '{view,approve}', TRUE, 'email', $9, $10, NOW() + make_interval(secs => $11), $12)`,
-		id, actor.TenantID, l.Client, l.Contact, l.Module, l.Kind, l.Record, hash, masked(l.Email), defaultMaxOTPAtt, ContactLinkTTL.Seconds(), actor.UserID); err != nil {
+		id, tenantID, l.Client, l.Contact, l.Module, l.Kind, l.Record, hash, Masked(l.Email), defaultMaxOTPAtt, ContactLinkTTL.Seconds(), user); err != nil {
 		return "", fmt.Errorf("guest: create the link of a contact: %w", err)
 	}
 
-	return raw, auth.Audit(ctx, tx, actor.TenantID, actor.UserID, "guest_link.created", l.Kind, l.Record, l.IP)
+	return raw, auth.Audit(ctx, tx, tenantID, user, "guest_link.created", l.Kind, l.Record, l.IP)
 }
 
-// masked shows enough of an e-mail for its owner to know it.
-func masked(email string) string {
+// Masked shows enough of an e-mail for its owner to know it.
+func Masked(email string) string {
 	at := strings.LastIndex(email, "@")
 	if at < 1 {
 		return ""
@@ -67,13 +73,22 @@ func masked(email string) string {
 	return string([]rune(email)[:1]) + "•••••" + email[at:]
 }
 
-// open finds a link of a contact that works now, or ErrGuestLinkNotFound. tx is of the system.
-const openLinks = `
+// openLinks finds a link of a contact that works now, or ErrGuestLinkNotFound. tx is of the system.
+const openTo = `
 	FROM core.guest_links l
 	JOIN core.parties k ON k.tenant_id = l.tenant_id AND k.id = l.contact_id AND k.deleted_at IS NULL
 	JOIN core.parties c ON c.tenant_id = l.tenant_id AND c.id = l.party_id AND c.deleted_at IS NULL AND c.status = 'active' AND c.visibility = 'client_visible'
 	JOIN core.review_approvers v ON v.tenant_id = l.tenant_id AND v.party_id = l.party_id AND v.contact_id = l.contact_id
-	WHERE l.tenant_id = $1 AND l.revoked_at IS NULL AND l.expires_at > NOW()`
+	WHERE l.tenant_id = $1 AND l.revoked_at IS NULL AND l.expires_at > NOW() AND `
+
+var openLinks = openTo + NotSuspended("l")
+
+// NotSuspended is the condition that keeps out a contact whose access somebody suspended, also where a link would do. of is a
+// row with tenant_id, party_id, and contact_id.
+func NotSuspended(of string) string {
+	return `NOT EXISTS (SELECT 1 FROM core.portal_accesses held JOIN core.memberships m ON m.tenant_id = held.tenant_id AND m.id = held.membership_id
+		WHERE held.tenant_id = ` + of + `.tenant_id AND held.party_id = ` + of + `.party_id AND held.contact_id = ` + of + `.contact_id AND m.status = 'suspended' AND m.deleted_at IS NULL)`
+}
 
 func opens(ctx context.Context, tx *sql.Tx, tenantID, client string, err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
@@ -105,7 +120,7 @@ func (s *Service) Find(ctx context.Context, tenantID, token string) (asked Asked
 		err := tx.QueryRowContext(ctx, `
 			SELECT l.id::text, l.party_id::text, COALESCE(k.primary_email, ''), l.contact_id::text, l.module_id, l.resource_type, l.resource_id::text`+openLinks+` AND l.token_hash = $2`,
 			tenantID, auth.HashToken(token)).Scan(&asked.ID, &asked.Client, &asked.Email, &asked.Contact, &asked.Module, &asked.Kind, &asked.Record)
-		asked.Hint = masked(asked.Email)
+		asked.Hint = Masked(asked.Email)
 
 		return opens(ctx, tx, tenantID, asked.Client, err)
 	})

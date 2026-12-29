@@ -33,7 +33,9 @@ const (
 
 // Door is who the server lets in.
 type Door struct {
-	Mode    Mode
+	Mode Mode
+	// Mails says that the server sends e-mails, so that no page promises one that it does not send.
+	Mails   bool
 	testers []string
 }
 

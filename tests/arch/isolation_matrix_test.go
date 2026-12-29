@@ -601,6 +601,31 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), f.party1(), f.resource(), f.contact1()}
 		},
 	},
+	"contact_notices": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `read_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.contact_notices (id, tenant_id, party_id, contact_id, kind, event, record_key, record_id) VALUES ($1, $2, $3, $4, 'news', 'done', 'projects.task', $5)`,
+				[]any{f.fresh(), f.tenant(), f.party1(), f.contact1(), f.resource()}
+		},
+	},
+	"contact_mails": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `state = 'refused'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.contact_mails (tenant_id, contact_id, kind, state) VALUES ($1, $2, 'talk', 'off')`, []any{f.tenant(), f.contact1()}
+		},
+	},
+	"contact_mail_links": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.contact_mail_links (token_hash, tenant_id, contact_id) VALUES ($1, $2, $3)`, []any{"link-" + f.fresh(), f.tenant(), f.contact1()}
+		},
+	},
 	// As the comments: only the Core reads them, after it asked the module.
 	"attachments": {
 		rows:   map[string]int{"system": 1},
@@ -1142,6 +1167,10 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				f.id(46), tid, f.id(98), f.contact1())
 			exec(tx, `INSERT INTO core.review_notes (id, tenant_id, party_id, record_key, record_id, version, number, contact_id, name, body) VALUES ($1, $2, $3, 'approvals.piece', $4, 1, 1, $5, 'Ana', 'Hi')`,
 				f.id(47), tid, f.party1(), f.resource(), f.contact1())
+			exec(tx, `INSERT INTO core.contact_notices (id, tenant_id, party_id, contact_id, kind, event, record_key, record_id) VALUES ($1, $2, $3, $4, 'news', 'done', 'projects.task', $5)`,
+				f.id(48), tid, f.party1(), f.contact1(), f.resource())
+			exec(tx, `INSERT INTO core.contact_mails (tenant_id, contact_id, kind, state) VALUES ($1, $2, 'news', 'on')`, tid, f.contact1())
+			exec(tx, `INSERT INTO core.contact_mail_links (token_hash, tenant_id, contact_id) VALUES ($1, $2, $3)`, "mails-"+sfx, tid, f.contact1())
 			exec(tx, `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'logos', '[]')`, tid, f.party1())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
 			exec(tx, `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)

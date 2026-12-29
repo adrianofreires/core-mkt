@@ -195,6 +195,8 @@ func (p pages) toClient(route *routing.Router) {
 		route.Delete(base, p.takeBack)
 		route.Post(base+"/answers", p.registerAnswer)
 		route.Post(base+"/links", p.linkOut)
+		route.Post(base+"/reminder", p.remindClient)
+		route.Post(base+"/mails/{contact}", p.mailAgain)
 		route.Post(base+"/notes/{note}", p.answerNote)
 		route.Put(base+"/notes/{note}/resolved", p.resolveNote)
 	})
@@ -275,6 +277,24 @@ func (p pages) linkOut(r *web.Request) *web.Response {
 		return id, err
 	}, func() *web.Response {
 		return web.JSON(map[string]string{"link": root + "/g#" + token}).WithHeader("Cache-Control", "no-store")
+	})
+}
+
+// remindClient asks once more for the answers that are missing.
+func (p pages) remindClient(r *web.Request) *web.Response {
+	return p.outward(r, "client_reminded", func(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string) error {
+		return outwards(r).Remind(ctx, tx, res, id)
+	})
+}
+
+// mailAgain tries once more an e-mail that did not go to a contact.
+func (p pages) mailAgain(r *web.Request) *web.Response {
+	return p.outward(r, "client_mailed_again", func(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string) error {
+		if !sdk.IsID(r.PathValue("contact")) {
+			return sdk.ErrNotFound
+		}
+
+		return outwards(r).MailAgain(ctx, tx, res, id, r.PathValue("contact"))
 	})
 }
 

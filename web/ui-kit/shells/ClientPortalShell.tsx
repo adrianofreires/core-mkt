@@ -28,6 +28,8 @@ export interface ClientPortalShellProps {
   person: { name: string; image?: string; onAccount: () => void; onSignOut: () => void };
   /** Someone of the agency sees the portal as this person. */
   preview?: { onExit: () => void };
+  /** The notices of the person. Whoever sees the portal as a client gets none. */
+  bell?: ReactNode;
   children: ReactNode;
 }
 
@@ -40,7 +42,7 @@ const WIDTH = 'mx-auto w-full max-w-[1120px] px-4 sm:px-6';
  */
 export function ClientPortalShell(props: ClientPortalShellProps) {
   const { agencyName, agencyLogo, homeHref, navItems, linkComponent: Item = 'a', client, others } = props;
-  const { onSwitch, person, preview, children } = props;
+  const { onSwitch, person, preview, bell, children } = props;
   const [next, setNext] = useState<PortalClient>();
   const name = person.name || t('core.portal.preview_someone');
 
@@ -96,6 +98,7 @@ export function ClientPortalShell(props: ClientPortalShellProps) {
             ))}
           </nav>
           <div className="ms-auto flex min-w-0 items-center gap-1">
+            {bell}
             {others.length > 0 ? (
               <Menu
                 label={t('core.portal.switch', { client })}

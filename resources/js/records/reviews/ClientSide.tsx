@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import {
   Button,
@@ -22,7 +22,7 @@ import { stamp } from '../comments/talk';
 import { useHold } from '../fresh';
 import { MUTED } from '../look';
 import { Wrong } from './dialogs';
-import { FOCUS } from './Picture';
+import { FOCUS, PLAIN_LINK } from './Picture';
 import type { ClientNote, Outward, Received, Review, Sent } from './review';
 import { signed } from './SendDrawer';
 import { Num } from './Stage';
@@ -40,7 +40,7 @@ export const outNow = (review: Review): Sent | undefined => {
 };
 
 /** Whom the client side waits for, or what it decided. */
-export function OutState({ review, short }: { review: Review; short: boolean }) {
+export function OutState({ review, short, children }: { review: Review; short: boolean; children?: ReactNode }) {
   const out = outNow(review);
   if (!out) return null;
   const missing = review.client!.missing.map(({ name }) => name);
@@ -63,6 +63,7 @@ export function OutState({ review, short }: { review: Review; short: boolean }) 
             {t('core.reviews.out_already', { names: formatList(approved), count: approved.length })}
           </p>
         )}
+        {children}
       </div>
     );
   }
@@ -85,6 +86,57 @@ export function OutState({ review, short }: { review: Review; short: boolean }) 
         </span>
       </p>
       {asked?.message && !short && <p className={`ps-6 break-words whitespace-pre-line ${MUTED}`}>{asked.message}</p>}
+    </div>
+  );
+}
+
+/** How the e-mail reached each one who has not answered, and one more reminder a day (EM-92). */
+export function HeardBy({ address, client, timeZone }: { address: string; client: Outward; timeZone: string }) {
+  const { errors } = usePage<{ errors: { form?: string } }>().props;
+  const [busy, setBusy] = useState(false);
+  const known = client.missing.filter(({ heard }) => heard);
+  if (known.length === 0) return null;
+  const post = (path: string) =>
+    router.post(
+      `${address}/client/${path}`,
+      {},
+      { ...KEEP, onStart: () => setBusy(true), onFinish: () => setBusy(false) },
+    );
+
+  return (
+    <div className="space-y-2 ps-6">
+      <ul className={`space-y-1 text-xs ${MUTED}`}>
+        {known.map(({ id, name, link, heard, heardAt }) => (
+          <li key={id} className="break-words">
+            <bdi className="font-medium">{name}</bdi>
+            {': '}
+            {t(`core.reviews.heard_${heard!}`, {
+              link: String(link),
+              when: heardAt ? stamp(heardAt, timeZone, currentLocale()) : '',
+            })}
+            {client.registers && (heard === 'refused' || heard === 'failed') && (
+              <>
+                {'. '}
+                <button type="button" disabled={busy} className={PLAIN_LINK} onClick={() => post(`mails/${id}`)}>
+                  {t('core.reviews.heard_again')}
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {client.reminded ? (
+        <p className={`text-xs ${MUTED}`}>
+          {t('core.reviews.reminded_at', { time: stamp(client.reminded, timeZone, currentLocale()) })}
+        </p>
+      ) : (
+        client.reminds && (
+          <Button disabled={busy} onClick={() => post('reminder')}>
+            {t('core.reviews.remind')}
+          </Button>
+        )
+      )}
+      <Wrong text={errors.form ?? ''} />
     </div>
   );
 }
