@@ -67,6 +67,60 @@ core-mkt mail:test --to voce@exemplo.com.br
 
 **Alguns provedores reescrevem os links para contar cliques**, e a Brevo faz isso em todos os e-mails. Os links de convite e de senha passam então pelo provedor e ficam nos registros dele. Cada um funciona uma vez só e por tempo limitado, mas quem entrar na conta do provedor pode vê-lo antes disso. Proteja essa conta com segundo fator e dê acesso a poucas pessoas. A Brevo só desliga o rastreamento em contas Enterprise. Em outro provedor, desligue no painel dele.
 
+## 6. Arquivos
+
+Os arquivos de clientes, projetos e tarefas ficam fora do servidor, em um armazenamento que fala S3. Qualquer um serve. Este exemplo usa o Cloudflare R2, em que [os primeiros 10 GB não custam nada](https://developers.cloudflare.com/r2/pricing/). Sem um armazenamento, as pessoas só conseguem acrescentar links.
+
+1. No R2, crie um bucket só para o Core MKT. Nunca o deixe público.
+2. Crie um token de API com a permissão **Object Read & Write**, só para esse bucket. Guarde as duas chaves dele no gerenciador de senhas.
+3. Nas configurações do bucket, acrescente esta política de CORS, com o endereço de cada agência. Sem ela, o navegador não consegue enviar arquivos:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://erp.exemplo.com.br"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["Content-Type"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+4. Preencha as variáveis da stack e atualize a stack:
+
+```bash
+STORAGE_ENDPOINT=https://<conta>.r2.cloudflarestorage.com
+STORAGE_BUCKET=core-mkt
+STORAGE_REGION=auto
+STORAGE_ACCESS_KEY=a chave de acesso
+STORAGE_SECRET_KEY=a chave secreta
+```
+
+5. Teste. O comando diz o que está errado:
+
+```bash
+core-mkt storage:check --origin https://erp.exemplo.com.br
+```
+
+**O backup do banco não tem os arquivos.** Para ter uma cópia deles, crie outro bucket, de preferência em outra empresa, e preencha as mesmas cinco variáveis com `STORAGE_COPY_` no lugar de `STORAGE_`. Cada arquivo novo vai também para lá, em até uma hora. Se o armazenamento principal perder arquivos, `core-mkt files:check --restore` traz de volta.
+
+**Nunca use o bucket de um servidor em outra instalação**, como uma de teste: ela apagaria os arquivos que alguém excluiu ali, mesmo que a primeira ainda precise deles. Quem exclui um arquivo pode trazê-lo de volta por 30 dias, e só depois ele sai dos dois buckets. Por isso, um backup com mais de 30 dias pode citar arquivos que não existem mais.
+
+Cada agência tem 10 GB, até você mudar `STORAGE_QUOTA_GB`. `0` tira o limite.
+
+### O antivírus
+
+Sem ele, só entram imagens (PNG, JPG, WebP e GIF), e o sistema abre cada uma para conferir. Com o ClamAV entram também documentos, vídeos e os outros tipos. Ele ocupa 1 GB de memória, e até 3 GB por um momento, cada vez que a lista de vírus muda. **Não ligue com menos de 4 GB livres**: sem memória, o servidor pode derrubar o banco.
+
+Para ligar, acrescente estas duas variáveis na stack e atualize a stack:
+
+```bash
+ANTIVIRUS=1
+CLAMAV_ADDRESS=clamav:3310
+```
+
+Ele leva alguns minutos para ficar pronto, e até lá os arquivos esperam. Nenhum antivírus acha tudo: ele não substitui o cuidado com arquivos de estranhos.
+
 ## Backups
 
 O `core-mkt_operator` faz um por dia, depois das 3h no fuso horário de `TZ`, e guarda os últimos 14. Ele também faz um antes de cada versão nova mudar o banco. No console dele, `core-mkt backup` faz um agora e `core-mkt backups` mostra a lista.

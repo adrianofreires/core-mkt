@@ -34,6 +34,19 @@ x-environment: &environment
   MAIL_ENCRYPTION: ${MAIL_ENCRYPTION:-starttls}
   MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
   MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Core MKT}
+  # The files of the team, and the antivirus. See docs/install.md.
+  STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
+  STORAGE_BUCKET: ${STORAGE_BUCKET:-}
+  STORAGE_REGION: ${STORAGE_REGION:-auto}
+  STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-}
+  STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-}
+  STORAGE_COPY_ENDPOINT: ${STORAGE_COPY_ENDPOINT:-}
+  STORAGE_COPY_BUCKET: ${STORAGE_COPY_BUCKET:-}
+  STORAGE_COPY_REGION: ${STORAGE_COPY_REGION:-auto}
+  STORAGE_COPY_ACCESS_KEY: ${STORAGE_COPY_ACCESS_KEY:-}
+  STORAGE_COPY_SECRET_KEY: ${STORAGE_COPY_SECRET_KEY:-}
+  STORAGE_QUOTA_GB: ${STORAGE_QUOTA_GB:-10}
+  CLAMAV_ADDRESS: ${CLAMAV_ADDRESS:-}
 
 services:
   caddy:
@@ -106,6 +119,23 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Only with COMPOSE_PROFILES=antivirus. It downloads the list of viruses by itself.
+  clamav:
+    image: clamav/clamav:1.4
+    profiles: [antivirus]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    environment:
+      CLAMD_CONF_StreamMaxLength: 1100M
+      CLAMD_CONF_MaxFileSize: 1100M
+      CLAMD_CONF_MaxScanSize: 3000M
+      CLAMD_CONF_MaxScanTime: "600000"
+      CLAMD_CONF_AlertExceedsMax: "yes"
+    volumes:
+      - clamav_data:/var/lib/clamav
+    networks: [web]
+
   # The commands of the operator: ./core-mkt run <command>.
   operator:
     <<: *app
@@ -131,3 +161,4 @@ volumes:
   caddy_data:
   caddy_config:
   postgres_data:
+  clamav_data:

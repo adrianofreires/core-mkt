@@ -42,6 +42,19 @@ x-environment: &environment
   MAIL_ENCRYPTION: ${MAIL_ENCRYPTION:-starttls}
   MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
   MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Core MKT}
+  # The files of the team, and the antivirus. See docs/install-portainer.md.
+  STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
+  STORAGE_BUCKET: ${STORAGE_BUCKET:-}
+  STORAGE_REGION: ${STORAGE_REGION:-auto}
+  STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-}
+  STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-}
+  STORAGE_COPY_ENDPOINT: ${STORAGE_COPY_ENDPOINT:-}
+  STORAGE_COPY_BUCKET: ${STORAGE_COPY_BUCKET:-}
+  STORAGE_COPY_REGION: ${STORAGE_COPY_REGION:-auto}
+  STORAGE_COPY_ACCESS_KEY: ${STORAGE_COPY_ACCESS_KEY:-}
+  STORAGE_COPY_SECRET_KEY: ${STORAGE_COPY_SECRET_KEY:-}
+  STORAGE_QUOTA_GB: ${STORAGE_QUOTA_GB:-10}
+  CLAMAV_ADDRESS: ${CLAMAV_ADDRESS:-}
   DATABASE_URL: postgres://erp_app:${APP_PASSWORD:?missing in the variables of the stack}@postgres:5432/core_mkt?sslmode=disable&search_path=framework
 
 services:
@@ -114,6 +127,18 @@ services:
       MAIL_ENCRYPTION: ${MAIL_ENCRYPTION:-starttls}
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Core MKT}
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-}
+      STORAGE_REGION: ${STORAGE_REGION:-auto}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:-}
+      STORAGE_COPY_ENDPOINT: ${STORAGE_COPY_ENDPOINT:-}
+      STORAGE_COPY_BUCKET: ${STORAGE_COPY_BUCKET:-}
+      STORAGE_COPY_REGION: ${STORAGE_COPY_REGION:-auto}
+      STORAGE_COPY_ACCESS_KEY: ${STORAGE_COPY_ACCESS_KEY:-}
+      STORAGE_COPY_SECRET_KEY: ${STORAGE_COPY_SECRET_KEY:-}
+      STORAGE_QUOTA_GB: ${STORAGE_QUOTA_GB:-10}
+      CLAMAV_ADDRESS: ${CLAMAV_ADDRESS:-}
       TZ: ${TZ:-UTC}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing in the variables of the stack}
       MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:?missing in the variables of the stack}
@@ -121,9 +146,27 @@ services:
       CONTROL_PASSWORD: ${CONTROL_PASSWORD:?missing in the variables of the stack}
     volumes:
       - backups:/backups
-    # The web network is for mail:test.
+    # The web network is for mail:test, storage:check, and files:check.
     networks: [data, web]
     deploy:
+      placement: *placement
+
+  # Runs only with ANTIVIRUS=1. It downloads the list of viruses by itself.
+  clamav:
+    image: clamav/clamav:1.4
+    logging: *logging
+    environment:
+      CLAMD_CONF_StreamMaxLength: 1100M
+      CLAMD_CONF_MaxFileSize: 1100M
+      CLAMD_CONF_MaxScanSize: 3000M
+      CLAMD_CONF_MaxScanTime: "600000"
+      CLAMD_CONF_AlertExceedsMax: "yes"
+    volumes:
+      - clamav_data:/var/lib/clamav
+    networks: [web]
+    deploy:
+      endpoint_mode: dnsrr
+      replicas: ${ANTIVIRUS:-0}
       placement: *placement
 
   postgres:
@@ -160,3 +203,4 @@ networks:
 volumes:
   postgres_data:
   backups:
+  clamav_data:

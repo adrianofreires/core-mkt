@@ -67,6 +67,60 @@ core-mkt mail:test --to you@example.com
 
 **Some providers rewrite the links to count clicks**, and Brevo does it in every e-mail. The links of invitations and passwords then pass through the provider and stay in its records. Each one works only once and for a limited time, but whoever enters the account of the provider can see it before that. Protect this account with a second factor and give few people access. Brevo turns the tracking off only for Enterprise accounts. With another provider, turn it off in its panel.
 
+## 6. Files
+
+The files of clients, projects, and tasks stay outside the server, in a storage that speaks S3. Any one works. This example uses Cloudflare R2, where [the first 10 GB cost nothing](https://developers.cloudflare.com/r2/pricing/). Without a storage, people can only add links.
+
+1. In R2, create a bucket only for Core MKT. Never make it public.
+2. Create an API token with the permission **Object Read & Write**, only for this bucket. Save its two keys in the password manager.
+3. In the settings of the bucket, add this CORS policy, with the address of each agency. Without it, the browser cannot send files:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://erp.example.com"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["Content-Type"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+4. Fill in the variables of the stack and update it:
+
+```bash
+STORAGE_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+STORAGE_BUCKET=core-mkt
+STORAGE_REGION=auto
+STORAGE_ACCESS_KEY=the access key ID
+STORAGE_SECRET_KEY=the secret access key
+```
+
+5. Test it. The command says what is wrong:
+
+```bash
+core-mkt storage:check --origin https://erp.example.com
+```
+
+**The backup of the database does not have the files.** For a copy of them, create another bucket, better in another company, and fill in the same five variables with `STORAGE_COPY_` in place of `STORAGE_`. Each new file goes there too, within the hour. If the main storage loses files, `core-mkt files:check --restore` brings them back.
+
+**Never use the bucket of a server in another installation**, such as one for tests: it would delete the files that people deleted there, although the first one still needs them. Someone who deletes a file can bring it back for 30 days, and only then does it leave both buckets. So a backup older than 30 days may name files that no longer exist.
+
+Each agency has 10 GB, until you change `STORAGE_QUOTA_GB`. `0` takes the limit away.
+
+### The antivirus
+
+Without it, only images enter (PNG, JPG, WebP, and GIF), and the system opens each one to check it. With ClamAV, documents, videos, and the other types enter too. It takes 1 GB of memory, and up to 3 GB for a moment each time that its list of viruses changes. **Do not turn it on with less than 4 GB free**: without memory, the server may stop the database.
+
+To turn it on, add these two variables to the stack and update it:
+
+```bash
+ANTIVIRUS=1
+CLAMAV_ADDRESS=clamav:3310
+```
+
+It takes some minutes to be ready, and until then the files wait. No antivirus finds everything: it does not replace the care with files from strangers.
+
 ## Backups
 
 The `core-mkt_operator` makes one a day, after 3:00 in the time zone of `TZ`, and keeps the last 14. It also makes one before each new version changes the database. In its console, `core-mkt backup` makes one now and `core-mkt backups` lists them.

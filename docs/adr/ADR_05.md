@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Infrastructure, Docker, GitHub Actions, Licensing (`LicenseRef-Core-MKT`), Governance (`CLA`)
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-07
-- **Incorporated Amendments:** `EM-02`, `EM-05`, `EM-06`, `EM-10`, `EM-11`, `EM-22`, `EM-35`, `EM-37`, `EM-53`, `EM-54`, `EM-55`, `EM-63`, `EM-73`, `EM-74`, `EM-80`
+- **Incorporated Amendments:** `EM-02`, `EM-05`, `EM-06`, `EM-10`, `EM-11`, `EM-22`, `EM-35`, `EM-37`, `EM-53`, `EM-54`, `EM-55`, `EM-63`, `EM-73`, `EM-74`, `EM-80`, `EM-86`
 
 ## Context
 
@@ -19,7 +19,7 @@ O mesmo binário Go (Core + módulos selecionados + assets embutidos) executa pa
 - **`worker`:** processa fila nativa (`jobs`), relay do `core.outbox_events` (`SKIP LOCKED`), lembretes, resumos e repetições (`EM-63`) e webhooks (também com **`erp_app`** e `search_path=framework`).
 - **`scheduler`:** tarefas periódicas (réplica única ou lock distribuído), operando varreduras em UTC com filtro pelo fuso horário local de cada tenant (`EM-22`).
 - **`migrate`:** job efêmero pré-deploy executando migrations (em ordem topológica com `pg_advisory_lock` em sessão dedicada `db.Conn(ctx)`, `EM-35`) e sincronização de catálogos exclusivamente com **`erp_migrator`** (`search_path=framework`), em conexão direta ao PostgreSQL.
-- **Serviços de apoio:** `postgres` (PostgreSQL 16+), `redis` (cache/rate-limit/pub-sub), `storage` (MinIO no dev; S3/R2 em prod, com upload direto multipart pré-assinado), `mailpit` (somente dev) e `ssr` (opcional).
+- **Serviços de apoio:** `postgres` (PostgreSQL 16+), `redis` (cache/rate-limit/pub-sub), `storage` (versitygw no dev; S3/R2 em prod, com upload direto multipart pré-assinado), `mailpit` (somente dev) e `ssr` (opcional).
 - **Processamento de mídia (`EM-06`):** geração de derivados pesados (*thumbnails*, *poster*, transcodificação de vídeo via `ffmpeg`) fica **fora da imagem *distroless*** principal — rodando como **worker opcional dedicado** ou **App Externo**, evitando inflar o binário e disputar CPU com o relay do Outbox.
 
 Cuidados operacionais:

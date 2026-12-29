@@ -141,6 +141,25 @@ MAIL_ENCRYPTION=starttls
 MAIL_FROM_ADDRESS=''
 MAIL_FROM_NAME='Core MKT'
 
+# Files: any storage that speaks S3, such as Cloudflare R2. Empty, people only add links. docs/install.md explains it.
+# Test with: ./core-mkt run storage:check --origin https://erp.example.com
+STORAGE_ENDPOINT=''
+STORAGE_BUCKET=''
+STORAGE_REGION=auto
+STORAGE_ACCESS_KEY=''
+STORAGE_SECRET_KEY=''
+# A second storage, which receives a copy of each file
+STORAGE_COPY_ENDPOINT=''
+STORAGE_COPY_BUCKET=''
+STORAGE_COPY_REGION=auto
+STORAGE_COPY_ACCESS_KEY=''
+STORAGE_COPY_SECRET_KEY=''
+# Space of each agency, in GB; 0 for no limit
+STORAGE_QUOTA_GB=10
+# The antivirus needs up to 3 GB of memory. To turn it on, take away the # of both lines. Without it, only images enter.
+#COMPOSE_PROFILES=antivirus
+#CLAMAV_ADDRESS=clamav:3310
+
 # Encrypts the second factors in the database. KEEP A COPY AWAY FROM THIS SERVER AND FROM THE BACKUPS:
 # without it, nobody who has a second factor can sign in after a restore.
 VAULT_KEYS='$vault_keys'
@@ -226,6 +245,16 @@ check_vault_keys() {
     fail 'VAULT_KEYS does not open the secrets of this backup. Put the line of the server that made it in deploy/.env, exactly as it was, and restore again. If that key is lost, see "When the master key is lost" in docs/install.md'
 }
 
+# The files are not in the backup. Those that the storage lost since then come from the second one.
+check_files() {
+  [ -n "$(setting STORAGE_ENDPOINT)" ] || return 0
+  local bring=''
+  [ -z "$(setting STORAGE_COPY_ENDPOINT)" ] || bring=--restore
+  echo "Looking for the files..."
+  quiet run --rm --no-deps operator files:check $bring ||
+    echo "WARNING: some files are missing, or the storage does not answer. The rest of the system works." >&2
+}
+
 restore() {
   local file='' sure=no lost_key=no safety
   for argument in "$@"; do
@@ -271,6 +300,7 @@ restore() {
   start
   trap - EXIT
   sql -c "DROP DATABASE $REPLACED WITH (FORCE)"
+  check_files
   echo "Restored. What was here before is in deploy/$safety: delete it when you no longer need it."
 }
 
@@ -315,7 +345,7 @@ case "$command" in
   update)
     backup
     build
-    compose pull --quiet $(compose config --services | grep -x -e postgres -e caddy)
+    compose pull --quiet $(compose config --services | grep -x -e postgres -e caddy -e clamav)
     prepare_roles
     start
     ;;

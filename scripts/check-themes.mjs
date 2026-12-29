@@ -143,12 +143,28 @@ try {
   const role = roles.at(-1).id; // The first one is the owner's.
   await send(page, '/app/invitations', { email: 'new@bakery.test', role });
 
+  // The browser sends the file straight to the storage, and the worker checks it.
+  await send(page, '/app/files/links', { key: 'core.client', id: client.split('/').at(-1), url: 'https://drive.google.com/drive/folders/abc', name: 'Brand kit' });
+  const picture = await page.screenshot();
+  await page.goto(`${address}${task}`);
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'home page.png', mimeType: 'image/png', buffer: picture },
+    { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('not an image') },
+    { name: 'program.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ') },
+  ]);
+  const image = page.getByRole('button', { name: 'home page.png', exact: true });
+  await image.waitFor({ timeout: 45_000 }); // The page asks again every 30 seconds, when nothing tells it before.
+  await image.click();
+  await page.getByRole('dialog').getByRole('img').evaluate((img) => img.decode());
+  await check(page, 'light a file');
+  await page.keyboard.press('Escape');
+
   const paths = [
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
-    ...['contacts', 'contacts/new', 'projects', 'projects-tasks', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
-    '/app/settings/client-groups', '/app/settings/clients', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
+    ...['contacts', 'contacts/new', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
+    '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
     '/app/projects', '/app/projects/new', project,
-    ...['tasks', 'stages', 'checklist', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
+    ...['tasks', 'stages', 'checklist', 'files', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
     '/app/projects-tasks', '/app/projects-tasks?tab=all&status=', '/app/projects-tasks?tab=all&status=&view=board',
     '/app/projects-tasks?tab=all&status=&view=calendar', '/app/projects-tasks?tab=all&status=&view=timeline', '/app/projects-tasks?new=1',
     task, `${task}?tab=comments`, `${task}?tab=activity`,

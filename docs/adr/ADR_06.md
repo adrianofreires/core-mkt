@@ -36,7 +36,7 @@ O Core adiciona **`api_client`** como quarto `actor_type` oficial (ao lado de `a
 Regras de isolamento para `api_client`:
 - **Mesmo RLS do PostgreSQL (`EM-34`):** o middleware de API injeta o contexto por transação exclusivamente via **`SELECT set_config(..., $1, true)`** (`app.current_tenant_id`, `app.actor_type = 'api_client'`, `app.current_app_id` e eventuais contas restritas do `Data Scope`). Nenhuma chave de API pode cruzar tenants ou desativar RLS.
 - **Princípio do menor privilégio:** nenhum token recebe escopo curinga `*` por padrão; um módulo só responde à API quando o módulo está ativo no tenant **E** a chave/app possui o escopo exato daquela ação.
-- **Acesso a anexos via API (`EM-26`):** `AttachmentAuthorizer` suporta `actor_type = 'api_client'`, validando escopos, `Data Scope`, `scan_status = 'clean'` e `core.tenant_quotas` (com limite de tamanho assinado na policy S3/MinIO para uploads multipart) antes de emitir URLs pré-assinadas.
+- **Acesso a anexos via API (`EM-26`):** `AttachmentAuthorizer` suporta `actor_type = 'api_client'`, validando escopos, `Data Scope`, `scan_status = 'clean'` e `core.tenant_quotas` (com limite de tamanho assinado na policy S3 para uploads multipart) antes de emitir URLs pré-assinadas.
 - **Auditoria atribuída:** toda escrita via API grava `actor_type = 'api_client'` e o identificador da chave ou instalação no `core.audit_logs`.
 
 ### 3. Webhooks de Saída, Escopo, Confiabilidade e Defesa Anti-SSRF

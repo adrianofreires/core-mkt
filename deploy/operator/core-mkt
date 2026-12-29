@@ -142,6 +142,16 @@ check_vault_keys() {
     fail 'VAULT_KEYS does not open the secrets of this backup. Put the one of the server that made it in the variables of the stack, exactly as it was, update the stack, and restore again. If that key is lost, add --lost-key'
 }
 
+# The files are not in the backup. Those that the storage lost since then come from the second one.
+check_files() {
+  [ -n "${STORAGE_ENDPOINT:-}" ] || return 0
+  local bring=''
+  [ -z "${STORAGE_COPY_ENDPOINT:-}" ] || bring=--restore
+  echo "Looking for the files..."
+  /app/core-mkt files:check $bring ||
+    echo "WARNING: some files are missing, or the storage does not answer. The rest of the system works." >&2
+}
+
 restore() {
   local file='' sure=no lost_key=no safety argument answer
   for argument in "$@"; do
@@ -187,6 +197,7 @@ restore() {
   trap - EXIT
   sql -d postgres -c "DROP DATABASE $REPLACED WITH (FORCE)"
   keep_latest before-restore 5
+  check_files
   echo "Restored. What was here before is in $safety."
 }
 
