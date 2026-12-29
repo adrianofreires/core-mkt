@@ -333,7 +333,10 @@ export function itemsOf(text: string): Item[] {
         .map((one: unknown) => {
           const item = (one && typeof one === 'object' ? one : { name: one }) as { name?: unknown; resolved?: unknown };
 
-          return { text: String(item.name ?? ''), done: !!item.resolved };
+          // A name that is not a text stays as it is in the file, so that nothing is lost.
+          const name = typeof item.name === 'string' ? item.name : item.name == null ? '' : JSON.stringify(item.name);
+
+          return { text: name, done: !!item.resolved };
         });
   } catch {
     // It is a text.

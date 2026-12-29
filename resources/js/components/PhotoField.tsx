@@ -28,7 +28,7 @@ export function PhotoField({ name, image, error, onChange }: PhotoFieldProps) {
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => onChange(String(reader.result));
+    reader.onload = () => onChange(reader.result as string);
     reader.readAsDataURL(file);
   };
 
