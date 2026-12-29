@@ -25,7 +25,7 @@ import { Seen } from './showing/Seen';
 import { Small } from './reviews/Picture';
 import { CommentsSign, MarkText, RecordCell, RepeatSign, StatusIcon, StatusName, TimeSign } from './RecordCell';
 import { nameOf, optionText, type Cell, type Kind, type List, type Row } from './types';
-import { listedParts } from './parts';
+import { choicesOf, listedParts } from './parts';
 import type { RecordActions } from './useRecordActions';
 
 interface RecordTableProps {
@@ -167,7 +167,7 @@ export function RecordTable({
           const view = line?.open ?? (() => router.visit(address));
           const changes = !!statuses && !kind.reviews && (canWrite || !!row.own);
           const choices = (mark: boolean) =>
-            (statuses ?? []).map((status) => ({
+            choicesOf(statuses ?? [], row.status).map((status) => ({
               id: status.value,
               label: mark ? t('core.records.mark_as', { status: optionText(status) }) : optionText(status),
               icon: <StatusIcon status={status} />,

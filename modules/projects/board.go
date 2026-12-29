@@ -176,7 +176,7 @@ func (l taskLookup) groups(tasks []task) []sdk.BoardGroup {
 	open := map[string]bool{}
 	groups := []sdk.BoardGroup{}
 	for _, t := range tasks {
-		open[t.ProjectID] = open[t.ProjectID] || t.Status != done
+		open[t.ProjectID] = open[t.ProjectID] || isOpen(t)
 		if slices.ContainsFunc(groups, func(g sdk.BoardGroup) bool { return g.Name == t.ProjectID }) {
 			continue
 		}

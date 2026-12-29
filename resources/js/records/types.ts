@@ -16,6 +16,8 @@ export interface Status {
   icon: ModuleIconName;
   tone: Tone;
   final?: boolean;
+  /** It closes what was not finished. Nobody chooses it, and nothing counts it as done. */
+  aside?: boolean;
 }
 
 export interface RecordTag {
@@ -99,6 +101,8 @@ export interface Kind {
   /** A drawer creates it, and its page changes one field at a time. */
   inline: boolean;
   copiesAtOnce: boolean;
+  /** The person may close one that nobody will finish: sdk.Cancel. */
+  cancels?: boolean;
   /** "core" for the records whose other pages are not generic. */
   module: string;
   /** The changes to many records that the person may choose. */

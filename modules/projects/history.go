@@ -249,7 +249,7 @@ func (n eventNames) cell(field, value string) *sdk.Cell {
 		cell = sdk.StatusCell(value)
 	case "task_status":
 		cell = sdk.StatusCell(value)
-		if status, inUse := n.statuses.find(value); !inUse {
+		if status, inUse := n.statuses.find(value); !inUse && value != cancelled {
 			cell = sdk.Cell{Kind: "text", Text: status.Text, Label: status.Label}
 		}
 	case "priority":

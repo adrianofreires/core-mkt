@@ -20,6 +20,7 @@ const (
 
 // taskTime puts a task in a group of the list of who does it. $1 is the civil date of today.
 const taskTime = `CASE
+		WHEN t.status = '` + cancelled + `' THEN 'cancelled'
 		WHEN t.done_at IS NOT NULL THEN 'done'
 		WHEN t.waits_on IS NOT NULL THEN 'waiting'
 		WHEN t.due_on IS NULL THEN 'undated'
@@ -28,7 +29,7 @@ const taskTime = `CASE
 		WHEN t.due_on <= $1::date + 7 THEN 'week'
 		ELSE 'later' END`
 
-const orderOfTasks = ` ORDER BY t.done_at IS NOT NULL, t.waits_on IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id`
+const orderOfTasks = ` ORDER BY t.done_at IS NOT NULL, t.status = '` + cancelled + `', t.waits_on IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id`
 
 // clientOfTask is the client of a task, or that of its project as far as the person sees the project.
 const clientOfTask = `COALESCE(t.client_id, (SELECT p.client_id FROM mod_projects.projects p WHERE p.id = t.project_id))`
@@ -148,20 +149,34 @@ func byHours(ctx context.Context, tx sdk.Tx, where *sdk.Where, chosen []string) 
 	if len(chosen) == 0 {
 		return nil
 	}
-	spent, err := tx.Spent(ctx, taskKind)
+	ids, minutes, err := spentOn(ctx, tx)
 	if err != nil {
 		return err
 	}
-	ids, minutes := []string{}, []int64{}
+	where.And(`'none' = ANY(?::text[]) AND `+plannedMinutes+` = 0 OR 'over' = ANY(?::text[]) AND `+overPlan("?", "?"), chosen, chosen, ids, minutes)
+
+	return nil
+}
+
+// plannedMinutes is the estimate of the task t: the sum of its subtasks, when it has any.
+const plannedMinutes = `COALESCE((SELECT SUM(c.estimated_minutes) FROM mod_projects.tasks c WHERE c.parent_id = t.id), t.estimated_minutes)`
+
+// overPlan finds the tasks t that took longer than their estimate, with the arguments that have what [spentOn] returns.
+func overPlan(ids, minutes string) string {
+	return plannedMinutes + ` > 0 AND ` + plannedMinutes + ` < (
+		SELECT COALESCE(SUM(s.minutes), 0) FROM UNNEST(` + ids + `::uuid[], ` + minutes + `::bigint[]) s (id, minutes) JOIN mod_projects.tasks c ON c.id = s.id
+		WHERE c.id = t.id OR c.parent_id = t.id)`
+}
+
+// spentOn has the tasks of the agency with hours, and how many minutes each one has.
+func spentOn(ctx context.Context, tx sdk.Tx) (ids []string, minutes []int64, err error) {
+	spent, err := tx.Spent(ctx, taskKind)
+	ids, minutes = []string{}, []int64{}
 	for id, sum := range spent {
 		ids, minutes = append(ids, id), append(minutes, sum)
 	}
-	const planned = `COALESCE((SELECT SUM(c.estimated_minutes) FROM mod_projects.tasks c WHERE c.parent_id = t.id), t.estimated_minutes)`
-	where.And(`'none' = ANY(?::text[]) AND `+planned+` = 0 OR 'over' = ANY(?::text[]) AND `+planned+` > 0 AND `+planned+` < (
-		SELECT COALESCE(SUM(s.minutes), 0) FROM UNNEST(?::uuid[], ?::bigint[]) s (id, minutes) JOIN mod_projects.tasks c ON c.id = s.id
-		WHERE c.id = t.id OR c.parent_id = t.id)`, chosen, chosen, ids, minutes)
 
-	return nil
+	return ids, minutes, err
 }
 
 // topTasks are the tasks that a list shows on lines of their own. A subtask is inside its task when both are
@@ -230,8 +245,8 @@ func listTasks(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, erro
 		with, from = `WITH found AS (SELECT t.*`+from+`) `, topTasks
 	}
 	if q.After != "" {
-		from += ` AND (t.done_at IS NOT NULL, t.waits_on IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id) > (
-			SELECT l.done_at IS NOT NULL, l.waits_on IS NOT NULL, COALESCE(l.due_on, DATE 'infinity'), l.id FROM mod_projects.tasks l WHERE l.id = ` + where.Arg(q.After) + `::uuid)`
+		from += ` AND (t.done_at IS NOT NULL, t.status = 'cancelled', t.waits_on IS NOT NULL, COALESCE(t.due_on, DATE 'infinity'), t.id) > (
+			SELECT l.done_at IS NOT NULL, l.status = 'cancelled', l.waits_on IS NOT NULL, COALESCE(l.due_on, DATE 'infinity'), l.id FROM mod_projects.tasks l WHERE l.id = ` + where.Arg(q.After) + `::uuid)`
 	}
 	rows, err := tx.Query(ctx, with+`SELECT `+taskColumns+`, `+taskTime+from+orderOfTasks+` LIMIT `+where.Arg(sdk.PageSize+1), where.Args...)
 	found, err := sdk.Collect(rows, err, func(s sdk.Scanner, r *row) error { return scanTask(withGroup{s, &r.group}, &r.task) })
@@ -308,7 +323,7 @@ func taskGroups(ctx context.Context, tx sdk.Tx, where *sdk.Where) ([]sdk.Group, 
 
 		return err
 	})
-	order := []string{"late", "today", "week", "later", "undated", "waiting", "done"}
+	order := []string{"late", "today", "week", "later", "undated", "waiting", "done", cancelled}
 	slices.SortFunc(groups, func(a, b sdk.Group) int { return slices.Index(order, a.Name) - slices.Index(order, b.Name) })
 
 	return groups, err
@@ -326,7 +341,7 @@ func taskFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, scope string) 
 		return nil, err
 	}
 	filters := []sdk.Filter{{
-		Name: "status", Label: "projects.task.status", Options: statusChoices(statuses.now), Value: q.Chosen("status", open), Usual: []string{open},
+		Name: "status", Label: "projects.task.status", Options: statusChoices(statuses.all()), Value: q.Chosen("status", open), Usual: []string{open},
 	}}
 
 	parts, err := ids(`CASE WHEN t.parent_id IS NOT NULL THEN 'part' END`)
@@ -526,7 +541,7 @@ func (l taskLookup) due(t task) sdk.Cell {
 	if t.DueOn == "" {
 		return sdk.NoValue("projects.project.no_due")
 	}
-	if t.Status == done || t.WaitsOn != "" { // Nobody is late before their turn.
+	if !isOpen(t) || t.WaitsOn != "" { // Nobody is late before their turn.
 		return sdk.DateCell(t.DueOn)
 	}
 	left := daysBetween(l.today, t.DueOn)
@@ -555,7 +570,7 @@ func (l taskLookup) forWhom(t task) sdk.Cell {
 func (l taskLookup) row(tx sdk.Tx, t task, alone bool) sdk.Row {
 	row := sdk.Row{
 		ID: t.ID, Title: t.Title, Status: t.Status, Tags: l.tags[t.ID], Own: t.isFor(tx),
-		Pending: l.items[t.ID][1] - l.items[t.ID][0], Muted: t.Status == done, PartOf: t.wholeOf(), Repeats: l.repeats[t.ID],
+		Pending: l.items[t.ID][1] - l.items[t.ID][0], Muted: !isOpen(t), PartOf: t.wholeOf(), Repeats: l.repeats[t.ID],
 		Marks: published(t), Waits: l.waits(t),
 	}
 	if alone {

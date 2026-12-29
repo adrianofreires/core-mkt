@@ -252,7 +252,9 @@ func settle(ctx context.Context, tx sdk.Tx, id, gone string) error {
 				continue
 			}
 			if !isOpen(*s) {
-				finished = s
+				if s.Status == done {
+					finished = s
+				}
 
 				continue
 			}
@@ -407,8 +409,8 @@ func measure(ctx context.Context, tx sdk.Tx, before, t task) (whole task, steps 
 		}
 		day := t.DueOn
 		if !isOpen(t) {
-			if day = max(today, t.StartsOn); t.DueOn != "" && today <= t.DueOn {
-				day = "" // It ended in time.
+			if day = max(today, t.StartsOn); t.Status == cancelled || t.DueOn != "" && today <= t.DueOn {
+				day = "" // It ended in time, or nobody waits for it.
 			}
 		}
 
@@ -554,7 +556,7 @@ func sendBack(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 		}
 		to := slices.IndexFunc(steps, func(s task) bool { return s.ID == values.Get("to") })
 		at := slices.IndexFunc(steps, func(s task) bool { return s.ID == id })
-		if to < 0 || to >= at || isOpen(steps[to]) || !t.SeesParent && to != at-1 {
+		if to < 0 || to >= at || steps[to].Status != done || !t.SeesParent && to != stepBefore(steps, at) {
 			return sdk.ErrNotFound
 		}
 		if whole.Dated && (due == "" || !isDate(due) || due < today) {
@@ -563,7 +565,7 @@ func sendBack(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 		// The last one first, so that none has its turn on the way.
 		for i := at; i >= to; i-- {
 			s := steps[i]
-			if s.ID != id && isOpen(s) {
+			if s.ID != id && s.Status != done { // Nobody brings back what somebody cancelled.
 				continue
 			}
 			next := s
@@ -675,7 +677,7 @@ func (l taskLookup) stepOf(tx sdk.Tx, t task, dated bool, steps []task) *sdk.Ste
 	}
 	for i, s := range slices.Backward(steps[:max(0, at)]) {
 		// Whoever sees only their step knows of the one before it, and of no other.
-		if isOpen(s) || !t.SeesParent && i != at-1 {
+		if s.Status != done || !t.SeesParent && i != stepBefore(steps, at) {
 			continue
 		}
 		option := sdk.Option{Value: s.ID, Text: s.Title}
@@ -686,6 +688,17 @@ func (l taskLookup) stepOf(tx sdk.Tx, t task, dated bool, steps []task) *sdk.Ste
 	}
 
 	return step
+}
+
+// stepBefore is the place of the step before the one at a place, without those that someone cancelled, or -1.
+func stepBefore(steps []task, at int) int {
+	for i := at - 1; i >= 0; i-- {
+		if steps[i].Status != cancelled {
+			return i
+		}
+	}
+
+	return -1
 }
 
 // placeOf is stepOf for the page of a subtask, whose main task the person may not see.

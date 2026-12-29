@@ -2989,6 +2989,7 @@
     "core.records.add_person_action": "Adicionar",
     "core.records.as_now": "Como está agora",
     "core.records.back_to": "Voltar para {name}",
+    "core.records.cancel_why": "Motivo (opcional)",
     "core.records.change_status": "Mudar a situação",
     "core.records.changed_to": "para",
     "core.records.choose": "Escolha",

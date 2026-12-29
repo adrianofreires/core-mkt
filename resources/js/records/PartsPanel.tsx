@@ -29,6 +29,7 @@ import { inTurn } from './queue';
 import { CommentsSign, MarkText, People, RecordCell, StatusIcon, TimeSign, TONES } from './RecordCell';
 import { useSorting } from './sorting';
 import { optionText, type Kind, type Panel, type Option, type Part, type Parts } from './types';
+import { choicesOf, doneOf } from './parts';
 import type { RecordActions } from './useRecordActions';
 
 const MAX_NAME = 160;
@@ -148,7 +149,7 @@ function PartList({ panel, kind, actions, own, whole }: PartsPanelProps) {
     );
   }
 
-  const done = list.filter((part) => statuses.find((one) => one.value === part.status)?.final).length;
+  const { done, total } = doneOf(list, statuses);
 
   return (
     <section aria-label={label} className={CARD}>
@@ -159,11 +160,12 @@ function PartList({ panel, kind, actions, own, whole }: PartsPanelProps) {
         <div className="flex items-center gap-2">
           <h2 className={`flex-1 ${H2}`}>{label}</h2>
           <span className={`text-xs tabular-nums ${MUTED}`}>
-            {t('core.records.progress', { done, total: list.length })}
-            {minutes > 0 && `, ${moduleText(`${texts}parts_sum`, { hours: formatNumber(minutes / 60) })}`}
+            {total > 0 && t('core.records.progress', { done, total })}
+            {minutes > 0 &&
+              `${total > 0 ? ', ' : ''}${moduleText(`${texts}parts_sum`, { hours: formatNumber(minutes / 60) })}`}
           </span>
         </div>
-        {list.length > 0 && <ProgressBar value={(done / list.length) * 100} />}
+        {total > 0 && <ProgressBar value={(done / total) * 100} />}
       </div>
       <ul ref={rows}>
         {sorting.sort(known).map((part) => {
@@ -212,7 +214,7 @@ function PartList({ panel, kind, actions, own, whole }: PartsPanelProps) {
                   label={t('core.records.status_of', { name: part.title, status: optionText(status) })}
                   icon={<StatusIcon status={status} />}
                   className="has-[[aria-expanded=true]]:z-20"
-                  choices={statuses.map((one) => ({
+                  choices={choicesOf(statuses, part.status).map((one) => ({
                     id: one.value,
                     label: optionText(one),
                     icon: <StatusIcon status={one} />,

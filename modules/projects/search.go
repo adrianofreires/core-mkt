@@ -48,7 +48,7 @@ func projectHits(ctx context.Context, tx sdk.Tx, found []project) ([]sdk.Hit, er
 	hits := []sdk.Hit{}
 	for _, p := range found {
 		hit := sdk.Hit{ID: p.ID, Title: p.Name, Code: p.Code, About: about(names[p.ClientID])}
-		if p.Status == done || p.Status == "cancelled" {
+		if p.Status == done || p.Status == cancelled {
 			at := slices.IndexFunc(statuses, func(one sdk.Status) bool { return one.Value == p.Status })
 			hit.Muted, hit.Status = true, &statuses[at]
 		}
@@ -112,7 +112,7 @@ func taskHits(ctx context.Context, tx sdk.Tx, found []task) ([]sdk.Hit, error) {
 	hits := []sdk.Hit{}
 	for _, t := range found {
 		status, _ := set.find(t.Status)
-		hit := sdk.Hit{ID: t.ID, Title: t.Title, Status: &status, Muted: t.Status == done}
+		hit := sdk.Hit{ID: t.ID, Title: t.Title, Status: &status, Muted: !isOpen(t)}
 		if t.ParentID != "" {
 			hit.Within = t.ParentTitle
 		} else {

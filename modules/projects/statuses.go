@@ -110,6 +110,10 @@ func (s statusSet) find(value string) (status sdk.Status, inUse bool) {
 		return s.gone[at], false
 	}
 
+	if value == cancelled {
+		return cancelledStatus, false
+	}
+
 	return sdk.Status{Value: value}, false
 }
 
@@ -123,6 +127,9 @@ func (s statusSet) name(tx sdk.Tx, value string) (string, error) {
 	return tx.Text(status.Label, nil)
 }
 
+// all also has the one that no agency changes.
+func (s statusSet) all() []sdk.Status { return append(slices.Clone(s.now), cancelledStatus) }
+
 func (s statusSet) options() []sdk.Option {
 	options := []sdk.Option{}
 	for _, status := range s.now {
@@ -135,7 +142,7 @@ func (s statusSet) options() []sdk.Option {
 func currentStatuses(ctx context.Context, tx sdk.Tx) ([]sdk.Status, error) {
 	set, err := statusesOf(ctx, tx)
 
-	return set.now, err
+	return set.all(), err
 }
 
 // holdStatuses keeps the statuses of the agency as they are until the transaction ends. Many people hold
@@ -153,6 +160,13 @@ func holdStatuses(ctx context.Context, tx sdk.Tx, alone bool) error {
 // takeStatus refuses to put a task in a status that someone has just taken away.
 func takeStatus(ctx context.Context, tx sdk.Tx, value string) error {
 	if value == todo || value == done {
+		return nil
+	}
+	if value == cancelled {
+		if !tx.Can(write) { // Who only does the task does not decide that nobody will.
+			return sdk.ErrNotFound
+		}
+
 		return nil
 	}
 	if err := holdStatuses(ctx, tx, false); err != nil {

@@ -222,6 +222,9 @@ type Status struct {
 	Final bool `json:"final,omitzero"`
 	// Kind is what the status means: see [StatusEditor].
 	Kind string `json:"kind,omitempty"`
+	// Aside closes a record that was not finished, such as one that somebody cancelled. Nobody chooses it among the
+	// others, and nothing counts the record as done. It is the last one, after the Final that ends the work.
+	Aside bool `json:"aside,omitzero"`
 }
 
 // Option is a choice of a field or a filter: Label is the key of a text, and Text is data, such as the
@@ -1141,6 +1144,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if slices.ContainsFunc(r.Actions, func(action Action) bool { return action.Name == RepeatSet }) {
 		names = append(names, repeatTexts...)
+	}
+	if slices.ContainsFunc(r.Actions, func(action Action) bool { return action.Name == Cancel }) {
+		names = append(names, cancelTexts...)
 	}
 	if slices.ContainsFunc(r.Actions, func(action Action) bool { return action.Name == Follow }) {
 		names = append(names, "notices", "notices_followed", "notices_none", "notices_taken")

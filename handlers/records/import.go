@@ -80,6 +80,7 @@ func (p pages) importKind(ctx context.Context, tx sdk.Tx) (kind importKind, err 
 		return kind, err
 	}
 	kind.Statuses, err = p.StatusesIn(ctx, tx)
+	kind.Statuses = slices.DeleteFunc(slices.Clone(kind.Statuses), func(one sdk.Status) bool { return one.Aside })
 
 	return kind, err
 }

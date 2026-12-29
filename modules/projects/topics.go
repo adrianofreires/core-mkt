@@ -16,6 +16,7 @@ func topics() []sdk.Topic {
 		{Name: sdk.TopicChanged, Version: 1, Details: []string{"fields", "moved"}},
 		{Name: sdk.TopicFinished, Version: 1},
 		{Name: sdk.TopicReopened, Version: 1},
+		{Name: sdk.TopicCancelled, Version: 1},
 		{Name: sdk.TopicDeleted, Version: 1},
 	}
 }
@@ -43,10 +44,12 @@ func (c changes) publish(ctx context.Context, tx sdk.Tx, of owner, ids ...string
 			moved[one.field] = sdk.Moved{From: one.from, To: one.to}
 		}
 		if one.field == "task_status" || one.field == "status" {
-			switch done {
-			case one.to:
+			switch {
+			case one.to == done:
 				topic = sdk.TopicFinished
-			case one.from:
+			case one.to == cancelled:
+				topic = sdk.TopicCancelled
+			case one.from == done || one.from == cancelled:
 				topic = sdk.TopicReopened
 			}
 		}
