@@ -9,6 +9,7 @@ import {
   guessKind,
   guessMap,
   hours,
+  itemsOf,
   knownNames,
   orderOf,
   personFor,
@@ -168,7 +169,7 @@ test('a spreadsheet in CSV may use semicolons, quotes, lines inside a cell, and 
     ['Um; dois', 'a\nb "c"', '10/04/2026'],
     ['Três', '', ''],
   ]);
-  const windows = Uint8Array.from([...'Nome;Status\nCria\u00e7\u00e3o;x'].map((c) => c.charCodeAt(0)));
+  const windows = Uint8Array.from('Nome;Status\nCria\u00e7\u00e3o;x', (c) => c.charCodeAt(0));
   expect((await open(windows)).table.rows[0][0]).toBe('Criação');
 });
 
@@ -482,4 +483,11 @@ test('the numbers of a country are checked, and get back the zeros that a spread
     ['11222333000182'],
   ]);
   expect(read.map((one) => one.wrong.map(({ column }) => column))).toEqual([[], [], [], [2]]);
+});
+
+test('an item of a checklist whose name is not a text stays as it is in the file', () => {
+  const names = (value: unknown) => itemsOf(JSON.stringify(value)).map((one) => one.text);
+
+  expect(names({ List: [{ name: 'Brief', resolved: true }, { name: 7 }, { name: null }] })).toEqual(['Brief', '7']);
+  expect(names([{ name: { text: 'Brief' } }])).toEqual(['{"text":"Brief"}']);
 });
