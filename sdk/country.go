@@ -26,6 +26,23 @@ type Country struct {
 	PostalCode *Format
 	// Regions are the codes of the states, in the order of the list, or empty to let people write.
 	Regions []string
+	// Holidays are those of the whole country, and the days off that each agency decides on (EM-96). The texts holidays_about,
+	// of the days that it decides on, and optional_holiday, the name of such a day, are then needed, after the module and
+	// ".module.", and optional_holidays too, their heading.
+	Holidays []PublicHoliday
+}
+
+// PublicHoliday is a holiday that a [CountryPack] knows, in every year. The Core puts it in the calendar of an agency that
+// turned the module on, and stores only what the agency chose, so a correction reaches everyone with the next version.
+type PublicHoliday struct {
+	// ID names it in what the agencies chose, so it never changes, nor goes to another holiday. Its name is the text
+	// <module>.holiday.<id>, and <id>_about is a hint that it may have.
+	ID string
+	// Optional is a day off only where the agency turns it on.
+	Optional bool
+	// Days are its civil dates in a year, in a row and in order, or none in a year without it. It calculates, and never asks
+	// anything outside.
+	Days func(year int) []string
 }
 
 // ClientKind is what a client is.

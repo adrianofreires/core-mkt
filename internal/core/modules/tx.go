@@ -22,7 +22,6 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/tags"
-	"github.com/adrianofreires/core-mkt/internal/core/workdays"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -306,7 +305,7 @@ func (r *request) InPortal(ctx context.Context, area string) (open bool, err err
 
 func (r *request) Calendar(ctx context.Context) (c sdk.WorkCalendar, err error) {
 	if r.calendar == nil {
-		if c, err = workdays.Of(ctx, r.tx, r.tenant()); err != nil {
+		if c, err = r.reg.Calendar(ctx, r.tx, r.tenant(), r.who.Locale); err != nil {
 			return c, err
 		}
 		r.calendar = &c

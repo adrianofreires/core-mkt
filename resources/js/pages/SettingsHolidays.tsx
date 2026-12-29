@@ -1,12 +1,24 @@
 import { useState, type FormEvent } from 'react';
 import { router, usePage } from '@inertiajs/react';
-import { Button, CheckboxField, Dialog, IconButton, IconPencil, IconTrash, TextField, t } from '../../../web/ui-kit';
+import {
+  Button,
+  CheckboxField,
+  Dialog,
+  IconButton,
+  IconPencil,
+  IconTrash,
+  SelectField,
+  Switch,
+  TextField,
+  moduleText,
+  t,
+} from '../../../web/ui-kit';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { addDays, dayAs } from '../records/boards/days';
 import { CARD, MUTED } from '../records/look';
 import { todayIn } from '../records/repeat';
-import { holidayOn, nextOf, spanOf, weekdayOf, type Holiday } from '../records/workdays';
+import { holidayOn, inYear, nextOf, spanOf, weekdayOf, type Holiday } from '../records/workdays';
 import { SettingsLayout } from '../settings/SectionLayout';
 
 const PATH = '/app/settings/holidays';
@@ -19,59 +31,160 @@ interface Kept extends Holiday {
   source: string;
 }
 
+/** A holiday that a Country Pack brings, in one year: modules.PackDay. */
+interface PackDay {
+  key: string;
+  from: string;
+  to: string;
+  optional: boolean;
+}
+
+/** modules.PackHolidays. The texts are of the module. */
+interface Pack {
+  module: string;
+  days: PackDay[];
+  optional: { key: string; from: string; to: string; on: boolean; about: boolean }[];
+  /** The holidays on which the agency works: in one year or, with 0, in all of them. */
+  working: { key: string; year: number }[];
+}
+
 interface SettingsHolidaysProps {
   holidays: Kept[];
+  packs: Pack[];
   /** The days of the week with work, from 0 on Monday. */
   week: number[];
   maxNameLength: number;
 }
 
-const weekday = (date: string) => dayAs(date, { weekday: 'short' }).replace('.', '');
+type Brought = PackDay & { module: string };
 
-export default function SettingsHolidays({ holidays, week, maxNameLength }: SettingsHolidaysProps) {
+/** A line of the list: a holiday that somebody typed, with the one of a module that it covers, or one of a module. */
+interface Line {
+  from: string;
+  to: string;
+  typed?: Kept;
+  brought?: Brought;
+}
+
+// As many as the server sends: modules.shownYears.
+const SHOWN_YEARS = 3;
+
+const weekday = (date: string) => dayAs(date, { weekday: 'short' }).replace('.', '');
+const nameOf = (module: string, key: string) => moduleText(`${module}.holiday.${key}`);
+
+const choose = (module: string, key: string, year: number, rests: boolean) =>
+  router.put(`${PATH}/country/${module}`, { key, year, rests }, { preserveScroll: true });
+
+function When({ from, to }: { from: string; to: string }) {
+  return (
+    <span className="w-28 shrink-0 tabular-nums max-md:w-20">
+      <span className="block">{spanOf({ name: '', from, to, yearly: false })}</span>
+      <span className={`block text-xs ${MUTED}`}>
+        {from === to ? weekday(from) : t('core.filters.range', { from: weekday(from), to: weekday(to) })}
+      </span>
+    </span>
+  );
+}
+
+export default function SettingsHolidays({ holidays, packs, week, maxNameLength }: SettingsHolidaysProps) {
   const { agency } = usePage<SharedProps>().props;
   const today = todayIn(agency.timeZone);
+  const now = Number(today.slice(0, 4));
   // Null while there is nothing to edit, and without an ID for a new one.
   const [editing, setEditing] = useState<Partial<Kept> | null>(null);
-  const [removing, setRemoving] = useState<Kept | null>(null);
+  const [removing, setRemoving] = useState<Line | null>(null);
+  const [working, setWorking] = useState<Brought | null>(null);
   const [past, setPast] = useState(false);
-  const all = holidays.map((one) => nextOf(one, today)).toSorted((a, b) => a.from.localeCompare(b.from));
-  const coming = all.filter((one) => one.to >= today);
-  const gone = all.filter((one) => one.to < today).toReversed();
-  const years = [...new Set(coming.map((one) => one.from.slice(0, 4)))];
+  const [until, setUntil] = useState(now + 1);
 
-  const rows = (list: Kept[]) => (
+  const typedLine = (typed: Kept): Line => ({ from: typed.from, to: typed.to, typed });
+  const all = holidays.map((one) => nextOf(one, today)).toSorted((a, b) => a.from.localeCompare(b.from));
+  const gone = all
+    .filter((one) => one.to < today)
+    .toReversed()
+    .map(typedLine);
+  // With a module the list has whole years, so what happens every year is in each one.
+  const shown = Array.from({ length: until - now + 1 }, (_, at) => now + at);
+  const typed = packs.length
+    ? holidays
+        .flatMap((one) => {
+          const next = nextOf(one, today);
+
+          return one.yearly
+            ? [next, ...shown.map((year) => inYear(one, year)).filter((other) => other && other.from > next.from)]
+            : [one];
+        })
+        .filter((one) => one !== undefined)
+    : all;
+  const brought = packs
+    .flatMap(({ module, days }) => days.map((day): Brought => ({ ...day, module })))
+    .filter((day) => day.to >= today && Number(day.from.slice(0, 4)) <= until);
+  const coming = [
+    ...typed
+      .filter((one) => one.to >= today)
+      .map((one): Line => ({
+        ...typedLine(one),
+        brought: brought.find((day) => day.from <= one.to && day.to >= one.from),
+      })),
+    // What somebody typed counts, unless the one of the module has other days too.
+    ...brought
+      .filter((day) => !typed.some((one) => one.from <= day.from && day.to <= one.to))
+      .map((day): Line => ({ from: day.from, to: day.to, brought: day })),
+  ].toSorted((a, b) => a.from.localeCompare(b.from));
+  const years = [...new Set(coming.map((one) => one.from.slice(0, 4)))];
+  const resting = packs.flatMap(({ module, working: list }) => list.map((one) => ({ ...one, module })));
+
+  const rows = (list: Line[]) => (
     <ul className={`${CARD} divide-y divide-[var(--border-subtle)]`}>
-      {list.map((one) => {
-        const { id, name, from, to, yearly } = one;
+      {list.map(({ from, to, typed: own, brought: other }) => {
+        const free = from === to && !week.includes(weekdayOf(from));
+        const name = own?.name ?? nameOf(other!.module, other!.key);
         const about = [
-          yearly && t('core.holidays.yearly'),
-          from === to && !week.includes(weekdayOf(from)) && t('core.holidays.no_work'),
+          own?.yearly && t('core.holidays.yearly'),
+          own && other && t('core.holidays.also', { name: nameOf(other.module, other.key) }),
+          !own &&
+            (other!.optional ? moduleText(`${other!.module}.module.optional_holiday`) : t('core.holidays.national')),
+          free && t('core.holidays.no_work'),
         ].filter(Boolean);
 
         return (
-          <li key={id} className="flex min-h-14 items-center gap-3 py-2 ps-4 pe-2 text-start text-sm">
-            <span className="w-28 shrink-0 tabular-nums max-md:w-20">
-              <span className="block">{spanOf(one)}</span>
-              <span className={`block text-xs ${MUTED}`}>
-                {from === to ? weekday(from) : t('core.filters.range', { from: weekday(from), to: weekday(to) })}
-              </span>
-            </span>
+          <li
+            key={`${own?.id ?? `${other!.module}.${other!.key}`} ${from}`}
+            className="flex min-h-14 items-center gap-3 py-2 ps-4 pe-2 text-start text-sm"
+          >
+            <When from={from} to={to} />
             <span className="min-w-0 flex-1">
               <bdi className="block font-medium break-words">{name}</bdi>
               {about.length > 0 && <span className={`block text-xs ${MUTED}`}>{about.join(' · ')}</span>}
             </span>
             <span className="flex shrink-0">
-              <IconButton
-                label={t('core.holidays.change_named', { name })}
-                // With the dates that somebody typed, and not the next ones.
-                onClick={() => setEditing(holidays.find((other) => other.id === id) ?? null)}
-              >
-                <IconPencil />
-              </IconButton>
-              <IconButton label={t('core.holidays.delete_named', { name })} onClick={() => setRemoving(one)}>
-                <IconTrash />
-              </IconButton>
+              {own ? (
+                <>
+                  <IconButton
+                    label={t('core.holidays.change_named', { name })}
+                    // With the dates that somebody typed, and not the next ones.
+                    onClick={() => setEditing(holidays.find((one) => one.id === own.id) ?? null)}
+                  >
+                    <IconPencil />
+                  </IconButton>
+                  <IconButton
+                    label={t('core.holidays.delete_named', { name })}
+                    onClick={() => setRemoving({ from, to, typed: own, brought: other })}
+                  >
+                    <IconTrash />
+                  </IconButton>
+                </>
+              ) : (
+                !free && (
+                  <Button
+                    variant="ghost"
+                    aria-label={t('core.holidays.work_named', { name })}
+                    onClick={() => setWorking(other!)}
+                  >
+                    {t('core.holidays.work')}
+                  </Button>
+                )
+              )}
             </span>
           </li>
         );
@@ -91,12 +204,69 @@ export default function SettingsHolidays({ holidays, week, maxNameLength }: Sett
           {rows(coming.filter((one) => one.from.startsWith(year)))}
         </section>
       ))}
+      {packs.length > 0 && until < now + SHOWN_YEARS - 1 && (
+        <Button variant="ghost" onClick={() => setUntil(until + 1)}>
+          {t('core.holidays.see_year', { year: String(until + 1) })}
+        </Button>
+      )}
       {gone.length > 0 && (
         <section className="space-y-2 text-start">
           <Button variant="ghost" aria-expanded={past} onClick={() => setPast(!past)}>
             {past ? t('core.holidays.hide_past') : t('core.holidays.past', { count: gone.length })}
           </Button>
           {past && rows(gone)}
+        </section>
+      )}
+      {packs
+        .filter(({ optional }) => optional.length > 0)
+        .map(({ module, optional }) => (
+          <section key={module} className="space-y-2 text-start">
+            <h3 className="text-sm font-medium">{moduleText(`${module}.module.optional_holidays`)}</h3>
+            <p className={`text-[13px] ${MUTED}`}>{moduleText(`${module}.module.holidays_about`)}</p>
+            <ul className={`${CARD} divide-y divide-[var(--border-subtle)]`}>
+              {optional.map(({ key, from, to, on, about }) => (
+                <li key={key} className="flex min-h-14 items-center gap-3 py-2 ps-4 pe-2 text-sm">
+                  <When from={from} to={to} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{nameOf(module, key)}</span>
+                    {about && <span className={`block text-xs ${MUTED}`}>{nameOf(module, `${key}_about`)}</span>}
+                  </span>
+                  <Switch
+                    on={on}
+                    label={t('core.holidays.take', { name: nameOf(module, key) })}
+                    onChange={(rests) => choose(module, key, 0, rests)}
+                  />
+                </li>
+              ))}
+            </ul>
+            <p className={`text-[13px] ${MUTED}`}>{t('core.holidays.local')}</p>
+          </section>
+        ))}
+      {resting.length > 0 && (
+        <section className="space-y-2 text-start">
+          <h3 className="text-sm font-medium">{t('core.holidays.working')}</h3>
+          <ul className={`${CARD} divide-y divide-[var(--border-subtle)]`}>
+            {resting.map(({ module, key, year }) => (
+              <li
+                key={`${module}.${key} ${year}`}
+                className="flex min-h-14 items-center gap-3 py-2 ps-4 pe-2 text-start text-sm"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{nameOf(module, key)}</span>
+                  <span className={`block text-xs ${MUTED}`}>
+                    {year ? t('core.holidays.only_in', { year: String(year) }) : t('core.holidays.every_year')}
+                  </span>
+                </span>
+                <Button
+                  variant="ghost"
+                  aria-label={t('core.holidays.rest_named', { name: nameOf(module, key) })}
+                  onClick={() => choose(module, key, year, true)}
+                >
+                  {t('core.holidays.rest')}
+                </Button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       {editing && (
@@ -107,22 +277,59 @@ export default function SettingsHolidays({ holidays, week, maxNameLength }: Sett
           onClose={() => setEditing(null)}
         />
       )}
-      {removing && (
+      {working && <WorkDialog day={working} onClose={() => setWorking(null)} />}
+      {removing?.typed && (
         <ConfirmDialog
-          title={t('core.holidays.delete_question', { name: removing.name })}
+          title={t('core.holidays.delete_question', { name: removing.typed.name })}
           confirmLabel={t('core.holidays.delete')}
-          onConfirm={() => router.delete(`${PATH}/${removing.id}`, { preserveScroll: true })}
+          onConfirm={() => router.delete(`${PATH}/${removing.typed!.id}`, { preserveScroll: true })}
           onClose={() => setRemoving(null)}
         >
           <p className="text-sm">
-            {t('core.holidays.delete_help', {
-              days: removing.from === removing.to ? 1 : 2,
-              yearly: removing.yearly ? 'yes' : 'no',
-            })}
+            {removing.brought
+              ? t('core.holidays.stays', { name: nameOf(removing.brought.module, removing.brought.key) })
+              : t('core.holidays.delete_help', {
+                  days: removing.from === removing.to ? 1 : 2,
+                  yearly: removing.typed.yearly ? 'yes' : 'no',
+                })}
           </p>
         </ConfirmDialog>
       )}
     </SettingsLayout>
+  );
+}
+
+/** Asks in which years the agency works on a holiday that a module brings. */
+function WorkDialog({ day: { module, key, from }, onClose }: { day: Brought; onClose: () => void }) {
+  const [every, setEvery] = useState(false);
+  const year = Number(from.slice(0, 4));
+
+  return (
+    <Dialog title={t('core.holidays.work_question', { name: nameOf(module, key) })} onClose={onClose}>
+      <SelectField
+        label={t('core.holidays.work_when')}
+        value={every ? 'every' : 'one'}
+        onChange={(event) => setEvery(event.target.value === 'every')}
+      >
+        <option value="one">{t('core.holidays.only_in', { year: String(year) })}</option>
+        <option value="every">{t('core.holidays.every_year')}</option>
+      </SelectField>
+      <p className={`text-sm ${MUTED}`}>{t('core.holidays.work_help')}</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          {t('core.form.cancel')}
+        </Button>
+        <Button
+          variant="primary"
+          onClick={() => {
+            onClose();
+            choose(module, key, every ? 0 : year, false);
+          }}
+        >
+          {t('core.holidays.work_do')}
+        </Button>
+      </div>
+    </Dialog>
   );
 }
 

@@ -69,6 +69,11 @@ func (r *Registry) addPack(m module) error {
 	if code := added.PostalCode; code != nil && code.Lookup != nil {
 		needed = append(needed, code.Label+"_filled", code.Label+"_partial")
 	}
+	holidays, err := added.checkHolidays()
+	if err != nil {
+		return fail("%w", err)
+	}
+	needed = append(needed, holidays...)
 	for _, key := range needed {
 		if !r.texts.Has(key) {
 			return fmt.Errorf("%w: %s: %s is missing from lang/%s.json", ErrTexts, added.ID, key, i18n.Source)
@@ -312,6 +317,10 @@ func (p *Pack) WrongDocuments(ctx context.Context, tx sdk.Tx) ([]WrongDocument, 
 type packConfig struct {
 	// Off are the kinds of number that nobody looks up.
 	Off []string `json:"lookups_off,omitempty"`
+	// DaysOn are the keys of the optional holidays that it turned on. DaysOff are those of the holidays on which it works:
+	// every year, or in only one, such as christmas:2027.
+	DaysOn  []string `json:"holidays_on,omitempty"`
+	DaysOff []string `json:"holidays_off,omitempty"`
 }
 
 func (p *Pack) config(ctx context.Context, tx *sql.Tx, tenant string) (config packConfig, err error) {

@@ -23,8 +23,10 @@ const (
 	most = 300
 )
 
-// Of returns the days on which the agency works. The transaction may be that of anyone in the agency.
-func Of(ctx context.Context, tx *sql.Tx, tenant string) (c sdk.WorkCalendar, err error) {
+// Of returns the days on which the agency works. The transaction may be that of anyone in the agency. added are the
+// holidays of its Country Packs, so ask modules.Registry.Calendar, which knows them. The ones that somebody typed come
+// first: on a day with both, theirs is the name.
+func Of(ctx context.Context, tx *sql.Tx, tenant string, added []sdk.Holiday) (c sdk.WorkCalendar, err error) {
 	var week string
 	if err := tx.QueryRowContext(ctx, `SELECT to_json(work_days)::text FROM core.tenants WHERE id = $1`, tenant).Scan(&week); err != nil {
 		return c, fmt.Errorf("workdays: read the week: %w", err)
@@ -37,6 +39,7 @@ func Of(ctx context.Context, tx *sql.Tx, tenant string) (c sdk.WorkCalendar, err
 	for _, one := range all {
 		c.Holidays = append(c.Holidays, one.Holiday)
 	}
+	c.Holidays = append(c.Holidays, added...)
 
 	return c, err
 }
@@ -45,7 +48,8 @@ func Of(ctx context.Context, tx *sql.Tx, tenant string) (c sdk.WorkCalendar, err
 type Holiday struct {
 	ID string `json:"id"`
 	sdk.Holiday
-	// Source is the module that brought it, or empty for one that somebody typed.
+	// Source is the module that brought it, or empty for one that somebody typed. No module does: those of a Country Pack
+	// are calculated, and never stored (EM-96).
 	Source string `json:"source"`
 }
 
@@ -79,7 +83,7 @@ func (s *Store) List(ctx context.Context, p *auth.Principal) (all []Holiday, wee
 		if all, err = read(ctx, tx, p.TenantID); err != nil {
 			return err
 		}
-		calendar, err := Of(ctx, tx, p.TenantID)
+		calendar, err := Of(ctx, tx, p.TenantID, nil)
 		week = calendar.Week
 
 		return err
