@@ -23,6 +23,7 @@ const (
 	ruleDue         = "projects.task.due"
 	ruleLate        = "projects.task.late"
 	ruleBare        = "projects.task.bare"
+	ruleHours       = "projects.task.hours"
 	ruleEmpty       = "core.hours.empty"
 	ruleTimer       = "core.hours.timer"
 )
@@ -91,7 +92,7 @@ func TestEveryRuleStartsOffExceptTheOneThatExisted(t *testing.T) {
 	for _, one := range a.open(a.owner, automationsPath).AssertInertia("SettingsAutomations").Prop[[]automations.Automation]("automations") {
 		got = append(got, fmt.Sprintf("%s %v", one.ID, one.Enabled))
 	}
-	want := []string{ruleDue + " false", ruleLate + " false", ruleBare + " false", ruleEmpty + " false", ruleTimer + " true"}
+	want := []string{ruleDue + " false", ruleLate + " false", ruleBare + " false", ruleHours + " false", ruleEmpty + " false", ruleTimer + " true"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}

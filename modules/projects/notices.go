@@ -41,6 +41,11 @@ func tellTask(ctx context.Context, tx sdk.Tx, before, t task) error {
 
 		return nil
 	}
+	if t.Status == cancelled { // Also whoever asked for the work.
+		event(sdk.NoticeStatus, append(without(near, []string{t.AuthorID}), t.AuthorID), &sdk.Change{Label: "projects.notice.cancelled"})
+
+		return nil
+	}
 	statuses, err := statusesOf(ctx, tx)
 	if err != nil {
 		return err

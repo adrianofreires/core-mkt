@@ -773,6 +773,9 @@ func (p pages) about(r *web.Request, who modules.Who) inertia.Props {
 	if p.Imports(who.Principal) {
 		props["imports"] = p.importPath()
 	}
+	if at := slices.IndexFunc(p.Actions, func(action sdk.Action) bool { return action.Name == sdk.Cancel }); at >= 0 && who.Principal.HasPermission(p.Actions[at].Permission) {
+		props["cancels"] = true
+	}
 	if p.Delete != nil && who.Principal.HasPermission(p.Delete.Permission) {
 		props["deletion"] = map[string]bool{"typed": p.Delete.Typed}
 	}

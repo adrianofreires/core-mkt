@@ -433,7 +433,7 @@ func bearProject(ctx context.Context, tx sdk.Tx, s series, today string) (born p
 		return born, err
 	}
 	rows, err := tx.Query(ctx, selectTasks+`
-		WHERE t.project_id = $1 AND t.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM mod_projects.repeats r WHERE r.task_id = t.id) ORDER BY t.id`, old.ID)
+		WHERE t.project_id = $1 AND t.parent_id IS NULL AND `+deliverable+` AND NOT EXISTS (SELECT 1 FROM mod_projects.repeats r WHERE r.task_id = t.id) ORDER BY t.id`, old.ID)
 	all, err := sdk.Collect(rows, err, scanTask)
 	if err != nil {
 		return born, err

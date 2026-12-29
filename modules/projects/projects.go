@@ -64,6 +64,9 @@ var searchInTexts string
 //go:embed migrations/0012_portal.sql
 var openToClients string
 
+//go:embed migrations/0013_cancelled.sql
+var closeWithoutDoing string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -92,6 +95,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "projects", Version: "0010", Name: "flows", UpSQL: createFlows},
 		{ModuleID: "projects", Version: "0011", Name: "texts", UpSQL: searchInTexts},
 		{ModuleID: "projects", Version: "0012", Name: "portal", UpSQL: openToClients},
+		{ModuleID: "projects", Version: "0013", Name: "cancelled", UpSQL: closeWithoutDoing},
 	}
 }
 

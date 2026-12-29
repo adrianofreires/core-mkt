@@ -1,5 +1,5 @@
 import { expect, test } from 'vite-plus/test';
-import { listedParts, nest, openParts, shareOf } from './parts';
+import { choicesOf, listedParts, nest, openParts, shareOf } from './parts';
 import type { Card, Status } from './types';
 
 const statuses = [{ value: 'todo' }, { value: 'done', final: true }] as Status[];
@@ -13,6 +13,19 @@ test('counts the parts that are done', () => {
   expect(shareOf(whole, statuses)).toEqual({ done: 1, total: 3 });
   expect(ids(openParts(whole, statuses))).toBe('ac');
   expect(shareOf(card('w'), statuses)).toBeUndefined();
+});
+
+test('leaves out what someone cancelled', () => {
+  const looks = [...statuses, { value: 'cancelled', final: true, aside: true }] as Status[];
+  const whole = card('w', {
+    parts: [card('a'), card('b', { status: 'done' }), card('c', { status: 'cancelled' })],
+  });
+
+  expect(shareOf(whole, looks)).toEqual({ done: 1, total: 2 });
+  expect(ids(openParts(whole, looks))).toBe('a');
+  expect(shareOf(card('w', { parts: [card('c', { status: 'cancelled' })] }), looks)).toBeUndefined();
+  expect(choicesOf(looks, 'todo')).toHaveLength(2);
+  expect(choicesOf(looks, 'cancelled')).toHaveLength(3);
 });
 
 test('puts parts below their whole, in the order of the whole', () => {

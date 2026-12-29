@@ -70,7 +70,8 @@ func lockPart(ctx context.Context, tx sdk.Tx, id string) (t task, err error) {
 	return lockTask(ctx, tx, id)
 }
 
-func isOpen(t task) bool { return t.Status != done }
+// isOpen reports that somebody still has to work on it: it is neither done nor cancelled.
+func isOpen(t task) bool { return t.Status != done && t.Status != cancelled }
 
 func sumOf(parts []task) (minutes int64) {
 	for _, part := range parts {
@@ -621,7 +622,8 @@ func copyParts(ctx context.Context, tx sdk.Tx, original string, whole task, days
 		return 0, err
 	}
 	last, day := "", ""
-	for _, part := range parts[original] {
+	all := going(parts[original]) // What somebody gave up is not work for the copy.
+	for _, part := range all {
 		from := part.ID
 		part.join(whole)
 		part.Born, part.WaitsOn = whole.Born, last
@@ -647,7 +649,7 @@ func copyParts(ctx context.Context, tx sdk.Tx, original string, whole task, days
 		}
 	}
 
-	return len(parts[original]), nil
+	return len(all), nil
 }
 
 // partsFirst are the subtasks among some tasks.

@@ -2988,6 +2988,7 @@
     "core.records.add_person_action": "Add",
     "core.records.as_now": "What it says now",
     "core.records.back_to": "Back to {name}",
+    "core.records.cancel_why": "Reason (optional)",
     "core.records.change_status": "Change the status",
     "core.records.changed_to": "to",
     "core.records.choose": "Choose",

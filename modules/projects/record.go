@@ -187,24 +187,27 @@ func overview(ctx context.Context, tx sdk.Tx, p project) ([]sdk.Fact, []sdk.Pane
 }
 
 func taskNumbers(ctx context.Context, tx sdk.Tx, id, today string) (sdk.Panel, error) {
-	var total, finished, late int64
+	var total, finished, late, given int64
 	err := tx.QueryRow(ctx, `
-		SELECT count(*), count(done_at), count(*) FILTER (WHERE done_at IS NULL AND due_on < $2::date)
-		FROM mod_projects.tasks WHERE project_id = $1 AND parent_id IS NULL`, id, today).Scan(&total, &finished, &late)
+		SELECT count(*) FILTER (WHERE `+deliverable+`), count(t.done_at) FILTER (WHERE `+deliverable+`),
+			count(*) FILTER (WHERE t.done_at IS NULL AND t.due_on < $2::date), count(*) FILTER (WHERE NOT `+deliverable+`)
+		FROM mod_projects.tasks t WHERE t.project_id = $1 AND t.parent_id IS NULL`, id, today).Scan(&total, &finished, &late, &given)
 	tone := sdk.ToneNeutral
 	if late > 0 {
 		tone = sdk.ToneDanger
 	}
 
-	return sdk.Panel{
-		Kind: sdk.PanelNumbers, Label: "projects.tabs.tasks", Done: finished, Total: total,
-		Numbers: []sdk.Number{
-			{Label: "projects.numbers.total", Value: total},
-			{Label: "projects.numbers.open", Value: total - finished},
-			{Label: "projects.numbers.done", Value: finished},
-			{Label: "projects.numbers.late", Value: late, Tone: tone},
-		},
-	}, err
+	numbers := []sdk.Number{
+		{Label: "projects.numbers.total", Value: total},
+		{Label: "projects.numbers.open", Value: total - finished},
+		{Label: "projects.numbers.done", Value: finished},
+		{Label: "projects.numbers.late", Value: late, Tone: tone},
+	}
+	if given > 0 { // They are not in the total.
+		numbers = append(numbers, sdk.Number{Label: "projects.numbers.cancelled", Value: given})
+	}
+
+	return sdk.Panel{Kind: sdk.PanelNumbers, Label: "projects.tabs.tasks", Done: finished, Total: total, Numbers: numbers}, err
 }
 
 func notesPanel(ctx context.Context, tx sdk.Tx, of owner) (sdk.Panel, error) {

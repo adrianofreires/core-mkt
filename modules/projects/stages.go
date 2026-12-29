@@ -86,22 +86,24 @@ func showStages(ctx context.Context, tx sdk.Tx, p project, stages []stage) (*sdk
 	type count struct {
 		stage             string
 		total, done, over int
+		given             int
 		minutes           int64
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT COALESCE(t.stage_id::text, ''), count(*), count(t.done_at), count(*) FILTER (WHERE t.done_at IS NULL AND t.due_on > s.due_on),
-			COALESCE(SUM(COALESCE((SELECT SUM(c.estimated_minutes) FROM mod_projects.tasks c WHERE c.parent_id = t.id), t.estimated_minutes)), 0)
+		SELECT COALESCE(t.stage_id::text, ''), count(*) FILTER (WHERE `+deliverable+`), count(t.done_at) FILTER (WHERE `+deliverable+`),
+			count(*) FILTER (WHERE t.done_at IS NULL AND t.due_on > s.due_on), count(*) FILTER (WHERE NOT `+deliverable+`),
+			COALESCE(SUM(COALESCE((SELECT SUM(c.estimated_minutes) FROM mod_projects.tasks c WHERE c.parent_id = t.id), t.estimated_minutes)) FILTER (WHERE `+deliverable+`), 0)
 		FROM mod_projects.tasks t LEFT JOIN mod_projects.stages s ON s.id = t.stage_id
 		WHERE t.project_id = $1 AND t.parent_id IS NULL GROUP BY 1`, p.ID)
 	counts, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *count) error {
-		return row.Scan(&c.stage, &c.total, &c.done, &c.over, &c.minutes)
+		return row.Scan(&c.stage, &c.total, &c.done, &c.over, &c.given, &c.minutes)
 	})
 	if err != nil {
 		return nil, err
 	}
 	by, all := map[string]count{}, 0
 	for _, c := range counts {
-		by[c.stage], all = c, all+c.total
+		by[c.stage], all = c, all+c.total+c.given
 	}
 	for _, s := range stages {
 		c := by[s.ID]

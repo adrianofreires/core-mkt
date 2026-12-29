@@ -4,6 +4,7 @@ import { useHold } from '../fresh';
 import { CARD, MUTED } from '../look';
 import { WaitsFor } from '../flow/Waiting';
 import { PartOf, Share } from '../PartOf';
+import { choicesOf } from '../parts';
 import { CommentsSign, MarkText, People, RepeatSign, StatusIcon } from '../RecordCell';
 import { optionText, type Card } from '../types';
 import { useCarry } from './carry';
@@ -23,6 +24,9 @@ const TAGS = 3;
 
 /** A column for each status, in the order of the agency. The due date orders the cards, and nobody else. */
 export function Kanban({ cards, statuses, texts, today, counts, shows, onShow, change, open }: KanbanProps) {
+  const targets = choicesOf(statuses);
+  // What someone cancelled only shows while the filter asks for it, and nobody drops a card there.
+  const columns = statuses.filter((one) => !one.aside || (shows(one.value) && !!counts[one.value]));
   const [shown, setShown] = useState<Record<string, number>>({});
   const [lifted, setLifted] = useState<{ id: string; to: string }>();
   useHold(!!lifted);
@@ -65,8 +69,8 @@ export function Kanban({ cards, statuses, texts, today, counts, shows, onShow, c
       // The columns follow the direction of the page (EM-18).
       const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
       const step = (event.key === 'ArrowRight') === rtl ? -1 : 1;
-      const at = statuses.findIndex((one) => one.value === to);
-      const next = statuses[Math.min(statuses.length - 1, Math.max(0, at + step))].value;
+      const at = targets.findIndex((one) => one.value === to);
+      const next = targets[Math.min(targets.length - 1, Math.max(0, at + step))].value;
       setLifted({ id: card.id, to: next });
       setSaid(nameOf(next));
       document.getElementById(`column-${next}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -83,7 +87,7 @@ export function Kanban({ cards, statuses, texts, today, counts, shows, onShow, c
       </p>
       <div data-scroll className="-mx-4 overflow-x-auto px-4 pb-2 md:-mx-6 md:px-6">
         <div className="flex gap-3">
-          {statuses.map((status) => {
+          {columns.map((status) => {
             const mine = cards.filter((card) => card.status === status.value);
             const total = counts[status.value] ?? 0;
             const visible = shows(status.value);
@@ -95,7 +99,7 @@ export function Kanban({ cards, statuses, texts, today, counts, shows, onShow, c
               <section
                 key={status.value}
                 id={`column-${status.value}`}
-                data-drop={status.value}
+                data-drop={status.aside ? undefined : status.value}
                 aria-label={`${name}, ${total}`}
                 className={`min-h-72 space-y-2 rounded-lg border p-2 ${visible ? 'min-w-56 flex-1 basis-0 max-md:min-w-[80vw]' : 'w-36 shrink-0'} ${
                   over
@@ -170,7 +174,7 @@ export function Kanban({ cards, statuses, texts, today, counts, shows, onShow, c
                             <Menu
                               label={t('core.board.move', { name: card.title })}
                               icon={<IconMore />}
-                              choices={statuses.map((one) => ({
+                              choices={choicesOf(statuses, card.status).map((one) => ({
                                 id: one.value,
                                 label: optionText(one),
                                 icon: <StatusIcon status={one} />,

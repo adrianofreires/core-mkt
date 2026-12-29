@@ -13,7 +13,7 @@ import {
 import { MUTED } from '../look';
 import { WaitsFor } from '../flow/Waiting';
 import { PartOf } from '../PartOf';
-import { shareOf } from '../parts';
+import { choicesOf, shareOf } from '../parts';
 import { People } from '../RecordCell';
 import { optionText, type Card, type Status } from '../types';
 import { Client, clientName, statusOf, type Change } from './card';
@@ -80,7 +80,7 @@ export function Peek({ card, statuses, texts, address, change, onClose }: PeekPr
               value={now.status}
               onChange={(event) => setNow({ ...now, status: event.target.value })}
             >
-              {statuses.map((status) => (
+              {choicesOf(statuses, card.status).map((status) => (
                 <option key={status.value} value={status.value}>
                   {optionText(status)}
                 </option>
