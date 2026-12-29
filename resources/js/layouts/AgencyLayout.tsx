@@ -12,6 +12,8 @@ import {
   type ModuleIconName,
 } from '../../../web/ui-kit';
 import { Loud, hasList, type Strip } from '../announcements/read';
+import { Create } from '../create/Create';
+import type { Make } from '../create/makes';
 import { HoursProvider } from '../hours/Hours';
 import type { Clocked, HourRights, Running } from '../hours/types';
 import { Bell } from '../notices/Bell';
@@ -41,6 +43,10 @@ export interface SharedProps {
     theme: Theme;
     canSeeClients: boolean;
     managesTeam: boolean;
+    /** The person may create clients and contacts. */
+    editsClients: boolean;
+    /** The person writes announcements. */
+    announces: boolean;
     /** Whether some section of the settings is for this person. */
     hasSettings: boolean;
     /** The person may create custom fields. */
@@ -49,6 +55,8 @@ export interface SharedProps {
   };
   /** The pages of the modules that the person may open. */
   menu: { id: string; path: string; label: string; icon: ModuleIconName }[];
+  /** What of the modules the person may create. */
+  makes: Make[];
   /** The names of what the person may search for. */
   searched: string[];
   /** What is running, for the footer. */
@@ -142,9 +150,11 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
 
   return (
     <HoursProvider>
-      {(timer, said) => (
+      {({ timer, running, said }) => (
         <AgencyShell
+          create={<Create running={running} />}
           timer={timer}
+          running={running}
           agencyName={props.agency.name}
           agencyLogo={props.agency.logo}
           workspaceDomain={props.agency.domain}
@@ -159,7 +169,11 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
             name: props.user.name,
             links: [
               { href: '/app/account', label: t('core.account.title'), icon: <IconUser /> },
-              { href: '/app/account/appearance', label: t('core.account.appearance'), icon: <IconPalette /> },
+              {
+                href: '/app/account/appearance',
+                label: t('core.account.appearance'),
+                icon: <IconPalette />,
+              },
             ],
             onSignOut: () => router.post('/auth/agency/logout'),
           }}

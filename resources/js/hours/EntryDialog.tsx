@@ -8,7 +8,7 @@ import { clock, isTooLong, readTime, todayIn } from './time';
 import type { Entry, HourRights, Rate, Subject } from './types';
 
 const ENTRIES = '/app/hours/entries';
-const MAX_NOTE = 200;
+export const MAX_NOTE = 200;
 
 interface EntryDialogProps {
   entry?: Entry;
@@ -114,28 +114,11 @@ export function EntryDialog({ entry, subject, day, rights, onDrop, onClose }: En
         }}
       >
         {record ? (
-          <div className="space-y-1.5">
-            <div className="flex items-start gap-2 rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-sm">
-              <span className="min-w-0 flex-1">
-                <bdi className="block font-medium break-words">{record.title || t('core.hours.unseen')}</bdi>
-                <About of={record} />
-              </span>
-              {!subject && record.title && (
-                <button
-                  type="button"
-                  className="min-h-8 shrink-0 text-xs underline underline-offset-4 max-md:min-h-11"
-                  onClick={() => setRecord(undefined)}
-                >
-                  {t('core.hours.swap')}
-                </button>
-              )}
-            </div>
-            {errors.record && (
-              <p role="alert" className="text-xs text-[var(--status-danger)]">
-                {errors.record}
-              </p>
-            )}
-          </div>
+          <Chosen
+            record={record}
+            error={errors.record}
+            onSwap={!subject && record.title ? () => setRecord(undefined) : undefined}
+          />
         ) : (
           <Search
             person={now.person}
@@ -261,6 +244,34 @@ export function EntryDialog({ entry, subject, day, rights, onDrop, onClose }: En
   );
 }
 
+/** What the time goes to. */
+export function Chosen({ record, error, onSwap }: { record: Subject; error?: string; onSwap?: () => void }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-start gap-2 rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-start text-sm">
+        <span className="min-w-0 flex-1">
+          <bdi className="block font-medium break-words">{record.title || t('core.hours.unseen')}</bdi>
+          <About of={record} />
+        </span>
+        {onSwap && (
+          <button
+            type="button"
+            className="min-h-8 shrink-0 text-xs underline underline-offset-4 max-md:min-h-11"
+            onClick={onSwap}
+          >
+            {t('core.hours.swap')}
+          </button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-start text-xs text-[var(--status-danger)]">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Asks who may log time on a record, and what an hour of it is worth. */
 function useOffer(record: Subject | undefined, person: string, off: boolean): Offer | undefined {
   const [offer, setOffer] = useState<Offer>();
@@ -322,7 +333,14 @@ interface Found {
   wholeTitle?: string;
 }
 
-function Search({ person, error, onChoose }: { person: string; error?: string; onChoose: (one: Subject) => void }) {
+interface SearchProps {
+  person: string;
+  error?: string;
+  onChoose: (one: Subject) => void;
+}
+
+/** Looks for what the time goes to. What the person worked on last comes first. */
+export function Search({ person, error, onChoose }: SearchProps) {
   const [text, setText] = useState('');
   const [found, setFound] = useState<Found[]>();
   const [failed, setFailed] = useState(false);

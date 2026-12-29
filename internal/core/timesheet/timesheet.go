@@ -423,7 +423,8 @@ func RepricePerson(ctx context.Context, tx *sql.Tx, tenant, user, member string,
 
 // Timer is what a person works on now.
 type Timer struct {
-	Key, Record string
+	Key, Record string // Empty while the person has not said what it is about.
+	Note        string // What they did, for the entry. The database does not keep it.
 	// Since is an instant of RFC 3339, and Day its civil date in the agency. Minutes are the whole ones since
 	// then.
 	Since, Day string
@@ -433,7 +434,7 @@ type Timer struct {
 // TimerOf returns the timer of a person, or nil. The next change of it waits for this transaction.
 func TimerOf(ctx context.Context, tx *sql.Tx, tenant, member string, change bool) (*Timer, error) {
 	query := `
-		SELECT c.record_key, c.record_id::text, to_char(c.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+		SELECT COALESCE(c.record_key, ''), COALESCE(c.record_id::text, ''), to_char(c.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
 			(c.started_at AT TIME ZONE t.default_timezone)::date::text, FLOOR(EXTRACT(EPOCH FROM clock_timestamp() - c.started_at) / 60)::bigint
 		FROM core.timers c JOIN core.tenants t ON t.id = c.tenant_id WHERE c.tenant_id = $1 AND c.membership_id = $2`
 	if change {
@@ -450,12 +451,28 @@ func TimerOf(ctx context.Context, tx *sql.Tx, tenant, member string, change bool
 	return &t, wrap("read the timer", err)
 }
 
-// Start starts the timer of a person who has none.
+// Start starts the timer of a person who has none. Without a record, they say later what it is about.
 func Start(ctx context.Context, tx *sql.Tx, tenant, member, key, record string) error {
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO core.timers (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, $3, $4)`, tenant, member, key, record)
+		INSERT INTO core.timers (tenant_id, membership_id, record_key, record_id) VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, '')::uuid)`, tenant, member, key, record)
 
 	return wrap("start the timer", err)
+}
+
+// Assign says what the timer of a person is about, when nobody said it before.
+func Assign(ctx context.Context, tx *sql.Tx, tenant, member, key, record string) error {
+	_, err := tx.ExecContext(ctx, `
+		UPDATE core.timers SET record_key = $3, record_id = $4 WHERE tenant_id = $1 AND membership_id = $2 AND record_key IS NULL`, tenant, member, key, record)
+
+	return wrap("say what the timer is about", err)
+}
+
+// Resume brings back the timer without a record that a person has just thrown away, unless another one runs.
+func Resume(ctx context.Context, tx *sql.Tx, tenant, member string, since time.Time) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO core.timers (tenant_id, membership_id, started_at) VALUES ($1, $2, $3) ON CONFLICT (tenant_id, membership_id) DO NOTHING`, tenant, member, since)
+
+	return wrap("resume the timer", err)
 }
 
 // Clear takes the timer of a person away without saving its time.
@@ -476,7 +493,7 @@ func Finish(ctx context.Context, tx *sql.Tx, tenant, user, member string, t *Tim
 	}
 	rate := book.Of(place, member)
 	e := &Entry{
-		Member: member, Key: t.Key, Record: t.Record, Day: t.Day, Minutes: minutes, Billable: rate.Billable, Rate: rate.Minor, From: rate.From, Timer: true,
+		Member: member, Key: t.Key, Record: t.Record, Day: t.Day, Minutes: minutes, Note: t.Note, Billable: rate.Billable, Rate: rate.Minor, From: rate.From, Timer: true,
 	}
 	if err := Save(ctx, tx, tenant, user, e); err != nil {
 		return nil, err
@@ -505,7 +522,7 @@ func Empty(ctx context.Context, tx *sql.Tx, tenant, day string) ([]string, error
 }
 
 // Forgotten finds the timers of an agency that ran for so many minutes and whose person has not heard of it yet, and
-// calls tell for each one in the transaction that also marks it.
+// calls tell for each one in the transaction that also marks it. One without a record has no key.
 func Forgotten(ctx context.Context, db *sql.DB, tenant string, minutes int, now time.Time, tell func(ctx context.Context, tx *sql.Tx, member, key, record string) error) error {
 	for ctx.Err() == nil {
 		if err := rls.WithSystemTx(ctx, db, tenant, nil, func(ctx context.Context, tx *sql.Tx) error {
@@ -514,7 +531,7 @@ func Forgotten(ctx context.Context, db *sql.DB, tenant string, minutes int, now 
 				UPDATE core.timers SET told_at = $2 WHERE tenant_id = $1 AND membership_id = (
 					SELECT membership_id FROM core.timers WHERE tenant_id = $1 AND told_at IS NULL AND started_at <= $2::timestamptz - $3 * INTERVAL '1 minute'
 					ORDER BY started_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-				RETURNING membership_id::text, record_key, record_id::text`, tenant, now, minutes).Scan(&member, &key, &record); err != nil {
+				RETURNING membership_id::text, COALESCE(record_key, ''), COALESCE(record_id::text, '')`, tenant, now, minutes).Scan(&member, &key, &record); err != nil {
 				return err
 			}
 

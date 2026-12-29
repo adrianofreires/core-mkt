@@ -277,6 +277,8 @@ const CIRCLE = 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0';
 export const IconListChecks = lucide('m3 17 2 2 4-4', 'm3 7 2 2 4-4', 'M13 6h8', 'M13 12h8', 'M13 18h8');
 export const IconCircleDot = lucide(CIRCLE, 'M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0');
 export const IconClock = lucide(CIRCLE, 'M12 6v6l4 2');
+/** A stopwatch. */
+export const IconTimer = lucide('M10 2h4', 'M12 14l3-3', 'M4 14a8 8 0 1 0 16 0 8 8 0 1 0-16 0z');
 export const IconChevronUp = lucide('m18 15-6-6-6 6');
 export const IconChevronsUp = lucide('m17 11-5-5-5 5', 'm17 18-5-5-5 5');
 export const IconSquareCheck = lucide(

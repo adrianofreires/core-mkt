@@ -6,7 +6,9 @@ import (
 	"cmp"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -101,14 +103,65 @@ type timed struct {
 	ID  string `json:"id"`
 	// Minutes answers how much of a long timer was work.
 	Minutes *int64 `json:"minutes"`
+	// Place says where the time goes, for a timer that nobody said what it was about.
+	Place *struct {
+		Key  string  `json:"key"`
+		ID   string  `json:"id"`
+		Note *string `json:"note"` // The framework turns an empty text into null.
+	} `json:"place"`
 }
 
-func (t timed) answer() hours.Answer {
-	if t.Minutes == nil {
-		return hours.Answer{}
+func (t timed) answer() (answer hours.Answer) {
+	if t.Minutes != nil {
+		answer.Given, answer.Minutes = true, *t.Minutes
+	}
+	if t.Place != nil && sdk.IsID(t.Place.ID) {
+		answer.Key, answer.Record, answer.Note = t.Place.Key, t.Place.ID, clean(*cmp.Or(t.Place.Note, new(string)))
 	}
 
-	return hours.Answer{Given: true, Minutes: *t.Minutes}
+	return answer
+}
+
+// Begin starts a timer without a record.
+func Begin(r *web.Request) *web.Response {
+	return with(r, func(who modules.Who) (*web.Response, error) {
+		if err := store(r).Begin(r.Context(), who); err != nil {
+			return nil, err
+		}
+
+		return back(r, Clocked{}, "core.hours.began", nil)
+	})
+}
+
+// Assign says what the timer without a record is about.
+func Assign(r *web.Request) *web.Response {
+	return with(r, func(who modules.Who) (*web.Response, error) {
+		var fields timed
+		if err := r.BindInto(&fields); err != nil {
+			return nil, err
+		}
+		if !sdk.IsID(fields.ID) {
+			return nil, &hours.Refused{Field: "record", Key: "core.hours.record_missing"}
+		}
+		title, err := store(r).Assign(r.Context(), who, fields.Key, fields.ID)
+		if err != nil {
+			return nil, err
+		}
+
+		return back(r, Clocked{}, "core.hours.assigned", map[string]any{"name": title})
+	})
+}
+
+// Resume brings back the timer without a record that the person has just thrown away.
+func Resume(r *web.Request) *web.Response {
+	return with(r, func(who modules.Who) (*web.Response, error) {
+		since, err := strconv.ParseInt(r.PathValue("since"), 10, 64)
+		if err != nil {
+			return nil, sdk.ErrNotFound
+		}
+
+		return web.Back(), store(r).Resume(r.Context(), who, time.Unix(since, 0))
+	})
 }
 
 // Start starts the timer, and saves the time of the one that was running.
@@ -124,6 +177,9 @@ func Start(r *web.Request) *web.Response {
 		title, left, err := store(r).Start(r.Context(), who, fields.Key, fields.ID, fields.answer())
 		if err != nil || left == nil {
 			return web.Back(), err
+		}
+		if left.Since != "" {
+			return back(r, Clocked{}, "core.hours.switched_dropped", map[string]any{"name": title})
 		}
 		before, err := titled(r, left.Title)
 		if err != nil {
@@ -150,7 +206,12 @@ func Stop(r *web.Request) *web.Response {
 		}
 		if left.Entry == nil {
 			if fields.Minutes != nil {
-				return back(r, Clocked{}, "core.hours.timer_dropped", nil)
+				said := Clocked{}
+				if since, err := time.Parse(time.RFC3339, left.Since); err == nil {
+					said.Undo = TimerPath + "/resume/" + strconv.FormatInt(since.Unix(), 10)
+				}
+
+				return back(r, said, "core.hours.timer_dropped", nil)
 			}
 
 			return back(r, Clocked{}, "core.hours.too_short", nil)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ElementType, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ElementType, type ReactNode } from 'react';
 import {
   IconBuilding,
   IconDashboard,
@@ -44,8 +44,12 @@ export interface AgencyShellProps {
   search: { hint: string; open: () => void };
   /** What waits for the person, at the end of the bar. */
   bell?: ReactNode;
-  /** The timer of the person while it runs: before the bell, and in a line of its own on phones. */
+  /** The button that creates something. */
+  create?: ReactNode;
+  /** The timer of the person, or the button that starts it. */
   timer?: ReactNode;
+  /** While the timer runs it is wide: it comes before the button that creates, and in a line of its own on phones. */
+  running?: boolean;
   children: ReactNode;
 }
 
@@ -63,7 +67,7 @@ export function NavIcon({ name, className }: { name?: AgencyNavItem['icon']; cla
 }
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]';
-const SQUARE = `inline-flex size-9 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] max-md:size-11 ${FOCUS}`;
+export const SQUARE = `inline-flex size-9 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] max-md:size-11 ${FOCUS}`;
 /** A key of the keyboard. */
 export const KEY =
   'rounded border border-[var(--border-strong)] px-1.5 py-0.5 font-mono text-[11px] leading-none text-[var(--text-secondary)]';
@@ -87,7 +91,9 @@ export function AgencyShell({
   footer,
   search,
   bell,
+  create,
   timer,
+  running = false,
   children,
 }: AgencyShellProps) {
   const [small, setSmall] = useSidebar();
@@ -206,12 +212,19 @@ export function AgencyShell({
           <button type="button" aria-label={search.hint} onClick={search.open} className={`${SQUARE} md:hidden`}>
             <IconSearch className="size-[18px]" />
           </button>
-          <span className="ms-auto flex min-w-0 items-center gap-2">
-            {wide && timer}
+          <span className="ms-auto flex min-w-0 items-center gap-1 max-md:gap-0">
+            {/* The keys keep the menu of the first one as it is when the two change places. */}
+            {(running ? ['timer', 'create'] : ['create', 'timer']).map((name) =>
+              name === 'create' ? (
+                <Fragment key="create">{create}</Fragment>
+              ) : (
+                (wide || !running) && <Fragment key="timer">{timer}</Fragment>
+              ),
+            )}
             {bell}
           </span>
         </header>
-        {!wide && timer && (
+        {!wide && running && timer && (
           <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-base)] px-4 py-2">{timer}</div>
         )}
 

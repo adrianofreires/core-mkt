@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 
+	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/internal/core/hours"
 )
 
@@ -217,6 +218,109 @@ func TestTheTimer(t *testing.T) {
 	a.form(a.owner, http.MethodDelete, write, nil)
 	a.open(a.owner, tasksPath).AssertProp("timer", nil)
 	a.start(a.owner, write, nil).AssertNotFound()
+}
+
+// The timer of the top bar starts before the person says what it is about.
+func TestATimerWithoutARecord(t *testing.T) {
+	a := newProjectTeam(t)
+	ana := a.member("owner")
+	write, review := a.newTask(a.owner, "Escrever", nil), a.newTask(a.owner, "Revisar", nil)
+	post := func(path string, body map[string]any) *webtest.Response {
+		return a.send(a.owner, http.MethodPost, tasksPath, timerPath+path, body)
+	}
+	place := func(task, note string) map[string]any {
+		return map[string]any{"key": taskKey, "id": idIn(task), "note": note}
+	}
+	began := func(ago time.Duration) {
+		t.Helper()
+		post("/begin", nil).AssertProp("timer.key", "").AssertProp("timer.title", "")
+		a.ago(ana, ago)
+	}
+
+	// By mistake: nobody has to say anything.
+	began(20 * time.Second)
+	post("/stop", nil).AssertProp("timer", nil).AssertProp("clocked.text", "Less than a minute. Nothing was saved.")
+
+	// Stopping asks where the time goes, and it goes on until the person says it.
+	began(25 * time.Minute)
+	post("/begin", nil)
+	if got := a.open(a.owner, tasksPath).Prop[int]("timer.for"); got < 1500 {
+		t.Errorf("a second click started it again: %d seconds", got)
+	}
+	post("/stop", nil).AssertProp("errors.record", "Choose the task.").AssertProp("timer.key", "")
+	post("/stop", map[string]any{"minutes": 20, "place": place(write, strings.Repeat("x", 201))}).AssertProp("timer.key", "").AssertPropMissing("clocked.text")
+	post("/stop", map[string]any{"minutes": 600, "place": place(write, "  Primeira \n versão ")}).AssertProp("timer", nil).
+		AssertProp("clocked.entry.minutes", 25).AssertProp("clocked.entry.note", "Primeira versão").AssertProp("clocked.entry.title", "Escrever")
+
+	// Saying it while it runs keeps the time.
+	began(10 * time.Minute)
+	post("/record", map[string]any{"key": taskKey, "id": ""}).AssertProp("errors.record", "Choose the task.")
+	post("/record", place(review, "")).AssertProp("timer.title", "Revisar").AssertProp("clocked.text", "The timer counts on “Revisar”.")
+	post("/record", place(write, "")).AssertProp("timer.title", "Revisar") // Only once.
+	post("/stop", nil).AssertProp("clocked.entry.minutes", 10)
+
+	// Another task asks first where the time goes, or throws it away.
+	began(5 * time.Minute)
+	a.start(a.owner, review, nil).AssertProp("timer.key", "")
+	with := draft(review, 0, map[string]any{"place": place(write, "")})
+	delete(with, "minutes")
+	post("", with).AssertProp("timer.title", "Revisar").AssertProp("clocked.text", "The timer went to “Revisar”. 0h05 saved on “Escrever”.")
+	post("/stop", nil)
+	began(5 * time.Minute)
+	a.start(a.owner, review, map[string]any{"minutes": 0}).AssertProp("timer.title", "Revisar").
+		AssertProp("clocked.text", "The timer went to “Revisar”. The time before was discarded.")
+	post("/stop", nil)
+
+	// What somebody throws away comes back, unless another one runs.
+	began(30 * time.Minute)
+	undo := post("/stop", map[string]any{"minutes": 0}).AssertProp("timer", nil).Prop[string]("clocked.undo")
+	if got := a.send(a.owner, http.MethodPost, tasksPath, undo, nil).AssertProp("timer.key", "").Prop[int]("timer.for"); got < 1800 {
+		t.Errorf("it came back with %d seconds", got)
+	}
+	for _, wrong := range []string{"x", "99999999999", "1000"} {
+		post("/resume/"+wrong, nil).AssertNotFound()
+	}
+
+	// After too many hours the time has to be written, and the notice comes once.
+	a.ago(ana, 9*time.Hour)
+	a.agenda(time.Now())
+	a.agenda(time.Now())
+	a.assertNotices(a.owner, "timer")
+	post("/stop", map[string]any{"place": place(write, "")}).AssertProp("timer.key", "")
+	post("/stop", map[string]any{"minutes": 60, "place": place(write, "")}).AssertProp("clocked.entry.minutes", 60)
+	if got := a.card(a.owner, write).Spent; got != 90 {
+		t.Errorf("got %d minutes, want 90", got)
+	}
+
+	// Nobody logs time where they could not by hand.
+	bia := a.limited("bia", "assigned_accounts")
+	a.send(bia, http.MethodPost, tasksPath, timerPath+"/begin", nil).AssertProp("timer.key", "")
+	a.send(bia, http.MethodPost, tasksPath, timerPath+"/record", place(write, "")).AssertProp("errors.record", "Choose the task.").AssertDontSee("Escrever")
+	a.ago(a.member("bia"), 5*time.Minute)
+	a.send(bia, http.MethodPost, tasksPath, timerPath+"/stop", map[string]any{"place": place(write, "")}).AssertProp("errors.record", "Choose the task.")
+}
+
+// The button that creates offers only what the person may create.
+func TestWhatEachPersonMayCreate(t *testing.T) {
+	a := newProjectTeam(t)
+	labels := func(browser *laraveltest.Client) string {
+		all := []string{}
+		for _, one := range a.open(browser, "/app").Prop[[]records.Make]("makes") {
+			all = append(all, one.Label)
+		}
+
+		return strings.Join(all, " ")
+	}
+	if got := labels(a.owner); got != "projects.task.one projects.project.one" {
+		t.Errorf("the owner creates %q", got)
+	}
+	a.open(a.owner, "/app").AssertProp("user.editsClients", true).AssertProp("user.announces", true)
+	reads := a.limited("caio", "all_accounts")
+	asSystem(t, a.domain, `DELETE FROM core.role_permissions WHERE role_id = $1 AND permission_key IN ('projects.write', 'core.parties.write')`, a.role("Team member"))
+	if got := labels(reads); got != "" {
+		t.Errorf("who only reads creates %q", got)
+	}
+	a.open(reads, "/app").AssertProp("user.editsClients", false).AssertProp("user.announces", false)
 }
 
 func TestAForgottenTimerTellsItsPersonOnce(t *testing.T) {
