@@ -9,6 +9,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/guest"
+	"github.com/adrianofreires/core-mkt/internal/core/heard"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
@@ -140,6 +141,35 @@ func (m Work) Build(ctx context.Context) mail.Message {
 	})
 }
 
+// ToClient is an e-mail to a contact of a client, about what waits for them in the portal.
+type ToClient struct {
+	heard.Letter
+	URL string // Address of the portal.
+}
+
+func (m ToClient) Build(ctx context.Context) mail.Message {
+	items := []Item{}
+	for _, one := range m.Items {
+		item := Item{Text: one.Text}
+		if one.Path != "" {
+			item.URL = m.URL + one.Path
+		}
+		items = append(items, item)
+	}
+	name := "core.mail." + m.Template
+	one := letter{
+		template: m.Template, locale: m.Locale, agency: m.Agency, link: m.URL + m.Path, items: items, own: m.Own, choose: m.URL + m.Choose, replyTo: m.ReplyTo,
+		values: map[string]any{"name": m.Name, "summary": m.Summary, "agency": m.Agency, "client": m.Client, "days": int(guest.ContactLinkTTL.Hours() / 24)},
+	}
+	if m.ByLink {
+		one.action, one.note = "core.mail.client_link_action", "core.mail.client_link_note"
+	} else if m.Template == messages.ClientNews && len(m.Items) == 1 {
+		one.action = name + "_action_one"
+	}
+
+	return notice(ctx, one)
+}
+
 // Sample shows a template with the data of an example, to who writes it. Its button works for nothing else.
 type Sample struct {
 	Template, Locale string
@@ -210,6 +240,8 @@ type letter struct {
 	note                           string // Key of a text after the explanation.
 	said                           string // What somebody wrote for this person alone, before the button.
 	items                          []Item
+	choose                         string // Address where the person chooses what to receive, or empty.
+	replyTo                        string // Who receives an answer, or empty.
 	values                         map[string]any
 	own                            messages.Text // What the agency wrote, or empty.
 }
@@ -258,9 +290,16 @@ func notice(ctx context.Context, l letter) mail.Message {
 		}
 		data["Action"], data["CopyLink"] = text(l.action), text("core.mail.copy_link")
 	}
+	if l.choose != "" {
+		data["Choose"], data["ChooseURL"] = text("core.mail.choose"), l.choose
+	}
 	message := mail.Message{Subject: words.Subject, View: "mails.notice", TextView: "mails.notice", Data: data}
 	if l.agency != "" {
 		message.From = mail.Address{Name: l.agency, Email: config.From(ctx).Mail.FromAddress}
+	}
+
+	if l.replyTo != "" {
+		message.ReplyTo = []mail.Address{{Email: l.replyTo}}
 	}
 
 	return message

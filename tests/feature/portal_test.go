@@ -258,9 +258,9 @@ func TestAContactFindsNothingOfAnotherClient(t *testing.T) {
 		t.Errorf("the files are %q, want only %s", ids, mine)
 	}
 	// Nothing says who works at the agency, what it calls the client inside, or that there is another client.
-	for _, page := range []string{portalPath, portalPath + "/brand", portalPath + "/account"} {
+	for _, page := range []string{portalPath, portalPath + "/brand", portalPath + "/account", portalPath + "/notices"} {
 		a.open(marina, page).AssertOK().AssertDontSee("Boreal").AssertDontSee("Ana").AssertDontSee("owner@").AssertDontSee(theirs).AssertDontSee("Secret").
-			AssertPropMissing("menu").AssertPropMissing("searched").AssertPropMissing("unread").AssertPropMissing("hourRights")
+			AssertPropMissing("menu").AssertPropMissing("searched").AssertProp("unread", float64(0)).AssertPropMissing("hourRights")
 	}
 
 	a.open(marina, portalPath+"/brand/files/"+mine+"/open?save").AssertStatus(http.StatusFound)
@@ -328,7 +328,7 @@ func TestWhoLosesTheAccessLeavesAtOnce(t *testing.T) {
 	email := "marina@client-" + a.domain
 	in := func() { a.signInPortal(browser, email, newPassword).AssertInertia("PortalHome") }
 
-	a.sendJSON(a.owner, http.MethodPost, contact+"/portal/suspension", nil).AssertProp("status", "The access was suspended.")
+	a.sendJSON(a.owner, http.MethodPost, contact+"/portal/suspension", nil).AssertProp("status", "The access was suspended. The e-mail that was waiting to go was canceled.")
 	a.assertOut("suspended", browser)
 	a.signInPortal(browser, email, newPassword).AssertInertia("SignIn")
 	// A new password does not bring them back.
@@ -337,7 +337,7 @@ func TestWhoLosesTheAccessLeavesAtOnce(t *testing.T) {
 	if len(a.emails.Emails()) != before {
 		t.Error("someone suspended received a link")
 	}
-	a.remove(a.owner, contact+"/portal/suspension").AssertProp("status", "The person can enter again.")
+	a.remove(a.owner, contact+"/portal/suspension").AssertProp("status", "The person can enter again. What happened meanwhile does not go by e-mail.")
 	in()
 
 	a.post(a.owner, client+"/archive", nil)

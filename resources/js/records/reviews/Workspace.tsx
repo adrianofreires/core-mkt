@@ -31,6 +31,7 @@ import type { Entry } from '../types';
 import {
   ClientSide,
   LinkDialog,
+  HeardBy,
   OutState,
   RegisterDialog,
   TakeBackDialog,
@@ -178,7 +179,9 @@ export function Workspace(props: WorkspaceProps) {
   ) : review.state === 'draft' ? (
     <p>{t('core.reviews.is_draft')}</p>
   ) : out ? (
-    <OutState review={review} short={side === 'client'} />
+    <OutState review={review} short={side === 'client'}>
+      <HeardBy address={address} client={client!} timeZone={user.timeZone} />
+    </OutState>
   ) : review.state === 'approved' ? (
     <p className="flex items-start gap-2">
       <IconCheck className="mt-0.5 size-4 shrink-0" />

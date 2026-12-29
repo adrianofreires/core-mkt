@@ -9,6 +9,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/custom"
+	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -23,15 +24,15 @@ const (
 )
 
 func (r *Resource) checkPortal() error {
-	portal := r.Portal
+	out := r.Portal
 	switch {
-	case portal == nil:
+	case out == nil:
 		return nil
-	case !slices.Contains(auth.PortalAreas, portal.Area) || portal.Area == auth.AreaBrand || !pathRe.MatchString(portal.Path) || slices.Contains(portalPaths, portal.Path):
+	case !slices.Contains(auth.PortalAreas, out.Area) || out.Area == auth.AreaBrand || !pathRe.MatchString(out.Path) || slices.Contains(portalPaths, out.Path):
 		return errors.New("Portal needs an area of the portal, and a lowercase path of its own")
-	case portal.Permission == "" || portal.Views == nil || portal.Show == nil || portal.List == nil || portal.Open == nil:
+	case out.Permission == "" || out.Views == nil || out.Show == nil || out.List == nil || out.Open == nil:
 		return errors.New("Portal needs Permission, Views, Show, List, and Open")
-	case portal.Crowd != nil && (r.Files == nil || r.Talk == nil), r.Briefs == nil:
+	case out.Crowd != nil && (r.Files == nil || r.Talk == nil), r.Briefs == nil:
 		return errors.New("Portal needs Briefs, and its Crowd needs Files and Talk")
 	}
 
@@ -39,12 +40,20 @@ func (r *Resource) checkPortal() error {
 }
 
 // portalPaths are the pages of the Core below /portal.
-var portalPaths = []string{"account", "brand", "client", "files", "photo", "messages", "two-factor", "reviews"}
+var portalPaths = []string{"account", "brand", "client", "files", "photo", "messages", "two-factor", "reviews", "notices"}
 
 // inPortal adds the changes that show the records to their clients, and take them back.
 func (r *Resource) inPortal() {
 	if r.Portal == nil {
 		return
+	}
+	show := func(ctx context.Context, tx sdk.Tx, id string, shown bool) (string, error) {
+		title, err := r.Portal.Show(ctx, tx, id, shown)
+		if err != nil || !shown {
+			return title, err
+		}
+
+		return title, r.tellClient(ctx, tx, portal.EventShown, id)
 	}
 	for _, one := range []struct {
 		name, undo, label, done string
@@ -57,7 +66,7 @@ func (r *Resource) inPortal() {
 		r.Actions = append(slices.Clone(r.Actions), sdk.Action{
 			Name: one.name, Permission: r.Portal.Permission, Quiet: true,
 			Run: func(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) error {
-				if _, err := r.Portal.Show(ctx, tx, id, one.shown); errors.Is(err, sdk.ErrUnchanged) {
+				if _, err := show(ctx, tx, id, one.shown); errors.Is(err, sdk.ErrUnchanged) {
 					return nil // Somebody else did it first.
 				} else if err != nil {
 					return err
@@ -72,13 +81,34 @@ func (r *Resource) inPortal() {
 			Name: one.name, Label: one.label, Title: "core.showing.many_" + one.name[len("portal_"):],
 			Help: r.Key(r.Module, one.name+"_help"), Button: one.label, Icon: one.icon, Permission: r.Portal.Permission,
 			Each: func(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) (string, error) {
-				return r.Portal.Show(ctx, tx, id, one.shown)
+				return show(ctx, tx, id, one.shown)
 			},
 			Done: func(context.Context, sdk.Tx, sdk.Values) (sdk.Notice, error) {
 				return sdk.Notice{Key: r.Key(r.Module, one.done+"_many")}, nil
 			},
 		})
 	}
+}
+
+// tellClient leaves a notice about records that the client sees, for whoever sees them in the portal. The others are left out.
+func (r *Resource) tellClient(ctx context.Context, tx sdk.Tx, event string, ids ...string) error {
+	views, err := PortalViews(ctx, tx, r, ids...)
+	if err != nil {
+		return err
+	}
+	raw, _, who := Inside(tx)
+	for _, id := range ids {
+		if !views[id].Shown {
+			continue
+		}
+		if err := portal.Tell(ctx, raw, who.Principal.TenantID, portal.Heard{
+			Client: views[id].Client, Kind: portal.News, Event: event, Key: r.ListKey(), Record: id, Area: r.Portal.Area,
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // WithoutPortal returns the same modules for a server whose portal is closed: nothing says that a record could be shown.

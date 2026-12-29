@@ -68,6 +68,15 @@ func Shared(r *web.Request, p *auth.Principal) (inertia.Props, error) {
 		return nil, err
 	}
 
+	who, err := whoOf(r)
+	if err != nil {
+		return nil, err
+	}
+	unread, err := hearing(r).Unread(r, who)
+	if err != nil {
+		return nil, err
+	}
+
 	return inertia.Props{
 		"user": map[string]any{
 			"name": p.FullName, "email": p.Email, "timeZone": p.Timezone, "theme": p.Theme, "hasSecondFactor": p.HasSecondFactor,
@@ -75,6 +84,7 @@ func Shared(r *web.Request, p *auth.Principal) (inertia.Props, error) {
 		"portal": map[string]any{
 			"client": p.ClientName, "others": others, "areas": append([]string{}, p.Areas...), "works": menu, "preview": p.IsPreview,
 		},
+		"unread": unread,
 	}, nil
 }
 
@@ -140,11 +150,16 @@ func Account(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	choices, err := store(r).Own(r, p)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return page.Render(r, "PortalAccount", "core.account.title", inertia.Props{"own": map[string]any{
 		"photo":   photo,
 		"profile": auth.Profile{Name: p.FullName, Locale: p.Locale, TimeZone: p.Timezone},
 		"locales": i18n.Core().Locales(), "maxNameLength": maxNameLength, "mailAvailable": mails.Configured(config.From(r)),
-		"secondFactorRequired": p.RequiresSecondFactor, "devices": devices,
+		"secondFactorRequired": p.RequiresSecondFactor, "devices": devices, "mails": choices,
 	}})
 }
 

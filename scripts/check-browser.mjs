@@ -160,6 +160,8 @@ try {
   await visitor.getByRole('heading', { name: 'Hello, Contact' }).waitFor();
   await visitor.getByRole('link', { name: 'Brand', exact: true }).click();
   await visitor.getByRole('heading', { name: 'Brand of Bakery' }).waitFor();
+  await visitor.goto(new URL('/portal/notices', visitor.url()).href);
+  await visitor.getByText('No notices yet').waitFor();
   const stranger = await visitor.context().newPage();
   await stranger.goto(bakery); // The team has a door of its own.
   await stranger.getByRole('heading', { name: /^Sign in/ }).waitFor();

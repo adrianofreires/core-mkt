@@ -97,7 +97,10 @@ export interface Outward {
   /** The client reads who of the team writes. */
   names: boolean;
   sendings: Sent[];
-  missing: { id: string; name: string; link: boolean; sees: boolean }[];
+  missing: Missing[];
+  /** The person may send a reminder now, and when one went today. */
+  reminds: boolean;
+  reminded?: string;
   notes: ClientNote[];
   /** Its address in the portal, for who may see it as the client does. */
   path?: string;
@@ -109,7 +112,20 @@ export interface Approver {
   name: string;
   jobTitle: string;
   way: 'portal' | 'link' | '';
-  why?: 'links_off' | 'no_email' | 'closed';
+  why?: 'suspended' | 'links_off' | 'no_email' | 'closed';
+  /** How the e-mail about it reaches them. */
+  hears: 'mail' | 'unwanted' | 'off';
+}
+
+/** A contact who has not answered. */
+export interface Missing {
+  id: string;
+  name: string;
+  link: boolean;
+  sees: boolean;
+  /** How the e-mail about it reached them (EM-92). The system knows that it went, never that somebody read it. */
+  heard?: 'soon' | 'late' | 'sent' | 'refused' | 'failed' | 'suspended' | 'off' | 'unwanted';
+  heardAt?: string;
 }
 
 /** A version that went to the client. */

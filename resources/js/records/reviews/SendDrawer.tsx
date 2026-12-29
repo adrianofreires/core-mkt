@@ -12,6 +12,13 @@ import type { Approver, Outward, Version } from './review';
 export const signed = (what: 'out_signed' | 'out_reads', { names }: Outward, agency: string) =>
   names ? t(`core.reviews.${what}_name`) : t(`core.reviews.${what}_team`, { team: t('core.showing.team', { agency }) });
 
+/** How the version reaches somebody. */
+const heardBy = ({ way, hears }: Approver) => {
+  const by = way === 'link' ? 'core.reviews.out_by_link' : 'core.reviews.out_by_portal';
+
+  return t(hears === 'mail' ? by : (`${by}_${hears}` as const));
+};
+
 interface SendDrawerProps {
   address: string;
   title: string;
@@ -78,9 +85,7 @@ export function SendDrawer({ address, title, client, version, open, agency, onCl
           <CheckboxField
             key={one.id}
             label={one.name}
-            hint={[one.jobTitle, t(one.way === 'link' ? 'core.reviews.out_by_link' : 'core.reviews.out_by_portal')]
-              .filter(Boolean)
-              .join(' · ')}
+            hint={[one.jobTitle, heardBy(one)].filter(Boolean).join(' · ')}
             checked={to.includes(one.id)}
             onChange={(event) => {
               setNone(false);
@@ -93,7 +98,7 @@ export function SendDrawer({ address, title, client, version, open, agency, onCl
         ))}
         {able.length === 0 && <p className="text-sm">{t('core.reviews.out_no_one')}</p>}
         <Wrong text={none ? t('core.reviews.out_nobody') : (form.errors.to ?? '')} />
-        {(['links_off', 'no_email', 'closed'] as const).map(
+        {(['suspended', 'links_off', 'no_email', 'closed'] as const).map(
           (reason) =>
             why(reason).length > 0 && (
               <p key={reason} className={`text-xs ${MUTED}`}>

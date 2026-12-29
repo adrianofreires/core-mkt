@@ -86,6 +86,7 @@ export interface Past {
     | 'portal_canceled'
     | 'portal_uncanceled'
     | 'portal_areas'
+    | 'portal_mails'
     | 'portal_suspended'
     | 'portal_restored'
     | 'portal_factor_reset';

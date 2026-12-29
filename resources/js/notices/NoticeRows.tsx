@@ -13,8 +13,6 @@ import {
   IconX,
   IconZap,
   Menu,
-  currentLocale,
-  formatDateTime,
   formatList,
   moduleText,
   t,
@@ -22,6 +20,7 @@ import {
 } from '../../../web/ui-kit';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { inTurn } from '../records/queue';
+import { stampOf } from './stamp';
 import type { NoticeKind, Told } from './types';
 import { itemText, noticeText, ruleItemText, saidText } from './words';
 
@@ -88,7 +87,7 @@ export function NoticeRows({ list, onChange, onLeave }: NoticeRowsProps) {
                 <Row
                   key={one.id}
                   one={one}
-                  when={ago(new Date(one.at), user.timeZone, name === groups[2].name)}
+                  when={stampOf(new Date(one.at), user.timeZone, name === groups[2].name)}
                   run={run}
                   onLeave={onLeave}
                 />
@@ -98,15 +97,6 @@ export function NoticeRows({ list, onChange, onLeave }: NoticeRowsProps) {
         ))}
     </>
   );
-}
-
-function ago(at: Date, timeZone: string, withDay: boolean): string {
-  const minutes = Math.floor((Date.now() - at.getTime()) / 60_000);
-  if (minutes < 1) return t('core.notices.now');
-  if (minutes < 60) return t('core.notices.minutes', { count: minutes });
-  if (withDay) return formatDateTime(at, timeZone);
-
-  return new Intl.DateTimeFormat(currentLocale(), { timeStyle: 'short', timeZone }).format(at);
 }
 
 function Row({ one, when, run, onLeave }: { one: Told; when: string; run: Run; onLeave?: () => void }) {

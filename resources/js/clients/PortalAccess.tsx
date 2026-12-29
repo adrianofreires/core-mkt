@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { Link, router, useForm } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import {
   Button,
   CheckboxField,
   Dialog,
+  Drawer,
   Notice,
   Switch,
   TextAreaField,
@@ -15,11 +16,12 @@ import {
 import type { useIdentityCheck } from '../components/IdentityCheck';
 import { FormDrawer } from '../records/FormDrawer';
 import { CARD, H2, MUTED } from '../records/look';
-import type { ClientPortal, PortalAccess } from './portal';
+import { inTurn } from '../records/queue';
+import type { ClientPortal, PortalAccess, Receives } from './portal';
 import type { Contact } from './types';
 
 type Attempt = ReturnType<typeof useIdentityCheck>['attempt'];
-type Doing = { what: 'invite' | 'areas' | 'suspend' | 'factor'; contact: Contact };
+type Doing = { what: 'invite' | 'areas' | 'mails' | 'suspend' | 'factor'; contact: Contact };
 
 const KEEP = { preserveScroll: true, preserveState: true };
 
@@ -36,10 +38,15 @@ export function usePortal(client: string, portal: ClientPortal | null | undefine
 
   const choices = (contact: Contact): MenuChoice[] => {
     const own = portal?.accesses[contact.id];
-    if (!portal || !own || own.status === 'none') return [];
+    const choice = (id: string, label: string, onSelect: () => void) => ({ id, label, onSelect });
+    // Also for who has no account and only approves by a link.
+    const mails =
+      portal?.invites && portal.receiving[contact.id]?.choices.length
+        ? [choice('mails', t('core.portal_access.mails_choose'), () => setDoing({ what: 'mails', contact }))]
+        : [];
+    if (!portal || !own || own.status === 'none') return mails;
     const path = at(contact);
     const open = own.status === 'invited' || own.status === 'expired';
-    const choice = (id: string, label: string, onSelect: () => void) => ({ id, label, onSelect });
 
     return [
       ...(portal.previews && own.status !== 'suspended' && own.status !== 'expired'
@@ -52,6 +59,7 @@ export function usePortal(client: string, portal: ClientPortal | null | undefine
       ...(portal.invites
         ? [
             choice('areas', t('core.portal_access.change'), () => setDoing({ what: 'areas', contact })),
+            ...mails,
             ...(open
               ? [
                   choice('renew', t('core.portal_access.renew'), () =>
@@ -78,8 +86,17 @@ export function usePortal(client: string, portal: ClientPortal | null | undefine
     ];
   };
 
+  const receives = doing && portal?.receiving[doing.contact.id];
   const dialog: ReactNode = doing && portal && (
     <>
+      {doing.what === 'mails' && receives && (
+        <MailsDrawer
+          name={doing.contact.name}
+          receives={receives}
+          path={`/app/clients/${client}/contacts/${doing.contact.id}/mails`}
+          onClose={close}
+        />
+      )}
       {(doing.what === 'invite' || doing.what === 'areas') && (
         <AccessDrawer
           contact={doing.contact}
@@ -202,6 +219,53 @@ export function Answering({ client, portal, contacts }: AnsweringProps) {
         />
       </section>
     </>
+  );
+}
+
+interface MailsDrawerProps {
+  name: string;
+  receives: Receives;
+  path: string;
+  onClose: () => void;
+}
+
+/** What a contact receives by e-mail. The agency chooses, except about what the person refused themselves (EM-92). */
+function MailsDrawer({ name, receives, path, onClose }: MailsDrawerProps) {
+  const { errors } = usePage<{ errors: { form?: string } }>().props;
+  const { email, account, choices } = receives;
+
+  return (
+    <Drawer title={t('core.portal_access.mails_of', { name })} onClose={onClose}>
+      <div className="space-y-5">
+        {errors.form && <Notice tone="danger">{errors.form}</Notice>}
+        <p className="text-sm break-words">
+          {email ? t('core.portal_access.mails_to', { email }) : t('core.portal_access.email_missing')}{' '}
+          {t(account ? 'core.portal_access.mails_bell' : 'core.portal_access.mails_link')}
+        </p>
+        <div className="space-y-4">
+          {choices.map(({ kind, state, off }) => (
+            <CheckboxField
+              key={kind}
+              label={t(`core.heard.kind_${kind}`)}
+              hint={t(
+                off
+                  ? 'core.portal_access.mails_off'
+                  : state === 'refused'
+                    ? 'core.portal_access.mail_refused'
+                    : `core.heard.kind_${kind}_about`,
+              )}
+              disabled={off || state === 'refused'}
+              checked={!off && state === 'on'}
+              onChange={(event) => {
+                const on = event.target.checked;
+                inTurn((done) => router.put(path, { kind, on }, { ...KEEP, onFinish: () => done() }));
+              }}
+            />
+          ))}
+        </div>
+        <p className={`text-xs ${MUTED}`}>{t('core.portal_access.mails_theirs')}</p>
+      </div>
+    </Drawer>
   );
 }
 

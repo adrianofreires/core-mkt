@@ -8,7 +8,7 @@ import type { Option } from '../records/types';
 import { ContactDrawer, type Editing } from './ContactDrawer';
 import { Answering, preview, usePortal } from './PortalAccess';
 import { ANCHOR, Face, Reach, Tags } from './parts';
-import { areaNames, statusOf, type ClientPortal } from './portal';
+import { areaNames, mailsOf, statusOf, type ClientPortal } from './portal';
 import { speaks, type Client, type Contact, type Ways } from './types';
 
 interface ContactsProps {
@@ -110,6 +110,9 @@ export function Contacts(props: ContactsProps) {
                         </button>
                       )}
                     </div>
+                  )}
+                  {portal?.receiving[contact.id] && (
+                    <p className={`break-words ${MUTED}`}>{mailsOf(portal.receiving[contact.id]!, portal.mails)}</p>
                   )}
                 </div>
                 {(canEdit || access.choices(contact).length > 0) && (

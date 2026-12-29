@@ -265,7 +265,16 @@ func (s *Store) Suspend(ctx context.Context, p *auth.Principal, client, contact 
 			return nil, auth.ErrNotFound
 		}
 
-		return nil, s.sessions().SuspendContact(ctx, tx, p, c, back)
+		if err := s.sessions().SuspendContact(ctx, tx, p, c, back); err != nil || back {
+			return nil, err
+		}
+		// Nothing reaches them from now on: no link opens, and what waited to go by e-mail does not go, not even later.
+		if err := endLinks(ctx, tx, p.TenantID, client, contact); err != nil {
+			return nil, err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE core.contact_notices SET mail_at = NULL WHERE tenant_id = $1 AND party_id = $2 AND contact_id = $3 AND mail_at IS NOT NULL`, p.TenantID, client, contact)
+
+		return nil, err
 	})
 }
 

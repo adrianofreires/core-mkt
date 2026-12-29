@@ -133,7 +133,7 @@ const CodeMinutes = 10
 func (t Template) Examples(locale, name, agency string) map[string]any {
 	return map[string]any{
 		"name": name, "agency": agency, "person": core(locale, "core.messages.example_person", nil), "text": core(locale, "core.messages.example_text", nil),
-		"summary": t.sample(locale, "example"), "minutes": t.minutes(), "days": int(auth.InvitationTTL.Hours() / 24),
+		"summary": t.sample(locale, "example"), "client": core(locale, "core.messages.example_client", nil), "minutes": t.minutes(), "days": int(auth.InvitationTTL.Hours() / 24),
 	}
 }
 
@@ -146,16 +146,16 @@ func (t Template) minutes() int {
 }
 
 func (t Template) sample(locale, name string) string {
-	if !t.Personal {
+	if !t.lists() {
 		return ""
 	}
 
 	return core(locale, "core.messages."+t.ID+"_"+name, nil)
 }
 
-// Items are the lines of the list of a preview. Only the e-mails about work have one.
+// Items are the lines of the list of a preview. Those that let people in have none.
 func (t Template) Items(locale string) []string {
-	if !t.Personal {
+	if !t.lists() {
 		return []string{}
 	}
 

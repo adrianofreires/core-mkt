@@ -28,6 +28,11 @@ const (
 	Morning      = "morning"
 	Reminder     = "reminder"
 	ReminderFrom = "reminder_from"
+
+	// These go to the contacts of the clients (EM-92). The news joins what the team answered and what changed in the work.
+	ClientPieces   = "client_pieces"
+	ClientReminder = "client_reminder"
+	ClientNews     = "client_news"
 )
 
 // Most characters of each part, as the person writes it.
@@ -64,11 +69,17 @@ var Templates = []Template{
 	{ID: Morning, Group: "work", Personal: true, Fields: []string{"name", "summary", "agency"}},
 	{ID: Reminder, Group: "reminders", Fields: []string{"name", "text", "agency"}},
 	{ID: ReminderFrom, Group: "reminders", Fields: []string{"name", "person", "text", "agency"}},
+	{ID: ClientPieces, Group: "clients", Fields: []string{"name", "summary", "agency"}},
+	{ID: ClientReminder, Group: "clients", Fields: []string{"name", "summary", "agency"}},
+	{ID: ClientNews, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: Reset, Group: "access", Fixed: true, Fields: []string{"name", "agency"}},
 	{ID: Invitation, Group: "access", Fixed: true, Fields: []string{"person", "agency"}},
 	{ID: PortalInvitation, Group: "access", Fixed: true, Fields: []string{"name", "client", "agency"}},
 	{ID: ApprovalCode, Group: "access", Fixed: true, Coded: true, Fields: []string{"name", "agency"}},
 }
+
+// lists reports that the e-mail has a list of what it is about.
+func (t Template) lists() bool { return t.Personal || t.Group == "clients" }
 
 // Find returns a template.
 func Find(id string) (Template, bool) {

@@ -19,6 +19,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/entity"
 	"github.com/adrianofreires/core-mkt/internal/core/migrator"
 	"github.com/adrianofreires/core-mkt/internal/core/outbox"
+	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/tags"
 	"github.com/adrianofreires/core-mkt/internal/core/workdays"
@@ -222,7 +223,18 @@ func (r *request) Publish(ctx context.Context, facts ...sdk.Happening) error {
 		all[i] = outbox.Fact{Event: topic.EventName(res.ListKey()), ID: fact.ID, Details: fact.Details}
 	}
 
-	return outbox.Publish(ctx, r.tx, r.tenant(), r.actor(), r.module, all...)
+	if err := outbox.Publish(ctx, r.tx, r.tenant(), r.actor(), r.module, all...); err != nil {
+		return err
+	}
+	for _, fact := range facts {
+		if res := r.reg.byKey(r.entity(fact.Kind)); fact.Topic == sdk.TopicFinished && res.Portal != nil {
+			if err := res.tellClient(ctx, r, portal.EventDone, fact.ID); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }
 
 func (r *request) DueChanged(ctx context.Context, kind, id, due string) error {

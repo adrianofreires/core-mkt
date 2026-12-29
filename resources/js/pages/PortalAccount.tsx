@@ -4,6 +4,7 @@ import { Button, IconLock, TextField, formatDateTime, t } from '../../../web/ui-
 import { PhotoField } from '../components/PhotoField';
 import { PortalLayout, type PortalProps } from '../layouts/PortalLayout';
 import { PORTAL_ACCOUNT, PORTAL_H1 } from '../portal/look';
+import { MailChoices, type MailChoice } from '../portal/notices';
 import { CARD, H2, LINK, MUTED } from '../records/look';
 import { LanguageField, TimeZoneField } from '../settings/fields';
 
@@ -15,6 +16,7 @@ interface Own {
   maxNameLength: number;
   mailAvailable: boolean;
   secondFactorRequired: boolean;
+  mails: MailChoice[];
   devices: { id: string; browser: string; system: string; lastActiveAt: string; current: boolean }[];
 }
 
@@ -26,6 +28,7 @@ export default function PortalAccount({ own }: { own: Own | null }) {
         <div className="mx-auto max-w-2xl space-y-4">
           <h1 className={`mb-6 ${PORTAL_H1}`}>{t('core.account.title')}</h1>
           <Profile own={own} />
+          <Mails choices={own.mails} />
           <Security own={own} />
         </div>
       ) : (
@@ -94,6 +97,28 @@ function Profile({ own }: { own: Own }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/** What goes by e-mail. The notices themselves are always in the bell. */
+function Mails({ choices }: { choices: MailChoice[] }) {
+  const { user } = usePage<PortalProps>().props;
+
+  return (
+    <section aria-labelledby="mails" className={`${CARD} space-y-4 p-5`}>
+      <div>
+        <h2 id="mails" className={H2}>
+          {t('core.heard.by_mail')}
+        </h2>
+        <p className={`mt-1 text-sm break-words ${MUTED}`}>{t('core.heard.by_mail_help', { email: user.email })}</p>
+      </div>
+      {choices.length > 0 ? (
+        <MailChoices choices={choices} path={`${PORTAL_ACCOUNT}/mails`} />
+      ) : (
+        <p className="text-sm">{t('core.heard.nothing')}</p>
+      )}
+      <p className={`border-t border-[var(--border-subtle)] pt-4 text-xs ${MUTED}`}>{t('core.heard.always')}</p>
+    </section>
   );
 }
 

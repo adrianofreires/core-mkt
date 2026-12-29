@@ -267,6 +267,8 @@ O portal fica no endereço da agência, em `/portal`. Para dar a ele um endereç
 
 O certificado sai sozinho. Atrás do Traefik, acrescente também o endereço novo em `DOMAINS`, no `deploy/.env`, separado por vírgula, e rode `./core-mkt start`.
 
+Os contatos recebem e-mails sobre o que espera por eles. As respostas vão para o e-mail de contato de **Configurações › Portal do cliente**, então preencha-o: sem ele, a resposta vai para o remetente da instalação, que talvez ninguém leia.
+
 ## Atualizar
 
 ```bash

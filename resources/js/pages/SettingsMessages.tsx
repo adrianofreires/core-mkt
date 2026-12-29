@@ -8,10 +8,11 @@ import { MESSAGES, nameOf, type MessageTemplate } from '../settings/messages';
 const GROUPS = [
   { name: 'work', help: 'core.messages.group_work_help' },
   { name: 'reminders', help: undefined },
+  { name: 'clients', help: 'core.messages.group_clients_help' },
   { name: 'access', help: 'core.messages.group_access_help' },
 ] as const;
 
-/** The e-mails that the system sends to the team, and which ones the agency uses. */
+/** The e-mails that the system sends, and which ones the agency uses. */
 export default function SettingsMessages({ templates, locales }: { templates: MessageTemplate[]; locales: string[] }) {
   const [busy, setBusy] = useState('');
   const turn = (id: string, on: boolean) =>

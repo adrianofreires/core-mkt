@@ -26,3 +26,8 @@
 
 {{.Footnote}}
 {{- end}}
+{{- if .Choose}}
+
+{{.Choose}}:
+{{.ChooseURL}}
+{{- end}}
