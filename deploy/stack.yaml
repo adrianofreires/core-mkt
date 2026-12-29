@@ -32,6 +32,9 @@ x-environment: &environment
   VAULT_KEYS: ${VAULT_KEYS:?missing in the variables of the stack}
   # The passwords of clients: off until the external review of the security. See docs/install-portainer.md.
   CLIENT_VAULT: ${CLIENT_VAULT:-false}
+  # The portal of the clients: off, test, or on. Off until the same review. See docs/install-portainer.md.
+  CLIENT_PORTAL: ${CLIENT_PORTAL:-off}
+  CLIENT_PORTAL_TESTERS: ${CLIENT_PORTAL_TESTERS:-}
   # Only the proxy reaches the application, which publishes no port.
   TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
   MAIL_MAILER: ${MAIL_MAILER:-log}

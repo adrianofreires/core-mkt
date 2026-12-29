@@ -33,14 +33,14 @@ func TestEachPersonSeesTheirSections(t *testing.T) {
 
 		return strings.Join(paths, " ")
 	}
-	const all = "settings/agency settings/brand settings/fields settings/tags settings/holidays settings/files settings/automations settings/messages modules roles settings/client-groups settings/clients settings/accesses"
+	const all = "settings/agency settings/brand settings/fields settings/tags settings/holidays settings/files settings/automations settings/messages modules roles settings/client-groups settings/clients settings/portal settings/accesses"
 	if got := sections(a.open(a.owner, settingsPath).AssertInertia("Settings")); got != all+" projects-templates projects-tasks/statuses projects-tasks/channels" {
 		t.Errorf("the owner has %q", got)
 	}
 	a.open(a.owner, statusesPath).AssertInertia("RecordStatuses").AssertProp("address", statusesPath)
 
 	admin := a.joinAndSignIn("bia", "Administrator")
-	if got := sections(a.open(admin, settingsPath)); got != "roles" {
+	if got := sections(a.open(admin, settingsPath)); got != "roles settings/portal" {
 		t.Errorf("an administrator has %q", got)
 	}
 	for _, path := range []string{agencyPath, brandPath, tagsPath} {

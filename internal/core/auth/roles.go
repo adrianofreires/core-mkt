@@ -191,8 +191,7 @@ const modulesOn = `ARRAY_TO_STRING(ARRAY(
 // withoutScreen are the permissions of what nobody can do yet. The screens that come with them take them out
 // of here. Roles that already have them keep them.
 var withoutScreen = []string{
-	"core.audit_logs.read", "core.domains.manage", "core.guest_links.manage", "core.portal.impersonate", "core.portal.policies.manage",
-	"core.secrets.manage",
+	"core.audit_logs.read", "core.domains.manage", "core.guest_links.manage", "core.secrets.manage",
 }
 
 // Permissions lists everything that a role of the team can allow and that already has an effect.

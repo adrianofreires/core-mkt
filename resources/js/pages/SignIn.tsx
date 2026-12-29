@@ -1,20 +1,22 @@
 import type { FormEvent } from 'react';
 import { Link, useForm, usePage } from '@inertiajs/react';
 import { Button, Notice, TextField, t } from '../../../web/ui-kit';
+import { useEntry } from '../entry';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { EntryLayout, entryLinkClass } from '../layouts/EntryLayout';
 
 export default function SignIn() {
+  const { portal, base } = useEntry();
   const { agency, status } = usePage<SharedProps>().props;
   const form = useForm<{ email: string; password: string; form?: string }>({ email: '', password: '' });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    form.post('/auth/agency/login', { onError: () => form.reset('password') });
+    form.post(`${base}/login`, { onError: () => form.reset('password') });
   };
 
   return (
-    <EntryLayout title={t('core.auth.sign_in_to', { agency: agency.name })}>
+    <EntryLayout title={portal ? t('core.portal.sign_in') : t('core.auth.sign_in_to', { agency: agency.name })}>
       <form onSubmit={submit} className="space-y-4">
         {status && !form.errors.form && <Notice tone="positive">{status}</Notice>}
         {form.errors.form && <Notice tone="danger">{form.errors.form}</Notice>}
@@ -45,7 +47,7 @@ export default function SignIn() {
           {t('core.auth.sign_in')}
         </Button>
       </form>
-      <Link href="/auth/agency/forgot-password" className={entryLinkClass}>
+      <Link href={`${base}/forgot-password`} className={entryLinkClass}>
         {t('core.auth.forgot_password')}
       </Link>
     </EntryLayout>

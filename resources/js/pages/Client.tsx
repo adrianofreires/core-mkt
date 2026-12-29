@@ -8,6 +8,7 @@ import { ClientHead } from '../clients/ClientHead';
 import { ClientTabs } from '../clients/ClientTabs';
 import type { Editing } from '../clients/ContactDrawer';
 import { Contacts } from '../clients/Contacts';
+import type { ClientPortal } from '../clients/portal';
 import { Notes } from '../clients/Notes';
 import { Profile, type Colleague } from '../clients/Profile';
 import { ANCHOR } from '../clients/parts';
@@ -47,6 +48,8 @@ interface ClientProps {
   workers?: string[];
   team?: Colleague[];
   contacts?: Contact[];
+  /** Who enters the portal, or null while the server keeps it closed. */
+  portal?: ClientPortal | null;
   /** The form of a contact, or of an access. */
   editing?: Editing | EditingAccess;
   /** The records of a module. */
@@ -78,6 +81,7 @@ export default function ClientPage(props: ClientProps) {
       'custom',
       'workers',
       'contacts',
+      'portal',
       'children',
       'talk',
       'files',
@@ -176,6 +180,8 @@ export default function ClientPage(props: ClientProps) {
                 editing={props.editing as Editing | undefined}
                 path={path}
                 canEdit={canEdit}
+                portal={props.portal}
+                attempt={attempt}
               />
             )}
             {children && (

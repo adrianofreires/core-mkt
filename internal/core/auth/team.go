@@ -244,6 +244,13 @@ func LockSettings(ctx context.Context, tx *sql.Tx, p *Principal) error {
 	return err
 }
 
+// LockPortal is [LockSettings] for what the clients see in the portal.
+func LockPortal(ctx context.Context, tx *sql.Tx, p *Principal) error {
+	_, err := lockTeam(ctx, tx, p, permissionPortalPolicies)
+
+	return err
+}
+
 // lockTeam makes changes to the team and its roles of one agency happen one at a time, and checks
 // again, after waiting, that p still holds the permission. Without it, two owners could remove each
 // other at the same time and leave the agency without any. It returns the role that p has now, or

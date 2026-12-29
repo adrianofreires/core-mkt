@@ -24,10 +24,10 @@ import { CARD, FLOATING, H2, LINK, MUTED } from '../records/look';
 import { RecordCell } from '../records/RecordCell';
 import {
   CHANGED,
-  FONTS,
   ROLES,
   channelsOf,
   filesOf,
+  fontsPath,
   formatOf,
   hasRules,
   hasStyle,
@@ -650,7 +650,7 @@ function FontRow({ font, files, path, children }: { font: Font; files: Stored[];
   const file = font.file ? filesOf([font.file], files)[0] : undefined;
   const weights = google ? formatList(font.weights.map(String)) : font.styles;
   const address = google
-    ? `${FONTS}/${encodeURIComponent(font.name)}/download${font.weights.length ? `?weights=${font.weights.join(',')}` : ''}`
+    ? `${fontsPath()}/${encodeURIComponent(font.name)}/download${font.weights.length ? `?weights=${font.weights.join(',')}` : ''}`
     : file?.state === 'ready' && saveOf(file.id, path);
 
   return (

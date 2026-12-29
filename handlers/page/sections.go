@@ -24,6 +24,8 @@ const (
 	ClientsPath      = SettingsPath + "/clients"
 	// AccessesPath has who saw each password of the clients.
 	AccessesPath = SettingsPath + "/accesses"
+	// PortalPath has what the clients see in their portal.
+	PortalPath = SettingsPath + "/portal"
 	// FilesPath has what the team may send.
 	FilesPath   = SettingsPath + "/files"
 	RolesPath   = "/app/roles"
@@ -71,6 +73,7 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageRoles(), RolesPath, "roles", "key", people)
 	add(p.CanManageAgency(), ClientGroupsPath, "client_groups", "folder", clients)
 	add(p.CanManageAgency(), ClientsPath, "clients", "form", clients)
+	add(p.CanManagePortal(), PortalPath, "portal", "eye", clients)
 	add(p.CanKeepAccesses(), AccessesPath, "accesses", "lock", clients)
 	for _, resource := range registry.Resources() {
 		if resource.StatusEditor != nil && resource.Allows(p) && p.HasPermission(resource.StatusEditor.Permission) {

@@ -56,14 +56,14 @@ func (s *Store) Verify(ctx context.Context, p *auth.Principal, code, ip string) 
 			return err
 		}
 		if action == "" {
-			return auth.Audit(ctx, tx, p.TenantID, p.UserID, "core.auth.second_factor_failed", "session", p.SessionID, ip)
+			return auth.AuditBy(ctx, tx, p, "core.auth.second_factor_failed", "session", p.SessionID, ip)
 		}
 		if err := s.markSession(ctx, tx, p); err != nil {
 			return err
 		}
 		accepted = true
 
-		return auth.Audit(ctx, tx, p.TenantID, p.UserID, action, "session", p.SessionID, ip)
+		return auth.AuditBy(ctx, tx, p, action, "session", p.SessionID, ip)
 	})
 	if err != nil {
 		return fmt.Errorf("twofactor: verify: %w", err)
@@ -173,7 +173,7 @@ func (s *Store) Enable(ctx context.Context, p *auth.Principal, secret, code, ip 
 			return err
 		}
 
-		return auth.Audit(ctx, tx, p.TenantID, p.UserID, action, "user", p.UserID, ip)
+		return auth.AuditBy(ctx, tx, p, action, "user", p.UserID, ip)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("twofactor: enable: %w", err)
@@ -197,7 +197,7 @@ func (s *Store) Disable(ctx context.Context, p *auth.Principal, ip string) error
 			return err
 		}
 
-		return auth.Audit(ctx, tx, p.TenantID, p.UserID, "core.auth.second_factor_disabled", "user", p.UserID, ip)
+		return auth.AuditBy(ctx, tx, p, "core.auth.second_factor_disabled", "user", p.UserID, ip)
 	})
 }
 
@@ -212,7 +212,7 @@ func (s *Store) RenewRecoveryCodes(ctx context.Context, p *auth.Principal, ip st
 			return err
 		}
 
-		return auth.Audit(ctx, tx, p.TenantID, p.UserID, "core.auth.recovery_codes_renewed", "user", p.UserID, ip)
+		return auth.AuditBy(ctx, tx, p, "core.auth.recovery_codes_renewed", "user", p.UserID, ip)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("twofactor: renew the recovery codes: %w", err)
@@ -264,6 +264,12 @@ func (s *Store) ResetMember(ctx context.Context, p *auth.Principal, membershipID
 	return auth.NewSessionStore(s.db).ChangeMember(ctx, p, membershipID, func(ctx context.Context, tx *sql.Tx, m *auth.Member) error {
 		return s.reset(ctx, tx, p.TenantID, m.UserID, p.UserID, ip)
 	})
+}
+
+// ResetContact is [Store.ResetMember] for a contact of a client. The caller has checked, in this transaction of the
+// system, that p decides about the access of this person.
+func (s *Store) ResetContact(ctx context.Context, tx *sql.Tx, p *auth.Principal, userID, ip string) error {
+	return s.reset(ctx, tx, p.TenantID, userID, p.UserID, ip)
 }
 
 func (s *Store) reset(ctx context.Context, tx *sql.Tx, tenantID, userID, resetBy, ip string) error {

@@ -156,6 +156,14 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed M1.3 tenant data failed: %v", err)
 	}
+	// Only a client has a portal (EM-89).
+	err = rls.WithSystemTx(ctx, appDB, tenantA, nil, func(txCtx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(txCtx, `INSERT INTO core.party_roles (tenant_id, party_id, role_type) VALUES ($1, $2, 'client')`, tenantA, partyVisible)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("make the brand a client: %v", err)
+	}
 
 	sessions := auth.NewSessionStore(appDB)
 	previewSvc := auth.NewPreviewService(appDB, sessions)
@@ -219,19 +227,17 @@ func TestAuthSessionsRBACPortalTransparencyAndPreviewPostgres(t *testing.T) {
 	// 4. Cross-domain Portal Preview handoff flow:
 	// 4a. Operator without core.portal.impersonate MUST fail.
 	if _, err := previewSvc.IssueHandoff(ctx, opPrincipal, auth.IssueHandoffRequest{
-		TargetPartyID:      partyVisible,
-		TargetMembershipID: memberClient,
-		TargetHostname:     "portal.m13.coremkt.test",
+		TargetPartyID:  partyVisible,
+		TargetHostname: "portal.m13.coremkt.test",
 	}); !errors.Is(err, auth.ErrForbidden) {
 		t.Fatalf("operator IssueHandoff err=%v, want ErrForbidden", err)
 	}
 
 	// 4b. Admin issues handoff targeting portal.m13.coremkt.test.
 	handoff, err := previewSvc.IssueHandoff(ctx, adminPrincipal, auth.IssueHandoffRequest{
-		TargetPartyID:      partyVisible,
-		TargetMembershipID: memberClient,
-		TargetHostname:     "portal.m13.coremkt.test",
-		ReturnPath:         "/portal/approvals",
+		TargetPartyID:  partyVisible,
+		TargetHostname: "portal.m13.coremkt.test",
+		ReturnPath:     "/portal/approvals",
 	})
 	if err != nil {
 		t.Fatalf("admin IssueHandoff failed: %v", err)

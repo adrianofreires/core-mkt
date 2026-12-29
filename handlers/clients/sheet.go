@@ -247,6 +247,9 @@ func (s *sheet) profile(r *web.Request) (err error) {
 
 func (s *sheet) listContacts(r *web.Request) (err error) {
 	s.props["contacts"] = s.contacts
+	if s.props["portal"], err = s.portalOf(r); err != nil {
+		return err
+	}
 	s.props["tags"], err = tagChoices(r)
 
 	return err

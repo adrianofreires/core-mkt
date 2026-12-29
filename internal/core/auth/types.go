@@ -90,6 +90,11 @@ type Principal struct {
 	ImpersonatorUserID string
 	StepUpVerifiedAt   *time.Time
 	ExpiresAt          time.Time
+	// ContactID, ClientName, and Areas are of someone in the portal: which contact they are, of which client, and what they
+	// see there. A preview without a contact has no ContactID and no FullName (EM-89).
+	ContactID  string
+	ClientName string
+	Areas      []string
 	// Permissions are those of the role, without those of modules that the agency has turned off.
 	Permissions map[string]struct{}
 	// Modules are those that the agency turned on. The fixed ones, which are always on, are not here.
@@ -98,7 +103,8 @@ type Principal struct {
 	HasSecondFactor bool
 	// PassedSecondFactor reports that this session proved it.
 	PassedSecondFactor bool
-	// RequiresSecondFactor reports that the role holds a dangerous permission, as owners' does (EM-50).
+	// RequiresSecondFactor reports that the role holds a dangerous permission, as owners' does (EM-50), or that the agency
+	// asks it of every contact.
 	RequiresSecondFactor bool
 }
 

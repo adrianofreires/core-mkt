@@ -1,4 +1,4 @@
-// Package signin lets the team in and out of its agency.
+// Package signin lets the team in and out of its agency, and the contacts of the clients in and out of the portal.
 package signin
 
 import (
@@ -18,6 +18,8 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/middleware"
+	"github.com/adrianofreires/core-mkt/sdk"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // Attempts at a password are counted per network, per account from one network, and per account from
@@ -32,7 +34,7 @@ var (
 // Show renders the sign-in page.
 func Show(r *web.Request) *web.Response {
 	if _, ok := auth.PrincipalFromContext(r.Context()); ok {
-		return web.Redirect("/app")
+		return web.Redirect(middleware.EntryOf(r).Home)
 	}
 	// The back button must not bring back pages of a session that ended.
 	inertia.ClearHistory(r)
@@ -58,7 +60,8 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	account := form.Key("sign-in", tenant.TenantID, strings.ToLower(strings.TrimSpace(fields.Email)))
+	entry := middleware.EntryOf(r)
+	account := form.Key("sign-in", string(entry.As), tenant.TenantID, strings.ToLower(strings.TrimSpace(fields.Email)))
 	accountNetwork := form.Key(account, r.IPNetwork())
 	if refusal := form.Throttle(r,
 		form.Limit{Key: form.Key("sign-in", tenant.TenantID, r.IPNetwork()), Per: perNetwork},
@@ -75,6 +78,8 @@ func Store(r *web.Request) *web.Response {
 		Password:  fields.Password,
 		IPAddress: r.IP(),
 		UserAgent: r.UserAgent(),
+		As:        entry.As,
+		Refused:   entry.As == sdk.ActorClientUser && !services.From(r.Context()).Portal.Lets(fields.Email),
 	})
 	if errors.Is(err, auth.ErrInvalidCredentials) {
 		return form.Refuse(r, "core.auth.invalid_credentials", nil)
@@ -86,13 +91,13 @@ func Store(r *web.Request) *web.Response {
 		r.Report(err)
 	}
 
-	next, ok := r.Session().Pull[string](middleware.IntendedKey)
+	next, ok := r.Session().Pull[string](entry.Intended)
 	if !ok {
-		next = "/app"
+		next = entry.Home
 	}
 	r.Session().Regenerate()
 
-	return web.Redirect(next).WithCookie(sessionCookie(r, token, auth.SessionTTL))
+	return web.Redirect(next).WithCookie(Cookie(r, token, auth.SessionTTL))
 }
 
 // Destroy ends the current session, also one that still owes the second factor.
@@ -100,7 +105,7 @@ func Destroy(r *web.Request) *web.Response {
 	principal, ok := auth.PrincipalFromContext(r.Context())
 	if !ok {
 		if principal, ok = auth.PendingPrincipalFromContext(r.Context()); !ok {
-			return web.Redirect(middleware.SignInPath)
+			return web.Redirect(middleware.EntryOf(r).SignIn)
 		}
 	}
 	err := auth.NewSessionStore(db.From(r).Pool()).EndSession(r, principal, principal.SessionID)
@@ -109,12 +114,13 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	r.Session().Invalidate()
 
-	return web.Redirect(middleware.SignInPath).WithCookie(sessionCookie(r, "", -time.Second))
+	return web.Redirect(middleware.EntryOf(r).SignIn).WithCookie(Cookie(r, "", -time.Second))
 }
 
-func sessionCookie(r *web.Request, token string, lifetime time.Duration) *http.Cookie {
+// Cookie holds the session of the part of the system that the address belongs to.
+func Cookie(r *web.Request, token string, lifetime time.Duration) *http.Cookie {
 	return &http.Cookie{
-		Name:     auth.SessionCookieName(r.IsSecure()),
+		Name:     middleware.CookieOf(r),
 		Value:    token,
 		Path:     "/",
 		MaxAge:   int(lifetime / time.Second),

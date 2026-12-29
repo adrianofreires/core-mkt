@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -35,9 +36,16 @@ type SignInParams struct {
 	Password  string
 	IPAddress string
 	UserAgent string
+	// As is who enters: the team, when it is empty, or the contacts of the clients.
+	As sdk.ActorType
+	// Refused stops an e-mail that the server does not let in yet, as if nobody had it.
+	Refused bool
 }
 
-// SignIn opens a session for an active team member who knows the password of this agency (EM-44).
+func (params SignInParams) as() sdk.ActorType { return cmp.Or(params.As, sdk.ActorAgencyMember) }
+
+// SignIn opens a session for an active person who knows the password of this agency (EM-44): someone of the team, or a
+// contact, who starts with the client that they opened last.
 // Every refusal is the same ErrInvalidCredentials, after the same work, so that nobody can find out
 // who has an account. The caller limits the attempts.
 func (s *SessionStore) SignIn(ctx context.Context, params SignInParams) (string, *SessionRecord, error) {
@@ -46,17 +54,19 @@ func (s *SessionStore) SignIn(ctx context.Context, params SignInParams) (string,
 		return "", nil, err
 	}
 
-	var userID, membershipID string
+	var userID, membershipID, partyID string
 	err = rls.WithSystemTx(ctx, s.db, params.TenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
 		var hash string
 		err := tx.QueryRowContext(ctx, `
-			SELECT u.id::text, m.id::text, c.password_hash
+			SELECT u.id::text, m.id::text, COALESCE(m.party_id::text, ''), c.password_hash
 			FROM core.users u
 			JOIN core.memberships m ON m.user_id = u.id
-			JOIN core.user_credentials c ON c.tenant_id = m.tenant_id AND c.user_id = u.id
-			WHERE LOWER(u.email) = $1 AND u.status = 'active' AND u.deleted_at IS NULL
-			  AND m.tenant_id = $2 AND m.actor_type = 'agency_member' AND m.status = 'active' AND m.deleted_at IS NULL`,
-			normalizeEmail(params.Email), params.TenantID).Scan(&userID, &membershipID, &hash)
+			JOIN core.user_credentials c ON c.tenant_id = m.tenant_id AND c.user_id = u.id`+among(params.as())+`
+			WHERE LOWER(u.email) = $1 AND u.status = 'active' AND u.deleted_at IS NULL AND NOT $4
+			  AND m.tenant_id = $2 AND m.actor_type = $3 AND m.status = 'active' AND m.deleted_at IS NULL
+			ORDER BY (SELECT MAX(s.last_active_at) FROM core.user_sessions s WHERE s.tenant_id = m.tenant_id AND s.membership_id = m.id AND NOT s.is_preview) DESC NULLS LAST, m.id
+			LIMIT 1`,
+			normalizeEmail(params.Email), params.TenantID, params.as(), params.Refused).Scan(&userID, &membershipID, &partyID, &hash)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -86,7 +96,8 @@ func (s *SessionStore) SignIn(ctx context.Context, params SignInParams) (string,
 		TenantID:     params.TenantID,
 		UserID:       userID,
 		MembershipID: membershipID,
-		ActorType:    sdk.ActorAgencyMember,
+		ActorType:    params.as(),
+		PartyID:      partyID,
 		Hostname:     params.Hostname,
 		AuthMethod:   AuthMethodPassword,
 		StepUp:       true,
@@ -105,9 +116,18 @@ func (s *SessionStore) SignIn(ctx context.Context, params SignInParams) (string,
 				return err
 			}
 
-			return Audit(ctx, tx, params.TenantID, userID, "core.auth.signed_in", "session", sessionID, params.IPAddress)
+			return auditAs(ctx, tx, params.as(), params.TenantID, userID, "core.auth.signed_in", "session", sessionID, params.IPAddress)
 		},
 	})
+}
+
+// among limits the contacts to those who may enter now.
+func among(as sdk.ActorType) string {
+	if as == sdk.ActorClientUser {
+		return entering
+	}
+
+	return ""
 }
 
 // ConfirmPassword records that the person behind the session has just proved who they are. It serves
@@ -130,7 +150,7 @@ func (s *SessionStore) ConfirmPassword(ctx context.Context, p *Principal, passwo
 		return err
 	}
 	err = rls.WithSystemTx(ctx, s.db, p.TenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
-		return Audit(ctx, tx, p.TenantID, p.UserID, action, "session", p.SessionID, ip)
+		return AuditBy(ctx, tx, p, action, "session", p.SessionID, ip)
 	})
 	if err == nil && !valid {
 		return ErrInvalidCredentials
@@ -235,11 +255,12 @@ func (s *SessionStore) ActiveSessions(ctx context.Context, p *Principal) ([]Acti
 
 // EndSession ends one of the person's own sessions. It returns ErrNotFound for any other.
 func (s *SessionStore) EndSession(ctx context.Context, p *Principal, sessionID string) error {
-	action := "core.auth.session_ended"
-	if sessionID == p.SessionID {
-		action = "core.auth.signed_out"
+	action, which := "core.auth.session_ended", `AND id::text = $4`
+	if sessionID == p.SessionID && !p.IsPreview {
+		// What the person of the agency was seeing as a client closes too.
+		action, which = "core.auth.signed_out", `AND (id::text = $4 OR is_preview)`
 	}
-	ended, err := s.endSessions(ctx, p, action, sessionID, `AND id::text = $4`, sessionID)
+	ended, err := s.endSessions(ctx, p, action, sessionID, which, sessionID)
 	if err == nil && ended == 0 {
 		return ErrNotFound
 	}
@@ -266,7 +287,7 @@ func (s *SessionStore) endSessions(ctx context.Context, p *Principal, action, au
 			return err
 		}
 
-		return Audit(ctx, tx, p.TenantID, p.UserID, action, "session", auditedID, "")
+		return AuditBy(ctx, tx, p, action, "session", auditedID, "")
 	})
 	if err != nil {
 		return 0, fmt.Errorf("auth: end sessions: %w", err)
@@ -277,7 +298,25 @@ func (s *SessionStore) endSessions(ctx context.Context, p *Principal, action, au
 
 // Audit records an action of a team member, or of the system when userID is empty.
 func Audit(ctx context.Context, tx *sql.Tx, tenantID, userID, action, entityType, entityID, ip string) error {
-	return audit(ctx, tx, tenantID, userID, action, entityType, entityID, ip, "{}")
+	return auditAs(ctx, tx, sdk.ActorAgencyMember, tenantID, userID, action, entityType, entityID, ip)
+}
+
+// AuditBy is [Audit] for whoever is signed in, of the team or of a client.
+func AuditBy(ctx context.Context, tx *sql.Tx, p *Principal, action, entityType, entityID, ip string) error {
+	return auditAs(ctx, tx, p.author(), p.TenantID, p.UserID, action, entityType, entityID, ip)
+}
+
+func auditAs(ctx context.Context, tx *sql.Tx, as sdk.ActorType, tenantID, userID, action, entityType, entityID, ip string) error {
+	return audit(ctx, tx, as, tenantID, userID, action, entityType, entityID, ip, "{}")
+}
+
+// author is who really acts: a preview is of someone of the team.
+func (p *Principal) author() sdk.ActorType {
+	if p.IsPreview || p.ActorType == "" {
+		return sdk.ActorAgencyMember
+	}
+
+	return p.ActorType
 }
 
 // Change is a value before and after, in the audit trail.
@@ -293,17 +332,17 @@ func AuditChange(ctx context.Context, tx *sql.Tx, p *Principal, action, entityTy
 		return err
 	}
 
-	return audit(ctx, tx, p.TenantID, p.UserID, action, entityType, entityID, ip, string(diff))
+	return audit(ctx, tx, p.author(), p.TenantID, p.UserID, action, entityType, entityID, ip, string(diff))
 }
 
-func audit(ctx context.Context, tx *sql.Tx, tenantID, userID, action, entityType, entityID, ip, diff string) error {
+func audit(ctx context.Context, tx *sql.Tx, as sdk.ActorType, tenantID, userID, action, entityType, entityID, ip, diff string) error {
 	id, err := NewUUIDv7()
 	if err != nil {
 		return err
 	}
 	actor := "system"
 	if userID != "" {
-		actor = string(sdk.ActorAgencyMember)
+		actor = string(as)
 	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO core.audit_logs (id, tenant_id, actor_type, actor_user_id, action, entity_type, entity_id, ip_address, diff_redacted)

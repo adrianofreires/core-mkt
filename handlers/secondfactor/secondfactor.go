@@ -1,4 +1,4 @@
-// Package secondfactor asks the team for a second factor, sets it up, and confirms the identity of a
+// Package secondfactor asks the team, and the contacts of the clients, for a second factor, sets it up, and confirms the identity of a
 // person before a sensitive action (EM-50).
 package secondfactor
 
@@ -22,11 +22,6 @@ import (
 )
 
 const (
-	SetupPath = middleware.SecondFactorPath + "/setup"
-	// Path is the page where people take care of their own second factor.
-	Path              = "/app/two-factor"
-	RecoveryCodesPath = Path + "/recovery-codes"
-
 	// secretKey names, in the encrypted session of the browser, the key that waits for its first code.
 	secretKey = "core.second_factor_setup"
 	// codesKey names the recovery codes that the next page shows.
@@ -44,9 +39,9 @@ func Show(r *web.Request) *web.Response {
 	pending, ok := auth.PendingPrincipalFromContext(r.Context())
 	switch {
 	case !ok:
-		return web.Redirect("/app")
+		return web.Redirect(middleware.EntryOf(r).Home)
 	case !pending.HasSecondFactor:
-		return web.Redirect(SetupPath)
+		return web.Redirect(middleware.EntryOf(r).Setup)
 	}
 
 	return page.Render(r, "TwoFactorChallenge", "core.two_factor.title").WithHeader("Cache-Control", "no-store")
@@ -56,7 +51,7 @@ func Show(r *web.Request) *web.Response {
 func Store(r *web.Request) *web.Response {
 	pending, ok := auth.PendingPrincipalFromContext(r.Context())
 	if !ok || !pending.HasSecondFactor {
-		return web.Redirect(middleware.SecondFactorPath)
+		return web.Redirect(middleware.EntryOf(r).SecondFactor)
 	}
 	if refusal := verify(r, pending); refusal != nil {
 		return refusal
@@ -74,19 +69,19 @@ func Setup(r *web.Request) *web.Response {
 	}
 	person, required := auth.PendingPrincipalFromContext(r.Context())
 	if required && person.HasSecondFactor {
-		return web.Redirect(middleware.SecondFactorPath)
+		return web.Redirect(middleware.EntryOf(r).SecondFactor)
 	}
 	if !required {
 		var ok bool
 		if person, ok = auth.PrincipalFromContext(r.Context()); !ok {
-			return web.Redirect(middleware.SignInPath)
+			return web.Redirect(middleware.EntryOf(r).SignIn)
 		}
 	}
 
 	secret, ok := waitingSecret(r, person)
 	if !ok {
 		if !required {
-			return web.Redirect(Path)
+			return web.Redirect(middleware.EntryOf(r).TwoFactor)
 		}
 		secret = newSecret(r, person)
 	}
@@ -107,12 +102,12 @@ func Enable(r *web.Request) *web.Response {
 	if !required {
 		var ok bool
 		if person, ok = auth.PrincipalFromContext(r.Context()); !ok {
-			return web.Redirect(middleware.SignInPath)
+			return web.Redirect(middleware.EntryOf(r).SignIn)
 		}
 	}
 	secret, ok := waitingSecret(r, person)
 	if !ok || (required && person.HasSecondFactor) {
-		return web.Redirect(SetupPath)
+		return web.Redirect(middleware.EntryOf(r).Setup)
 	}
 	code, refusal := typed(r, "code")
 	if refusal != nil {
@@ -127,21 +122,21 @@ func Enable(r *web.Request) *web.Response {
 	case errors.Is(err, twofactor.ErrWrongCode):
 		return form.RefuseField(r, "code", "core.two_factor.wrong_code", nil)
 	case errors.Is(err, auth.ErrStepUpRequired) && required:
-		return form.Done(r, middleware.SignInPath, "core.two_factor.setup_expired_sign_in", nil)
+		return form.Done(r, middleware.EntryOf(r).SignIn, "core.two_factor.setup_expired_sign_in", nil)
 	case errors.Is(err, auth.ErrStepUpRequired):
 		message, err := form.Text(r, "core.two_factor.setup_expired", nil)
 		if err != nil {
 			return web.Fail(err)
 		}
 
-		return web.Redirect(Path).WithError("form", message)
+		return web.Redirect(middleware.EntryOf(r).TwoFactor).WithError("form", message)
 	case err != nil:
 		return web.Fail(err)
 	}
 	forgive(r, person)
 	r.Session().Forget(secretKey)
 
-	return web.Redirect(RecoveryCodesPath).With(codesKey, codes)
+	return web.Redirect(middleware.EntryOf(r).RecoveryCodes).With(codesKey, codes)
 }
 
 // Index shows the state of the person's own second factor.
@@ -170,7 +165,7 @@ func Start(r *web.Request) *web.Response {
 	}
 	newSecret(r, principal)
 
-	return web.Redirect(SetupPath)
+	return web.Redirect(middleware.EntryOf(r).Setup)
 }
 
 // Destroy turns the second factor off.
@@ -187,14 +182,14 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return form.Done(r, Path, "core.two_factor.disabled", nil)
+	return form.Done(r, middleware.EntryOf(r).TwoFactor, "core.two_factor.disabled", nil)
 }
 
 // RecoveryCodes shows new recovery codes, only once.
 func RecoveryCodes(r *web.Request) *web.Response {
 	codes, ok := r.Session().Value[[]string](codesKey)
 	if !ok {
-		return web.Redirect(Path)
+		return web.Redirect(middleware.EntryOf(r).TwoFactor)
 	}
 
 	return page.Render(r, "RecoveryCodes", "core.two_factor.recovery_codes", inertia.Props{"codes": codes, "next": next(r)})
@@ -208,13 +203,13 @@ func RenewRecoveryCodes(r *web.Request) *web.Response {
 	}
 	codes, err := store(r).RenewRecoveryCodes(r, principal, r.IP())
 	if errors.Is(err, twofactor.ErrNotSet) {
-		return web.Redirect(Path)
+		return web.Redirect(middleware.EntryOf(r).TwoFactor)
 	}
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return web.Redirect(RecoveryCodesPath).With(codesKey, codes)
+	return web.Redirect(middleware.EntryOf(r).RecoveryCodes).With(codesKey, codes)
 }
 
 func store(r *web.Request) *twofactor.Store {
@@ -223,11 +218,12 @@ func store(r *web.Request) *twofactor.Store {
 
 // next is the page that the person asked for before signing in.
 func next(r *web.Request) string {
-	if intended, ok := r.Session().Pull[string](middleware.IntendedKey); ok {
+	entry := middleware.EntryOf(r)
+	if intended, ok := r.Session().Pull[string](entry.Intended); ok {
 		return intended
 	}
 
-	return "/app"
+	return entry.Home
 }
 
 // newSecret keeps a key for the session of this person alone: whoever uses the same browser next must

@@ -24,7 +24,7 @@ type Profile struct {
 func (s *SessionStore) SaveProfile(ctx context.Context, p *Principal, profile Profile, ip string, also rls.TxFunc) error {
 	profile.Name = strings.TrimSpace(profile.Name)
 	switch {
-	case !p.isMember():
+	case p.IsPreview:
 		return ErrForbidden
 	case profile.Name == "":
 		return &sdk.FieldError{Field: "name", Key: "core.form.required"}

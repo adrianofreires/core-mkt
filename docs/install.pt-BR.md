@@ -208,6 +208,27 @@ Cada cliente pode ter uma aba com as senhas que a agência guarda dele, cifradas
 
 Para ligar, acrescente a linha `CLIENT_VAULT=true` em `deploy/.env` e rode `./core-mkt start`. Quem controla o servidor e a chave mestra consegue abrir todas as senhas, e perder a chave mestra é perder todas elas.
 
+## O portal do cliente
+
+O portal é onde os contatos dos clientes entram, com a senha deles, para ver o que a agência mostra. **Ele vem fechado**, e fechado todo endereço dele responde "página não encontrada". Só o abra para clientes de verdade depois da mesma revisão de segurança do cofre.
+
+Para experimentar antes, use o modo de teste: só entram os e-mails que você listar. Acrescente em `deploy/.env` e rode `./core-mkt start`:
+
+```bash
+CLIENT_PORTAL=test
+CLIENT_PORTAL_TESTERS=teste@exemplo.com.br,outro@exemplo.com.br
+```
+
+O e-mail de teste precisa ser diferente do da equipe, porque a mesma pessoa não pode ser da equipe e contato de um cliente. Um apelido do seu e-mail, como `ana+portal@exemplo.com.br`, serve. Depois escolha em Configurações, Portal do cliente, o que os clientes podem ver, e convide o contato na página do cliente. O convite sai por e-mail, então a instalação precisa enviar e-mails. Quem você tirar da lista sai do portal na hora. `CLIENT_PORTAL=on` abre para todos os convidados, e `off` fecha.
+
+O portal fica no endereço da agência, em `/portal`. Para dar a ele um endereço próprio, onde nada da equipe existe, aponte o DNS para o servidor e rode:
+
+```bash
+./core-mkt run agency:portal-domain --domain erp.exemplo.com.br --portal clientes.exemplo.com.br
+```
+
+O certificado sai sozinho. Atrás do Traefik, acrescente também o endereço novo em `DOMAINS`, no `deploy/.env`, separado por vírgula, e rode `./core-mkt start`.
+
 ## Atualizar
 
 ```bash

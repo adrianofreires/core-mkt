@@ -208,6 +208,27 @@ Each client can have a tab with the passwords that the agency keeps for them, en
 
 To turn it on, add the line `CLIENT_VAULT=true` to `deploy/.env` and run `./core-mkt start`. Whoever controls the server and the master key can open every password, and losing the master key loses all of them.
 
+## The client portal
+
+The portal is where the contacts of your clients enter, with a password of their own, to see what the agency shows them. **It comes closed**, and while it is closed every address of it answers "page not found". Open it to real clients only after the same security review as the vault.
+
+To try it before, use the test mode: only the e-mails that you list can enter. Add these lines to `deploy/.env` and run `./core-mkt start`:
+
+```bash
+CLIENT_PORTAL=test
+CLIENT_PORTAL_TESTERS=test@example.com,other@example.com
+```
+
+The test e-mail has to be different from those of the team, because the same person cannot be on the team and a contact of a client. An alias of your e-mail, such as `ana+portal@example.com`, works. Then choose what clients can see in Settings, Client portal, and invite the contact on the page of the client. The invitation goes by e-mail, so the installation has to send e-mails. Whoever you take off the list leaves the portal at once. `CLIENT_PORTAL=on` opens it to everyone invited, and `off` closes it.
+
+The portal is on the address of the agency, at `/portal`. To give it an address of its own, where nothing of the team exists, point the DNS to the server and run:
+
+```bash
+./core-mkt run agency:portal-domain --domain erp.example.com --portal clients.example.com
+```
+
+The certificate comes on its own. Behind Traefik, add the new address to `DOMAINS` in `deploy/.env` too, separated by a comma, and run `./core-mkt start`.
+
 ## Updating
 
 ```bash

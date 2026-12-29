@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"log/slog"
 	"slices"
+	"strings"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -20,6 +21,7 @@ import (
 	"github.com/adrianofreires/core-mkt/database/migrations"
 	"github.com/adrianofreires/core-mkt/database/schema"
 	"github.com/adrianofreires/core-mkt/handlers/page"
+	"github.com/adrianofreires/core-mkt/handlers/portal"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/accesses"
@@ -116,6 +118,9 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 			if err := services.CheckDisk(app.Env()); err != nil {
 				return err
 			}
+			if _, err := services.PortalDoor(app.Env()); err != nil {
+				return err
+			}
 			if app.Config().Mail.Mailer != "smtp" {
 				return nil
 			}
@@ -164,7 +169,11 @@ func share(r *web.Request) (inertia.Props, error) {
 			"logo":     brandOf(r.Context()).LogoURL(),
 		}
 	}
-	if principal, ok := auth.PrincipalFromContext(r.Context()); ok {
+	principal, ok := auth.PrincipalFromContext(r.Context())
+	if surface, _ := tenancy.SurfaceFromContext(r.Context()); surface == tenancy.SurfacePortal {
+		return inPortal(r, props, principal)
+	}
+	if ok {
 		unread, err := notices.Unread(r.Context(), db.From(r).Pool(), principal)
 		if err != nil {
 			return nil, err
@@ -202,6 +211,28 @@ func share(r *web.Request) (inertia.Props, error) {
 	}
 
 	return props, nil
+}
+
+// inPortal leaves out what is of the agency, and adds what the portal needs.
+func inPortal(r *web.Request, props inertia.Props, p *auth.Principal) (inertia.Props, error) {
+	delete(props, "clocked")
+	if tenant, ok := tenancy.FromContext(r.Context()); ok {
+		// The addresses of the team do not exist on a domain that is only for clients.
+		logo := brandOf(r.Context()).LogoURL()
+		if logo != "" {
+			logo = portal.LogoPath + strings.TrimPrefix(logo, branding.LogoPath)
+		}
+		props["agency"] = map[string]string{"name": tenant.DisplayName, "logo": logo}
+	}
+	if p == nil {
+		return props, nil
+	}
+	own, err := portal.Shared(r, p)
+	for name, value := range own {
+		props[name] = value
+	}
+
+	return props, err
 }
 
 // themeOf returns the choice of whoever is signed in. Everyone else sees the light theme.

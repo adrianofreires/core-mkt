@@ -21,6 +21,9 @@ const SecurityQueue = "critical-auth"
 const (
 	ResetPasswordPath = "/auth/agency/reset-password"
 	InvitationPath    = "/auth/agency/invitation"
+
+	PortalResetPath      = "/auth/portal/reset-password"
+	PortalInvitationPath = "/auth/portal/invitation"
 )
 
 // RemindersPath is the page of the reminders of a person.
@@ -35,14 +38,37 @@ func Configured(cfg *config.Config) bool {
 // PasswordReset carries the link to choose a new password.
 type PasswordReset struct {
 	Reset *auth.PasswordReset
-	URL   string // Address of the agency.
+	URL   string // Address of the agency, or of its portal.
 	Own   messages.Text
+	// Portal is for a contact of a client.
+	Portal bool
 }
 
 func (m PasswordReset) Build(ctx context.Context) mail.Message {
+	path := ResetPasswordPath
+	if m.Portal {
+		path = PortalResetPath
+	}
+
 	return notice(ctx, letter{
-		template: messages.Reset, locale: m.Reset.Locale, agency: m.Reset.Agency, link: m.URL + ResetPasswordPath + "#" + m.Reset.Token, own: m.Own,
+		template: messages.Reset, locale: m.Reset.Locale, agency: m.Reset.Agency, link: m.URL + path + "#" + m.Reset.Token, own: m.Own,
 		values: map[string]any{"agency": m.Reset.Agency, "name": m.Reset.Name, "minutes": int(auth.PasswordResetTTL.Minutes())},
+	})
+}
+
+// PortalInvitation carries the link of a contact to the portal, and what the agency wrote for this person.
+type PortalInvitation struct {
+	Invitation *auth.IssuedInvitation
+	URL        string // Address of the portal.
+	Own        messages.Text
+}
+
+func (m PortalInvitation) Build(ctx context.Context) mail.Message {
+	one := m.Invitation
+
+	return notice(ctx, letter{
+		template: messages.PortalInvitation, locale: one.Locale, agency: one.Agency, link: m.URL + PortalInvitationPath + "#" + one.Token, own: m.Own, said: one.Note,
+		values: map[string]any{"name": one.Contact, "client": one.Client, "agency": one.Agency, "days": int(auth.InvitationTTL.Hours() / 24)},
 	})
 }
 
@@ -136,6 +162,7 @@ type letter struct {
 	template, locale, agency, link string
 	action                         string // Key of the text of the button, when it is not that of the template.
 	note                           string // Key of a text after the explanation.
+	said                           string // What somebody wrote for this person alone, before the button.
 	items                          []Item
 	values                         map[string]any
 	own                            messages.Text // What the agency wrote, or empty.
@@ -167,7 +194,7 @@ func notice(ctx context.Context, l letter) mail.Message {
 		"Locale":     locale,
 		"Direction":  i18n.Direction(locale),
 		"Title":      words.Subject,
-		"Paragraphs": messages.Paragraphs(words.Body),
+		"Paragraphs": append(messages.Paragraphs(words.Body), messages.Paragraphs(l.said)...),
 		"Items":      l.items,
 		"URL":        l.link,
 	}

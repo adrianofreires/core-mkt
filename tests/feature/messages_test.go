@@ -228,7 +228,8 @@ func TestATestGoesOnlyToWhoAsks(t *testing.T) {
 	for range 10 {
 		a.try("reset", written{"en", reset.Subject, reset.Body})
 	}
-	if got := len(a.emails.Emails()); got != count+6 {
+	// Twenty in an hour, with those above.
+	if got := len(a.emails.Emails()); got != count+20-len(messages.Templates)*len(i18n.Core().Locales()) {
 		t.Errorf("got %d e-mails after the limit", got-count)
 	}
 }

@@ -38,6 +38,8 @@ type CreateSessionParams struct {
 	// StepUp records that the person has just proved who they are.
 	StepUp bool
 
+	// follows is the session that this one continues, whose confirmations of identity it keeps.
+	follows string
 	// precondition runs in the transaction that stores the session, and an error cancels it.
 	precondition func(ctx context.Context, tx *sql.Tx, sessionID string) error
 }
@@ -118,16 +120,18 @@ func (s *SessionStore) CreateSession(ctx context.Context, params CreateSessionPa
 			INSERT INTO core.user_sessions (
 				id, tenant_id, user_id, membership_id, actor_type, party_id,
 				hostname, token_hash, is_preview, impersonator_user_id,
-				auth_method, ip_address, user_agent, expires_at, step_up_verified_at
+				auth_method, ip_address, user_agent, expires_at, step_up_verified_at, second_factor_at
 			) VALUES (
 				$1, $2, $3, $4, $5, NULLIF($6, '')::uuid,
 				$7, $8, $9, NULLIF($10, '')::uuid,
-				$11, NULLIF($12, '')::inet, NULLIF($13, ''), $14, $15
+				$11, NULLIF($12, '')::inet, NULLIF($13, ''), $14,
+				COALESCE($15, (SELECT o.step_up_verified_at FROM core.user_sessions o WHERE o.tenant_id = $2 AND o.id::text = $16)),
+				(SELECT o.second_factor_at FROM core.user_sessions o WHERE o.tenant_id = $2 AND o.id::text = $16)
 			)
 		`,
 			sessionID, params.TenantID, params.UserID, params.MembershipID, string(params.ActorType), params.PartyID,
 			hostname, tokenHash, params.IsPreview, params.ImpersonatorUserID,
-			string(params.AuthMethod), params.IPAddress, params.UserAgent, expiresAt, stepUpAt,
+			string(params.AuthMethod), params.IPAddress, params.UserAgent, expiresAt, stepUpAt, params.follows,
 		)
 		return execErr
 	})
@@ -157,8 +161,10 @@ func (s *SessionStore) CreateSession(ctx context.Context, params CreateSessionPa
 //   - Session hostname must match the current request hostname (anti-replay across agency/portal domains).
 //   - Revoked, expired, or idle sessions fail immediately.
 //   - Inactive users, suspended memberships, or deleted roles fail immediately.
-//   - A team member who still owes the second factor comes with ErrSecondFactorPending, never without
+//   - Someone who still owes the second factor comes with ErrSecondFactorPending, never without
 //     an error, so a caller that ignores the case lets nobody in (EM-50).
+//   - A contact enters only while the client is active and their row of core.portal_accesses is there, and a preview only
+//     while whoever started it may still preview (EM-89).
 //   - last_active_at is NEVER updated when is_preview = true (ADR-01 zero side-effect preview).
 func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostname, rawToken string) (*Principal, error) {
 	if s == nil || s.db == nil {
@@ -187,6 +193,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 		partyID            sql.NullString
 		impersonatorUserID sql.NullString
 		modules            string
+		previewed          string
 		found              bool
 	)
 
@@ -224,7 +231,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 					SELECT 1 FROM core.role_permissions rp JOIN core.permissions pm ON pm.key = rp.permission_key
 					WHERE rp.tenant_id = r.tenant_id AND rp.role_id = r.id AND pm.is_dangerous
 				),
-				`+modulesOn+`
+				`+modulesOn+`, COALESCE(s.preview_contact_id::text, '')
 			FROM core.user_sessions s
 			JOIN core.users u ON u.id = s.user_id AND u.deleted_at IS NULL
 			JOIN core.memberships m ON m.tenant_id = s.tenant_id AND m.id = s.membership_id AND m.deleted_at IS NULL
@@ -264,6 +271,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 			&p.HasSecondFactor,
 			&p.RequiresSecondFactor,
 			&modules,
+			&previewed,
 		)
 		if errors.Is(scanErr, sql.ErrNoRows) {
 			return nil
@@ -309,6 +317,15 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 			return fmt.Errorf("auth: iterate role_permissions: %w", err)
 		}
 
+		p.ActorType, p.ActorScope, p.DataScope = sdk.ActorType(actorTypeStr), ActorScope(actorScopeStr), DataScope(dataScopeStr)
+		p.PartyID = partyID.String
+		if p.ActorType == sdk.ActorClientUser {
+			permRows.Close()
+			if err := p.enterPortal(innerCtx, tx, previewed); err != nil {
+				return err
+			}
+		}
+
 		// ADR-01: never mutate last_active_at during Portal Preview.
 		if !p.IsPreview && now.Sub(lastActiveAt) >= activityInterval {
 			if _, err := tx.ExecContext(innerCtx, `
@@ -329,14 +346,8 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 		return nil, ErrUnauthenticated
 	}
 
-	p.ActorType = sdk.ActorType(actorTypeStr)
-	p.ActorScope = ActorScope(actorScopeStr)
-	p.DataScope = DataScope(dataScopeStr)
 	p.Hostname = storedHost
 	p.AuthMethod = AuthMethod(authMethodStr)
-	if partyID.Valid {
-		p.PartyID = partyID.String
-	}
 	if impersonatorUserID.Valid {
 		p.ImpersonatorUserID = impersonatorUserID.String
 	}
@@ -347,8 +358,7 @@ func (s *SessionStore) AuthenticateSession(ctx context.Context, tenantID, hostna
 
 	p.PassedSecondFactor = p.HasSecondFactor && secondFactorAt.Valid
 
-	// The Client Portal decides about its own people when it gets a sign-in.
-	if p.ActorType == sdk.ActorAgencyMember && !p.IsPreview &&
+	if !p.IsPreview &&
 		((p.HasSecondFactor && !p.PassedSecondFactor) || (p.RequiresSecondFactor && !p.HasSecondFactor)) {
 		return &p, ErrSecondFactorPending
 	}

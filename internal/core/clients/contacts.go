@@ -32,7 +32,8 @@ type ContactParams struct {
 	RemovePhoto bool
 }
 
-// Contact is a person who speaks for a client. Being one gives no access to the Client Portal.
+// Contact is a person who speaks for a client. Being one gives no access to the Client Portal: somebody invites them
+// (EM-89).
 type Contact struct {
 	ID string
 	ContactParams
@@ -118,6 +119,19 @@ func (s *Store) Contact(ctx context.Context, p *auth.Principal, clientID, id str
 	}
 
 	return &c, nil
+}
+
+// FindContact returns a contact of a client that p sees, both locked until the end of the transaction of the person.
+func FindContact(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientID, id string) (*Contact, error) {
+	if err := lockParty(ctx, tx, p, clientID); err != nil {
+		return nil, err
+	}
+	if err := lockParty(ctx, tx, p, id); err != nil {
+		return nil, err
+	}
+	c := &Contact{}
+
+	return c, c.find(ctx, tx, p, clientID, id)
 }
 
 func (c *Contact) find(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientID, id string) error {
@@ -306,6 +320,9 @@ func RemoveContact(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string
 	var gone int64
 	// The rest of what the person is may be out of p's sight.
 	if err := rls.AsSystem(ctx, tx, func() error {
+		if err := auth.EndPortalAccess(ctx, tx, p.TenantID, id, clientIDs); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM core.party_relationships
 			WHERE tenant_id = $1 AND source_party_id = $2 AND target_party_id = ANY($3::uuid[]) AND relation_type = 'contact_of'`,
@@ -424,6 +441,51 @@ func keepMain(ctx context.Context, tx *sql.Tx, p *auth.Principal, clientIDs []st
 		p.TenantID, clientIDs)
 
 	return err
+}
+
+// OwnPhoto returns the address of the photo of the contact who is in the portal, below path, or nothing.
+func (s *Store) OwnPhoto(ctx context.Context, p *auth.Principal, path string) (address string, err error) {
+	if p.ContactID == "" || p.IsPreview {
+		return "", nil
+	}
+	err = rls.WithSystemTx(ctx, s.db, p.TenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
+		var checksum string
+		err := tx.QueryRowContext(ctx, `SELECT checksum FROM core.party_logos WHERE tenant_id = $1 AND party_id = $2`, p.TenantID, p.ContactID).Scan(&checksum)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		address = path + "/" + checksum
+
+		return err
+	})
+
+	return address, err
+}
+
+// OwnImage returns the photo at an address of [Store.OwnPhoto], only to the person in it.
+func (s *Store) OwnImage(ctx context.Context, p *auth.Principal, checksum string) (drawn []byte, err error) {
+	if p.ContactID == "" || p.IsPreview {
+		return nil, auth.ErrNotFound
+	}
+	err = rls.WithSystemTx(ctx, s.db, p.TenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT image FROM core.party_logos WHERE tenant_id = $1 AND party_id = $2 AND checksum = $3`, p.TenantID, p.ContactID, checksum).Scan(&drawn)
+		if errors.Is(err, sql.ErrNoRows) {
+			return auth.ErrNotFound
+		}
+
+		return err
+	})
+
+	return drawn, err
+}
+
+// SaveOwnPhoto changes the photo that a contact has in the record of the agency. tx is of the system, and p is the contact.
+func SaveOwnPhoto(ctx context.Context, tx *sql.Tx, p *auth.Principal, photo []byte, remove bool, ip string) error {
+	if p.ContactID == "" || p.IsPreview {
+		return auth.ErrForbidden
+	}
+
+	return (&Contact{ID: p.ContactID, Face: "?"}).changePhoto(ctx, tx, p, p.PartyID, ContactParams{Photo: photo, RemovePhoto: remove}, ip)
 }
 
 // changePhoto saves the new photo of c, or takes away the one that it has.

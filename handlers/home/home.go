@@ -6,7 +6,9 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/page"
+	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // Root sends the visitor of a domain to its first page.
@@ -15,9 +17,12 @@ func Root(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	// The Client Portal does not exist yet.
 	if tenant.DefaultSurface() != tenancy.SurfaceAgency {
-		return web.Abort(http.StatusNotFound)
+		if !services.From(r.Context()).Portal.Exists() {
+			return web.Abort(http.StatusNotFound)
+		}
+
+		return web.Redirect(portal.Path)
 	}
 
 	return web.Redirect("/app")

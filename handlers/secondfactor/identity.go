@@ -12,8 +12,11 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 )
 
-// IdentityPath receives the code, or the password, that confirms who the person is.
-const IdentityPath = "/app/identity"
+// The addresses that receive the code, or the password, that confirms who the person is.
+const (
+	IdentityPath       = "/app/identity"
+	PortalIdentityPath = "/portal/identity"
+)
 
 // RequireIdentity protects sensitive actions, which need a recent confirmation of who the person is
 // (ADR-07). The screen answers the error "identity" by asking for it and then repeating the action.
