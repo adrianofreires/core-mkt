@@ -76,8 +76,9 @@ func CheckDisk(env *config.Env) error {
 	return err
 }
 
-// VaultOn reports whether the server uses the vault of the clients. It stays off until someone outside reviews the
-// security of the system (EM-85), so there is no button for it: only whoever runs the server turns it on.
+// VaultOn reports whether the server uses the vault of the clients. It comes off, and there is no button for it: only
+// whoever runs the server turns it on, knowing that an artificial intelligence reviewed its security and no
+// specialized company did (EM-85, EM-93).
 func VaultOn(env *config.Env) bool { return env.Bool("CLIENT_VAULT", false) }
 
 // PortalDoor reads whether the server has the Client Portal. As with the vault, there is no button for it.

@@ -21,9 +21,10 @@ x-app: &app
 x-environment: &environment
   APP_KEY: ${APP_KEY:?run ./core-mkt install}
   VAULT_KEYS: ${VAULT_KEYS:?run ./core-mkt install}
-  # The passwords of clients: off until the external review of the security. See docs/install.md.
+  # The passwords of clients: off until whoever answers for the server turns it on. An artificial intelligence
+  # reviewed its security, and no specialized company did. See docs/install.md.
   CLIENT_VAULT: ${CLIENT_VAULT:-false}
-  # The portal of the clients: off, test, or on. Off until the same review. See docs/install.md.
+  # The portal of the clients: off, test, or on. Off until an external review of the security. See docs/install.md.
   CLIENT_PORTAL: ${CLIENT_PORTAL:-off}
   CLIENT_PORTAL_TESTERS: ${CLIENT_PORTAL_TESTERS:-}
   DATABASE_URL: postgres://erp_app:${APP_PASSWORD:?run ./core-mkt install}@postgres:5432/core_mkt?sslmode=disable&search_path=framework

@@ -350,6 +350,9 @@ func TestEveryEmailExistsInEveryLanguage(t *testing.T) {
 			mails.Invitation{URL: "https://erp.test", Invitation: &auth.IssuedInvitation{Token: "tok", InvitedBy: "Ana", Agency: "Acme", Locale: locale}},
 			mails.Reminder{URL: "https://erp.test", Mail: notices.Mail{Text: "<b>Ana</b>", Agency: "Acme", Locale: locale}},
 			mails.Reminder{URL: "https://erp.test", Mail: notices.Mail{Text: "Call", Title: "<b>Ana</b>", From: "Bia", Path: "/x", Agency: "Acme", Locale: locale}},
+			mails.Warning{What: mails.SecondFactorOn, To: auth.Warned{Name: "<b>Ana</b>", Agency: "Acme", Locale: locale}},
+			mails.Warning{What: mails.SecondFactorOff, To: auth.Warned{Name: "<b>Ana</b>", Agency: "Acme", Locale: locale}},
+			mails.Warning{What: mails.ManyPasswords, To: auth.Warned{Name: "<b>Ana</b>", Agency: "Acme", Locale: locale}, Person: "Bia", Opened: 40},
 		} {
 			email, err := mail.Render(client.Context(), mailable)
 			if err != nil {

@@ -19,7 +19,7 @@ No terminal do servidor, com o seu domínio:
 docker run --rm ghcr.io/adrianofreires/core-mkt:main-operator new-env erp.exemplo.com.br
 ```
 
-O comando mostra as variáveis da stack. **Guarde todas agora no gerenciador de senhas.** A mais importante é `VAULT_KEYS`: ela cifra os segundos fatores, e depois de restaurar um backup sem ela ninguém que tenha segundo fator consegue entrar.
+O comando mostra as variáveis da stack. **Guarde todas agora no gerenciador de senhas.** A mais importante é `VAULT_KEYS`: ela cifra os segundos fatores e as senhas do cofre de acessos, e depois de restaurar um backup sem ela ninguém que tenha segundo fator consegue entrar e todas as senhas do cofre se perdem.
 
 Rode isso uma vez só para cada instalação. As senhas entram no banco na primeira vez que ele liga, então senhas novas não funcionam com ele.
 
@@ -206,15 +206,54 @@ docker compose down --volumes
 cd ~ && rm -rf ~/core-mkt-teste /tmp/core-mkt-teste
 ```
 
+## Trocar a chave mestra
+
+Troque quando alguém que não devia pode ter visto a chave, ou quando quem cuidava do servidor sair. Os segredos continuam no banco e passam para a chave nova.
+
+1. Faça um backup e uma chave nova:
+
+   ```bash
+   core-mkt backup
+   core-mkt vault:key
+   ```
+
+2. Nas variáveis da stack, coloque a chave nova primeiro em `VAULT_KEYS` e mantenha a antiga depois de uma vírgula, assim: `<nova>,<antiga>`, e atualize a stack. Os comandos rodam no console do container `operator`. Guarde o valor novo agora no gerenciador de senhas, junto do antigo.
+3. Passe os segredos para a chave nova:
+
+   ```bash
+   core-mkt vault:rotate
+   ```
+
+   O comando pode parar a qualquer momento, e nada se perde: rode de novo e ele continua de onde parou.
+4. Confira que o banco só precisa da chave nova:
+
+   ```bash
+   core-mkt keys
+   ```
+
+5. Só então tire a chave antiga de `VAULT_KEYS` e atualize a stack de novo.
+
+Guarde a chave antiga no gerenciador de senhas enquanto guardar backups de antes da troca: restaurar um deles exige que ela esteja em `VAULT_KEYS`, depois da nova. **Chave nova não protege o que já vazou.** Quem tem a chave antiga e um backup antigo ainda abre as senhas daquele backup, então troque também essas senhas nos clientes.
+
 ## O cofre de acessos
 
-Cada cliente pode ter uma aba com as senhas que a agência guarda dele, cifradas com a chave mestra. **Ele vem desligado.** Só o ligue para senhas de verdade depois que uma empresa de fora revisar a segurança do sistema e não restar falha crítica ou alta. Até lá, use-o só em um servidor de teste, com senhas inventadas.
+Cada cliente pode ter uma aba com as senhas que a agência guarda dele, cifradas com a chave mestra. **Ele vem desligado, e ligar é uma decisão de quem responde pelo servidor.**
+
+Em dezembro de 2026 o código do cofre passou por uma revisão de segurança feita por inteligência artificial, o mesmo tipo de ferramenta que o escreveu. A revisão não achou falha crítica nem alta, e o que achou de gravidade média foi corrigido ou reduzido na mesma versão. **Nenhuma empresa especializada o revisou**, e uma revisão como essa pode deixar passar o que uma pessoa experiente acharia. Ligar o cofre é aceitar esse risco.
+
+Antes de ligar:
+
+- Guarde a chave mestra longe do servidor e dos backups, e copie os backups para um lugar que os cifre. Quem tem um backup e a chave abre todas as senhas.
+- Ligue o e-mail. Os donos recebem um aviso quando alguém abre senhas 40 vezes em uma hora, e cada pessoa recebe um quando a verificação em duas etapas dela é ativada ou removida.
+- Coloque o número de uma versão em `CORE_MKT_VERSION`, e mude quando decidir atualizar. Com `main`, o servidor pega o código mais novo que houver cada vez que a stack atualiza.
+
+Uma função que abre senhas só vai para quem já tem verificação em duas etapas. Cada pessoa abre senhas no máximo 200 vezes em 24 horas.
 
 Para ligar, acrescente a variável `CLIENT_VAULT` com o valor `true` na stack e atualize a stack. Quem controla o servidor e a chave mestra consegue abrir todas as senhas, e perder a chave mestra é perder todas elas.
 
 ## O portal do cliente
 
-O portal é onde os contatos dos clientes entram, com a senha deles, para ver o que a agência mostra. **Ele vem fechado**, e fechado todo endereço dele responde "página não encontrada". Só o abra para clientes de verdade depois da mesma revisão de segurança do cofre.
+O portal é onde os contatos dos clientes entram, com a senha deles, para ver o que a agência mostra. **Ele vem fechado**, e fechado todo endereço dele responde "página não encontrada". Só o abra para clientes de verdade depois que uma empresa de fora revisar a segurança do sistema e não restar falha crítica ou alta.
 
 Para experimentar antes, use o modo de teste: só entram os e-mails que você listar. Acrescente estas variáveis na stack e atualize a stack:
 

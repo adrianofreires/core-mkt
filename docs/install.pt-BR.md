@@ -42,7 +42,7 @@ O comando cria as próprias senhas, guarda em `deploy/.env`, constrói a imagem 
 grep VAULT_KEYS .env
 ```
 
-Copie essa linha agora para o gerenciador de senhas. Ela cifra os segundos fatores no banco. **Depois de restaurar um backup sem ela, ninguém que tenha segundo fator consegue entrar.** Guarde longe dos backups também: quem tiver os dois consegue abrir esses segredos.
+Copie essa linha agora para o gerenciador de senhas. Ela cifra os segundos fatores e as senhas do cofre de acessos no banco. **Depois de restaurar um backup sem ela, ninguém que tenha segundo fator consegue entrar, e todas as senhas do cofre se perdem.** Guarde longe dos backups também: quem tiver os dois consegue abrir esses segredos.
 
 ## 4. Criar a agência
 
@@ -202,15 +202,53 @@ Restaure com `./core-mkt restore <arquivo> --lost-key`. Depois rode este comando
 ./core-mkt run user:reset-two-factor --domain erp.exemplo.com.br --email ana@exemplo.com.br
 ```
 
+## Trocar a chave mestra
+
+Troque quando alguém que não devia pode ter visto a chave, ou quando quem cuidava do servidor sair. Os segredos continuam no banco e passam para a chave nova.
+
+1. Faça um backup e uma chave nova:
+
+   ```bash
+   ./core-mkt backup
+   ./core-mkt run vault:key
+   ```
+
+2. Em `deploy/.env`, coloque a chave nova primeiro em `VAULT_KEYS` e mantenha a antiga depois de uma vírgula, assim: `VAULT_KEYS='<nova>,<antiga>'`. Rode `./core-mkt start`. Guarde o valor novo agora no gerenciador de senhas, junto do antigo.
+3. Passe os segredos para a chave nova:
+
+   ```bash
+   ./core-mkt run vault:rotate
+   ```
+
+   O comando pode parar a qualquer momento, e nada se perde: rode de novo e ele continua de onde parou.
+4. Confira que o banco só precisa da chave nova:
+
+   ```bash
+   ./core-mkt keys
+   ```
+
+5. Só então tire a chave antiga de `VAULT_KEYS` e rode `./core-mkt start`.
+
+Guarde a chave antiga no gerenciador de senhas enquanto guardar backups de antes da troca: restaurar um deles exige que ela esteja em `VAULT_KEYS`, depois da nova. **Chave nova não protege o que já vazou.** Quem tem a chave antiga e um backup antigo ainda abre as senhas daquele backup, então troque também essas senhas nos clientes.
+
 ## O cofre de acessos
 
-Cada cliente pode ter uma aba com as senhas que a agência guarda dele, cifradas com a chave mestra. **Ele vem desligado.** Só o ligue para senhas de verdade depois que uma empresa de fora revisar a segurança do sistema e não restar falha crítica ou alta. Até lá, use-o só em um servidor de teste, com senhas inventadas.
+Cada cliente pode ter uma aba com as senhas que a agência guarda dele, cifradas com a chave mestra. **Ele vem desligado, e ligar é uma decisão de quem responde pelo servidor.**
+
+Em dezembro de 2026 o código do cofre passou por uma revisão de segurança feita por inteligência artificial, o mesmo tipo de ferramenta que o escreveu. A revisão não achou falha crítica nem alta, e o que achou de gravidade média foi corrigido ou reduzido na mesma versão. **Nenhuma empresa especializada o revisou**, e uma revisão como essa pode deixar passar o que uma pessoa experiente acharia. Ligar o cofre é aceitar esse risco.
+
+Antes de ligar:
+
+- Guarde a chave mestra longe do servidor e dos backups, e copie os backups para um lugar que os cifre. Quem tem um backup e a chave abre todas as senhas.
+- Ligue o e-mail. Os donos recebem um aviso quando alguém abre senhas 40 vezes em uma hora, e cada pessoa recebe um quando a verificação em duas etapas dela é ativada ou removida.
+
+Uma função que abre senhas só vai para quem já tem verificação em duas etapas. Cada pessoa abre senhas no máximo 200 vezes em 24 horas.
 
 Para ligar, acrescente a linha `CLIENT_VAULT=true` em `deploy/.env` e rode `./core-mkt start`. Quem controla o servidor e a chave mestra consegue abrir todas as senhas, e perder a chave mestra é perder todas elas.
 
 ## O portal do cliente
 
-O portal é onde os contatos dos clientes entram, com a senha deles, para ver o que a agência mostra. **Ele vem fechado**, e fechado todo endereço dele responde "página não encontrada", e um link de aprovação também. Só o abra para clientes de verdade depois da mesma revisão de segurança do cofre.
+O portal é onde os contatos dos clientes entram, com a senha deles, para ver o que a agência mostra. **Ele vem fechado**, e fechado todo endereço dele responde "página não encontrada", e um link de aprovação também. Só o abra para clientes de verdade depois que uma empresa de fora revisar a segurança do sistema e não restar falha crítica ou alta.
 
 Para experimentar antes, use o modo de teste: só entram os e-mails que você listar. Acrescente em `deploy/.env` e rode `./core-mkt start`:
 
