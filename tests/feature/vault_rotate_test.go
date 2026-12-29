@@ -12,10 +12,8 @@ import (
 )
 
 func TestTheMasterKeyChangesWithoutLosingASecret(t *testing.T) {
-	const (
-		old   = "test:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-		fresh = "new:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="
-	)
+	// The first one is the key of every test, and neither is a key of anything real.
+	old, fresh := "test:"+strings.Repeat("A", 43)+"=", "new:"+strings.Repeat("B", 43)+"="
 	a := newTeamOn(t, tests.New(t, vaultOn()))
 	client := a.newClient(a.owner, "Aurora")
 	passwords := map[string]string{}
