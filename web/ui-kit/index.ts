@@ -1,4 +1,6 @@
 export { AgencyShell, KEY, NavIcon } from './shells/AgencyShell';
+export { BarButton } from './shells/BarButton';
+export { useShortcuts } from './shells/useShortcuts';
 export type { AgencyPerson } from './shells/PersonMenu';
 export type { AgencyNavItem, AgencyShellProps } from './shells/AgencyShell';
 

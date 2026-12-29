@@ -66,7 +66,7 @@ export function HoursCard({ card, title, whole, finished }: HoursCardProps) {
       {card.can && (
         <div className="flex flex-wrap gap-2">
           {(on || !finished) && (
-            <Button onClick={() => (on ? hours.stop() : hours.start(card))}>
+            <Button onClick={() => (on ? hours.stop() : hours.start(subject))}>
               {on ? <IconStop /> : <IconPlay />}
               {on ? t('core.hours.stop_short') : t('core.hours.start_short')}
               {on && <RunningClock />}

@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
 
-interface Shortcuts {
+export interface Shortcuts {
   /** Ctrl K, ⌘ K, and /. */
-  search: () => void;
+  search?: () => void;
   /** [ */
-  sidebar: () => void;
+  sidebar?: () => void;
+  /** C */
+  create?: () => void;
 }
 
 /** Whether a letter would be written somewhere. */
@@ -26,6 +28,7 @@ export function useShortcuts(shortcuts: Shortcuts) {
       if (command && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') run = latest.current.search;
       else if (letter === '/') run = latest.current.search;
       else if (letter === '[') run = latest.current.sidebar;
+      else if (letter.toLowerCase() === 'c') run = latest.current.create;
       if (!run) return;
       event.preventDefault();
       run();

@@ -411,6 +411,23 @@ try {
     await check(page, `${theme} search without results`);
     await page.keyboard.press('Escape');
     await field.waitFor({ state: 'detached' });
+
+    await page.keyboard.press('c');
+    await page.getByRole('group', { name: 'Create' }).getByRole('button', { name: 'Announcement' }).waitFor();
+    await check(page, `${theme} what to create`);
+    await page.setViewportSize(PHONE);
+    await check(page, `${theme} phone what to create`);
+    await page.setViewportSize(COMPUTER);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Stop and save' }).click();
+    await page.getByRole('button', { name: 'Start the timer' }).click();
+    await page.getByRole('button', { name: 'What is it about?' }).click();
+    await page.getByRole('dialog', { name: 'What are you working on?' }).getByRole('searchbox').fill('Draw');
+    await page.getByRole('dialog').getByRole('button', { name: 'Draw the pages' }).waitFor();
+    await check(page, `${theme} what the timer is about`);
+    await page.getByRole('dialog').getByRole('button', { name: 'Draw the pages' }).click();
+    await page.getByRole('group', { name: 'Timer' }).getByRole('link', { name: 'Draw the pages' }).waitFor();
+
     await page.keyboard.press('[');
     await page.getByRole('button', { name: 'Menu of' }).click();
     await page.getByRole('link', { name: 'Appearance' }).waitFor();

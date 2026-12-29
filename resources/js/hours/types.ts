@@ -10,6 +10,7 @@ export interface HourRights {
 }
 
 export interface Running {
+  /** Empty while the person has not said what it is about. */
   key: string;
   id: string;
   /** Empty when the person does not see the record any more. */

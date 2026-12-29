@@ -153,6 +153,40 @@ func Menu(registry *modules.Registry, principal *auth.Principal) []MenuItem {
 	return items
 }
 
+// Make is a kind of record of a module that a person may create from any page.
+type Make struct {
+	Path  string   `json:"path"`
+	Label string   `json:"label"`
+	Icon  sdk.Icon `json:"icon"`
+	// Inline opens a drawer over the list, or over the tab of a client. The others have a page of their own.
+	Inline   bool `json:"inline"`
+	OfClient bool `json:"ofClient"`
+}
+
+// Makes returns them: in each module, first the small ones, which people create all the time.
+func Makes(registry *modules.Registry, principal *auth.Principal) []Make {
+	small, all := map[string]int{}, []Make{}
+	for _, res := range registry.Resources() {
+		if res.Module == modules.CoreID || res.StartsElsewhere || !res.Allows(principal) || !principal.HasPermission(res.Write) {
+			continue
+		}
+		one := Make{pages{res}.path(), res.Key(res.Module, "one"), res.Icon, res.Inline, res.OfClient}
+		at, known := small[res.Module]
+		if !known {
+			at = len(all)
+		}
+		if res.Inline {
+			all = slices.Insert(all, at, one)
+			at++
+		} else {
+			all = append(all, one)
+		}
+		small[res.Module] = at
+	}
+
+	return all
+}
+
 func item(resource *modules.Resource) MenuItem {
 	return MenuItem{resource.Path, pages{resource}.path(), resource.Key(resource.Module, "title"), resource.Icon}
 }

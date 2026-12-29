@@ -218,6 +218,7 @@ func share(r *web.Request) (inertia.Props, error) {
 		}
 		props["announcement"] = announcements.StripOf(mine)
 		props["searched"] = registry.Searched(principal)
+		props["makes"] = records.Makes(registry, principal)
 		props["menu"] = records.Menu(services.From(r.Context()).Modules, principal)
 		props["user"] = map[string]any{
 			"name":            principal.FullName,
@@ -225,6 +226,8 @@ func share(r *web.Request) (inertia.Props, error) {
 			"timeZone":        principal.Timezone,
 			"theme":           principal.Theme,
 			"canSeeClients":   principal.CanSeeClients(),
+			"editsClients":    principal.CanEditClients(),
+			"announces":       principal.CanManageAnnouncements(),
 			"managesTeam":     principal.CanManageTeam(),
 			"hasSettings":     len(page.Sections(services.From(r.Context()).Modules, principal)) > 0,
 			"changesFields":   principal.CanManageAgency(),
