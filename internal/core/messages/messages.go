@@ -34,6 +34,10 @@ const (
 	ClientReminder = "client_reminder"
 	ClientNews     = "client_news"
 	ClientAccess   = "client_access"
+
+	// These have the title of an announcement, and where to read it (EM-95).
+	Announcement       = "announcement"
+	ClientAnnouncement = "client_announcement"
 )
 
 // Most characters of each part, as the person writes it.
@@ -68,12 +72,14 @@ var Templates = []Template{
 	{ID: Assigned, Group: "work", Personal: true, Fields: []string{"name", "summary", "agency"}},
 	{ID: Mention, Group: "work", Personal: true, Fields: []string{"name", "summary", "agency"}},
 	{ID: Morning, Group: "work", Personal: true, Fields: []string{"name", "summary", "agency"}},
+	{ID: Announcement, Group: "work", Fields: []string{"name", "summary", "agency"}},
 	{ID: Reminder, Group: "reminders", Fields: []string{"name", "text", "agency"}},
 	{ID: ReminderFrom, Group: "reminders", Fields: []string{"name", "person", "text", "agency"}},
 	{ID: ClientPieces, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: ClientReminder, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: ClientNews, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: ClientAccess, Group: "clients", Fields: []string{"name", "summary", "agency"}},
+	{ID: ClientAnnouncement, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: Reset, Group: "access", Fixed: true, Fields: []string{"name", "agency"}},
 	{ID: Invitation, Group: "access", Fixed: true, Fields: []string{"person", "agency"}},
 	{ID: PortalInvitation, Group: "access", Fixed: true, Fields: []string{"name", "client", "agency"}},
@@ -81,7 +87,9 @@ var Templates = []Template{
 }
 
 // lists reports that the e-mail has a list of what it is about.
-func (t Template) lists() bool { return t.Personal || t.Group == "clients" }
+func (t Template) lists() bool {
+	return (t.Personal || t.Group == "clients") && t.ID != ClientAnnouncement
+}
 
 // Find returns a template.
 func Find(id string) (Template, bool) {

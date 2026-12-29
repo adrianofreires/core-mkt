@@ -264,6 +264,13 @@ try {
   await guest.getByRole('button', { name: 'Send the code' }).waitFor();
   await check(guest, 'light a link');
 
+  // Two announcements: a loud one for everybody, and one that asks for an answer.
+  await put(page, '/app/settings/portal/announcements', { on: true });
+  const everybody = { by: 'all', ids: [] };
+  const news = { html: '<p>The agency stops on December 31.</p>', from: null, until: null, loud: true, confirms: false, byMail: false, draft: false, again: false, revision: 0 };
+  await send(page, '/app/announcements', { ...news, title: 'End of the year', team: everybody, clients: everybody });
+  await send(page, '/app/announcements', { ...news, title: 'A new rule', team: everybody, clients: null, confirms: true });
+
   // One access for the portal to show.
   await send(page, `${client}/accesses/${access}/portal`, {});
 
@@ -277,7 +284,7 @@ try {
   for (const theme of ['light', 'dark']) {
     for (const path of [
       '/portal', '/portal/projects', project.replace('/app/', '/portal/'), '/portal/tasks', `/portal/tasks/${hits[0].id}`, '/portal/brand', '/portal/account',
-      '/portal/approvals', piece.replace('/app/', '/portal/'), '/portal/accesses',
+      '/portal/approvals', piece.replace('/app/', '/portal/'), '/portal/accesses', '/portal/announcements',
     ]) {
       await page.goto(address + path);
       await page.getByRole('heading', { level: 1 }).waitFor();
@@ -295,6 +302,7 @@ try {
 
   const paths = [
     '/app/settings/portal', '/app/approvals', '/app/approvals?tab=all', '/app/approvals?new=1', '/app/approvals/reasons', piece, `${client}/approvals`,
+    '/app/announcements', '/app/announcements/all', '/app/announcements/new',
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
     ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',

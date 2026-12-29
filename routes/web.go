@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/account"
+	"github.com/adrianofreires/core-mkt/handlers/announcements"
 	"github.com/adrianofreires/core-mkt/handlers/brand"
 	"github.com/adrianofreires/core-mkt/handlers/clients"
 	"github.com/adrianofreires/core-mkt/handlers/comments"
@@ -75,6 +76,23 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Post(middleware.TeamEntry.TwoFactor, secondfactor.Start)
 			route.Delete(middleware.TeamEntry.TwoFactor, secondfactor.Destroy)
 			route.Post(middleware.TeamEntry.RecoveryCodes, secondfactor.RenewRecoveryCodes)
+		})
+
+		route.Get(announcements.Path, announcements.Index)
+		route.Post(announcements.Path+"/{announcement}/read", announcements.Mark)
+		route.Post(announcements.Path+"/{announcement}/read/undo", announcements.Unmark)
+		route.Middleware(middleware.Reaches{If: (*auth.Principal).CanManageAnnouncements}).Group(func(route *routing.Router) {
+			const one = announcements.Path + "/{announcement}"
+			route.Get(announcements.AllPath, announcements.All)
+			route.Get(announcements.Path+"/new", announcements.New)
+			route.Post(announcements.Path, announcements.Store)
+			route.Get(one+"/edit", announcements.Edit)
+			route.Put(one, announcements.Update)
+			route.Delete(one, announcements.Destroy)
+			route.Post(one+"/end", announcements.End)
+			route.Post(one+"/end/undo", announcements.Resume)
+			route.Get(one+"/readers", announcements.Readers)
+			route.Post(one+"/remind", announcements.Remind)
 		})
 
 		route.Get(live.Path, live.Show)
@@ -261,6 +279,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Put(page.PortalPath+"/invite", settings.SavePortalInvite)
 				route.Put(page.PortalPath+"/rules", settings.SavePortalRules)
 				route.Put(page.PortalPath+"/links", settings.SavePortalLinks)
+				route.Put(page.PortalPath+"/announcements", settings.SavePortalAnnouncements)
 				route.Put(page.PortalPath+"/fields/{field}", settings.TurnPortalField)
 			})
 		})
@@ -372,6 +391,7 @@ func clientPortal(route *routing.Router) {
 		route.Get(brand.PortalFontsPath+"/{family}/{weight}", brand.SampleFont)
 		route.Get(brand.PortalFontsPath+"/{family}/download", brand.DownloadFont)
 		route.Get(portal.AccountPath, portal.Account)
+		route.Get(portal.AnnouncementsPath, portal.Announcements)
 		route.Middleware(portal.RequireAccesses{}).Group(func(route *routing.Router) {
 			route.Get(portal.AccessesPath, portal.Accesses)
 			route.Middleware(portal.Guarded{}, secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
@@ -397,6 +417,8 @@ func clientPortal(route *routing.Router) {
 			route.Put(portal.AccountPath+"/mails", portal.SaveMail)
 			// What the person hears of. In a preview there is none of it, because it is of the person.
 			route.Get(portal.NoticesPath, portal.Notices)
+			route.Post(portal.AnnouncementsPath+"/{announcement}/read", portal.ReadAnnouncement)
+			route.Post(portal.AnnouncementsPath+"/{announcement}/read/undo", portal.UnreadAnnouncement)
 			route.Get(portal.NoticesPath+"/latest", portal.LatestNotices)
 			route.Post(portal.NoticesPath+"/read", portal.ReadNotices)
 			route.Post(portal.NoticesPath+"/{notice}/open", portal.OpenNotice)

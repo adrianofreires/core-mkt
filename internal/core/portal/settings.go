@@ -30,6 +30,8 @@ type Settings struct {
 	SecondFactor bool `json:"secondFactor"`
 	// Links lets contacts without an account answer by a link and a code, where somebody also allows it for the client (EM-91).
 	Links bool `json:"links"`
+	// Announcements shows to the clients what the agency announces to them (EM-95).
+	Announcements bool `json:"announcements"`
 	Rules
 	Welcome
 	// Invite is the account that a client invites when a service gives access without a password (EM-94).
@@ -68,9 +70,10 @@ func (c *Settings) read(ctx context.Context, tx *sql.Tx, tenantID string) error 
 	err := tx.QueryRowContext(ctx, `
 		SELECT portal_second_factor, portal_message, portal_email, portal_phone, portal_replies, portal_uploads, portal_names, portal_invite,
 			ARRAY_TO_STRING(ARRAY(SELECT policy_key FROM core.portal_policy_values WHERE tenant_id = $1 AND party_id IS NULL AND enabled), ' '),
-			COALESCE((SELECT enabled FROM core.portal_policy_values WHERE tenant_id = $1 AND party_id IS NULL AND policy_key = $2), FALSE)
-		FROM core.tenants WHERE id = $1`, tenantID, guest.PolicyGuestLinksEnabled).
-		Scan(&c.SecondFactor, &c.Message, &c.Email, &c.Phone, &c.Replies, &c.Uploads, &c.Names, &c.Invite, &areas, &c.Links)
+			COALESCE((SELECT enabled FROM core.portal_policy_values WHERE tenant_id = $1 AND party_id IS NULL AND policy_key = $2), FALSE),
+			COALESCE((SELECT enabled FROM core.portal_policy_values WHERE tenant_id = $1 AND party_id IS NULL AND policy_key = $3), FALSE)
+		FROM core.tenants WHERE id = $1`, tenantID, guest.PolicyGuestLinksEnabled, PolicyAnnouncements).
+		Scan(&c.SecondFactor, &c.Message, &c.Email, &c.Phone, &c.Replies, &c.Uploads, &c.Names, &c.Invite, &areas, &c.Links, &c.Announcements)
 	c.Areas = []string{}
 	for _, area := range auth.PortalAreas {
 		if slices.Contains(strings.Fields(areas), auth.PortalPolicy(area)) {
@@ -99,15 +102,47 @@ func (s *Store) SetArea(ctx context.Context, p *auth.Principal, area string, on 
 		if err := auth.LockPortal(ctx, tx, p); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO core.portal_policy_values (id, tenant_id, policy_key, enabled, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $5)
-			ON CONFLICT (tenant_id, policy_key, party_id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
-			sdk.NewID(), p.TenantID, auth.PortalPolicy(area), on, p.UserID); err != nil {
+		if err := setPolicy(ctx, tx, p, auth.PortalPolicy(area), on); err != nil {
 			return err
 		}
 
 		return auth.AuditChange(ctx, tx, p, "core.portal.area_turned", "tenant", p.TenantID, ip, map[string]any{"area": area, "on": on})
 	})
+}
+
+// PolicyAnnouncements is the choice of showing announcements to the clients. It starts closed.
+const PolicyAnnouncements = "core.announcements.portal"
+
+// ShowsAnnouncements returns that choice. tx is of the system.
+func ShowsAnnouncements(ctx context.Context, tx *sql.Tx, tenantID string) (on bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM core.portal_policy_values WHERE tenant_id = $1 AND party_id IS NULL AND policy_key = $2 AND enabled)`,
+		tenantID, PolicyAnnouncements).Scan(&on)
+
+	return on, err
+}
+
+// SetAnnouncements shows them to every contact in the portal, or hides them from all of them at once.
+func (s *Store) SetAnnouncements(ctx context.Context, p *auth.Principal, on bool, ip string) error {
+	return s.as(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
+		if err := auth.LockPortal(ctx, tx, p); err != nil {
+			return err
+		}
+		if err := setPolicy(ctx, tx, p, PolicyAnnouncements, on); err != nil {
+			return err
+		}
+
+		return auth.AuditChange(ctx, tx, p, "core.portal.announcements_turned", "tenant", p.TenantID, ip, map[string]any{"on": on})
+	})
+}
+
+// setPolicy keeps a choice for every client.
+func setPolicy(ctx context.Context, tx *sql.Tx, p *auth.Principal, policy string, on bool) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO core.portal_policy_values (id, tenant_id, policy_key, enabled, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $5)
+		ON CONFLICT (tenant_id, policy_key, party_id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+		sdk.NewID(), p.TenantID, policy, on, p.UserID)
+
+	return err
 }
 
 // SetSecondFactor asks a second factor of every contact, or leaves it to each one. Whoever has none sets it up on their next page.

@@ -31,10 +31,12 @@ const (
 	Talk     Kind = "talk"     // The team answered.
 	News     Kind = "news"     // Something is new in the work.
 	Access   Kind = "access"   // The agency needs a password of theirs.
+	// Announcement is what the agency announces to its clients (EM-95). It leaves no notice in the bell.
+	Announcement Kind = "announcement"
 )
 
 // Kinds are all of them.
-var Kinds = []Kind{Pieces, Reminder, Talk, News, Access}
+var Kinds = []Kind{Pieces, Reminder, Talk, News, Access, Announcement}
 
 // What happened, in a notice.
 const (
@@ -59,7 +61,7 @@ const (
 
 // Template is the e-mail of a kind. Those of the team and the news go in one.
 func (k Kind) Template() string {
-	return map[Kind]string{Pieces: messages.ClientPieces, Reminder: messages.ClientReminder, Talk: messages.ClientNews, News: messages.ClientNews, Access: messages.ClientAccess}[k]
+	return map[Kind]string{Pieces: messages.ClientPieces, Reminder: messages.ClientReminder, Talk: messages.ClientNews, News: messages.ClientNews, Access: messages.ClientAccess, Announcement: messages.ClientAnnouncement}[k]
 }
 
 // joins says that the same about the same record is one notice until they read it. Those are of whoever has an account.
@@ -86,11 +88,13 @@ type Listener struct {
 	// Approver says that they answer for the client, and Links that they may do it by a link.
 	Approver, Links bool
 	// Main is the one whom the agency talks to first.
-	Main   bool
-	own    string
-	opened []string // Every area that the agency opened to this client, also for a link.
-	states map[Kind]MailState
-	off    []string
+	Main bool
+	// announces says that the agency shows announcements to its clients.
+	announces bool
+	own       string
+	opened    []string // Every area that the agency opened to this client, also for a link.
+	states    map[Kind]MailState
+	off       []string
 }
 
 // State is the choice about a kind, as somebody made it or as it starts.
@@ -130,6 +134,9 @@ func (l *Listener) Kinds() []Kind {
 	}
 	if l.Sees(auth.AreaAccesses) {
 		kinds = append(kinds, Access)
+	}
+	if l.Membership != "" && l.announces {
+		kinds = append(kinds, Announcement)
 	}
 
 	return kinds
@@ -175,6 +182,10 @@ func Listeners(ctx context.Context, tx *sql.Tx, tenant, client string, contacts 
 	if err != nil {
 		return nil, err
 	}
+	announces, err := ShowsAnnouncements(ctx, tx, tenant)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT k.id::text, k.display_name, COALESCE(r.job_title, ''), COALESCE(u.preferred_locale, k.locale, t.default_locale), COALESCE(k.primary_email, ''), COALESCE(u.email, ''),
 			COALESCE(m.id::text, ''), COALESCE(m.user_id::text, ''), COALESCE(m.status = 'suspended', FALSE), r.is_primary,
@@ -199,7 +210,7 @@ func Listeners(ctx context.Context, tx *sql.Tx, tenant, client string, contacts 
 		ORDER BY r.is_primary DESC, LOWER(k.display_name), k.id`, tenant, client, append([]string{}, contacts...), auth.PortalAreas)
 
 	return sdk.Collect(rows, err, func(row sdk.Scanner, one **Listener) error {
-		l := &Listener{Links: links, off: off, states: map[Kind]MailState{}}
+		l := &Listener{Links: links, off: off, announces: announces, states: map[Kind]MailState{}}
 		*one = l
 		var account, areas, opened, states string
 		if err := row.Scan(&l.ID, &l.Name, &l.JobTitle, &l.Locale, &l.own, &account, &l.Membership, &l.User, &l.Suspended, &l.Main, &l.Approver, &areas, &opened, &states); err != nil {

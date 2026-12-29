@@ -11,6 +11,7 @@ import {
   type AgencyNavItem,
   type ModuleIconName,
 } from '../../../web/ui-kit';
+import { Loud, hasList, type Strip } from '../announcements/read';
 import { HoursProvider } from '../hours/Hours';
 import type { Clocked, HourRights, Running } from '../hours/types';
 import { Bell } from '../notices/Bell';
@@ -58,6 +59,8 @@ export interface SharedProps {
   offer?: Offer | null;
   /** How many notices the person has not read, up to 100. */
   unread: number;
+  /** What stands out for the person and they have not read, on every page. */
+  announcement?: Strip | null;
   /** The e-mails that the agency turned off, by the ID of their template. */
   mailsOff: string[];
   /** Absent for whoever has nothing to spend hours on. */
@@ -162,6 +165,9 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
           }}
           search={{ hint: hintOf(props.searched), open: () => setSearching(true) }}
         >
+          {!hasList(path) && (
+            <Loud one={props.announcement ?? null} base="/app/announcements" timeZone={props.user.timeZone} />
+          )}
           {children}
           {said && <div className="mt-4">{said}</div>}
           {searching && <Search pages={pages} onClose={() => setSearching(false)} />}

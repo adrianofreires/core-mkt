@@ -15,6 +15,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"github.com/adrianofreires/core-mkt/handlers/announcements"
 	"github.com/adrianofreires/core-mkt/handlers/brand"
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
@@ -22,6 +23,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/sessions"
 	"github.com/adrianofreires/core-mkt/handlers/signin"
+	core "github.com/adrianofreires/core-mkt/internal/core/announcements"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
@@ -76,6 +78,10 @@ func Shared(r *web.Request, p *auth.Principal) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
+	mine, err := announcements.Mine(r)
+	if err != nil {
+		return nil, err
+	}
 
 	return inertia.Props{
 		"user": map[string]any{
@@ -84,7 +90,8 @@ func Shared(r *web.Request, p *auth.Principal) (inertia.Props, error) {
 		"portal": map[string]any{
 			"client": p.ClientName, "others": others, "areas": openAreas(r, p), "works": menu, "preview": p.IsPreview,
 		},
-		"unread": unread,
+		"unread":       unread,
+		"announcement": core.StripOf(mine),
 	}, nil
 }
 
@@ -107,6 +114,9 @@ func Home(r *web.Request) *web.Response {
 	}
 	if props["asks"], err = asksAtHome(r, p); err != nil {
 		return records.Failure(r, err)
+	}
+	if props["announcements"], err = announcements.Mine(r); err != nil {
+		return web.Fail(err)
 	}
 	if p.SeesArea(auth.AreaBrand) {
 		if props["brand"], err = brand.Theirs(r); err != nil {

@@ -20,11 +20,13 @@ import (
 	"github.com/adrianofreires/core-mkt/commands"
 	"github.com/adrianofreires/core-mkt/database/migrations"
 	"github.com/adrianofreires/core-mkt/database/schema"
+	news "github.com/adrianofreires/core-mkt/handlers/announcements"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/portal"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/accesses"
+	"github.com/adrianofreires/core-mkt/internal/core/announcements"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/brand"
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
@@ -55,7 +57,7 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 	var vaultOn bool // As proxies, it has its value once the application starts.
 	var registry *modules.Registry
 	registry, registryErr := modules.New(entries, slices.Concat(directory.Resources(), staff.Resources(), hours.Resources(func() *modules.Registry { return registry }),
-		[]*modules.Resource{brand.Resource(), accesses.Resource(func() bool { return vaultOn })})...)
+		[]*modules.Resource{brand.Resource(), accesses.Resource(func() bool { return vaultOn }), announcements.Resource()})...)
 
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
@@ -210,6 +212,11 @@ func share(r *web.Request) (inertia.Props, error) {
 				"manage": principal.HasPermission(hours.Team) && principal.HasPermission(hours.Manage), "values": principal.HasPermission(hours.Values),
 			}
 		}
+		mine, err := news.Mine(r)
+		if err != nil {
+			return nil, err
+		}
+		props["announcement"] = announcements.StripOf(mine)
 		props["searched"] = registry.Searched(principal)
 		props["menu"] = records.Menu(services.From(r.Context()).Modules, principal)
 		props["user"] = map[string]any{

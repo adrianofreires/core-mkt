@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Frontend (`React`, `TypeScript`, `Inertia`, `Vite`), `@erp/ui-kit`, i18n/l10n, RTL
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-75`, `EM-76`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-75`, `EM-76`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`
 
 ## Context
 
@@ -45,6 +45,7 @@ Invariantes comuns: barra fixa inviolável de *Portal Preview* quando `is_previe
   - **Em uso (`EM-64`):** o texto guarda `<span data-mention="<vínculo>">`, ou `all` para "Todos", e o servidor escreve o nome atual cada vez que mostra. `sdk.RichTalk` aceita menções; `sdk.Rich`, dos outros textos, as troca pelo nome.
 - **White-label curado:** agências configuram logo claro/escuro, favicon, cor primária, preset de arredondamento/densidade e estilo de neutro em `core.tenants.branding` (sem CSS livre), com cálculo automático de contraste mínimo **WCAG AA**.
   - **Em uso (`EM-65`):** um símbolo e a cor primária, no *Agency Shell* e na tela de entrada. As outras opções esperam uma necessidade real.
+- **Faixa de anúncio (`EM-95`):** a agência e o portal mostram no alto da página um só anúncio em destaque, com quantos mais esperam. É neutra, sem cor de alerta, some quando a pessoa o lê, e não aparece na página que já o mostra.
 - **Zero FOUC:** a *Root View* (`app.html`) injeta `lang`, `dir`, tema e variáveis CSS de white-label no servidor antes da hidratação do React.
 
 ### 5. Resiliência, Performance e Tempo Real

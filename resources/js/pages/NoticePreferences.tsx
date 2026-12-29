@@ -22,6 +22,7 @@ interface Chosen {
   mail_assigned: boolean;
   mail_mention: boolean;
   mail_morning: boolean;
+  mail_announcement: boolean;
 }
 
 type Switch = 'repeat' | 'status' | 'due' | 'done' | 'morning' | 'tomorrow' | 'reply' | 'comment';
@@ -34,10 +35,11 @@ interface PreferencesProps {
   mailAvailable: boolean;
 }
 
-const MAIL_HELP: Record<'assigned' | 'mention' | 'morning', MessageKey> = {
+const MAIL_HELP: Record<'assigned' | 'mention' | 'morning' | 'announcement', MessageKey> = {
   assigned: 'core.notices.mail_assigned_help',
   mention: 'core.notices.mail_mention_help',
   morning: 'core.notices.mail_morning_help',
+  announcement: 'core.notices.mail_announcement_help',
 };
 
 const hourText = (hour: number) =>
@@ -77,7 +79,7 @@ export default function NoticePreferences({ chosen: stored, hours, days, mailAva
   );
 
   /** Whether a notice also goes by e-mail, which the agency may have turned off for everyone. */
-  const mail = (kind: 'assigned' | 'mention' | 'morning') => {
+  const mail = (kind: keyof typeof MAIL_HELP) => {
     const off = mailsOff.includes(kind) || !mailAvailable;
     let hint = MAIL_HELP[kind];
     if (!mailAvailable) hint = 'core.auth.mail_unavailable';
@@ -173,6 +175,9 @@ export default function NoticePreferences({ chosen: stored, hours, days, mailAva
               </div>
             </div>
           )}
+        </Row>
+        <Row title={t('core.announcements.title')} about={t('core.notices.group_announcements_help')}>
+          {mail('announcement')}
         </Row>
         <Row title={t('core.notices.group_reminders')}>
           <p className="text-sm">{t('core.notices.reminders_help')}</p>

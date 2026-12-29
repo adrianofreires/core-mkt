@@ -2,7 +2,8 @@ import '../../../web/ui-kit/tokens.css';
 import type { ReactNode } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import { ClientPortalShell, Notice, moduleText, t, type PortalClient } from '../../../web/ui-kit';
-import { PORTAL, PORTAL_ACCESSES, PORTAL_ACCOUNT, PORTAL_BRAND } from '../portal/look';
+import { Loud, hasList, type Strip } from '../announcements/read';
+import { PORTAL, PORTAL_ACCESSES, PORTAL_ACCOUNT, PORTAL_ANNOUNCEMENTS, PORTAL_BRAND } from '../portal/look';
 import { PortalBell } from '../portal/notices';
 import type { Works } from '../portal/works';
 import type { Theme } from '../theme';
@@ -16,6 +17,8 @@ export interface PortalProps {
   portal: { client: string; others: PortalClient[]; areas: string[]; works: Works[]; preview: boolean };
   /** Notices that the person has not read, up to 10. */
   unread: number;
+  /** What stands out for the person and they have not read. */
+  announcement?: Strip | null;
   status?: string | null;
   [key: string]: unknown;
 }
@@ -53,6 +56,15 @@ export function PortalLayout({ children }: { children: ReactNode }) {
       }}
       preview={portal.preview ? { onExit: () => router.post('/auth/portal/preview/exit') } : undefined}
     >
+      {!hasList(path) && (
+        <Loud
+          one={props.announcement ?? null}
+          base={PORTAL_ANNOUNCEMENTS}
+          timeZone={user.timeZone}
+          from={agency.name}
+          looking={portal.preview}
+        />
+      )}
       {status && (
         <div className="mx-auto mb-6 max-w-2xl">
           <Notice tone="positive">{status}</Notice>

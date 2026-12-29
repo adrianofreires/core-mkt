@@ -155,6 +155,20 @@ func (p *Principal) CanKeepAccesses() bool {
 	return p.CanSeeAccesses() && p.HasPermission("core.accesses.write")
 }
 
+// PermissionAnnouncements lets somebody write what the agency announces.
+const PermissionAnnouncements = "core.announcements.manage"
+
+// CanManageAnnouncements reports whether the principal writes announcements, and sees who confirmed them.
+func (p *Principal) CanManageAnnouncements() bool {
+	return p.isMember() && p.HasPermission(PermissionAnnouncements)
+}
+
+// CanAnnounceToClients reports whether the principal also announces to the clients. One text may go to all of them, so
+// this takes seeing all of them.
+func (p *Principal) CanAnnounceToClients() bool {
+	return p.CanManageAnnouncements() && p.CanSeeClients() && p.DataScope == DataScopeAll
+}
+
 func (p *Principal) isMember() bool {
 	return p != nil && p.ActorType == sdk.ActorAgencyMember && !p.IsPreview
 }
