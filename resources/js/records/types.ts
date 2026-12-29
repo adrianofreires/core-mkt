@@ -229,6 +229,8 @@ export interface Row {
   cover?: string;
   /** Out of use, or finished. */
   muted?: boolean;
+  /** Its client sees it, or would if what it is inside of were not internal. */
+  portal?: 'shown' | 'held';
   /** Another page in place of that of the record. */
   href?: string;
 }

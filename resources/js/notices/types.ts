@@ -15,7 +15,9 @@ export type NoticeKind =
   | 'mention'
   | 'everyone'
   | 'reply'
-  | 'comment';
+  | 'comment'
+  | 'client_wrote'
+  | 'client_sent';
 
 /** What someone did: sdk.Change. */
 export interface Said {

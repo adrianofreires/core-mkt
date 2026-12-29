@@ -233,10 +233,11 @@ func Save(ctx context.Context, tx *sql.Tx, p *auth.Principal, f Field, after str
 			VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), NULLIF($8, ''), $9, $10::text[], 0, $11, $12, $13, $14, $17, CASE WHEN $15::boolean THEN NOW() END, $16, $16)
 			ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, kind = EXCLUDED.kind, options = EXCLUDED.options, target = EXCLUDED.target,
 				currency = EXCLUDED.currency, help = EXCLUDED.help, default_value = EXCLUDED.default_value, width = EXCLUDED.width, required = EXCLUDED.required,
-				restricted = EXCLUDED.restricted, in_list = EXCLUDED.in_list, secret = EXCLUDED.secret, updated_at = NOW(), updated_by = EXCLUDED.updated_by,
+				restricted = EXCLUDED.restricted, in_list = EXCLUDED.in_list, secret = EXCLUDED.secret,
+				in_portal = custom_fields.in_portal AND NOT EXCLUDED.restricted AND NOT EXCLUDED.secret AND $18::boolean, updated_at = NOW(), updated_by = EXCLUDED.updated_by,
 				disabled_at = CASE WHEN EXCLUDED.disabled_at IS NOT NULL THEN COALESCE(custom_fields.disabled_at, NOW()) END`,
 			f.ID, p.TenantID, f.Key, f.Name, f.Kind, string(options), f.Target, f.Currency, f.Help, append([]string{}, f.Default...), f.Width,
-			f.Required, f.Restricted, f.InList, f.Off, p.UserID, f.Secret)
+			f.Required, f.Restricted, f.InList, f.Off, p.UserID, f.Secret, f.Kind.Outward())
 
 		return err
 	}); err != nil {
@@ -254,6 +255,31 @@ func Save(ctx context.Context, tx *sql.Tx, p *auth.Principal, f Field, after str
 	}
 
 	return f, auth.AuditChange(ctx, tx, p, action, "custom_field", f.ID, ip, details)
+}
+
+// SetOut shows a field to the clients, or hides it from them. The caller has locked the fields, and checked that p may.
+func SetOut(ctx context.Context, tx *sql.Tx, p *auth.Principal, key, id string, on bool, ip string) (Field, error) {
+	all, err := Fields(ctx, tx, p.TenantID, key)
+	if err != nil {
+		return Field{}, err
+	}
+	f := Find(all, id)
+	if f == nil || f.Off || on && (f.Restricted || f.Secret || !f.Kind.Outward()) {
+		return Field{}, auth.ErrNotFound
+	}
+	if f.InPortal == on {
+		return *f, nil
+	}
+	if err := rls.AsSystem(ctx, tx, func() error {
+		_, err := tx.ExecContext(ctx, `
+			UPDATE core.custom_fields SET in_portal = $3, updated_at = NOW(), updated_by = $4 WHERE tenant_id = $1 AND id = $2`, p.TenantID, id, on, p.UserID)
+
+		return err
+	}); err != nil {
+		return *f, fmt.Errorf("custom: show a field to the clients: %w", err)
+	}
+
+	return *f, auth.AuditChange(ctx, tx, p, "core.fields.portal_turned", "custom_field", id, ip, map[string]any{"record": key, "name": f.Name, "on": on})
 }
 
 // place writes the order of the fields, with f after another one. One that is gone leaves it at the end.

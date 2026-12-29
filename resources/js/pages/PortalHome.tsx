@@ -1,19 +1,26 @@
 import { Link, usePage } from '@inertiajs/react';
-import { IconArrow, formatList, t } from '../../../web/ui-kit';
+import { IconArrow, formatList, moduleText, t } from '../../../web/ui-kit';
 import { hasStyle, hasVoice, isEmpty, type Brand } from '../clients/brand';
 import { PortalLayout, type PortalProps } from '../layouts/PortalLayout';
 import { PORTAL_BRAND, PORTAL_H1 } from '../portal/look';
+import { BACK, Cards, Lines, type WorkList, type Works } from '../portal/works';
+import { useFresh } from '../records/fresh';
 import { CARD, H2, MUTED } from '../records/look';
 
 interface PortalHomeProps {
   welcome: { message: string; email: string; phone: string };
+  /** The open work of each kind that the person reaches. */
+  works: (Works & WorkList)[];
   /** Missing for whoever does not see it. */
   brand: Brand | null;
 }
 
 /** The first page of a contact. */
-export default function PortalHome({ welcome, brand }: PortalHomeProps) {
+export default function PortalHome({ welcome, works, brand }: PortalHomeProps) {
   const { user, portal } = usePage<PortalProps>().props;
+  const some = works.filter(({ items }) => items.length > 0);
+  const hasBrand = !!brand && !isEmpty(brand);
+  useFresh(['works', 'brand']);
   const name = user.name.split(' ')[0] || t('core.portal.preview_someone');
 
   return (
@@ -26,14 +33,30 @@ export default function PortalHome({ welcome, brand }: PortalHomeProps) {
           )}
         </div>
         <div className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          {brand && !isEmpty(brand) ? (
-            <BrandCard brand={brand} client={portal.client} />
-          ) : (
-            <section className={`${CARD} p-6`}>
-              <h2 className={H2}>{t('core.portal.nothing')}</h2>
-              <p className={`mt-1 text-sm ${MUTED}`}>{t('core.portal.nothing_help', { client: portal.client })}</p>
-            </section>
-          )}
+          <div className="min-w-0 space-y-6">
+            {some.map((kind) => (
+              <section key={kind.path} className="space-y-3">
+                <h2 className={H2}>{moduleText(`${kind.texts}portal_home`)}</h2>
+                {kind.holds ? (
+                  <Cards kind={kind} items={kind.items} />
+                ) : (
+                  <Lines kind={kind} items={kind.items} within />
+                )}
+                {kind.more && (
+                  <Link href={kind.path} className={BACK}>
+                    {t('core.portal.see_all')}
+                  </Link>
+                )}
+              </section>
+            ))}
+            {hasBrand && <BrandCard brand={brand} client={portal.client} />}
+            {!hasBrand && some.length === 0 && (
+              <section className={`${CARD} p-6`}>
+                <h2 className={H2}>{t('core.portal.nothing')}</h2>
+                <p className={`mt-1 text-sm ${MUTED}`}>{t('core.portal.nothing_help', { client: portal.client })}</p>
+              </section>
+            )}
+          </div>
           {(welcome.email || welcome.phone) && (
             <section className={`${CARD} p-5`}>
               <h2 className={H2}>{t('core.portal.talk')}</h2>

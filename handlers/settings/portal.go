@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"context"
 	"net/url"
 
 	"go.laravel.com/db"
@@ -9,8 +10,11 @@ import (
 
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/custom"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/middleware"
+	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/services"
 )
 
@@ -40,6 +44,9 @@ func Portal(r *web.Request) *web.Response {
 		}
 		props["address"], props["allAreas"] = at.Host+portal.Path, auth.PortalAreas
 		props["limits"] = map[string]int{"message": portal.MaxMessage, "phone": portal.MaxPhone}
+		if props["fields"], err = portalFields(r, principal); err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	return page.Settings(r, "SettingsPortal", "core.settings.portal", props)
@@ -86,5 +93,87 @@ func SavePortalWelcome(r *web.Request) *web.Response {
 
 	return change(r, page.PortalPath, "core.portal_settings.saved", nil, func(p *auth.Principal) error {
 		return portalStore(r).SetWelcome(r, p, fields, r.IP())
+	})
+}
+
+// SavePortalRules changes what the clients may do with the projects and the tasks that they see (EM-90).
+func SavePortalRules(r *web.Request) *web.Response {
+	var fields portal.Rules
+	if err := r.BindInto(&fields); err != nil {
+		return web.Fail(err)
+	}
+
+	return change(r, page.PortalPath, "core.portal_settings.saved", nil, func(p *auth.Principal) error {
+		return portalStore(r).SetRules(r, p, fields, r.IP())
+	})
+}
+
+// portalField is a custom field that the agency may show to its clients. Label is the key of the name of the records.
+type portalField struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Label      string `json:"label"`
+	On         bool   `json:"on"`
+	Restricted bool   `json:"restricted"`
+}
+
+func portalFields(r *web.Request, p *auth.Principal) ([]portalField, error) {
+	found := []portalField{}
+	registry := services.From(r.Context()).Modules
+	err := registry.Within(r.Context(), db.From(r).Pool(), whoIn(r, p), func(ctx context.Context, tx sdk.Tx) error {
+		raw, _ := modules.Core(tx)
+		for _, res := range registry.Resources() {
+			if res.Portal == nil {
+				continue
+			}
+			all, err := custom.Fields(ctx, raw, p.TenantID, res.ListKey())
+			if err != nil {
+				return err
+			}
+			for _, one := range all {
+				if !one.Off && !one.Secret && one.Kind.Outward() {
+					found = append(found, portalField{one.ID, one.Name, res.Key(res.Module, "title"), one.InPortal, one.Restricted})
+				}
+			}
+		}
+
+		return nil
+	})
+
+	return found, err
+}
+
+// TurnPortalField shows a custom field to the clients, or hides it from them.
+func TurnPortalField(r *web.Request) *web.Response {
+	var fields struct {
+		On bool `json:"on"`
+	}
+	if err := r.BindInto(&fields); err != nil {
+		return web.Fail(err)
+	}
+	id := r.PathValue("field")
+
+	return change(r, page.PortalPath, "core.portal_settings.saved", nil, func(p *auth.Principal) error {
+		if !sdk.IsID(id) {
+			return auth.ErrNotFound
+		}
+		registry := services.From(r.Context()).Modules
+
+		return registry.Writing(r.Context(), db.From(r).Pool(), whoIn(r, p), func(ctx context.Context, tx sdk.Tx) error {
+			raw, _ := modules.Core(tx)
+			key, err := custom.KeyOf(ctx, raw, p.TenantID, id)
+			if err != nil {
+				return err
+			}
+			if res := registry.Find(key); res == nil || res.Portal == nil {
+				return auth.ErrNotFound
+			}
+			if err := custom.Lock(ctx, raw, p.TenantID, key); err != nil {
+				return err
+			}
+			_, err = custom.SetOut(ctx, raw, p, key, id, fields.On, r.IP())
+
+			return err
+		})
 	})
 }

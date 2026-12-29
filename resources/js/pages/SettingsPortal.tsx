@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
-import { CheckboxField, Notice, Switch, TextAreaField, TextField, t } from '../../../web/ui-kit';
+import { CheckboxField, Notice, Switch, TextAreaField, TextField, moduleText, t } from '../../../web/ui-kit';
 import type { Area } from '../clients/portal';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { CARD, H2, MUTED } from '../records/look';
@@ -14,13 +14,32 @@ interface SettingsPortalProps {
   mode: 'off' | 'test' | 'on';
   address: string;
   /** Missing while the portal is closed. */
-  portal: { areas: Area[]; secondFactor: boolean; message: string; email: string; phone: string } | null;
+  portal: ({ areas: Area[]; secondFactor: boolean; message: string; email: string; phone: string } & Rules) | null;
   allAreas?: Area[];
   limits?: { message: number; phone: number };
+  fields?: PortalField[];
 }
 
+interface PortalField {
+  id: string;
+  name: string;
+  /** The key of the name of its records. */
+  label: string;
+  on: boolean;
+  restricted: boolean;
+}
+
+type Rules = { replies: boolean; uploads: boolean; names: boolean };
+
 /** What the clients of the agency see in their portal. */
-export default function SettingsPortal({ mode, address, portal, allAreas = [], limits }: SettingsPortalProps) {
+export default function SettingsPortal({
+  mode,
+  address,
+  portal,
+  allAreas = [],
+  limits,
+  fields = [],
+}: SettingsPortalProps) {
   return (
     <SettingsLayout>
       <section className={`${CARD} space-y-3 p-5 text-sm`}>
@@ -36,18 +55,18 @@ export default function SettingsPortal({ mode, address, portal, allAreas = [], l
           </dl>
         )}
       </section>
-      {portal && limits && <Choices portal={portal} allAreas={allAreas} limits={limits} />}
+      {portal && limits && <Choices portal={portal} allAreas={allAreas} limits={limits} fields={fields} />}
     </SettingsLayout>
   );
 }
 
-type ChoicesProps = Required<Pick<SettingsPortalProps, 'allAreas' | 'limits'>> & {
+type ChoicesProps = Required<Pick<SettingsPortalProps, 'allAreas' | 'limits' | 'fields'>> & {
   portal: NonNullable<SettingsPortalProps['portal']>;
 };
 
-function Choices({ portal, allAreas, limits }: ChoicesProps) {
-  const { errors } = usePage<SharedProps & { errors: Record<string, string> }>().props;
-  const { message, email, phone } = portal;
+function Choices({ portal, allAreas, limits, fields }: ChoicesProps) {
+  const { errors, agency } = usePage<SharedProps & { errors: Record<string, string> }>().props;
+  const { message, email, phone, replies, uploads, names } = portal;
   const { value, dirty, set, reset } = useDraft({ message, email, phone });
   const [busy, setBusy] = useState(false);
   const options = { preserveScroll: true, onStart: () => setBusy(true), onFinish: () => setBusy(false) };
@@ -59,17 +78,35 @@ function Choices({ portal, allAreas, limits }: ChoicesProps) {
         <p className={`mt-1 text-sm ${MUTED}`}>{t('core.portal_settings.areas_help')}</p>
         <ul className="mt-4 divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
           {allAreas.map((area) => (
-            <li key={area} className="flex items-start gap-4 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{t(`core.portal_settings.area_${area}`)}</p>
-                <p className={`text-[13px] ${MUTED}`}>{t(`core.portal_settings.area_${area}_about`)}</p>
+            <li key={area} className="space-y-3 py-3">
+              <div className="flex items-start gap-4">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">{t(`core.portal_settings.area_${area}`)}</p>
+                  <p className={`text-[13px] ${MUTED}`}>{t(`core.portal_settings.area_${area}_about`)}</p>
+                </div>
+                <Switch
+                  label={t(`core.portal_settings.area_${area}`)}
+                  on={portal.areas.includes(area)}
+                  disabled={busy}
+                  onChange={(on) => router.put(`${PATH}/areas/${area}`, { on }, options)}
+                />
               </div>
-              <Switch
-                label={t(`core.portal_settings.area_${area}`)}
-                on={portal.areas.includes(area)}
-                disabled={busy}
-                onChange={(on) => router.put(`${PATH}/areas/${area}`, { on }, options)}
-              />
+              {area === 'projects' && (
+                <div className="space-y-3 border-s border-[var(--border-strong)] ps-4">
+                  {(['replies', 'uploads', 'names'] as const).map((rule) => (
+                    <CheckboxField
+                      key={rule}
+                      label={t(`core.portal_settings.${rule}`)}
+                      hint={t(`core.portal_settings.${rule}_help`, { agency: agency.name })}
+                      disabled={busy || !portal.areas.includes(area)}
+                      checked={portal[rule]}
+                      onChange={(event) =>
+                        router.put(`${PATH}/rules`, { replies, uploads, names, [rule]: event.target.checked }, options)
+                      }
+                    />
+                  ))}
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -82,6 +119,26 @@ function Choices({ portal, allAreas, limits }: ChoicesProps) {
           disabled={busy}
           onChange={(event) => router.put(`${PATH}/second-factor`, { on: event.target.checked }, options)}
         />
+      </section>
+      <section className={`${CARD} space-y-4 p-5`}>
+        <div>
+          <h3 className={H2}>{t('core.portal_settings.fields')}</h3>
+          <p className={`mt-1 text-sm ${MUTED}`}>
+            {t(fields.length > 0 ? 'core.portal_settings.fields_help' : 'core.portal_settings.no_fields')}
+          </p>
+        </div>
+        {fields.map((field) => (
+          <CheckboxField
+            key={field.id}
+            label={field.name}
+            hint={t(field.restricted ? 'core.portal_settings.field_restricted' : 'core.portal_settings.field_of', {
+              records: moduleText(field.label),
+            })}
+            disabled={busy || field.restricted}
+            checked={field.on && !field.restricted}
+            onChange={(event) => router.put(`${PATH}/fields/${field.id}`, { on: event.target.checked }, options)}
+          />
+        ))}
       </section>
       <section className={`${CARD} space-y-4 p-5`}>
         <h3 className={H2}>{t('core.portal_settings.welcome')}</h3>

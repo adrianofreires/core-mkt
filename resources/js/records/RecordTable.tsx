@@ -21,6 +21,7 @@ import {
 import { hourChoices, useHours } from '../hours/Hours';
 import { WaitsFor } from './flow/Waiting';
 import { PartOf, Share } from './PartOf';
+import { Seen } from './showing/Seen';
 import { Small } from './reviews/Picture';
 import { CommentsSign, MarkText, RecordCell, RepeatSign, StatusIcon, StatusName, TimeSign } from './RecordCell';
 import { nameOf, optionText, type Cell, type Kind, type List, type Row } from './types';
@@ -258,7 +259,7 @@ export function RecordTable({
                         <WaitsFor waits={row.waits} icon />
                       </span>
                     )}
-                    <Details row={row}>
+                    <Details row={row} texts={texts}>
                       {!(onOpen && listedParts(row).length) && (
                         <Share record={row} statuses={statuses ?? []} texts={texts} />
                       )}
@@ -420,7 +421,7 @@ function Check({ label, checked, some = false, onChange }: CheckProps) {
 }
 
 /** What comes below the name: the code, the marks, and the tags. */
-function Details({ row, children }: { row: Row; children?: ReactNode }) {
+function Details({ row, texts, children }: { row: Row; texts: string; children?: ReactNode }) {
   if (
     !row.code &&
     !row.marks?.length &&
@@ -428,6 +429,7 @@ function Details({ row, children }: { row: Row; children?: ReactNode }) {
     !row.parts?.length &&
     !row.repeats &&
     !row.comments &&
+    !row.portal &&
     !row.time?.spent
   )
     return null;
@@ -439,6 +441,8 @@ function Details({ row, children }: { row: Row; children?: ReactNode }) {
           {row.code}
         </span>
       )}
+      {row.portal === 'shown' && <Seen />}
+      {row.portal === 'held' && <span>{moduleText(`${texts}portal_held`)}</span>}
       {row.repeats && <RepeatSign />}
       {row.marks?.map((mark, index) => (
         <MarkText key={index} mark={mark} />

@@ -23,8 +23,8 @@ type Doing = { what: 'invite' | 'areas' | 'suspend' | 'factor'; contact: Contact
 const KEEP = { preserveScroll: true, preserveState: true };
 
 /** Sees the portal of a client as one of its contacts, or as someone with every area. */
-export const preview = (client: string, contact = '') =>
-  router.post(`/app/clients/${client}/preview`, { contact }, { preserveScroll: true });
+export const preview = (client: string, contact = '', path = '') =>
+  router.post(`/app/clients/${client}/preview`, { contact, path }, { preserveScroll: true });
 
 /** What the team does with the access of each contact, and the forms that it opens. */
 export function usePortal(client: string, portal: ClientPortal | null | undefined, attempt: Attempt) {

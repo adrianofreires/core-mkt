@@ -31,7 +31,7 @@ func (p pages) names(r *web.Request) *web.Response {
 
 		return err
 	}, func(who modules.Who) *web.Response {
-		return page.Settings(r, "RecordNames", p.key(p.ListEditor.Name), p.about(who), inertia.Props{
+		return page.Settings(r, "RecordNames", p.key(p.ListEditor.Name), p.about(r, who), inertia.Props{
 			"list": list, "most": p.ListEditor.Max, "address": page.ListPath(p.Resource), "about": p.key(p.ListEditor.Name), "switches": switches,
 		})
 	})

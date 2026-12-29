@@ -34,6 +34,10 @@ const (
 	Everyone = "everyone"
 	Reply    = "reply"
 	Comment  = "comment"
+
+	// What a contact of a client did in the portal (EM-90).
+	ClientWrote = "client_wrote"
+	ClientSent  = "client_sent"
 )
 
 // commentKinds go from the most important one. Someone receives only the first that they have.
@@ -322,6 +326,9 @@ func group(events []modules.Event, actor string) (notices []one) {
 		if actor != "" {
 			notice.Details.Actors = []string{actor}
 		}
+		if event.Notice == ClientWrote || event.Notice == ClientSent {
+			notice.Details.Changes = 1
+		}
 		if len(count[of]) >= many {
 			notice.ID, notice.Details.Records = "", len(count[of])
 		} else if event.Change != nil {
@@ -403,8 +410,8 @@ func joins(notice one) []string {
 	case notice.ID == "":
 	case slices.Contains(changes, notice.Kind):
 		return changes
-	case notice.Kind == Comment:
-		return []string{Comment}
+	case notice.Kind == Comment, notice.Kind == ClientWrote, notice.Kind == ClientSent:
+		return []string{notice.Kind}
 	}
 
 	return nil

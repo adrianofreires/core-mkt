@@ -27,7 +27,6 @@ import { ExportDrawer } from '../records/ExportDrawer';
 import { Conflict } from '../records/Conflict';
 import { Files } from '../files/Files';
 import type { Folder } from '../files/files';
-import { Comments } from '../records/comments/Comments';
 import type { Talk } from '../records/comments/talk';
 import { Extras } from '../records/extras/Extras';
 import { JustNow } from '../records/extras/JustNow';
@@ -50,6 +49,9 @@ import { Beside, type BesideHandle, type BesideOf } from '../records/reviews/Bes
 import { askedOf } from '../records/reviews/NewDrawer';
 import type { Review } from '../records/reviews/review';
 import { Workspace } from '../records/reviews/Workspace';
+import { Conversations } from '../records/showing/Conversations';
+import { PortalCard } from '../records/showing/PortalCard';
+import type { Desk } from '../records/showing/types';
 import { StagesTab } from '../records/stages/StagesTab';
 import {
   optionText,
@@ -121,6 +123,8 @@ interface RecordProps extends Kind {
   brand?: string;
   /** The versions of the record, and what was decided about them. */
   review?: Review;
+  /** What its client sees of it. */
+  portal?: Desk | null;
   /** The records of other modules about this one. */
   beside?: BesideOf[];
 }
@@ -141,6 +145,7 @@ export default function RecordPage({
   hours,
   groupHours,
   review,
+  portal,
   beside = [],
   ...kind
 }: RecordProps) {
@@ -168,6 +173,7 @@ export default function RecordPage({
       'hours',
       'groupHours',
       'review',
+      'portal',
       'beside',
     ],
     kind.module,
@@ -364,13 +370,21 @@ export default function RecordPage({
       {stages && <StagesTab key={id} {...stages} address={address} texts={texts} />}
       {groupHours && <GroupHours group={groupHours} />}
       {talk && (
-        <Comments key={id} talk={talk} titled={!talk.tab} partsAt={whole && `${path}/${whole}/actions/part_add`} />
+        <Conversations
+          key={id}
+          talk={talk}
+          desk={portal}
+          titled={!talk.tab}
+          partsAt={whole && `${path}/${whole}/actions/part_add`}
+        />
       )}
     </>
   );
 
+  const inPortal = portal && <PortalCard desk={portal} texts={texts} address={address} wide={!portal.files} />;
   const extras = (
     <>
+      {portal?.files && inPortal}
       {hours && (
         <HoursCard key={id} card={hours} title={record.title} whole={record.part_of?.title} finished={!!now?.final} />
       )}
@@ -559,6 +573,7 @@ export default function RecordPage({
         {notice}
         <Incomplete missing={record.missing} />
         {record.hint && <p className={`text-start text-sm ${MUTED}`}>{moduleText(record.hint)}</p>}
+        {portal && !portal.files && record.tab === (record.tabs[0]?.name ?? record.tab) && inPortal}
         {content}
         {clash && !renaming && (
           <Conflict

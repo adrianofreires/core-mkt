@@ -279,3 +279,50 @@ func (s *Store) ResetSecondFactor(ctx context.Context, p *auth.Principal, factor
 		return nil, factors.ResetContact(ctx, tx, p, c.User, ip)
 	})
 }
+
+// Reader is a contact who sees an area of the portal of their client.
+type Reader struct {
+	Contact string `json:"contact"`
+	Name    string `json:"name"`
+}
+
+// Readers returns who of a client sees an area now, for someone of the team who sees that client. known is false for whoever
+// does not. tx is of p.
+func (s *Store) Readers(ctx context.Context, tx *sql.Tx, p *auth.Principal, client, area string) (readers []Reader, known bool, err error) {
+	if !p.CanSeeClients() || client == "" {
+		return nil, false, nil
+	}
+	seen, err := namesOf(ctx, tx, p, []string{client})
+	if err != nil || len(seen) == 0 {
+		return nil, false, err
+	}
+	readers = []Reader{}
+	err = rls.AsSystem(ctx, tx, func() error {
+		type access struct {
+			Reader
+			email string
+		}
+		rows, err := tx.QueryContext(ctx, `
+			SELECT a.contact_id::text, k.display_name, u.email
+			FROM core.portal_accesses a
+			JOIN core.memberships m ON m.tenant_id = a.tenant_id AND m.id = a.membership_id AND m.status = 'active' AND m.deleted_at IS NULL
+			JOIN core.users u ON u.id = m.user_id
+			JOIN core.parties k ON k.tenant_id = a.tenant_id AND k.id = a.contact_id AND k.deleted_at IS NULL
+			JOIN core.parties c ON c.tenant_id = a.tenant_id AND c.id = a.party_id AND c.deleted_at IS NULL AND c.status = 'active' AND c.visibility = 'client_visible'
+			WHERE a.tenant_id = $1 AND a.party_id = $2 AND $3 = ANY(a.areas) AND (
+				SELECT v.enabled FROM core.portal_policy_values v
+				WHERE v.tenant_id = a.tenant_id AND v.policy_key = $4 AND (v.party_id = a.party_id OR v.party_id IS NULL)
+				ORDER BY v.party_id IS NULL LIMIT 1)
+			ORDER BY LOWER(k.display_name), k.id`, p.TenantID, client, area, auth.PortalPolicy(area))
+		all, err := sdk.Collect(rows, err, func(row sdk.Scanner, one *access) error { return row.Scan(&one.Contact, &one.Name, &one.email) })
+		for _, one := range all {
+			if s.Door.Lets(one.email) {
+				readers = append(readers, one.Reader)
+			}
+		}
+
+		return err
+	})
+
+	return readers, true, err
+}

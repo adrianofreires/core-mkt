@@ -204,6 +204,27 @@ func Destroy(r *web.Request) *web.Response {
 	})
 }
 
+// Reveal shows a file to the client of its record, or takes it back, and offers to undo it (EM-90).
+func Reveal(r *web.Request) *web.Response {
+	return on(r, field(r, "form"), func(who modules.Who, id string) (*web.Response, error) {
+		var fields struct {
+			Shown bool `json:"shown"`
+		}
+		if err := r.BindInto(&fields); err != nil {
+			return nil, err
+		}
+		if _, err := StoreOf(r).Reveal(r.Context(), who, id, fields.Shown); err != nil {
+			return nil, err
+		}
+		key := "core.showing.file_hidden"
+		if fields.Shown {
+			key = "core.showing.file_shown"
+		}
+
+		return back(r, key, nil, nil)
+	})
+}
+
 // Restore brings back a deleted file.
 func Restore(r *web.Request) *web.Response {
 	return on(r, field(r, "form"), func(who modules.Who, id string) (*web.Response, error) {

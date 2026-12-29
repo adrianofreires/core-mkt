@@ -154,7 +154,13 @@ func check(ctx context.Context, db *sql.DB, reg *modules.Registry, disk *Disk, j
 			Scan(&j.key); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if res := reg.Find(j.key); res != nil {
+		res := reg.Find(j.key)
+		if v.refused == "" && res != nil && res.Portal != nil && res.Portal.Crowd != nil {
+			if err := tellTeam(ctx, tx, reg, res, j); err != nil {
+				return err
+			}
+		}
+		if res != nil {
 			return live.Tell(ctx, tx, j.tenant, res.Module)
 		}
 

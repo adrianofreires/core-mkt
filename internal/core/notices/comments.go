@@ -36,6 +36,15 @@ func commentIn(reg *modules.Registry, key string, details Details) string {
 	return CommentQuery(res, details.last())
 }
 
+// circleOf opens the conversation with the client on the page of the record (EM-90).
+func circleOf(kind string) string {
+	if kind == ClientWrote {
+		return "?circle=client"
+	}
+
+	return ""
+}
+
 // CommentQuery is the query of the address of a comment, on the page of its record.
 func CommentQuery(res *modules.Resource, id string) string {
 	query := "?comment=" + id

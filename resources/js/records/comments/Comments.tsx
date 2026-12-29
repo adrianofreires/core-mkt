@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import type { RequestPayload } from '@inertiajs/core';
 import { Avatar, Button, TalkField, draftOf, moduleText, t, type TalkCircle } from '../../../../web/ui-kit';
@@ -22,6 +22,8 @@ interface CommentsProps {
   talk: Talk;
   /** Shows its name, which a tab already has. */
   titled?: boolean;
+  /** In place of its name. */
+  head?: ReactNode;
   /** Where a comment becomes a part of the record. */
   partsAt?: string;
 }
@@ -233,7 +235,7 @@ export function Answers({
 }
 
 /** What the team writes about a record: conversations of one level, the oldest first. */
-export function Comments({ talk, titled, partsAt }: CommentsProps) {
+export function Comments({ talk, titled, head, partsAt }: CommentsProps) {
   const talking = useTalk(talk, partsAt);
   const { user, comments, roots, lit, said, held, error, show, field, shared, send, setBusy, answer, more } = talking;
   const { me } = talk;
@@ -246,6 +248,7 @@ export function Comments({ talk, titled, partsAt }: CommentsProps) {
       <p aria-live="polite" className="sr-only">
         {said}
       </p>
+      {head}
       {titled && (
         <div className="flex items-center gap-2 p-5 pb-3">
           <h2 className={`flex-1 ${H2}`}>{t('core.comments.title')}</h2>

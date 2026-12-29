@@ -32,6 +32,10 @@ export interface Stored {
   /** The person may rename and delete it. */
   keeps: boolean;
   from?: Origin;
+  /** The client sees it. */
+  shown?: boolean;
+  /** A contact of the client sent it. */
+  client?: boolean;
 }
 
 export interface Folder {
@@ -47,6 +51,10 @@ export interface Folder {
   accepts: string[];
   label: string;
   tab?: string;
+  /** The person may show the files to the client of the record. */
+  reveals?: boolean;
+  /** Where the files go, when it is not the page of the team. */
+  at?: string;
 }
 
 /** A file on its way, which only this page knows. */
@@ -58,6 +66,7 @@ export interface Sending {
   size: number;
   state: 'waiting' | 'sending' | 'lost' | 'refused';
   percent: number;
+  at: string;
   /** Why the server refused it. */
   message?: string;
   /** The one that the server gave. */
@@ -126,7 +135,7 @@ export function useSending(to: string): Sending[] {
   return list.filter((one) => one.to === to);
 }
 
-export function sendFiles(files: File[], folder: Folder) {
+export function sendFiles(files: File[], folder: Pick<Folder, 'key' | 'id' | 'at' | 'accepts' | 'limit' | 'scanned'>) {
   const added = files.map((file): Sending => {
     const key = `${next++}`;
     const message = refusal(file, folder);
@@ -135,6 +144,7 @@ export function sendFiles(files: File[], folder: Folder) {
     return {
       key,
       to: recordOf(folder),
+      at: folder.at ?? PATH,
       name: file.name,
       size: file.size,
       percent: 0,
@@ -147,20 +157,21 @@ export function sendFiles(files: File[], folder: Folder) {
 }
 
 /** Takes away a file that nobody kept. */
-export const forget = (id: string) =>
-  fetch(`${PATH}/${id}`, { method: 'DELETE', headers: { Accept: 'application/json' }, redirect: 'manual' }).catch(
+export const forget = (id: string, at = PATH) =>
+  at === PATH &&
+  fetch(`${at}/${id}`, { method: 'DELETE', headers: { Accept: 'application/json' }, redirect: 'manual' }).catch(
     () => undefined, // The server takes it away one day later.
   );
 
 export function cancelSending(one: Sending) {
   sources.get(one.key)?.request?.abort();
   drop(one.key);
-  if (one.id) void forget(one.id);
+  if (one.id) void forget(one.id, one.at);
   advance();
 }
 
 export function sendAgain(one: Sending) {
-  if (one.id) void forget(one.id);
+  if (one.id) void forget(one.id, one.at);
   change(one.key, { state: 'waiting', percent: 0, id: undefined });
   advance();
 }
@@ -237,25 +248,25 @@ export async function sendOne(
   }
 }
 
-async function deliver({ key, to, name, size }: Sending) {
+async function deliver({ key, to, at, name, size }: Sending) {
   const source = sources.get(key);
   if (!source) return;
   const [kind, id] = to.split('/');
   try {
-    const place = await post<Place>(PATH, {
+    const place = await post<Place>(at, {
       key: kind,
       id,
       name,
       size,
     });
     if (!place) return;
-    if (!sources.has(key)) return void forget(place.id);
+    if (!sources.has(key)) return void forget(place.id, at);
     change(key, { id: place.id });
     source.request = new XMLHttpRequest();
     await put(source.file, place.upload, source.request, (percent) => {
       if (all.find((one) => one.key === key)?.percent !== percent) change(key, { percent });
     });
-    await post(`${PATH}/${place.id}/sent`, {});
+    await post(`${at}/${place.id}/sent`, {});
     // The page shows the one of the server before this one leaves.
     router.reload({ only: ['files', 'tabs', 'record'], showProgress: false, onFinish: () => drop(key) });
   } catch (error) {

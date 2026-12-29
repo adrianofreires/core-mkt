@@ -63,12 +63,17 @@ func Shared(r *web.Request, p *auth.Principal) (inertia.Props, error) {
 		return nil, err
 	}
 
+	menu, err := menuOf(r, p)
+	if err != nil {
+		return nil, err
+	}
+
 	return inertia.Props{
 		"user": map[string]any{
 			"name": p.FullName, "email": p.Email, "timeZone": p.Timezone, "theme": p.Theme, "hasSecondFactor": p.HasSecondFactor,
 		},
 		"portal": map[string]any{
-			"client": p.ClientName, "others": others, "areas": append([]string{}, p.Areas...), "preview": p.IsPreview,
+			"client": p.ClientName, "others": others, "areas": append([]string{}, p.Areas...), "works": menu, "preview": p.IsPreview,
 		},
 	}, nil
 }
@@ -84,6 +89,9 @@ func Home(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	props := inertia.Props{"welcome": settings.Welcome, "brand": nil}
+	if props["works"], err = homeWorks(r); err != nil {
+		return records.Failure(r, err)
+	}
 	if p.SeesArea(auth.AreaBrand) {
 		if props["brand"], err = brand.Theirs(r); err != nil {
 			return records.Failure(r, err)
@@ -268,7 +276,7 @@ func OpenPreview(r *web.Request) *web.Response {
 	}
 	inertia.ClearHistory(r)
 
-	return web.Redirect(Path).WithCookie(signin.Cookie(r, opened.RawSessionToken, time.Until(opened.Session.ExpiresAt)))
+	return web.Redirect(opened.ReturnPath).WithCookie(signin.Cookie(r, opened.RawSessionToken, time.Until(opened.Session.ExpiresAt)))
 }
 
 // ExitPreview ends the session and goes back to the contacts of the client.

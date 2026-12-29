@@ -111,6 +111,12 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Put(files.Path+"/{file}", files.Update)
 		route.Delete(files.Path+"/{file}", files.Destroy)
 		route.Post(files.Path+"/{file}/restore", files.Restore)
+		// What the client of a record sees, and what the agency writes to them. The store checks the permission.
+		route.Middleware(middleware.RequirePortal{}).Group(func(route *routing.Router) {
+			route.Put(files.Path+"/{file}/shown", files.Reveal)
+			route.Post(records.MessagesPath, records.SendMessage)
+			route.Delete(records.MessagesPath+"/{message}", records.EraseMessage)
+		})
 
 		// Each one checks what the person may do with the hours. The lists are records of the Core.
 		route.Get(hours.Path, hours.Index)
@@ -239,6 +245,8 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Put(page.PortalPath+"/areas/{area}", settings.TurnPortalArea)
 				route.Put(page.PortalPath+"/second-factor", settings.SavePortalFactor)
 				route.Put(page.PortalPath+"/welcome", settings.SavePortalWelcome)
+				route.Put(page.PortalPath+"/rules", settings.SavePortalRules)
+				route.Put(page.PortalPath+"/fields/{field}", settings.TurnPortalField)
 			})
 		})
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageAgency}).Group(func(route *routing.Router) {
@@ -349,6 +357,10 @@ func clientPortal(route *routing.Router) {
 		route.Get(brand.PortalFontsPath+"/{family}/{weight}", brand.SampleFont)
 		route.Get(brand.PortalFontsPath+"/{family}/download", brand.DownloadFont)
 		route.Get(portal.AccountPath, portal.Account)
+		// What the agency showed of its work. Each one is opened as the contact, whom the policies show only what is theirs.
+		route.Get(portal.FilesPath+"/{file}/open", portal.OpenFile)
+		route.Get(portal.Path+"/{kind}", portal.Works)
+		route.Get(portal.Path+"/{kind}/{record}", portal.Work)
 
 		route.Middleware(portal.Guarded{}).Group(func(route *routing.Router) {
 			route.Put(portal.AccountPath, portal.SaveAccount)
@@ -356,6 +368,9 @@ func clientPortal(route *routing.Router) {
 			route.Delete(portal.AccountPath+"/sessions", portal.EndOthers)
 			route.Get(portal.PhotoPath+"/{checksum}", portal.Photo)
 			route.Post(portal.SwitchPath, portal.Switch)
+			route.Post(portal.MessagesPath, portal.Answer)
+			route.Post(portal.FilesPath, portal.StartFile)
+			route.Post(portal.FilesPath+"/{file}/sent", portal.FileSent)
 			route.Post(secondfactor.PortalIdentityPath, secondfactor.ConfirmIdentity)
 			route.Get(middleware.PortalEntry.TwoFactor, secondfactor.Index)
 			route.Get(middleware.PortalEntry.RecoveryCodes, secondfactor.RecoveryCodes)

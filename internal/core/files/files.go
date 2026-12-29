@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -88,7 +89,11 @@ type File struct {
 	// From is the record that has it, when the page is of another one.
 	From *Origin `json:"from,omitempty"`
 
-	key, record, mime, thumbnail string
+	// Shown reports that the client of the record sees it in the portal, and Client that a contact of theirs sent it.
+	Shown  bool `json:"shown"`
+	Client bool `json:"client"`
+
+	key, record, mime, thumbnail, shownTo string
 }
 
 // Origin is a record with files.
@@ -118,6 +123,8 @@ type Folder struct {
 	Accepts []string `json:"accepts"`
 	// Label is the key of the name of the kind of record.
 	Label string `json:"label"`
+	// Reveals reports that the person may show files of this record to its client.
+	Reveals bool `json:"reveals"`
 	// Tab is the tab of the page that has them.
 	Tab string `json:"tab,omitempty"`
 }
@@ -146,12 +153,13 @@ const (
 )
 
 const columns = `a.id::text, a.kind, a.name, COALESCE(a.url, ''), a.size_bytes, COALESCE(a.author_id::text, ''), a.created_at, a.state,
-	COALESCE(a.refused_for, ''), a.mime_type, COALESCE(a.thumbnail_type, ''), a.record_key, a.record_id::text`
+	COALESCE(a.refused_for, ''), a.mime_type, COALESCE(a.thumbnail_type, ''), a.record_key, a.record_id::text,
+	COALESCE(a.shown_to::text, ''), a.from_client`
 
 func scan(row sdk.Scanner, f *File) error {
 	var at time.Time
 	var kind string
-	if err := row.Scan(&f.ID, &kind, &f.Name, &f.URL, &f.Size, &f.By, &at, &f.State, &f.Why, &f.mime, &f.thumbnail, &f.key, &f.record); err != nil {
+	if err := row.Scan(&f.ID, &kind, &f.Name, &f.URL, &f.Size, &f.By, &at, &f.State, &f.Why, &f.mime, &f.thumbnail, &f.key, &f.record, &f.shownTo, &f.Client); err != nil {
 		return err
 	}
 	f.At = at.UTC().Format(time.RFC3339)
@@ -253,6 +261,13 @@ func (s *Store) folder(ctx context.Context, who modules.Who, key, id string, loo
 			return err
 		}
 		folder.Limit, folder.Accepts = limits.bytes(), limits.accepts(s.Disk)
+		views := map[string]map[string]sdk.PortalView{}
+		for other, records := range seen {
+			if views[other], err = s.views(ctx, tx, who, s.Reg.Find(other), slices.Collect(maps.Keys(records))); err != nil {
+				return err
+			}
+		}
+		folder.Reveals = !readOnly && views[key][id].Shown && who.Principal.HasPermission(res.Portal.Permission)
 
 		return rls.AsSystem(ctx, tx, func() error {
 			keys, ids := seen.pairs()
@@ -273,6 +288,7 @@ func (s *Store) folder(ctx context.Context, who modules.Who, key, id string, loo
 			for i := range found {
 				f := &found[i]
 				f.Keeps = slices.Contains(keeps[f.key], f.record)
+				f.Shown = f.shownBy(views[f.key][f.record])
 				if f.key != key || f.record != id {
 					f.From = s.origin(f, seen[f.key][f.record])
 				}
@@ -336,7 +352,8 @@ func (s *Store) Count(ctx context.Context, tx *sql.Tx, who modules.Who, key, id 
 	return count, err
 }
 
-// on runs a change to the files of a record, which the person has to be able to change.
+// on runs a change to the files of a record, which the person has to be able to change. A contact of a client never comes
+// through here: see portal.go.
 func (s *Store) on(ctx context.Context, who modules.Who, key, id string, fn func(ctx context.Context, tx *sql.Tx, res *modules.Resource) error) error {
 	if key == Tray {
 		return s.as(ctx, who, false, func(ctx context.Context, tx *sql.Tx) error {
@@ -427,42 +444,9 @@ func (s *Store) Start(ctx context.Context, who modules.Who, key, record, name st
 	name = clean(name)
 	tenant := who.Principal.TenantID
 	sending := &Sending{ID: sdk.NewID()}
-	err := s.on(ctx, who, key, record, func(ctx context.Context, tx *sql.Tx, _ *modules.Resource) error {
-		if s.Disk.Files == nil {
-			return &Refused{Key: "core.files.no_storage"}
-		}
-		// Two uploads at the same time would both see the space as free.
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('core.files:' || $1::text, 0))`, tenant); err != nil {
-			return err
-		}
-		limits, err := readLimits(ctx, tx, tenant)
-		if err != nil {
-			return err
-		}
-		switch accepts := limits.accepts(s.Disk); {
-		case s.Disk.Antivirus == nil && drawn[extension(name)] == "":
-			return &Refused{Key: "core.files.only_images"}
-		case !slices.Contains(accepts, extension(name)):
-			return &Refused{Key: "core.files.refused_type"}
-		case size < 1:
-			return &Refused{Key: "core.files.is_empty"}
-		case size > limits.bytes():
-			return &Refused{Key: "core.files.too_large", Values: map[string]any{"max": limits.MB}}
-		}
-		used, err := usedBy(ctx, tx, tenant)
-		if err != nil {
-			return err
-		}
-		if s.Disk.Quota > 0 && used+size > s.Disk.Quota {
-			return &Refused{Key: "core.files.full"}
-		}
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO core.attachments (id, tenant_id, record_key, record_id, kind, name, size_bytes, state, author_id, purge_at)
-			VALUES ($1, $2, $3, $4, 'file', $5, $6, 'sending', $7, NOW() + INTERVAL '1 day')`, sending.ID, tenant, key, record, name, size, who.Principal.MembershipID)
-
-		return err
-	})
-	if err != nil {
+	if err := s.on(ctx, who, key, record, func(ctx context.Context, tx *sql.Tx, _ *modules.Resource) error {
+		return s.reserve(ctx, tx, who, sending.ID, key, record, name, size, "")
+	}); err != nil {
 		return nil, err
 	}
 	sending.Upload = s.Disk.Files.Upload(s.address(incoming, tenant, sending.ID), size, uploads)
@@ -470,8 +454,55 @@ func (s *Store) Start(ctx context.Context, who modules.Who, key, record, name st
 	return sending, nil
 }
 
+// reserve checks what somebody wants to send, and takes its place. client is who a contact sends it for, or empty. tx is
+// of the system.
+func (s *Store) reserve(ctx context.Context, tx *sql.Tx, who modules.Who, id, key, record, name string, size int64, client string) error {
+	tenant := who.Principal.TenantID
+	if s.Disk.Files == nil {
+		return &Refused{Key: "core.files.no_storage"}
+	}
+	// Two uploads at the same time would both see the space as free.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('core.files:' || $1::text, 0))`, tenant); err != nil {
+		return err
+	}
+	limits, err := readLimits(ctx, tx, tenant)
+	if err != nil {
+		return err
+	}
+	switch accepts := limits.accepts(s.Disk); {
+	case s.Disk.Antivirus == nil && drawn[extension(name)] == "":
+		return &Refused{Key: "core.files.only_images"}
+	case !slices.Contains(accepts, extension(name)):
+		return &Refused{Key: "core.files.refused_type"}
+	case size < 1:
+		return &Refused{Key: "core.files.is_empty"}
+	case size > limits.bytes():
+		return &Refused{Key: "core.files.too_large", Values: map[string]any{"max": limits.MB}}
+	}
+	used, err := usedBy(ctx, tx, tenant)
+	if err != nil {
+		return err
+	}
+	if s.Disk.Quota > 0 && used+size > s.Disk.Quota {
+		return &Refused{Key: "core.files.full"}
+	}
+	_, err = tx.ExecContext(ctx, `
+			INSERT INTO core.attachments (id, tenant_id, record_key, record_id, kind, name, size_bytes, state, author_id, purge_at, shown_to, from_client)
+			VALUES ($1, $2, $3, $4, 'file', $5, $6, 'sending', $7, NOW() + INTERVAL '1 day', NULLIF($8, '')::uuid, $8 <> '')`,
+		id, tenant, key, record, name, size, who.Principal.MembershipID, client)
+
+	return err
+}
+
 // Sent says that the browser finished. A worker checks the file next.
 func (s *Store) Sent(ctx context.Context, who modules.Who, id string) error {
+	return s.arrived(ctx, who, id, func(ctx context.Context, fn func(context.Context, *sql.Tx, *File) error) error {
+		return s.at(ctx, who, id, false, fn)
+	})
+}
+
+// arrived is Sent for a file that at finds and locks.
+func (s *Store) arrived(ctx context.Context, who modules.Who, id string, at func(context.Context, func(context.Context, *sql.Tx, *File) error) error) error {
 	if s.Disk.Files == nil {
 		return sdk.ErrNotFound
 	}
@@ -482,7 +513,7 @@ func (s *Store) Sent(ctx context.Context, who modules.Who, id string) error {
 
 		return nil
 	}
-	if err := s.at(ctx, who, id, false, mine); err != nil {
+	if err := at(ctx, mine); err != nil {
 		return err
 	}
 	// The storage answers outside of the transaction, which would hold a connection meanwhile.
@@ -494,7 +525,7 @@ func (s *Store) Sent(ctx context.Context, who modules.Who, id string) error {
 		return err
 	}
 
-	return s.at(ctx, who, id, false, func(ctx context.Context, tx *sql.Tx, f *File) error {
+	return at(ctx, func(ctx context.Context, tx *sql.Tx, f *File) error {
 		if err := mine(ctx, tx, f); err != nil {
 			return err
 		}

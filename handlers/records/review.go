@@ -159,7 +159,7 @@ func (p pages) besides(ctx context.Context, tx sdk.Tx, r *web.Request, id string
 		if err := child.covers(ctx, r, as, rows); err != nil {
 			return nil, err
 		}
-		props := child.about(who)
+		props := child.about(r, who)
 		if props["statuses"], err = child.StatusesIn(ctx, as); err != nil {
 			return nil, err
 		}

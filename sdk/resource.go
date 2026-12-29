@@ -105,6 +105,8 @@ type Resource struct {
 	Talk *Talk
 	// Files lets the team keep files with these records, or is nil. It needs Briefs.
 	Files *Files
+	// Portal shows these records to the clients that they are for, or is nil. It needs Briefs.
+	Portal *Portal
 	// Review lets the team approve these records in versions, or is nil. It needs Briefs, Talk, and Files.
 	Review *Review
 	// Beside names other kinds of records, such as projects.task, on whose page these ones also show, for whoever reads
@@ -187,12 +189,14 @@ const (
 	IconTemplate  Icon = "template"
 	IconFlow      Icon = "workflow"
 	IconImage     Icon = "image"
+	IconShow      Icon = "eye"
+	IconHide      Icon = "eye-off"
 )
 
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
 var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
 	IconHigh, IconUrgent, IconChecklist, IconLink, IconPeople, IconPerson, IconDate, IconTag, IconDelete, IconArchive, IconRestore,
-	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare, IconTemplate, IconFlow, IconImage}
+	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare, IconTemplate, IconFlow, IconImage, IconShow, IconHide}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -500,6 +504,9 @@ type Row struct {
 	Waits *Waits `json:"waits,omitempty"`
 	// Stage is the name and the color of the one that it is in: see [Stages].
 	Stage *Tag `json:"stage,omitempty"`
+	// Portal is "shown" while the client sees it, or "held" when somebody showed it and what it is inside of is
+	// internal. The Core fills it in.
+	Portal string `json:"portal,omitempty"`
 	// Cover is the address of a small image of it, for a kind with a [Review]. The Core fills it in.
 	Cover string `json:"cover,omitempty"`
 	// State is what [Bulk.Only] compares, and Muted shows a record that is out of use.
@@ -1148,6 +1155,14 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Files != nil {
 		names = append(names, "one", "title")
+	}
+	if r.Portal != nil {
+		names = append(names, portalTexts...)
+		if r.Portal.Holds != "" {
+			names = append(names, portalHoldTexts...)
+		} else {
+			names = append(names, portalLineTexts...)
+		}
 	}
 	if r.Review != nil {
 		names = append(names, "review_waits")

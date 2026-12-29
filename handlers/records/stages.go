@@ -45,7 +45,7 @@ func (p pages) stages(ctx context.Context, tx sdk.Tx, r *web.Request, who module
 	if err != nil {
 		return nil, err
 	}
-	kind := child.about(who)
+	kind := child.about(r, who)
 	kind["statuses"] = statuses
 
 	return inertia.Props{"stages": stages, "kind": kind, "colors": tags.Suggested}, nil

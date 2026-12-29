@@ -442,6 +442,7 @@ func update(ctx context.Context, tx sdk.Tx, p project, tags []string) error {
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE mod_projects.projects SET name = $2, description = $3, client_id = NULLIF($4, '')::uuid, status = $5,
+			shown_to = CASE WHEN client_id::text IS NOT DISTINCT FROM NULLIF($4, '') THEN shown_to END,
 			starts_on = NULLIF($6, '')::date, due_on = NULLIF($7, '')::date, estimated_minutes = $8, lead_id = $9, team = $10::uuid[],
 			tabs = $11::text[], hides_tasks = $12, updated_at = NOW(), updated_by = $13
 		WHERE id = $1`,
@@ -449,6 +450,11 @@ func update(ctx context.Context, tx sdk.Tx, p project, tags []string) error {
 		list(p.Tabs), p.HidesTasks, tx.Person().UserID)
 	if err != nil {
 		return stay(err, "team")
+	}
+	if p.ClientID != before.ClientID { // Nobody showed anything of it to the new one.
+		if _, err := tx.Exec(ctx, `UPDATE mod_projects.tasks SET shown_to = NULL WHERE project_id = $1 AND shown_to IS NOT NULL`, p.ID); err != nil {
+			return err
+		}
 	}
 	tellTeam(tx, p.ID, before.Team, p.Team)
 	if p.DueOn != before.DueOn {

@@ -1,7 +1,7 @@
 {
     "id": "projects",
     "version": "0.2.0",
-    "core_sdk_version": "0.13.0",
+    "core_sdk_version": "0.14.0",
     "kind": "domain_module",
     "license": "LicenseRef-Core-MKT",
     "db_schema": "mod_projects",
@@ -10,7 +10,7 @@
     "ui_mode": "declarative",
     "supports_guest_links": false,
     "permissions": {
-        "agency": ["projects.read", "projects.write", "projects.delete", "projects.settings"],
+        "agency": ["projects.read", "projects.write", "projects.delete", "projects.settings", "projects.portal"],
         "portal": []
     }
 }

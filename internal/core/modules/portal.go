@@ -1,0 +1,293 @@
+package modules
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/custom"
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+// This file has the records that the agency shows to its clients (EM-90). A contact never goes through the other functions
+// of the registry: [Registry.AsContact] is their only way in.
+
+// The changes that every kind of record with an [sdk.Portal] has, for one record and for many.
+const (
+	PortalShow = "portal_show"
+	PortalHide = "portal_hide"
+)
+
+func (r *Resource) checkPortal() error {
+	portal := r.Portal
+	switch {
+	case portal == nil:
+		return nil
+	case !slices.Contains(auth.PortalAreas, portal.Area) || portal.Area == auth.AreaBrand || !pathRe.MatchString(portal.Path) || slices.Contains(portalPaths, portal.Path):
+		return errors.New("Portal needs an area of the portal, and a lowercase path of its own")
+	case portal.Permission == "" || portal.Views == nil || portal.Show == nil || portal.List == nil || portal.Open == nil:
+		return errors.New("Portal needs Permission, Views, Show, List, and Open")
+	case portal.Crowd != nil && (r.Files == nil || r.Talk == nil), r.Briefs == nil:
+		return errors.New("Portal needs Briefs, and its Crowd needs Files and Talk")
+	}
+
+	return nil
+}
+
+// portalPaths are the pages of the Core below /portal.
+var portalPaths = []string{"account", "brand", "client", "files", "photo", "messages"}
+
+// inPortal adds the changes that show the records to their clients, and take them back.
+func (r *Resource) inPortal() {
+	if r.Portal == nil {
+		return
+	}
+	for _, one := range []struct {
+		name, undo, label, done string
+		shown                   bool
+		icon                    sdk.Icon
+	}{
+		{PortalShow, PortalHide, "core.showing.show", "portal_shown", true, sdk.IconShow},
+		{PortalHide, PortalShow, r.Key(r.Module, "portal_hide"), "portal_hidden", false, sdk.IconHide},
+	} {
+		r.Actions = append(slices.Clone(r.Actions), sdk.Action{
+			Name: one.name, Permission: r.Portal.Permission, Quiet: true,
+			Run: func(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) error {
+				if _, err := r.Portal.Show(ctx, tx, id, one.shown); errors.Is(err, sdk.ErrUnchanged) {
+					return nil // Somebody else did it first.
+				} else if err != nil {
+					return err
+				}
+				tx.Say(r.Key(r.Module, one.done), nil)
+				tx.Offer(sdk.Offer{Label: "core.comments.undo", ID: id, Action: one.undo})
+
+				return nil
+			},
+		})
+		r.Bulk = append(slices.Clone(r.Bulk), sdk.Bulk{
+			Name: one.name, Label: one.label, Title: "core.showing.many_" + one.name[len("portal_"):],
+			Help: r.Key(r.Module, one.name+"_help"), Button: one.label, Icon: one.icon, Permission: r.Portal.Permission,
+			Each: func(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) (string, error) {
+				return r.Portal.Show(ctx, tx, id, one.shown)
+			},
+			Done: func(context.Context, sdk.Tx, sdk.Values) (sdk.Notice, error) {
+				return sdk.Notice{Key: r.Key(r.Module, one.done+"_many")}, nil
+			},
+		})
+	}
+}
+
+// WithoutPortal returns the same modules for a server whose portal is closed: nothing says that a record could be shown.
+func (r *Registry) WithoutPortal() *Registry {
+	closed := *r
+	closed.resources = make([]*Resource, len(r.resources))
+	of := func(name string) bool { return name == PortalShow || name == PortalHide }
+	for i, res := range r.resources {
+		if res.Portal == nil {
+			closed.resources[i] = res
+
+			continue
+		}
+		without := *res
+		without.Portal = nil
+		without.Actions = slices.DeleteFunc(slices.Clone(res.Actions), func(action sdk.Action) bool { return of(action.Name) })
+		without.Bulk = slices.DeleteFunc(slices.Clone(res.Bulk), func(action sdk.Bulk) bool { return of(action.Name) })
+		closed.resources[i] = &without
+	}
+
+	return &closed
+}
+
+// Current returns the same kind of record in this registry. The addresses are of the full one, also while the portal is closed.
+func (r *Registry) Current(res *Resource) *Resource {
+	if own := r.byKey(res.ListKey()); own != nil {
+		return own
+	}
+
+	return res
+}
+
+// PortalViews says what the client sees of records that the person of tx sees.
+func PortalViews(ctx context.Context, tx sdk.Tx, res *Resource, ids ...string) (map[string]sdk.PortalView, error) {
+	if res.Portal == nil || len(ids) == 0 {
+		return nil, nil
+	}
+
+	return res.Portal.Views(ctx, tx, ids...)
+}
+
+// PortalViewsIn is [PortalViews] inside a transaction of the Core.
+func (r *Registry) PortalViewsIn(ctx context.Context, tx *sql.Tx, who Who, res *Resource, ids ...string) (map[string]sdk.PortalView, error) {
+	return PortalViews(ctx, r.inside(tx, who, res.Module), res, ids...)
+}
+
+// Inward returns the records inside those of res that the portal also has, or nil.
+func (r *Registry) Inward(res *Resource) *Resource {
+	if res.Portal == nil || res.Portal.Holds == "" {
+		return nil
+	}
+
+	return r.Sibling(res, res.Portal.Holds)
+}
+
+// Outward returns the kind of record of the portal that has those of res inside, or nil.
+func (r *Registry) Outward(res *Resource) *Resource {
+	return r.which(func(other *Resource) bool {
+		return other.Module == res.Module && other.Portal != nil && other.Portal.Holds == res.Kind
+	})
+}
+
+// ofContact reports whether a contact reaches a kind of record: the agency opened the area, somebody opened it to the
+// contact, and the module is on.
+func (r *Registry) ofContact(ctx context.Context, tx *sql.Tx, who Who, res *Resource) (is bool, err error) {
+	if res == nil || res.Portal == nil || !who.Principal.SeesArea(res.Portal.Area) {
+		return false, nil
+	}
+	err = rls.AsSystem(ctx, tx, func() error {
+		on, err := r.enabled(ctx, tx, who.Principal.TenantID)
+		is = slices.Contains(on, res.Module)
+
+		return err
+	})
+
+	return is, err
+}
+
+// InPortal returns the kinds of records that a contact reaches, in the order of the menu.
+func (r *Registry) InPortal(ctx context.Context, tx *sql.Tx, who Who) (all []*Resource, err error) {
+	for _, res := range r.resources {
+		is, err := r.ofContact(ctx, tx, who, res)
+		if err != nil {
+			return nil, err
+		}
+		if is {
+			all = append(all, res)
+		}
+	}
+
+	return all, nil
+}
+
+// PortalAt returns the kind of record that has an address below /portal, or nil.
+func (r *Registry) PortalAt(path string) *Resource {
+	return r.which(func(res *Resource) bool { return res.Portal != nil && res.Portal.Path == path })
+}
+
+// AsContact runs fn in a transaction of a contact, with the policies that show them only what the agency showed to their
+// client. Whatever they may not reach is sdk.ErrNotFound.
+func (r *Registry) AsContact(ctx context.Context, db *sql.DB, who Who, readOnly bool, fn func(ctx context.Context, tx *sql.Tx) error) error {
+	p := who.Principal
+	if p.ActorType != sdk.ActorClientUser || p.PartyID == "" {
+		return sdk.ErrNotFound
+	}
+
+	return rls.WithTenantTx(sdk.WithTenantContext(ctx, p.ToTenantContext()), db, &sql.TxOptions{ReadOnly: readOnly}, fn)
+}
+
+// outsider is the transaction that a module gets for a contact. What reads as the system, or changes something, is closed.
+type outsider struct{ *request }
+
+var errOutside = errors.New("modules: a contact never reads as the agency, and never changes a record")
+
+func (outsider) WholeAgency(context.Context, func() error) error             { return errOutside }
+func (outsider) Exec(context.Context, string, ...any) (int64, error)         { return 0, errOutside }
+func (outsider) Team(context.Context) ([]sdk.Person, error)                  { return nil, errOutside }
+func (outsider) Clients(context.Context) ([]sdk.Client, error)               { return nil, errOutside }
+func (outsider) FindClients(context.Context, string) ([]string, error)       { return nil, errOutside }
+func (outsider) Tags(context.Context) ([]sdk.Tag, error)                     { return nil, errOutside }
+func (outsider) Spent(context.Context, string) (map[string]int64, error)     { return nil, errOutside }
+func (outsider) FindByTag(context.Context, string, string) ([]string, error) { return nil, errOutside }
+func (outsider) WithTag(context.Context, string, ...string) ([]string, error) {
+	return nil, errOutside
+}
+
+func (outsider) People(context.Context, ...string) (map[string]sdk.Person, error) {
+	return nil, errOutside
+}
+
+func (outsider) ClientsByID(context.Context, ...string) (map[string]sdk.Client, error) {
+	return nil, errOutside
+}
+
+func (outsider) Others(context.Context, string, ...string) (map[string]sdk.Other, error) {
+	return nil, errOutside
+}
+
+func (outsider) TagsOf(context.Context, string, ...string) (map[string][]sdk.Tag, error) {
+	return nil, errOutside
+}
+
+func (outsider) FieldsOf(context.Context, string, ...string) (map[string]string, error) {
+	return nil, errOutside
+}
+
+// ListOut returns the records of a kind that a contact sees. tx is of [Registry.AsContact].
+func (r *Registry) ListOut(ctx context.Context, tx *sql.Tx, who Who, res *Resource, q sdk.PortalQuery) (*sdk.PortalList, error) {
+	if is, err := r.ofContact(ctx, tx, who, res); err != nil || !is {
+		return nil, errors.Join(err, sdk.ErrNotFound)
+	}
+
+	return res.Portal.List(ctx, outsider{r.inside(tx, who, res.Module)}, q)
+}
+
+// OpenOut returns one record that a contact sees, or sdk.ErrNotFound. Everything about a record in the portal starts here.
+func (r *Registry) OpenOut(ctx context.Context, tx *sql.Tx, who Who, res *Resource, id string) (*sdk.PortalItem, error) {
+	is, err := r.ofContact(ctx, tx, who, res)
+	if err != nil {
+		return nil, err
+	}
+	if !is || !sdk.IsID(id) {
+		return nil, sdk.ErrNotFound
+	}
+
+	return res.Portal.Open(ctx, outsider{r.inside(tx, who, res.Module)}, id)
+}
+
+// CustomOut returns the custom fields of a record that the clients see, with a value. The caller has opened the record as
+// the contact.
+func (r *Registry) CustomOut(ctx context.Context, tx *sql.Tx, who Who, res *Resource, id string) ([]sdk.CustomValue, error) {
+	run := r.inside(tx, who, res.Module)
+	c, err := run.customs(ctx, res)
+	if err != nil {
+		return nil, err
+	}
+	found, err := custom.Read(ctx, tx, who.Principal.TenantID, res.ListKey(), id)
+	if err != nil {
+		return nil, err
+	}
+	values := []sdk.CustomValue{}
+	for _, field := range custom.Out(c.all) {
+		if value := found[id][field.ID]; len(value) > 0 {
+			values = append(values, sdk.CustomValue{Name: field.Name, Cell: c.cell(field, value), Wide: !field.Kind.Listed()})
+		}
+	}
+
+	return values, nil
+}
+
+// FieldsOut returns the names of the custom fields of a kind of record that the clients see.
+func (r *Registry) FieldsOut(ctx context.Context, tx *sql.Tx, who Who, res *Resource) ([]string, error) {
+	all, err := custom.Fields(ctx, tx, who.Principal.TenantID, res.ListKey())
+	names := []string{}
+	for _, field := range custom.Out(all) {
+		names = append(names, field.Name)
+	}
+
+	return names, err
+}
+
+// TellTeam tells who works on a record what its client did there. tx is of the system.
+func (r *Registry) TellTeam(ctx context.Context, tx *sql.Tx, who Who, res *Resource, id string, notice sdk.NoticeKind) error {
+	to, err := res.Portal.Crowd(ctx, r.inside(tx, who, res.Module), id)
+	if err != nil {
+		return fmt.Errorf("modules: who hears the client: %w", err)
+	}
+
+	return Leave(ctx, tx, who.Principal.TenantID, res.Module, Told{Actor: who.Principal.MembershipID, Events: []Event{
+		{Module: res.Module, Event: sdk.Event{Notice: notice, Kind: res.Kind, ID: id, To: to}},
+	}})
+}
