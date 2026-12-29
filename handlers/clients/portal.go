@@ -54,7 +54,7 @@ func (s *sheet) portalOf(r *web.Request) (any, error) {
 	answering, err := store.Answering(r, p, s.client.ID)
 
 	return map[string]any{
-		"accesses": accesses, "areas": auth.PortalAreas, "open": settings.Areas, "invites": p.CanInviteContacts(), "previews": p.CanPreviewPortal() && !s.client.Archived,
+		"accesses": accesses, "areas": services.From(r.Context()).Modules.PortalAreas(p), "open": settings.Areas, "invites": p.CanInviteContacts(), "previews": p.CanPreviewPortal() && !s.client.Archived,
 		"writesEmail": p.CanEditClients(), "days": int(auth.InvitationTTL.Hours() / 24), "maxNote": portal.MaxNote,
 		"answering": answering, "managesPortal": p.CanManagePortal(),
 	}, err

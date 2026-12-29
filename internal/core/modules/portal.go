@@ -187,6 +187,23 @@ func (r *Registry) InPortal(ctx context.Context, tx *sql.Tx, who Who) (all []*Re
 	return all, nil
 }
 
+// PortalAreas returns the areas of the portal that the agency of the person can open, without those of modules that are off.
+func (r *Registry) PortalAreas(p *auth.Principal) []string {
+	return slices.DeleteFunc(slices.Clone(auth.PortalAreas), func(area string) bool {
+		off := false
+		for _, res := range r.resources {
+			if res.Portal != nil && res.Portal.Area == area || res.Review != nil && res.Review.Client != nil && res.Review.Client.Area == area {
+				if slices.Contains(p.Modules, res.Module) || slices.Contains(r.fixed(), res.Module) {
+					return false
+				}
+				off = true
+			}
+		}
+
+		return off
+	})
+}
+
 // PortalAt returns the kind of record that has an address below /portal, or nil.
 func (r *Registry) PortalAt(path string) *Resource {
 	return r.which(func(res *Resource) bool { return res.Portal != nil && res.Portal.Path == path })

@@ -42,7 +42,7 @@ func Portal(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		props["address"], props["allAreas"] = at.Host+portal.Path, auth.PortalAreas
+		props["address"], props["allAreas"] = at.Host+portal.Path, services.From(r.Context()).Modules.PortalAreas(principal)
 		props["limits"] = map[string]int{"message": portal.MaxMessage, "phone": portal.MaxPhone}
 		if props["fields"], err = portalFields(r, principal); err != nil {
 			return web.Fail(err)

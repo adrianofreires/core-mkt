@@ -542,3 +542,19 @@ func TestAContactReachesNoOtherTableOfTheApprovals(t *testing.T) {
 		t.Error("a preview changed something")
 	}
 }
+
+// Without the module there is nothing to approve, so nothing of the portal speaks about it.
+func TestNobodyChoosesWhoApprovesWithoutTheModule(t *testing.T) {
+	a := newProjectTeam(t, portalIn("on"))
+	client := a.newClient(a.owner, "Aurora")
+	areas := func() (here, everywhere []string) {
+		return a.open(a.owner, client+"/contacts").Prop[[]string]("portal.areas"), a.open(a.owner, portalSettings).Prop[[]string]("allAreas")
+	}
+	if here, everywhere := areas(); slices.Contains(here, "approvals") || slices.Contains(everywhere, "approvals") || !slices.Contains(here, "brand") || !slices.Contains(here, "projects") {
+		t.Errorf("without the module, got %v and %v", here, everywhere)
+	}
+	activation(a.owner, a.domain, "approvals", true)
+	if here, everywhere := areas(); !slices.Contains(here, "approvals") || !slices.Contains(everywhere, "approvals") {
+		t.Errorf("with the module, got %v and %v", here, everywhere)
+	}
+}

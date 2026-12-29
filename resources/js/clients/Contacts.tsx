@@ -147,7 +147,7 @@ export function Contacts(props: ContactsProps) {
           </ul>
         )}
       </section>
-      {portal && !client.archived && contacts.length > 0 && (
+      {portal?.areas.includes('approvals') && !client.archived && contacts.length > 0 && (
         <Answering client={client.id} portal={portal} contacts={contacts} />
       )}
       {editing && canEdit && (
