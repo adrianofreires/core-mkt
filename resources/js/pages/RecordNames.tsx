@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { router } from '@inertiajs/react';
-import { Button, Dialog, IconButton, IconTrash, Notice, moduleText, t } from '../../../web/ui-kit';
+import { Button, CheckboxField, Dialog, IconButton, IconTrash, Notice, moduleText, t } from '../../../web/ui-kit';
 import { CARD, INPUT, MUTED } from '../records/look';
 import { SettingsLayout } from '../settings/SectionLayout';
 import { SaveBar } from '../settings/parts';
@@ -21,19 +21,28 @@ interface NamesProps {
   address: string;
   /** The start of the keys of its texts. */
   about: string;
+  /** What else the page turns on and off. The text of each one follows the kind of record, as in projects.task.x. */
+  switches?: Switching[];
 }
+
+type Switching = {
+  name: string;
+  on: boolean;
+};
 
 const LONGEST = 40;
 const plain = (name: string) => name.trim().toLocaleLowerCase();
 
 /** The names that a field offers, such as the channels of tasks: sdk.ListEditor. */
-export default function RecordNames({ list: saved, most, address, about }: NamesProps) {
+export default function RecordNames({ list: saved, most, address, about, switches: turned = [] }: NamesProps) {
   const [list, setList] = useState(saved);
+  const [switches, setSwitches] = useState(turned);
   const [text, setText] = useState('');
   const [stopping, setStopping] = useState<One>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
+  const texts = about.slice(0, about.lastIndexOf('.') + 1);
   const put = (value: string, part: Partial<One>) =>
     setList(list.map((one) => (one.value === value ? { ...one, ...part } : one)));
   const wrong = (one: One) => {
@@ -54,7 +63,7 @@ export default function RecordNames({ list: saved, most, address, about }: Names
     const sent = (items: One[]) => items.map(({ value, name, off }) => ({ value, name, off }));
     router.put(
       address,
-      { seen: sent(saved), items: sent(list) },
+      { seen: sent(saved), items: sent(list), switches },
       {
         preserveScroll: true,
         preserveState: 'errors',
@@ -68,6 +77,23 @@ export default function RecordNames({ list: saved, most, address, about }: Names
     <SettingsLayout help={moduleText(`${about}_help`)}>
       <div className="space-y-4">
         {error && <Notice tone="danger">{error}</Notice>}
+        {switches.length > 0 && (
+          <div className={`${CARD} space-y-4 p-5`}>
+            {switches.map((one) => (
+              <CheckboxField
+                key={one.name}
+                label={moduleText(`${texts}${one.name}`)}
+                hint={moduleText(`${texts}${one.name}_about`)}
+                checked={one.on}
+                onChange={({ target }) =>
+                  setSwitches(
+                    switches.map((other) => (other.name === one.name ? { ...other, on: target.checked } : other)),
+                  )
+                }
+              />
+            ))}
+          </div>
+        )}
         <ul className={`${CARD} divide-y divide-[var(--border-subtle)]`}>
           {list.map((one) => {
             const problem = wrong(one);
@@ -94,9 +120,11 @@ export default function RecordNames({ list: saved, most, address, about }: Names
                 >
                   {one.off
                     ? t('core.lists.off')
-                    : one.used
-                      ? moduleText(`${about}_used`, { count: one.used })
-                      : t('core.lists.unused')}
+                    : one.used < 0 // Nobody counts them.
+                      ? ''
+                      : one.used
+                        ? moduleText(`${about}_used`, { count: one.used })
+                        : t('core.lists.unused')}
                 </span>
                 {one.off ? (
                   <Button variant="ghost" onClick={() => put(one.value, { off: false })}>
@@ -152,12 +180,13 @@ export default function RecordNames({ list: saved, most, address, about }: Names
         )}
       </div>
       <SaveBar
-        dirty={JSON.stringify(list) !== JSON.stringify(saved)}
+        dirty={JSON.stringify([list, switches]) !== JSON.stringify([saved, turned])}
         ready={!none && !list.some(wrong)}
         busy={busy}
         onSave={save}
         onCancel={() => {
           setList(saved);
+          setSwitches(turned);
           setError(undefined);
         }}
       />

@@ -3,7 +3,9 @@ package files
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -118,7 +120,7 @@ func (j job) at(place string) string { return place + "/" + j.tenant + "/" + j.i
 
 // verdict is what a check finds.
 type verdict struct {
-	refused, mime, thumbnail string
+	refused, mime, thumbnail, sum string
 }
 
 // check decides whether people may open a file.
@@ -138,16 +140,18 @@ func check(ctx context.Context, db *sql.DB, reg *modules.Registry, disk *Disk, j
 		}
 	}
 	err = rls.WithSystemTx(ctx, db, j.tenant, nil, func(ctx context.Context, tx *sql.Tx) error {
+		// Meanwhile somebody may have put it in a record: see Take.
 		if v.refused != "" {
 			// The person who sent it reads why, and nobody else has to know.
-			if _, err := tx.ExecContext(ctx, `
+			if err := tx.QueryRowContext(ctx, `
 				UPDATE core.attachments SET state = 'refused', refused_for = $3, next_at = NULL, purge_at = COALESCE(purge_at, NOW() + INTERVAL '7 days')
-				WHERE tenant_id = $1 AND id = $2 AND state = 'checking'`, j.tenant, j.id, v.refused); err != nil {
+				WHERE tenant_id = $1 AND id = $2 AND state = 'checking' RETURNING record_key`, j.tenant, j.id, v.refused).Scan(&j.key); err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-		} else if _, err := tx.ExecContext(ctx, `
-			UPDATE core.attachments SET state = 'ready', mime_type = $3, thumbnail_type = NULLIF($4, ''), tries = 0, next_at = CASE WHEN $5 THEN NOW() END
-			WHERE tenant_id = $1 AND id = $2 AND state = 'checking'`, j.tenant, j.id, v.mime, v.thumbnail, disk.Copies != nil); err != nil {
+		} else if err := tx.QueryRowContext(ctx, `
+			UPDATE core.attachments SET state = 'ready', mime_type = $3, thumbnail_type = NULLIF($4, ''), sha256 = $6, tries = 0, next_at = CASE WHEN $5 THEN NOW() END
+			WHERE tenant_id = $1 AND id = $2 AND state = 'checking' RETURNING record_key`, j.tenant, j.id, v.mime, v.thumbnail, disk.Copies != nil, v.sum).
+			Scan(&j.key); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		if res := reg.Find(j.key); res != nil {
@@ -188,8 +192,10 @@ func inspect(ctx context.Context, disk *Disk, j job) (v verdict, err error) {
 	if isProgram(start) {
 		return verdict{refused: "type"}, nil
 	}
+	sum := sha256.New()
+	whole := io.TeeReader(io.MultiReader(bytes.NewReader(start), file), sum)
 	if disk.Antivirus != nil {
-		switch found, err := disk.Antivirus.Scan(ctx, io.MultiReader(bytes.NewReader(start), file)); {
+		switch found, err := disk.Antivirus.Scan(ctx, whole); {
 		case err != nil:
 			return v, err
 		case found == storage.Infected:
@@ -198,7 +204,10 @@ func inspect(ctx context.Context, disk *Disk, j job) (v verdict, err error) {
 			return verdict{refused: "unsure"}, nil
 		}
 	}
-	v.mime = typeOf(j.name, start)
+	if _, err := io.Copy(io.Discard, whole); err != nil {
+		return v, err
+	}
+	v.sum, v.mime = hex.EncodeToString(sum.Sum(nil)), typeOf(j.name, start)
 	if inline[v.mime] != "image" {
 		if disk.Antivirus == nil {
 			return verdict{refused: "image"}, nil

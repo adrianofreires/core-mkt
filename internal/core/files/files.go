@@ -338,6 +338,11 @@ func (s *Store) Count(ctx context.Context, tx *sql.Tx, who modules.Who, key, id 
 
 // on runs a change to the files of a record, which the person has to be able to change.
 func (s *Store) on(ctx context.Context, who modules.Who, key, id string, fn func(ctx context.Context, tx *sql.Tx, res *modules.Resource) error) error {
+	if key == Tray {
+		return s.as(ctx, who, false, func(ctx context.Context, tx *sql.Tx) error {
+			return s.inTray(ctx, tx, who, id, func() error { return fn(ctx, tx, nil) })
+		})
+	}
 	res, err := s.resource(key)
 	if err != nil {
 		return err
@@ -373,6 +378,9 @@ func (s *Store) at(ctx context.Context, who modules.Who, id string, deleted bool
 		if err != nil {
 			return err
 		}
+		if f.key == Tray {
+			return s.inTray(ctx, tx, who, f.record, func() error { return fn(ctx, tx, f) })
+		}
 		res, err := s.resource(f.key)
 		if err != nil {
 			return err
@@ -397,6 +405,9 @@ func (s *Store) find(ctx context.Context, tx *sql.Tx, who modules.Who, id string
 }
 
 func audit(ctx context.Context, tx *sql.Tx, who modules.Who, deed, id, key, record string) error {
+	if key == Tray { // It is of no record yet.
+		return nil
+	}
 	// The trail outlives the file, so it has no name (EM-67). The history of a client reads what is of the client.
 	if key == clients.ClientTags {
 		return auth.AuditChange(ctx, tx, who.Principal, "core.files."+deed, "party", record, who.IP, map[string]any{"attachment_id": id})
@@ -491,7 +502,8 @@ func (s *Store) Sent(ctx context.Context, who modules.Who, id string) error {
 			return &Refused{Key: "core.files.not_there"}
 		}
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE core.attachments SET state = 'checking', next_at = NOW(), purge_at = NULL WHERE tenant_id = $1 AND id = $2`, who.Principal.TenantID, id); err != nil {
+			UPDATE core.attachments SET state = 'checking', next_at = NOW(), purge_at = CASE WHEN record_key = $3 THEN NOW() + INTERVAL '1 day' END
+			WHERE tenant_id = $1 AND id = $2`, who.Principal.TenantID, id, Tray); err != nil {
 			return err
 		}
 
@@ -501,6 +513,9 @@ func (s *Store) Sent(ctx context.Context, who modules.Who, id string) error {
 
 // Link keeps the address of a file that is somewhere else.
 func (s *Store) Link(ctx context.Context, who modules.Who, key, record, address, name string) error {
+	if key == Tray {
+		return sdk.ErrNotFound
+	}
 	address, name = strings.TrimSpace(address), clean(name)
 	link, err := webAddress(address)
 	if err != nil {
@@ -587,14 +602,22 @@ func (s *Store) Restore(ctx context.Context, who modules.Who, id string) error {
 
 // Open returns an address of the storage that opens a file now, in the page or to save it.
 func (s *Store) Open(ctx context.Context, who modules.Who, id string, save bool) (address string, err error) {
-	return s.open(ctx, who, id, save, func(ctx context.Context, tx *sql.Tx, f *File) error {
+	return s.open(ctx, who, id, save, s.sees(who))
+}
+
+// sees permits a file to whoever sees its record.
+func (s *Store) sees(who modules.Who) permit {
+	return func(ctx context.Context, tx *sql.Tx, f *File) error {
+		if f.key == Tray {
+			return s.inTray(ctx, tx, who, f.record, func() error { return nil })
+		}
 		if _, err := s.resource(f.key); err != nil {
 			return err
 		}
 		_, err := notices.Seen(ctx, tx, s.Reg, who, f.key, f.record)
 
 		return err
-	})
+	}
 }
 
 func (s *Store) open(ctx context.Context, who modules.Who, id string, save bool, may permit) (address string, err error) {

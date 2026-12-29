@@ -211,6 +211,9 @@ func (r *request) nativeNames(ctx context.Context, res *Resource) ([]string, err
 // OfferedFor is [Registry.Offered] for a field that the browser names.
 func (r *Registry) OfferedFor(ctx context.Context, tx sdk.Tx, id, text string) ([]sdk.Option, error) {
 	run := tx.(*request)
+	if !sdk.IsID(id) {
+		return r.offeredBeside(ctx, run, id, text)
+	}
 	key, err := custom.KeyOf(ctx, run.tx, run.tenant(), id)
 	if err != nil {
 		return nil, sdk.ErrNotFound

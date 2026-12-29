@@ -78,7 +78,10 @@ export const WHY: Record<Why, MessageKey> = {
 };
 
 /** Says before the upload what the server would refuse after it. */
-export function refusal(file: { name: string; size: number }, folder: Folder): string | undefined {
+export function refusal(
+  file: { name: string; size: number },
+  folder: Pick<Folder, 'accepts' | 'limit' | 'scanned'>,
+): string | undefined {
   if (!folder.accepts.includes(endingOf(file.name)))
     return t(folder.scanned ? 'core.files.refused_type' : 'core.files.only_images');
   if (file.size === 0) return t('core.files.is_empty');

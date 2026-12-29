@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useForm } from '@inertiajs/react';
 import { Button, Drawer, moduleText, t } from '../../../web/ui-kit';
 import { FieldsLink } from './CustomInputs';
@@ -27,6 +27,17 @@ export function FormDrawer(props: FormDrawerProps) {
   const id = useId();
   // The drawer has opened by now, and gave the focus to its close button.
   useEffect(() => document.getElementById(id)?.querySelector<HTMLElement>('input:not([hidden])')?.focus(), [id]);
+
+  // What the server refused may be out of sight.
+  const sent = useRef(false);
+  useEffect(() => {
+    if (sent.current && !processing) {
+      const wrong = document.getElementById(id)?.querySelector<HTMLElement>('[aria-invalid="true"]');
+      wrong?.scrollIntoView({ block: 'center' });
+      wrong?.focus({ preventScroll: true });
+    }
+    sent.current = processing;
+  }, [id, processing]);
 
   return (
     <Drawer

@@ -132,6 +132,15 @@ func Sent(r *web.Request) *web.Response {
 	})
 }
 
+// Copy puts a file in the tray of the person, to start another record with it (EM-88).
+func Copy(r *web.Request) *web.Response {
+	return on(r, said(r), func(who modules.Who, id string) (*web.Response, error) {
+		file, err := StoreOf(r).Copy(r.Context(), who, id)
+
+		return web.JSON(file), err
+	})
+}
+
 // Link keeps the address of a file that is somewhere else.
 func Link(r *web.Request) *web.Response {
 	return with(r, field(r, "url"), func(who modules.Who) (*web.Response, error) {

@@ -183,7 +183,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		return fmt.Errorf("the path %q belongs to the Core", r.Path)
 	case r.List == nil || r.Show == nil || r.Form == nil || r.Save == nil:
 		return errors.New("List, Show, Form, and Save are required")
-	case (len(r.Statuses) > 0) != (r.SetStatus != nil), (len(r.Exports) > 0) != (r.Export != nil), r.Document != nil && r.Export == nil:
+	case r.Review == nil && (len(r.Statuses) > 0) != (r.SetStatus != nil), (len(r.Exports) > 0) != (r.Export != nil), r.Document != nil && r.Export == nil:
 		return errors.New("SetStatus goes with Statuses, and Export and Document with Exports")
 	case (r.Wholes != nil) != slices.ContainsFunc(r.Actions, func(action sdk.Action) bool { return action.Name == sdk.PartInto }):
 		return errors.New("Wholes goes with the action " + sdk.PartInto)
@@ -196,7 +196,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
 		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
-	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkTimed(), r.checkAutomation()); err != nil {
+	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkReview(), r.checkTimed(), r.checkAutomation()); err != nil {
 		return err
 	}
 	icons := []sdk.Icon{r.Icon}
@@ -294,6 +294,29 @@ func (r *Resource) checkFiles() error {
 	}
 	if r.Files != nil && (r.Files.OfClient == nil) != (r.Files.Clients == nil) {
 		return errors.New("Files needs OfClient and Clients, or none of them")
+	}
+
+	return nil
+}
+
+func (r *Resource) checkReview() error {
+	if review := r.Review; review != nil {
+		if review.Of == nil || review.Moved == nil || review.Reasons == nil || review.Waiting == nil || r.Briefs == nil || r.Talk == nil || r.Files == nil {
+			return errors.New("Review needs Of, Moved, Reasons, Waiting, Briefs, Talk, and Files")
+		}
+		if r.Copy != nil || !r.Inline {
+			return errors.New("Review needs Inline, and nobody copies its versions at once")
+		}
+		for _, kind := range []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeStatus} {
+			if !slices.Contains(r.Notices, kind) {
+				return fmt.Errorf("Review needs the notice %q", kind)
+			}
+		}
+	}
+	for _, key := range r.Beside {
+		if module, kind, ok := strings.Cut(key, "."); !ok || !kindRe.MatchString(module) || !kindRe.MatchString(kind) {
+			return fmt.Errorf("Beside needs keys such as projects.task, and not %q", key)
+		}
 	}
 
 	return nil

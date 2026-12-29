@@ -110,10 +110,10 @@ func TestBrazilStartsOff(t *testing.T) {
 	if len(service.asked) > 0 {
 		t.Errorf("a module that is off asked %v", service.asked[0].URL)
 	}
-	a.open(a.owner, modulesPath).AssertProp("modules.0.id", "brazil").AssertProp("modules.0.enabled", false)
+	a.open(a.owner, modulesPath).AssertProp("modules.1.id", "brazil").AssertProp("modules.1.enabled", false)
 
 	activation(a.owner, a.domain, "brazil", true).AssertProp("status", "Brazil is on. The form of clients already checks CPF and CNPJ.").
-		AssertProp("modules.0.settings", brazilPath)
+		AssertProp("modules.1.settings", brazilPath)
 	// The agency never said its country, and this is the only one that it uses.
 	a.open(a.owner, clientsPath+"/new").AssertProp("start.country", "BR").AssertProp("packs.0.code", "BR")
 	a.open(a.owner, brazilPath).AssertInertia("SettingsCountry").AssertProp("total", 1).AssertProp("wrong.0.name", "Old").

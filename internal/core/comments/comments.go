@@ -7,6 +7,7 @@ package comments
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -58,6 +59,13 @@ type Comment struct {
 	Gone   bool   `json:"gone,omitzero"`
 	// Aware are those who said that they have seen it.
 	Aware []Person `json:"aware,omitempty"`
+	// Number, Version, Place, and Resolved are of a conversation about a version: see sdk.Review.
+	Number  int    `json:"number,omitempty"`
+	Version int    `json:"version,omitempty"`
+	Place   *Place `json:"place,omitempty"`
+	// Resolved is when somebody said that it is done, and ResolvedBy their name.
+	Resolved   string `json:"resolved,omitempty"`
+	ResolvedBy string `json:"resolvedBy,omitempty"`
 }
 
 // Person is someone of the team. Role is empty where the page does not need it.
@@ -81,6 +89,8 @@ type Talk struct {
 	Count   int `json:"count"`
 	// Moderates reports that the person may delete what others wrote.
 	Moderates bool `json:"moderates"`
+	// Resolves reports that the person may say that any conversation is done, and not only their own.
+	Resolves bool `json:"resolves,omitzero"`
 	// Focus is the comment that the address asks for, if it is there.
 	Focus string `json:"focus,omitempty"`
 }
@@ -117,6 +127,14 @@ func (s *Store) Of(ctx context.Context, who modules.Who, key, id string, q Query
 		if _, err := notices.Seen(ctx, tx, s.Reg, who, key, id); err != nil {
 			return err
 		}
+		if res.Review != nil {
+			of, err := modules.Reviewing(ctx, s.Reg.Inside(tx, who, res), res, id)
+			if err != nil {
+				return err
+			}
+			// The page has a mark for each one, and shows those of every version.
+			talk.Resolves, q.Conversations = resolves(of, who), most
+		}
 
 		return rls.AsSystem(ctx, tx, func() error { return s.read(ctx, tx, who, talk, q) })
 	})
@@ -149,7 +167,7 @@ func (s *Store) read(ctx context.Context, tx *sql.Tx, who modules.Who, talk *Tal
 		)
 		SELECT c.id::text, COALESCE(c.root_id::text, ''), c.author_id::text, CASE WHEN c.deleted_at IS NULL THEN c.body ELSE '' END, c.created_at, c.edited_at,
 			c.deleted_at IS NOT NULL, ARRAY_TO_STRING(ARRAY(SELECT m.membership_id::text FROM core.comment_marks m WHERE m.tenant_id = c.tenant_id AND m.comment_id = c.id ORDER BY m.created_at), ' '),
-			s.total - s.here
+			s.total - s.here, COALESCE(c.number, 0), COALESCE(c.version, 0), c.place, c.resolved_at, COALESCE(c.resolved_by::text, '')
 		FROM shown s JOIN core.comments c ON c.tenant_id = $1 AND s.id = COALESCE(c.root_id, c.id)
 		WHERE`+alive+` ORDER BY c.id`, tenant, talk.Key, talk.ID, min(max(q.Conversations, Shown), most), most, talk.Focus)
 	people := []string{who.Principal.MembershipID}
@@ -158,15 +176,25 @@ func (s *Store) read(ctx context.Context, tx *sql.Tx, who modules.Who, talk *Tal
 		var at time.Time
 		var edited sql.NullTime
 		var aware string
-		if err := row.Scan(&c.ID, &c.Root, &c.Author, &c.Text, &at, &edited, &c.Gone, &aware, &talk.Earlier); err != nil {
+		var place []byte
+		var resolved sql.NullTime
+		if err := row.Scan(&c.ID, &c.Root, &c.Author, &c.Text, &at, &edited, &c.Gone, &aware, &talk.Earlier, &c.Number, &c.Version, &place, &resolved, &c.ResolvedBy); err != nil {
 			return err
+		}
+		if place != nil {
+			if err := json.Unmarshal(place, &c.Place); err != nil {
+				return err
+			}
+		}
+		if resolved.Valid {
+			c.Resolved = resolved.Time.UTC().Format(time.RFC3339)
 		}
 		c.At = at.UTC().Format(time.RFC3339)
 		if edited.Valid {
 			c.Edited = edited.Time.UTC().Format(time.RFC3339)
 		}
 		marks[c.ID] = strings.Fields(aware)
-		people = slices.Concat(people, []string{c.Author}, marks[c.ID], sdk.RichMentions(c.Text))
+		people = slices.Concat(people, []string{c.Author, c.ResolvedBy}, marks[c.ID], sdk.RichMentions(c.Text))
 
 		return nil
 	})
@@ -179,7 +207,7 @@ func (s *Store) read(ctx context.Context, tx *sql.Tx, who modules.Who, talk *Tal
 	}
 	for i := range found {
 		c := &found[i]
-		c.Name = names[c.Author]
+		c.Name, c.ResolvedBy = names[c.Author], names[c.ResolvedBy]
 		if c.Gone {
 			c.Author, c.Name = "", ""
 
@@ -359,10 +387,12 @@ func (s *Store) clean(ctx context.Context, tx *sql.Tx, who modules.Who, key, id,
 type comment struct {
 	id, key, record, root, author, body, deletedBy string
 	deletedAt                                      sql.NullTime
+	number                                         int
+	resolves                                       bool
 }
 
-// Add writes a comment, or an answer to one, and returns its ID.
-func (s *Store) Add(ctx context.Context, who modules.Who, key, record, root, text string) (string, error) {
+// Add writes a comment, or an answer to one, and returns its ID. at is the place of a comment about a version, or nil.
+func (s *Store) Add(ctx context.Context, who modules.Who, key, record, root, text string, at *At) (string, error) {
 	res, err := s.resource(key)
 	if err != nil {
 		return "", err
@@ -393,9 +423,16 @@ func (s *Store) Add(ctx context.Context, who modules.Who, key, record, root, tex
 			if err != nil {
 				return err
 			}
+			var number, version, place any
+			if res.Review != nil && root == "" {
+				if number, version, place, err = s.put(ctx, tx, who, key, record, at); err != nil {
+					return err
+				}
+			}
 			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, root_id, body) VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::uuid, $7)`,
-				id, tenant, me, key, record, root, body); err != nil {
+				INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, root_id, body, number, version, place)
+				VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::uuid, $7, $8, $9, $10)`,
+				id, tenant, me, key, record, root, body, number, version, place); err != nil {
 				return err
 			}
 
@@ -448,9 +485,9 @@ func (s *Store) change(ctx context.Context, who modules.Who, id string, fn func(
 		var c comment
 		if err := rls.AsSystem(ctx, tx, func() error {
 			return tx.QueryRowContext(ctx, `
-				SELECT id::text, record_key, record_id::text, COALESCE(root_id::text, ''), author_id::text, body, deleted_at, COALESCE(deleted_by::text, '')
+				SELECT id::text, record_key, record_id::text, COALESCE(root_id::text, ''), author_id::text, body, deleted_at, COALESCE(deleted_by::text, ''), COALESCE(number, 0)
 				FROM core.comments WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, who.Principal.TenantID, id).
-				Scan(&c.id, &c.key, &c.record, &c.root, &c.author, &c.body, &c.deletedAt, &c.deletedBy)
+				Scan(&c.id, &c.key, &c.record, &c.root, &c.author, &c.body, &c.deletedAt, &c.deletedBy, &c.number)
 		}); errors.Is(err, sql.ErrNoRows) {
 			return sdk.ErrNotFound
 		} else if err != nil {
@@ -466,6 +503,13 @@ func (s *Store) change(ctx context.Context, who modules.Who, id string, fn func(
 		crowd, err := s.Reg.Crowd(ctx, tx, who, res, c.record)
 		if err != nil {
 			return err
+		}
+		if res.Review != nil {
+			of, err := modules.Reviewing(ctx, s.Reg.Inside(tx, who, res), res, c.record)
+			if err != nil {
+				return err
+			}
+			c.resolves = resolves(of, who) || c.author == who.Principal.MembershipID
 		}
 
 		return rls.AsSystem(ctx, tx, func() error { return fn(ctx, tx, res, c, &crowd) })

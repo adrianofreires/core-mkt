@@ -25,6 +25,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
+	"github.com/adrianofreires/core-mkt/internal/core/reviews"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/services"
@@ -89,6 +90,10 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			}
 			if resource.Delete != nil {
 				route.Delete(p.path()+"/{record}", p.delete)
+			}
+			if resource.Review != nil { // The module says who may do each one.
+				route.Post(p.path()+"/{record}/versions", p.putVersion)
+				route.Post(p.path()+"/{record}/decisions", p.decide)
 			}
 			if resource.Export != nil {
 				route.Get(p.path()+"/{record}/export", p.export)
@@ -224,7 +229,7 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 		for i := range page.Rows {
 			rows = append(rows, &page.Rows[i])
 		}
-		if err := errors.Join(p.countComments(ctx, tx, rows...), p.countTime(ctx, tx, rows...)); err != nil {
+		if err := errors.Join(p.countComments(ctx, tx, rows...), p.countTime(ctx, tx, rows...), p.covers(ctx, r, tx, rows)); err != nil {
 			return nil, err
 		}
 		if err := p.boardOf(ctx, tx, r, &query, props); err != nil {
@@ -239,6 +244,9 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 			return nil, err
 		}
 		props["form"] = fields
+		if err := p.tray(ctx, r, tx, props); err != nil {
+			return nil, err
+		}
 	}
 
 	return props, nil
@@ -331,6 +339,14 @@ func (p pages) show(r *web.Request) *web.Response {
 				return err
 			}
 		}
+		if props["beside"], err = p.besides(ctx, tx, r, id); err != nil {
+			return err
+		}
+		if review, err := p.reviewOf(ctx, tx, r, id); err != nil {
+			return err
+		} else if review != nil {
+			props["review"] = review
+		}
 		props["brand"], err = p.brandOf(ctx, tx, id)
 
 		return err
@@ -343,7 +359,7 @@ func (p pages) show(r *web.Request) *web.Response {
 			props["about"] = about
 		}
 		record := props["record"].(*sdk.Record) // The function above left it.
-		if p.Talk != nil && p.Talk.Tab == record.Tab {
+		if p.Talk != nil && (p.Review != nil || p.Talk.Tab == record.Tab) {
 			if props["talk"], err = comments.Of(r, who, p.ListKey(), id); err != nil {
 				return failure(r, err)
 			}
@@ -474,6 +490,10 @@ func (p pages) save(r *web.Request, operation sdk.Operation) *web.Response {
 		return web.Fail(err)
 	}
 	p.refill(&target, sent)
+	contents, err := contentsOf(r)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	var id string
 	var outcome modules.Outcome
@@ -494,11 +514,13 @@ func (p pages) save(r *web.Request, operation sdk.Operation) *web.Response {
 		if len(invalid) > 0 {
 			return "", refusal(invalid)
 		}
-		id, err = p.Save(ctx, tx, target, values)
+		if id, err = p.Save(ctx, tx, target, values); err != nil {
+			return id, err
+		}
 
-		return id, err
+		return id, p.startReview(ctx, tx, id, contents)
 	}, func() *web.Response {
-		if p.Inline {
+		if p.Inline && p.Review == nil { // Whoever creates one to review wants to see it.
 			return p.back(r, outcome, p.key(done), nil)
 		}
 		if outcome.Key != "" {
@@ -540,7 +562,12 @@ func (p pages) saveSome(ctx context.Context, tx sdk.Tx, target sdk.Target, sent 
 		return "", refusal(invalid)
 	}
 
-	return p.Save(ctx, tx, target, values)
+	id, err := p.Save(ctx, tx, target, values)
+	if err == nil && p.Review != nil { // Who reviews it may be someone else now.
+		err = reviews.Settle(ctx, tx, p.Resource, id)
+	}
+
+	return id, err
 }
 
 func (p pages) copyNow(r *web.Request) *web.Response {
@@ -690,7 +717,7 @@ func (p pages) about(who modules.Who) inertia.Props {
 	props := inertia.Props{
 		"refills": p.Refills, "path": p.path(), "texts": p.key(""), "statuses": p.Statuses, "canWrite": who.Principal.HasPermission(p.Write),
 		"inline": p.Inline, "copiesAtOnce": p.Copy != nil, "bulk": p.bulks(who), "module": p.Module,
-		"creates": !p.StartsElsewhere && who.Principal.HasPermission(p.Write),
+		"reviews": p.Review != nil, "creates": !p.StartsElsewhere && who.Principal.HasPermission(p.Write),
 	}
 	if p.Board != nil {
 		props["views"] = sdk.Views

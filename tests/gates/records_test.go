@@ -211,6 +211,10 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 	if res.Briefs != nil {
 		all = append(all, attempt{"Briefs", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Briefs(ctx, tx, []string{id}) }})
 	}
+	if res.Review != nil {
+		all = append(all, attempt{"Review.Of", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Review.Of(ctx, tx, []string{id}) }},
+			attempt{"Review.Waiting", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Review.Waiting(ctx, tx) }})
+	}
 	if res.Day != nil {
 		all = append(all, attempt{"Day", func(ctx context.Context, tx sdk.Tx) (any, error) {
 			today, err := tx.Today(ctx)
@@ -353,6 +357,11 @@ func (l *lab) others(one record, id string) []attempt {
 			return res.Save(ctx, tx, sdk.Target{Operation: sdk.Copy, ID: id}, maps.Clone(one.values))
 		}})
 	}
+	if res.Review != nil {
+		all = append(all, attempt{"Review.Moved", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return nil, res.Review.Moved(ctx, tx, id, sdk.ReviewState{State: sdk.ReviewApproved, Version: 1, Decided: true})
+		}})
+	}
 	if res.Delete != nil {
 		all = append(all, attempt{"Delete", func(ctx context.Context, tx sdk.Tx) (any, error) {
 			title, code, err := res.Delete.Run(ctx, tx, id)
@@ -449,7 +458,8 @@ func (l *lab) ownerFinds(t *testing.T, found problems, owner modules.Who, one re
 	}
 	if one.res.Files != nil {
 		others = append(others, filesOf(one.res, sdk.NewID())...)
-		if !l.keepsFiles(t, owner, one) {
+		// The files of a record with a review enter only through its versions.
+		if one.res.Review == nil && !l.keepsFiles(t, owner, one) {
 			found.add(contract, "%s: Files.Keeps leaves out a record of who may change it", one.res.Kind)
 		}
 	}

@@ -115,11 +115,13 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Delete(comments.Path+"/{comment}", comments.Destroy)
 		route.Post(comments.Path+"/{comment}/restore", comments.Restore)
 		route.Put(comments.Path+"/{comment}/aware", comments.Mark)
+		route.Put(comments.Path+"/{comment}/resolved", comments.Resolve)
 		// The same for its files.
 		route.Post(files.Path, files.Start)
 		route.Post(files.Path+"/links", files.Link)
 		route.Post(files.Path+"/{file}/sent", files.Sent)
 		route.Get(files.Path+"/{file}/open", files.Open)
+		route.Post(files.Path+"/{file}/copies", files.Copy)
 		route.Put(files.Path+"/{file}", files.Update)
 		route.Delete(files.Path+"/{file}", files.Destroy)
 		route.Post(files.Path+"/{file}/restore", files.Restore)

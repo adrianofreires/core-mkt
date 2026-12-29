@@ -102,10 +102,12 @@ interface FilesProps {
   folder: Folder;
   /** Inside a page with other things, and not alone in a tab. */
   compact?: boolean;
+  /** Another thing to do with a file, such as creating a piece with it. */
+  use?: { label: string; onSelect: (id: string) => void };
 }
 
 /** The files of a record, and of those inside it. */
-export function Files({ folder, compact }: FilesProps) {
+export function Files({ folder, compact, use }: FilesProps) {
   const { user } = usePage<SharedProps>().props;
   const { files, keeps, stored } = folder;
   const [look, setLook] = useState<'grid' | 'list'>('grid');
@@ -192,6 +194,9 @@ export function Files({ folder, compact }: FilesProps) {
               icon: <IconDownload />,
               onSelect: () => window.location.assign(openPath(file.id, true)),
             },
+            ...(use
+              ? [{ id: 'use', label: use.label, icon: <IconImage />, onSelect: () => use.onSelect(file.id) }]
+              : []),
           ]),
       ...(file.keeps
         ? [

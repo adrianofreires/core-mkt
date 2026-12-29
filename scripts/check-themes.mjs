@@ -181,7 +181,44 @@ try {
   await check(page, 'light a file');
   await page.keyboard.press('Escape');
 
+  // A piece with the image of the task, two versions, and a comment on a point of the image.
+  await send(page, '/app/modules/approvals/activation', {});
+  await page.goto(`${address}${task}`);
+  await page.getByRole('button', { name: 'Actions of home page.png' }).click();
+  await page.getByRole('button', { name: 'Create a piece with this file' }).click();
+  const drawer = page.getByRole('dialog', { name: 'New piece' });
+  await drawer.getByText('home page.png', { exact: true }).waitFor();
+  await drawer.getByLabel('Name', { exact: true }).fill('Post of the oven');
+  await drawer.getByLabel('Caption or text (optional)').fill('The oven is on.');
+  await check(page, 'light a new piece');
+  await drawer.getByRole('button', { name: 'Nobody yet' }).click();
+  await page.getByRole('checkbox', { name: 'Demo Owner' }).click();
+  await drawer.getByRole('button', { name: 'Send for review' }).click();
+  await page.waitForURL(/approvals\/[0-9a-f-]{36}/);
+  const piece = new URL(page.url()).pathname;
+  const shown = page.getByRole('img', { name: 'home page.png' });
+  await shown.waitFor({ timeout: 45_000 });
+  await shown.evaluate((img) => img.decode());
+  const { x, y } = await shown.boundingBox();
+  await page.mouse.click(x + 60, y + 40);
+  await page.getByText('Comment about a point of image 1').waitFor();
+  await page.getByRole('textbox', { name: /comment/i }).last().fill('The oven is too dark.');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.getByRole('button', { name: 'Comment 1', exact: true }).waitFor();
+  await check(page, 'light a comment on an image');
+  await page.getByRole('button', { name: 'Ask for a change' }).click();
+  await page.getByRole('dialog').getByText('Color', { exact: true }).click();
+  await check(page, 'light the reasons for a change');
+  await page.getByRole('dialog').getByRole('button', { name: 'Ask for a change' }).click();
+  await page.getByRole('button', { name: 'Send version 2' }).click();
+  await page.getByLabel('What changed (optional)').fill('A lighter oven.');
+  await page.getByRole('dialog').getByRole('checkbox').first().check();
+  await page.getByRole('dialog').getByLabel('Caption or text (optional)').fill('The oven is on since six.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Send version 2' }).click();
+  await page.getByText('Version 2 sent.').waitFor();
+
   const paths = [
+    '/app/approvals', '/app/approvals?tab=all', '/app/approvals?new=1', '/app/approvals/reasons', piece, `${client}/approvals`,
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
     ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
@@ -252,6 +289,17 @@ try {
     await page.getByRole('button', { name: 'See the brand' }).click();
     await page.getByRole('dialog').getByText('Roast').waitFor();
     await check(page, `${theme} the brand from a task`);
+    await page.goto(`${address}/app/approvals?tab=all`);
+    await page.getByRole('button', { name: 'Images' }).click();
+    await check(page, `${theme} the images of the pieces`);
+    await page.goto(address + piece);
+    await page.getByRole('button', { name: 'Compare' }).click();
+    await page.getByRole('button', { name: 'Close the comparison' }).waitFor();
+    await check(page, `${theme} the comparison of two versions`);
+    for (const tab of ['Details', 'History']) {
+      await page.getByRole('button', { name: tab, exact: true }).click();
+      await check(page, `${theme} the ${tab.toLowerCase()} of a piece`);
+    }
     await page.goto(`${address}/app/settings/fields?of=core.access`);
     await page.getByRole('button', { name: 'New field' }).click();
     await page.getByRole('checkbox', { name: /^Secret/ }).waitFor();

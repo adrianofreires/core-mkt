@@ -80,6 +80,9 @@ export type { TextAreaFieldProps } from './TextAreaField';
 export { TextField } from './TextField';
 export type { TextFieldProps } from './TextField';
 
+export { videoOf } from './video';
+export type { Video } from './video';
+
 export { useDismiss } from './useDismiss';
 
 export { currentLocale, loadCatalog, moduleText, t } from './i18n';

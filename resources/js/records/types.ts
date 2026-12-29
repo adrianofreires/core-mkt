@@ -2,6 +2,7 @@ import { countryName, moduleText, type Format, type ModuleIconName, type Message
 import type { Checklist } from './checklists';
 import type { Following } from './extras/NoticesBox';
 import type { Repeating } from './repeat';
+import type { Tray } from './reviews/review';
 
 // The types of sdk/resource.go, as the server sends them. A Label or a Hint is the key of a text.
 
@@ -106,6 +107,8 @@ export interface Kind {
   bulk: Bulk[];
   /** The other ways to look at the list. */
   views?: View[];
+  /** Its records have versions, which the team approves: sdk.Review. */
+  reviews?: boolean;
   /** The page that brings records from a file, for whoever may. */
   imports?: string;
   /** Absent for whoever may not delete. Typed asks for the code of the record first. */
@@ -222,6 +225,8 @@ export interface Row {
   /** The time that it took, in minutes, for a kind of record on which people spend hours. */
   time?: TimeMark;
   state?: string;
+  /** A small image of it, for a kind with reviews. */
+  cover?: string;
   /** Out of use, or finished. */
   muted?: boolean;
   /** Another page in place of that of the record. */
@@ -333,6 +338,8 @@ export interface Listing extends Kind {
   period?: Period;
   /** The fields of the drawer that creates a record, when the address asks for them. */
   form?: Field[];
+  /** Where the files of a new record wait, for a kind with reviews. */
+  tray?: Tray;
 }
 
 export interface Field {

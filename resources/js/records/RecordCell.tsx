@@ -111,7 +111,12 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
       );
     }
     case 'status':
-      return status ? <StatusName status={status} compact={compact} /> : null;
+      return status ? (
+        <span className="inline-flex flex-col items-start gap-0.5">
+          <StatusName status={status} compact={compact} />
+          {cell.mark && <CellMark mark={cell.mark} />}
+        </span>
+      ) : null;
     case 'date': {
       const hint = due(cell.days);
       const late = (cell.days ?? 0) < 0;

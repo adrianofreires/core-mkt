@@ -1,4 +1,5 @@
 import { formatDateTime, t } from '../../../../web/ui-kit';
+import type { Place } from '../reviews/review';
 
 // The types of internal/core/comments, as the server sends them.
 
@@ -16,6 +17,12 @@ export interface Comment {
   gone?: boolean;
   /** Who says that they have seen it. */
   aware?: { id: string; name: string }[];
+  /** Of a conversation about a version of the record: see reviews/review.ts. */
+  number?: number;
+  version?: number;
+  place?: Place;
+  resolved?: string;
+  resolvedBy?: string;
 }
 
 export interface Talk {
@@ -33,6 +40,8 @@ export interface Talk {
   count: number;
   /** The person may delete what others wrote. */
   moderates: boolean;
+  /** The person may say that any conversation is done, and not only their own. */
+  resolves?: boolean;
   /** The comment that the address asks for. */
   focus?: string;
 }
@@ -57,7 +66,8 @@ export function arrivals(before: Comment[], now: Comment[], me: string): Comment
   return now.filter(({ id, at, author, gone }) => !known.has(id) && !gone && author !== me && at >= latest);
 }
 
-const plain = (html: string) => {
+/** The text of a comment, without its format. */
+export const plain = (html: string) => {
   const page = new DOMParser().parseFromString(html.replace(/<\/(p|li|h2|h3)>|<br>/g, '$& '), 'text/html');
 
   return (page.body.textContent ?? '').replace(/\s+/g, ' ').trim();

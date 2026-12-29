@@ -517,6 +517,35 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'voice', '{}')`, []any{f.tenant(), f.party1()}
 		},
 	},
+	// The two versions of a record: one that somebody sent, which never changes, and a draft (EM-88).
+	"review_versions": {
+		rows:     map[string]int{"system": 2},
+		writes:   map[string]string{"system": "IUD"}, // The decision about the first one holds it, so DELETE fails there.
+		affected: map[string]int{"system": 1},
+		update:   `caption = 'New'`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.review_versions (id, tenant_id, record_key, record_id, number, author_id) VALUES ($1, $2, 'approvals.piece', $3, 3, $4)`,
+				[]any{f.fresh(), f.tenant(), f.resource(), ownMember(f, tc)}
+		},
+	},
+	"review_items": {
+		rows:     map[string]int{"system": 2},
+		writes:   map[string]string{"system": "ID"},
+		affected: map[string]int{"system": 1},
+		update:   `name = 'New'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.review_items (tenant_id, version_id, position, url, name) VALUES ($1, $2, 1, 'https://youtu.be/x', 'x')`, []any{f.tenant(), f.id(95)}
+		},
+	},
+	"review_decisions": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "I"}, // Nobody rewrites what was approved.
+		update: `message = 'No'`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.review_decisions (id, tenant_id, version_id, member_id, decision, fingerprint, contents) VALUES ($1, $2, $3, $4, 'approve', repeat('0', 64), '{}')`,
+				[]any{f.fresh(), f.tenant(), f.id(94), ownMember(f, tc)}
+		},
+	},
 	// As the comments: only the Core reads them, after it asked the module.
 	"attachments": {
 		rows:   map[string]int{"system": 1},
@@ -1029,6 +1058,11 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				f.id(92), tid, f.party1(), f.id(91))
 			exec(tx, `INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, body) VALUES ($1, $2, $3, 'projects.task', $4, 'Hi')`, f.id(84), tid, f.memberAdmin(), f.resource())
 			exec(tx, `INSERT INTO core.attachments (id, tenant_id, record_key, record_id, kind, name, state) VALUES ($1, $2, 'projects.task', $3, 'file', 'a.pdf', 'ready')`, f.id(93), tid, f.resource())
+			exec(tx, `INSERT INTO core.review_versions (id, tenant_id, record_key, record_id, number, author_id) VALUES ($1, $3, 'approvals.piece', $4, 1, $5), ($2, $3, 'approvals.piece', $4, 2, $5)`,
+				f.id(94), f.id(95), tid, f.resource(), f.memberAdmin())
+			exec(tx, `INSERT INTO core.review_items (tenant_id, version_id, position, url, name) VALUES ($1, $2, 0, 'https://youtu.be/x', 'x'), ($1, $3, 0, 'https://youtu.be/x', 'x')`, tid, f.id(94), f.id(95))
+			exec(tx, `UPDATE core.review_versions SET sent_at = NOW() WHERE id = $1`, f.id(94))
+			exec(tx, `INSERT INTO core.review_decisions (id, tenant_id, version_id, member_id, decision, final, fingerprint, contents) VALUES ($1, $2, $3, $4, 'approve', TRUE, repeat('0', 64), '{}')`, f.id(96), tid, f.id(94), f.memberAdmin())
 			exec(tx, `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'logos', '[]')`, tid, f.party1())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
 			exec(tx, `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)
