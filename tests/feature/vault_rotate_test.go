@@ -14,14 +14,22 @@ import (
 func TestTheMasterKeyChangesWithoutLosingASecret(t *testing.T) {
 	// The first one is the key of every test, and neither is a key of anything real.
 	old, fresh := "test:"+strings.Repeat("A", 43)+"=", "new:"+strings.Repeat("B", 43)+"="
-	a := newTeamOn(t, tests.New(t, vaultOn()))
+	// On a database of its own: the command changes the secrets of every agency, and the other tests keep theirs.
+	database := tests.EmptyDatabase(t)
+	app := tests.NewOn(t, database, vaultOn())
+	app.Command("erp:migrate").AssertSuccessful()
+	a := newTeamOn(t, app)
 	client := a.newClient(a.owner, "Aurora")
 	passwords := map[string]string{}
 	for _, name := range []string{"One", "Two", "Three", "Four", "Five"} {
 		password := name + "-" + forno
 		passwords[a.newAccess(a.owner, client, name, map[string]any{"secrets": map[string]string{"password": password, "note": "note of " + name}})] = password
 	}
-	admin := openAs(t, tests.Shared(t).AdminURL)
+	admin := openAs(t, database.AdminURL)
+	var tenant string
+	if err := admin.QueryRow(`SELECT id::text FROM core.tenants`).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
 	under := func(key string) (n int) {
 		t.Helper()
 		err := admin.QueryRow(`
@@ -39,13 +47,13 @@ func TestTheMasterKeyChangesWithoutLosingASecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := first.Seal(tenantOf(t, a.domain), "integrations.example", "token", []byte("token-of-an-integration"))
+	token, err := first.Seal(tenant, "integrations.example", "token", []byte("token-of-an-integration"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := admin.Exec(`
 		INSERT INTO core.tenant_secrets (id, tenant_id, namespace, secret_key, kek_id, wrapped_dek, ciphertext)
-		VALUES (gen_random_uuid(), $1, 'integrations.example', 'token', $2, $3, $4)`, tenantOf(t, a.domain), token.KEKID, token.WrappedDEK, token.Ciphertext); err != nil {
+		VALUES (gen_random_uuid(), $1, 'integrations.example', 'token', $2, $3, $4)`, tenant, token.KEKID, token.WrappedDEK, token.Ciphertext); err != nil {
 		t.Fatal(err)
 	}
 	all := under("test")
@@ -54,7 +62,7 @@ func TestTheMasterKeyChangesWithoutLosingASecret(t *testing.T) {
 	}
 
 	// The new key comes first, and the old one stays while secrets need it.
-	both := tests.NewOn(t, tests.Shared(t), vaultOn(), laraveltest.Env(map[string]string{"VAULT_KEYS": fresh + "," + old}))
+	both := tests.NewOn(t, database, vaultOn(), laraveltest.Env(map[string]string{"VAULT_KEYS": fresh + "," + old}))
 	password := tests.NewPassword(t, both, a.domain)
 	b := &agencyTeam{t, both, a.emails, a.domain, tests.SignInAs(t, both, a.domain, a.email("owner"), password)}
 	sameAsBefore := func(team *agencyTeam) {
@@ -72,7 +80,7 @@ func TestTheMasterKeyChangesWithoutLosingASecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	stopped := errors.New("the server went down")
-	done, err := vault.Rotate(t.Context(), openAs(t, tests.Shared(t).AppURL), ring, []string{tenantOf(t, a.domain)}, 3, func(so vault.Rotated) error {
+	done, err := vault.Rotate(t.Context(), openAs(t, database.AppURL), ring, []string{tenant}, 3, func(so vault.Rotated) error {
 		if so.Moved >= 6 {
 			return stopped
 		}
@@ -113,18 +121,18 @@ func TestTheMasterKeyChangesWithoutLosingASecret(t *testing.T) {
 	sameAsBefore(b)
 
 	// The old key leaves VAULT_KEYS, and nothing misses it.
-	only := tests.NewOn(t, tests.Shared(t), vaultOn(), laraveltest.Env(map[string]string{"VAULT_KEYS": fresh}))
+	only := tests.NewOn(t, database, vaultOn(), laraveltest.Env(map[string]string{"VAULT_KEYS": fresh}))
 	sameAsBefore(&agencyTeam{t, only, a.emails, a.domain, tests.SignInAs(t, only, a.domain, a.email("owner"), password)})
 	alone, err := vault.ParseKeyRing(fresh, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var (
-		tenant, person string
-		sealed         vault.Envelope
+		person string
+		sealed vault.Envelope
 	)
-	if err := admin.QueryRow(`SELECT tenant_id::text, user_id::text, kek_id, wrapped_dek, ciphertext FROM core.user_second_factors`).
-		Scan(&tenant, &person, &sealed.KEKID, &sealed.WrappedDEK, &sealed.Ciphertext); err != nil {
+	if err := admin.QueryRow(`SELECT user_id::text, kek_id, wrapped_dek, ciphertext FROM core.user_second_factors`).
+		Scan(&person, &sealed.KEKID, &sealed.WrappedDEK, &sealed.Ciphertext); err != nil {
 		t.Fatal(err)
 	}
 	if secret, err := alone.Open(tenant, "core.second_factor", person, sealed); err != nil || len(secret) == 0 {
