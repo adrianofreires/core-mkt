@@ -6,9 +6,19 @@
 # which is there to stop a test that hangs.
 #
 # Each part takes every fourth test, so that they stay even as the suite grows.
+#
+# CI also divides the suite among machines: PART=2/3 runs the second third of the tests. Without it, all of them run.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+PART="${PART:-1/1}"
+if ! [[ "$PART" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+  echo "PART is the number of the part and how many there are, such as 2/3, not '$PART'." >&2
+  exit 1
+fi
+machine="${BASH_REMATCH[1]}"
+machines="${BASH_REMATCH[2]}"
 
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
@@ -24,7 +34,8 @@ part() {
   pids+=("$!")
 }
 
-(cd tests/feature && "$logs/feature.test" -test.list .) | grep '^Test' >"$logs/tests"
+(cd tests/feature && "$logs/feature.test" -test.list .) | grep '^Test' |
+  awk -v part="$machine" -v parts="$machines" 'NR % parts == part - 1' >"$logs/tests"
 for i in 0 1 2 3; do
   part -test.run "^($(awk -v i="$i" 'NR % 4 == i' "$logs/tests" | paste -sd '|'))\$"
 done
