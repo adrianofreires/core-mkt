@@ -12,6 +12,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
+	"github.com/adrianofreires/core-mkt/handlers/push"
 	"github.com/adrianofreires/core-mkt/internal/core/heard"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
@@ -86,8 +87,12 @@ func LatestNotices(r *web.Request) *web.Response {
 			return nil, err
 		}
 		unread, err := hearing(r).Unread(r, who)
+		if err != nil {
+			return nil, err
+		}
+		offers, err := push.Offers(r, who.Principal)
 
-		return web.JSON(map[string]any{"notices": rows, "unread": unread}).WithHeader("Cache-Control", "no-store"), err
+		return web.JSON(map[string]any{"notices": rows, "unread": unread, "offer": offers}).WithHeader("Cache-Control", "no-store"), err
 	})
 }
 
@@ -96,10 +101,17 @@ func ReadNotices(r *web.Request) *web.Response {
 	return withPerson(r, func(who modules.Who) (*web.Response, error) { return web.Back(), hearing(r).Read(r, who) })
 }
 
-// OpenNotice goes to what a notice is about, and marks it as read.
+// OpenNotice goes to what a notice is about, and marks it as read. A browser also shows those of the other clients of the
+// same person, whose portal then opens first.
 func OpenNotice(r *web.Request) *web.Response {
 	return withPerson(r, func(who modules.Who) (*web.Response, error) {
-		path, err := hearing(r).Go(r, who, r.PathValue("notice"))
+		id := r.PathValue("notice")
+		if other, err := hearing(r).ClientOf(r, who.Principal, id); err != nil {
+			return nil, err
+		} else if other != "" {
+			return switchTo(r, who.Principal, other, NoticesPath+"/"+id+"/go"), nil
+		}
+		path, err := hearing(r).Go(r, who, id)
 		if path == "" {
 			path = NoticesPath
 		}

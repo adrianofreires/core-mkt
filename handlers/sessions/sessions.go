@@ -47,7 +47,7 @@ func Of(r *web.Request, principal *auth.Principal) ([]entry, error) {
 	}
 	entries := make([]entry, len(active))
 	for i, s := range active {
-		browser, system := device(s.UserAgent)
+		browser, system := Device(s.UserAgent)
 		entries[i] = entry{s.ID, browser, system, s.IPAddress, s.CreatedAt, s.LastActiveAt, s.ID == principal.SessionID}
 	}
 
@@ -90,9 +90,9 @@ var (
 	systems  = [][2]string{{"Windows", "Windows"}, {"iPhone", "iPhone"}, {"iPad", "iPad"}, {"Macintosh", "macOS"}, {"Android", "Android"}, {"CrOS", "ChromeOS"}, {"Linux", "Linux"}}
 )
 
-// device names the browser and the system, or leaves them empty. It only helps people recognize
+// Device names the browser and the system, or leaves them empty. It only helps people recognize
 // their own devices: a browser can claim to be any other.
-func device(userAgent string) (browser, system string) {
+func Device(userAgent string) (browser, system string) {
 	find := func(known [][2]string) string {
 		for _, k := range known {
 			if strings.Contains(userAgent, k[0]) {

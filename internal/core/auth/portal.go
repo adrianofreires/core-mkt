@@ -163,6 +163,10 @@ func (s *SessionStore) SwitchClient(ctx context.Context, p *Principal, client, i
 		TenantID: p.TenantID, UserID: p.UserID, MembershipID: membership, ActorType: sdk.ActorClientUser, PartyID: client, Hostname: p.Hostname,
 		AuthMethod: p.AuthMethod, IPAddress: ip, UserAgent: cleanUserAgent(userAgent), TTL: p.ExpiresAt.Sub(s.now()), follows: p.SessionID,
 		precondition: func(ctx context.Context, tx *sql.Tx, sessionID string) error {
+			// It is still the same person in the same browser, so its notifications go on. Ending a session stops them (EM-98).
+			if _, err := tx.ExecContext(ctx, `UPDATE core.push_devices SET session_id = $3 WHERE tenant_id = $1 AND session_id = $2`, p.TenantID, p.SessionID, sessionID); err != nil {
+				return err
+			}
 			result, err := tx.ExecContext(ctx, `
 				UPDATE core.user_sessions SET revoked_at = $3 WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL`, p.TenantID, p.SessionID, s.now())
 			if err != nil {

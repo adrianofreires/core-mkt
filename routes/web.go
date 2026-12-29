@@ -22,6 +22,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
 	"github.com/adrianofreires/core-mkt/handlers/portal"
+	"github.com/adrianofreires/core-mkt/handlers/push"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/roles"
 	"github.com/adrianofreires/core-mkt/handlers/search"
@@ -105,6 +106,8 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Get(notices.PreferencesPath, notices.Preferences)
 		route.Put(notices.PreferencesPath, notices.SavePreferences)
 		route.Post(notices.Path+"/{notice}/open", notices.Open)
+		route.Get(notices.Path+"/{notice}/go", notices.Open) // From a notification, which opens an address.
+		browsers(route, push.Path)
 		route.Post(notices.Path+"/{notice}/read", notices.Mark)
 		route.Post(notices.Path+"/{notice}/later", notices.Later)
 		route.Post(notices.Path+"/{notice}/mute", notices.Mute)
@@ -426,6 +429,8 @@ func clientPortal(route *routing.Router) {
 			route.Get(portal.NoticesPath+"/latest", portal.LatestNotices)
 			route.Post(portal.NoticesPath+"/read", portal.ReadNotices)
 			route.Post(portal.NoticesPath+"/{notice}/open", portal.OpenNotice)
+			route.Get(portal.NoticesPath+"/{notice}/go", portal.OpenNotice)
+			browsers(route, push.PortalPath)
 			route.Delete(portal.AccountPath+"/sessions", portal.EndOthers)
 			route.Get(portal.PhotoPath+"/{checksum}", portal.Photo)
 			route.Post(portal.SwitchPath, portal.Switch)
@@ -445,6 +450,21 @@ func clientPortal(route *routing.Router) {
 
 		route.Get(portal.Path+"/{rest...}", portal.Missing)
 	})
+}
+
+// browsers has what a person does with the notifications of their browsers, on either side.
+func browsers(route *routing.Router, base string) {
+	const one = "/devices/{device}"
+	route.Get(base+"/key", push.Key)
+	route.Post(base+"/devices", push.Turn)
+	route.Post(base+"/here", push.Here)
+	route.Post(base+"/off", push.Off)
+	route.Post(base+one+"/test", push.Test)
+	route.Post(base+one+"/stop", push.Stop)
+	route.Post(base+one+"/stop/undo", push.Resume)
+	route.Put(base+"/kinds", push.Choose)
+	route.Put(base+"/hours", push.Hours)
+	route.Post(base+"/dismiss", push.Dismiss)
 }
 
 // approving has what a contact does with what the agency sent to approve, in the portal or by a link.
@@ -476,4 +496,8 @@ func guestLinks(route *routing.Router) {
 // Bare holds the routes without a session or cookies.
 func Bare(route *routing.Router, cfg *config.Config) {
 	route.Get("/i18n/{version}/{file}", translations.Show)
+	route.Get(push.WorkerPath, push.Worker)
+	route.Get(push.IconPath+"/{size}", push.Icon)
+	route.Get(push.ManifestPath, push.Manifest)
+	route.Get(push.PortalManifestPath, push.PortalManifest)
 }

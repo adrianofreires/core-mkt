@@ -3,6 +3,8 @@ import { router, usePage } from '@inertiajs/react';
 import { CheckboxField, SelectField, currentLocale, t, type MessageKey } from '../../../web/ui-kit';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { MUTED } from '../records/look';
+import { BrowserNotices, useKinds } from '../push/parts';
+import type { Browsers } from '../push/push';
 import { inTurn } from '../records/queue';
 import { AccountLayout } from '../settings/SectionLayout';
 import { Row, Rows } from '../settings/parts';
@@ -31,6 +33,7 @@ interface PreferencesProps {
   chosen: Chosen;
   hours: number[];
   days: number[];
+  push: Browsers;
   /** Whether this installation sends e-mails. */
   mailAvailable: boolean;
 }
@@ -48,7 +51,7 @@ const hourText = (hour: number) =>
   );
 
 /** What the person receives. Each choice is saved at once. */
-export default function NoticePreferences({ chosen: stored, hours, days, mailAvailable }: PreferencesProps) {
+export default function NoticePreferences({ chosen: stored, hours, days, push, mailAvailable }: PreferencesProps) {
   const { user, mailsOff } = usePage<SharedProps>().props;
   const [chosen, setChosen] = useState(stored);
   const put = (part: Partial<Chosen>) => {
@@ -98,10 +101,27 @@ export default function NoticePreferences({ chosen: stored, hours, days, mailAva
     );
   };
 
+  const kinds = useKinds(push);
+  /** Whether it also goes to the browsers of the person. */
+  const browser = (kind: string) => (
+    <div className="ps-7">
+      <CheckboxField
+        label={t('core.push.also')}
+        hint={kinds.any || kind !== 'assigned' ? undefined : t('core.push.also_first')}
+        disabled={!kinds.any}
+        checked={kinds.has(kind)}
+        onChange={(event) => kinds.choose(kind, event.target.checked)}
+      />
+    </div>
+  );
+
   return (
     <AccountLayout help={t('core.notices.preferences_help')}>
       <p className={`text-start text-sm break-words ${MUTED}`}>{t('core.notices.mails_to', { email: user.email })}</p>
       <Rows>
+        <Row title={t('core.push.title')} about={t('core.push.title_about')}>
+          <BrowserNotices browsers={push} only={['push']} always={t('core.push.reminders_always')} />
+        </Row>
         <Row title={t('core.notices.group_work')}>
           <CheckboxField
             label={t('core.notices.assigned')}
@@ -111,6 +131,7 @@ export default function NoticePreferences({ chosen: stored, hours, days, mailAva
             readOnly
           />
           {mail('assigned')}
+          {browser('assigned')}
           {check('repeat', 'core.notices.repeat')}
         </Row>
         <Row title={t('core.notices.group_comments')}>
@@ -122,8 +143,20 @@ export default function NoticePreferences({ chosen: stored, hours, days, mailAva
             readOnly
           />
           {mail('mention')}
+          {browser('mention')}
           {check('reply', 'core.notices.reply')}
+          {chosen.reply && browser('reply')}
           {check('comment', 'core.notices.comment', 'core.notices.comment_help')}
+        </Row>
+        <Row title={t('core.push.group_clients')} about={t('core.push.group_clients_about')}>
+          <CheckboxField
+            label={t('core.push.clients')}
+            hint={t('core.push.clients_always')}
+            checked
+            disabled
+            readOnly
+          />
+          {browser('client')}
         </Row>
         <Row title={t('core.notices.group_changes')} about={t('core.notices.group_changes_help')}>
           {check('status', 'core.notices.status')}
@@ -134,6 +167,7 @@ export default function NoticePreferences({ chosen: stored, hours, days, mailAva
         <Row title={t('core.notices.group_dates')} about={t('core.notices.group_dates_help')}>
           {check('morning', 'core.notices.morning', 'core.notices.morning_help')}
           {chosen.morning && mail('morning')}
+          {chosen.morning && browser('morning')}
           {chosen.morning && (
             <div className="grid gap-4 ps-7 sm:grid-cols-2">
               <SelectField
@@ -178,9 +212,11 @@ export default function NoticePreferences({ chosen: stored, hours, days, mailAva
         </Row>
         <Row title={t('core.announcements.title')} about={t('core.notices.group_announcements_help')}>
           {mail('announcement')}
+          {browser('announcement')}
         </Row>
         <Row title={t('core.notices.group_reminders')}>
           <p className="text-sm">{t('core.notices.reminders_help')}</p>
+          {browser('reminder')}
         </Row>
       </Rows>
     </AccountLayout>

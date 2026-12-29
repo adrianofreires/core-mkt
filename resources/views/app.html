@@ -5,6 +5,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta property="csp-nonce" nonce="{{cspNonce}}">
         <link rel="icon" href="/favicon.ico">
+        {{with manifest}}<link rel="manifest" href="{{.}}"><link rel="apple-touch-icon" href="/icon/180">{{end}}
         <link rel="preload" href="{{translationURL}}" as="fetch" crossorigin>
         <meta name="color-scheme" content="{{if eq theme "dark"}}dark{{else if eq theme "system"}}light dark{{else}}light{{end}}">
         {{if eq theme "system"}}<script nonce="{{cspNonce}}">if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';</script>{{end}}

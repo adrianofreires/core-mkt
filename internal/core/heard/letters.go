@@ -226,10 +226,7 @@ func (s *Store) write(ctx context.Context, tenant string, now time.Time, t taken
 	if !s.Door.Lets(email) {
 		return letter, nil
 	}
-	p := &auth.Principal{
-		TenantID: tenant, ActorType: sdk.ActorClientUser, ActorScope: auth.ActorScopePortal, PartyID: t.client, ContactID: t.contact,
-		DataScope: auth.DataScopeOwnOnly, UserID: l.User, MembershipID: l.Membership, Areas: l.Areas, FullName: l.Name, Email: email, Locale: l.Locale,
-	}
+	p := principalOf(tenant, t.client, l, email)
 	if way == portal.ByLink {
 		p.ActorType, p.UserID, p.MembershipID, p.Areas, letter.ByLink = sdk.ActorGuestToken, "", "", []string{auth.AreaApprovals}, true
 	}
@@ -292,6 +289,13 @@ func (s *Store) write(ctx context.Context, tenant string, now time.Time, t taken
 
 		return nil
 	})
+}
+
+func principalOf(tenant, client string, l *portal.Listener, email string) *auth.Principal {
+	return &auth.Principal{
+		TenantID: tenant, ActorType: sdk.ActorClientUser, ActorScope: auth.ActorScopePortal, PartyID: client, ContactID: l.ID,
+		DataScope: auth.DataScopeOwnOnly, UserID: l.User, MembershipID: l.Membership, Areas: l.Areas, FullName: l.Name, Email: email, Locale: l.Locale,
+	}
 }
 
 // link gives each line its own link, which opens after a code. The person who sent the record is who made it.

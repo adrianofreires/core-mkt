@@ -18,6 +18,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
+	"github.com/adrianofreires/core-mkt/internal/core/push"
 	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/services"
 )
@@ -31,6 +32,7 @@ const (
 	CopiesTick  = "core.file_copies"
 	HeardTick   = "core.contact_notices"
 	NewsTick    = "core.announcements"
+	PushTick    = "core.push"
 	TidyTick    = "core.contact_notices_tidy"
 )
 
@@ -63,7 +65,10 @@ func Ticks(registry *modules.Registry) []laravel.Tick {
 			return store.Work(ctx, time.Now(), announcements.Senders{Team: sendLetter, Client: sendToClient})
 		}},
 		{Name: TidyTick, Every: time.Hour, Immediately: true, When: worker, Run: func(ctx context.Context) error {
-			return heardOf(ctx, registry).Tidy(ctx, time.Now())
+			return errors.Join(heardOf(ctx, registry).Tidy(ctx, time.Now()), browsers(ctx).Tidy(ctx, time.Now()))
+		}},
+		{Name: PushTick, Every: 10 * time.Second, When: worker, Run: func(ctx context.Context) error {
+			return browsers(ctx).Work(ctx, time.Now(), services.From(ctx).PushSender(db.From(ctx).Pool(), config.From(ctx).App.URL))
 		}},
 		{Name: FilesTick, Every: 2 * time.Second, When: worker, Run: func(ctx context.Context) error {
 			return files.Work(ctx, db.From(ctx).Pool(), registry, services.From(ctx).Disk)
@@ -72,6 +77,10 @@ func Ticks(registry *modules.Registry) []laravel.Tick {
 			return files.CatchUp(ctx, db.From(ctx).Pool(), services.From(ctx).Disk)
 		}},
 	}
+}
+
+func browsers(ctx context.Context) *push.Store {
+	return &push.Store{DB: db.From(ctx).Pool(), Keys: services.From(ctx).VaultKeys}
 }
 
 func heardOf(ctx context.Context, registry *modules.Registry) *heard.Store {

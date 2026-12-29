@@ -94,4 +94,6 @@ export interface NoticeList {
   /** When the server read them. */
   until: string;
   unread: number;
+  /** The bell offers the notifications of the browser. */
+  offer?: boolean;
 }

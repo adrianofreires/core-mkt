@@ -302,6 +302,35 @@ func (s *Store) GetForRuntime(ctx context.Context, tenantID, namespace, secretKe
 	return &SecretValue{raw: plaintext}, nil
 }
 
+// Own returns a secret that the Core has for itself, and makes it the first time. Two servers may get here at once, and
+// both return the one that stayed. The policies of the database say which namespaces it may write.
+func (s *Store) Own(ctx context.Context, tenantID, namespace, secretKey string, make func() ([]byte, error)) (*SecretValue, error) {
+	found, err := s.GetForRuntime(ctx, tenantID, namespace, secretKey)
+	if !errors.Is(err, ErrSecretNotFound) {
+		return found, err
+	}
+	plaintext, err := make()
+	if err != nil {
+		return nil, err
+	}
+	env, err := s.ring.Seal(tenantID, namespace, secretKey, plaintext)
+	if err != nil {
+		return nil, err
+	}
+	if err := rls.WithSystemTx(ctx, s.db, tenantID, nil, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO core.tenant_secrets (id, tenant_id, namespace, secret_key, kek_id, wrapped_dek, ciphertext)
+			VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (tenant_id, namespace, secret_key) DO NOTHING`,
+			sdk.NewID(), tenantID, namespace, secretKey, env.KEKID, env.WrappedDEK, env.Ciphertext)
+
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("vault: keep a secret of the Core: %w", err)
+	}
+
+	return s.GetForRuntime(ctx, tenantID, namespace, secretKey)
+}
+
 // Delete removes a secret from core.tenant_secrets and writes a redacted audit log entry.
 func (s *Store) Delete(ctx context.Context, actor *auth.Principal, namespace, secretKey string, opts WriteOptions) error {
 	if err := s.validateDependencies(); err != nil {

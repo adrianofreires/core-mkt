@@ -17,6 +17,7 @@ import type { Make } from '../create/makes';
 import { HoursProvider } from '../hours/Hours';
 import type { Clocked, HourRights, Running } from '../hours/types';
 import { Bell } from '../notices/Bell';
+import { usePresence } from '../push/push';
 import type { Moves } from '../records/types';
 import { Search } from '../search/Search';
 import { hintOf } from '../search/search';
@@ -65,6 +66,8 @@ export interface SharedProps {
   status?: string | null;
   /** What often comes after the change that the message is about. */
   offer?: Offer | null;
+  /** Another text each time that somebody enters. */
+  entrance?: string;
   /** How many notices the person has not read, up to 100. */
   unread: number;
   /** What stands out for the person and they have not read, on every page. */
@@ -91,6 +94,7 @@ interface AgencyLayoutProps {
 export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayoutProps) {
   const { props, url } = usePage<SharedProps>();
   const path = url.split('?')[0];
+  usePresence(props.entrance);
   const [searching, setSearching] = useState(false);
   const pages: AgencyNavItem[] = [
     { id: 'home', label: t('core.nav.home'), href: '/app', active: path === '/app', icon: 'dashboard' },

@@ -2,6 +2,8 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -23,6 +25,7 @@ import (
 	news "github.com/adrianofreires/core-mkt/handlers/announcements"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/portal"
+	"github.com/adrianofreires/core-mkt/handlers/push"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/accesses"
@@ -101,6 +104,7 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 				"textDirection":  func() string { return i18n.Direction(middleware.CurrentLocale(ctx)) },
 				"translationURL": func() string { return translations.URL(ctx) },
 				"theme":          func() string { return themeOf(ctx) },
+				"manifest":       func() string { return manifestOf(ctx) },
 				"brandStyle":     func() template.CSS { return template.CSS(brandOf(ctx).CSS()) }, // It only has what the server calculated.
 			}
 		},
@@ -191,6 +195,7 @@ func share(r *web.Request) (inertia.Props, error) {
 		return props, nil
 	}
 	if ok {
+		props["entrance"] = entranceOf(principal)
 		unread, err := notices.Unread(r.Context(), db.From(r).Pool(), principal)
 		if err != nil {
 			return nil, err
@@ -252,12 +257,33 @@ func inPortal(r *web.Request, props inertia.Props, p *auth.Principal) (inertia.P
 	if p == nil {
 		return props, nil
 	}
+	if !p.IsPreview {
+		props["entrance"] = entranceOf(p)
+	}
 	own, err := portal.Shared(r, p)
 	for name, value := range own {
 		props[name] = value
 	}
 
 	return props, err
+}
+
+// manifestOf is the address of what says how a phone shows this part of the system, or empty outside of both.
+func manifestOf(ctx context.Context) string {
+	if surface, _ := tenancy.SurfaceFromContext(ctx); surface == tenancy.SurfacePortal {
+		return push.PortalManifestPath
+	} else if surface == tenancy.SurfaceAgency {
+		return push.ManifestPath
+	}
+
+	return ""
+}
+
+// entranceOf is another text each time that somebody enters, and says nothing about the session (EM-98).
+func entranceOf(p *auth.Principal) string {
+	sum := sha256.Sum256([]byte("core.entrance:" + p.SessionID))
+
+	return hex.EncodeToString(sum[:6])
 }
 
 // themeOf returns the choice of whoever is signed in. Everyone else sees the light theme.

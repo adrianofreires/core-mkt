@@ -14,6 +14,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/guest"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
 	"github.com/adrianofreires/core-mkt/internal/core/messages"
+	"github.com/adrianofreires/core-mkt/internal/core/push"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -277,26 +278,36 @@ func tellOne(ctx context.Context, tx *sql.Tx, tenant string, l *Listener, h Hear
 		wait = 0
 	}
 	if h.Kind.joins() { // The same about the same record is one notice until they read it.
-		joined, err := tx.ExecContext(ctx, `
+		var id string
+		err := tx.QueryRowContext(ctx, `
 			UPDATE core.contact_notices SET happened_at = NOW(), files = files || $7::uuid[], mail_tries = 0, mail_failed = NULL,
 				mail_at = CASE WHEN $8 THEN COALESCE(mail_at, NOW() + make_interval(secs => $9)) END
 			WHERE id = (SELECT id FROM core.contact_notices
 				WHERE tenant_id = $1 AND party_id = $2 AND contact_id = $3 AND event = $4 AND record_key = $5 AND record_id = $6 AND read_at IS NULL
-				ORDER BY happened_at DESC LIMIT 1 FOR UPDATE)`,
-			tenant, h.Client, l.ID, h.Event, h.Key, h.Record, append([]string{}, h.Files...), l.Mails(h.Kind), wait.Seconds())
-		if err != nil {
-			return err
+				ORDER BY happened_at DESC LIMIT 1 FOR UPDATE)
+			RETURNING id::text`,
+			tenant, h.Client, l.ID, h.Event, h.Key, h.Record, append([]string{}, h.Files...), l.Mails(h.Kind), wait.Seconds()).Scan(&id)
+		if err == nil {
+			return enqueue(ctx, tx, tenant, l, h.Kind, id)
 		}
-		if count, err := joined.RowsAffected(); err != nil || count > 0 {
+		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 	}
-	_, err := tx.ExecContext(ctx, `
+	id := sdk.NewID()
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO core.contact_notices (id, tenant_id, party_id, contact_id, kind, event, record_key, record_id, sending_id, files, asked_by, mail_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, $10::uuid[], NULLIF($11, '')::uuid, CASE WHEN $12 THEN NOW() + make_interval(secs => $13) END)`,
-		sdk.NewID(), tenant, h.Client, l.ID, string(h.Kind), h.Event, h.Key, h.Record, h.Sending, append([]string{}, h.Files...), h.By, l.Mails(h.Kind), wait.Seconds())
+		id, tenant, h.Client, l.ID, string(h.Kind), h.Event, h.Key, h.Record, h.Sending, append([]string{}, h.Files...), h.By, l.Mails(h.Kind), wait.Seconds()); err != nil {
+		return err
+	}
 
-	return err
+	return enqueue(ctx, tx, tenant, l, h.Kind, id)
+}
+
+// enqueue leaves it for the browsers of who has an account. A kind has the same name there (EM-98).
+func enqueue(ctx context.Context, tx *sql.Tx, tenant string, l *Listener, kind Kind, id string) error {
+	return push.Enqueue(ctx, tx, tenant, l.Membership, string(kind), push.OfContact, id, time.Now().Add(push.Wait))
 }
 
 // Choice is what a page says about a kind for one contact.

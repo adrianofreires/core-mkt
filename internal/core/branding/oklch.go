@@ -2,6 +2,7 @@ package branding
 
 import (
 	"fmt"
+	"image/color"
 	"math"
 	"strconv"
 	"strings"
@@ -255,4 +256,20 @@ func ContrastRatio(c1, c2 rgb) float64 {
 		l1, l2 = l2, l1
 	}
 	return (l1 + 0.05) / (l2 + 0.05)
+}
+
+// Colors returns the ones of a solid surface and of what is written on it, for an image: those of the brand, or the
+// neutral ones of a page without it.
+func (b Brand) Colors() (solid, on color.Color) {
+	back, ink := darkTextRGB, whiteTextRGB
+	if palette, err := DeriveAccent(b.Color); err == nil {
+		back, _, _ = parseHex(palette.SolidHex)
+		ink, _, _ = parseHex(palette.OnSolidHex)
+	}
+
+	return back.color(), ink.color()
+}
+
+func (c rgb) color() color.Color {
+	return color.NRGBA{R: uint8(channel(c.r)), G: uint8(channel(c.g)), B: uint8(channel(c.b)), A: 255}
 }
