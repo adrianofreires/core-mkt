@@ -2148,6 +2148,7 @@
     "core.notices.bell": "Notices",
     "core.notices.bell_unread": "Notices, {count} unread",
     "core.notices.changes": "{count, plural, one {made # change} other {made # changes}}",
+    "core.notices.changes_alone": "{count, plural, one {# change} other {# changes}}",
     "core.notices.changes_many": "{count, plural, one {made # change} other {made # changes}}",
     "core.notices.choose": "Choose what to receive",
     "core.notices.close": "Close",

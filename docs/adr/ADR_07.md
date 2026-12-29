@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Secrets Management, Active Media Security, Session Hardening, White-Label Email, Multi-Tenant Operations, Backup & Observability
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-05, ADR-06
-- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`
+- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-91`
 
 ## Context
 
@@ -24,6 +24,7 @@ Credenciais sensíveis (tokens de anúncios, chaves de gateways, senhas SMTP, se
 - **Cofre de acessos do cliente (`EM-85`):** as senhas das contas dos clientes usam a mesma cifra, em `core.client_access_secrets`, com o acesso e o lugar da senha no AAD. É a única exceção ao *write-only*: a senha volta para quem tem a permissão, em uma resposta própria, depois da confirmação de identidade e com um registro que ninguém apaga. Fica desligado (`CLIENT_VAULT`) até a revisão externa de segurança.
 
 - **Portal do Cliente (`EM-89`):** a senha de um contato vale só na agência que o convidou, e a sessão dele usa um cookie separado do da equipe. Fica fechado (`CLIENT_PORTAL`) até a mesma revisão externa.
+- **Aprovação por link (`EM-91`):** fica atrás da mesma porta. O código tem 6 números, vale 10 minutos, é guardado só como hash e para depois de 5 erros; o link aceita 5 códigos por hora, e a rede tem limites próprios.
 
 ### 2. Segurança de Mídia Ativa e Endurecimento de Sessão
 

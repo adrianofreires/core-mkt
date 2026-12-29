@@ -389,6 +389,7 @@ func TestALinkNeedsTheCodeOfTheContact(t *testing.T) {
 		a.open(stranger, address).AssertInertia("GuestLink")
 	}
 	a.atGate(stranger, guestPath+"/enter", url.Values{"code": {"000000"}}).AssertPropMissing("sheet")
+	a.open(stranger, guestPath).AssertHeader("X-Robots-Tag", "noindex, nofollow")
 	openLink(a.client.NewBrowser(), a.domain, guestPath, "wrong").AssertProp("step", "dead")
 
 	browser := a.comesByLink(token, email)

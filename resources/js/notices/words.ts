@@ -33,7 +33,9 @@ export function noticeText(one: Told): string {
     });
   }
   if ((one.changes ?? 0) > 1) {
-    return t(one.who.length > 1 ? 'core.notices.changes_many' : 'core.notices.changes', { count: one.changes ?? 0 });
+    const words = one.who.length === 0 ? 'changes_alone' : one.who.length > 1 ? 'changes_many' : 'changes';
+
+    return t(`core.notices.${words}`, { count: one.changes ?? 0 });
   }
   if (one.lines.length === 1 && !one.records) return saidText(one.lines[0]);
 

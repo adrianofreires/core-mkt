@@ -110,7 +110,7 @@ func Link(r *web.Request) *web.Response {
 
 	return page.Render(r, "GuestLink", "core.guest.title", inertia.Props{
 		"step": step, "hint": link.Hint, "email": settings.Email, "minutes": int(guest.CodeTTL.Minutes()), "mail": mails.Configured(config.From(r)),
-	}).WithHeader("Cache-Control", "no-store")
+	}).WithHeader("Cache-Control", "no-store").WithHeader("X-Robots-Tag", "noindex, nofollow")
 }
 
 // OpenLink keeps the token of a link for the pages after it.
@@ -234,7 +234,7 @@ func (RequireCode) Handle(r *web.Request, next web.Next) *web.Response {
 		return res
 	}
 
-	return res.WithHeader("Cache-Control", "no-store")
+	return res.WithHeader("Cache-Control", "no-store").WithHeader("X-Robots-Tag", "noindex, nofollow")
 }
 
 // GuestShared is what the pages of a link need beyond the name and the logo of the agency.

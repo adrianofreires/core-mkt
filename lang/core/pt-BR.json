@@ -2148,6 +2148,7 @@
     "core.notices.bell": "Avisos",
     "core.notices.bell_unread": "Avisos, {count} não lidos",
     "core.notices.changes": "{count, plural, one {fez # mudança} other {fez # mudanças}}",
+    "core.notices.changes_alone": "{count, plural, one {# mudança} other {# mudanças}}",
     "core.notices.changes_many": "{count, plural, one {fizeram # mudança} other {fizeram # mudanças}}",
     "core.notices.choose": "Escolher o que avisar",
     "core.notices.close": "Fechar",

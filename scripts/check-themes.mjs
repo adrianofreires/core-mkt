@@ -220,7 +220,7 @@ try {
   await page.getByText('Version 2 sent.').waitFor();
 
   // The portal, as one of the contacts sees it.
-  for (const area of ['brand', 'projects']) await put(page, `/app/settings/portal/areas/${area}`, { on: true });
+  for (const area of ['brand', 'projects', 'approvals']) await put(page, `/app/settings/portal/areas/${area}`, { on: true });
   await put(page, '/app/settings/portal/welcome', { message: 'Everything about your brand is here.', email: 'hello@demo.test', phone: '+55 11 99999-0000' });
   await page.goto(`${address}${client}/contacts`);
   await page.getByRole('button', { name: 'Invite to the portal' }).first().click();
@@ -243,6 +243,27 @@ try {
   await page.getByRole('tab', { name: /With the client/ }).click();
   await page.getByText('What do you think of the first page?').waitFor();
   await check(page, 'light a conversation with the client');
+
+  // The piece goes to the client, who answers in the portal or by a link.
+  await put(page, '/app/settings/portal/links', { on: true });
+  await put(page, `${client}/approval-links`, { on: true });
+  await page.goto(`${address}${client}/contacts`);
+  await page.getByRole('switch', { name: /^Maria/ }).click();
+  await page.getByRole('switch', { name: /^Maria/, checked: true }).waitFor();
+  await page.goto(address + piece);
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await page.getByRole('button', { name: 'Send to the client' }).click();
+  await page.getByRole('dialog', { name: 'Send to the client' }).getByRole('checkbox', { name: /^Maria/ }).waitFor();
+  await page.getByRole('dialog').getByLabel('Message to the client (optional)').fill('The first post of the campaign.');
+  await check(page, 'light a piece to send');
+  await page.getByRole('dialog').getByRole('button', { name: 'Send to the client' }).click();
+  await page.getByText('Version 2 sent to').waitFor();
+  const byLink = page.waitForResponse((answer) => answer.url().endsWith('/client/links'));
+  await page.getByRole('button', { name: 'Copy the link' }).click();
+  const guest = await browser.open((await (await byLink).json()).link);
+  await guest.getByRole('button', { name: 'Send the code' }).waitFor();
+  await check(guest, 'light a link');
+
   const outside = await browser.open(`${address}/auth/portal/login`);
   await outside.getByRole('heading', { name: 'Sign in to the portal' }).waitFor();
   await check(outside, 'light sign in to the portal');
@@ -253,6 +274,7 @@ try {
   for (const theme of ['light', 'dark']) {
     for (const path of [
       '/portal', '/portal/projects', project.replace('/app/', '/portal/'), '/portal/tasks', `/portal/tasks/${hits[0].id}`, '/portal/brand', '/portal/account',
+      '/portal/approvals', piece.replace('/app/', '/portal/'),
     ]) {
       await page.goto(address + path);
       await page.getByRole('heading', { level: 1 }).waitFor();
