@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/config"
 
 	"github.com/adrianofreires/core-mkt/internal/core/files"
+	"github.com/adrianofreires/core-mkt/internal/core/fonts"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
 	"github.com/adrianofreires/core-mkt/internal/core/lookup"
@@ -31,6 +32,8 @@ type Services struct {
 	Live *live.Hub
 	// Lookups asks the services outside that the Country Packs know.
 	Lookups *lookup.Client
+	// Fonts brings those of Google, so that no browser asks for them (EM-87).
+	Fonts *fonts.Client
 	// ClientVault says that agencies may keep the passwords of their clients here.
 	ClientVault bool
 	// Disk has the files that the team sends, and who checks them (EM-86).
@@ -89,6 +92,7 @@ func New(env *config.Env, registry *modules.Registry) Services {
 		Modules:      registry,
 		Live:         &live.Hub{},
 		Lookups:      lookup.New(),
+		Fonts:        fonts.New(),
 		ClientVault:  VaultOn(env),
 		Disk:         disk,
 	}

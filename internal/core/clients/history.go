@@ -38,6 +38,13 @@ const (
 	FileAdded      Deed = "file_added"
 	FileDeleted    Deed = "file_deleted"
 	FileRestored   Deed = "file_restored"
+	BrandLogos     Deed = "brand_logos"
+	BrandRules     Deed = "brand_rules"
+	BrandColors    Deed = "brand_colors"
+	BrandFonts     Deed = "brand_fonts"
+	BrandStyle     Deed = "brand_style"
+	BrandVoice     Deed = "brand_voice"
+	BrandMore      Deed = "brand_more"
 )
 
 // deeds are the entries of the audit trail that the history tells. Changes to fields are not here, because
@@ -55,6 +62,14 @@ var deeds = map[string]Deed{
 	"core.files.added":    FileAdded,
 	"core.files.deleted":  FileDeleted,
 	"core.files.restored": FileRestored,
+
+	"core.brand.logos_changed":  BrandLogos,
+	"core.brand.rules_changed":  BrandRules,
+	"core.brand.colors_changed": BrandColors,
+	"core.brand.fonts_changed":  BrandFonts,
+	"core.brand.style_changed":  BrandStyle,
+	"core.brand.voice_changed":  BrandVoice,
+	"core.brand.more_changed":   BrandMore,
 
 	"core.contacts.main_changed":  MainChanged,
 	"core.contacts.photo_changed": PhotoChanged,

@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Secrets Management, Active Media Security, Session Hardening, White-Label Email, Multi-Tenant Operations, Backup & Observability
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-05, ADR-06
-- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`
+- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`
 
 ## Context
 
@@ -27,7 +27,7 @@ Credenciais sensíveis (tokens de anúncios, chaves de gateways, senhas SMTP, se
 
 #### A. Defesa contra XSS em arquivos enviados por clientes e designers (`EM-29`)
 Agências manipulam regularmente **`.svg`, `.pdf`, banners `.html` (HTML5), fontes e vídeos**:
-- **Isolamento de origem no storage:** URLs pré-assinadas para `core.attachments` apontam sempre para um **domínio/origem separado da aplicação** (endpoint dedicado de S3/R2), impedindo execução de scripts no contexto de cookies/sessão do painel ou do portal. Desde o `EM-86`, o navegador só abre dentro da página o que o servidor reconheceu pelo conteúdo como imagem, PDF, vídeo ou áudio; todo o resto, inclusive SVG e HTML, só pode ser baixado.
+- **Isolamento de origem no storage:** URLs pré-assinadas para `core.attachments` apontam sempre para um **domínio/origem separado da aplicação** (endpoint dedicado de S3/R2), impedindo execução de scripts no contexto de cookies/sessão do painel ou do portal. Desde o `EM-86`, o navegador só abre dentro da página o que o servidor reconheceu pelo conteúdo como imagem, PDF, vídeo ou áudio; todo o resto, inclusive SVG e HTML, só pode ser baixado. A única exceção é o logo em SVG na marca de um cliente (`EM-87`): o servidor o entrega em um endereço próprio, só para uma tag de imagem, onde um navegador não executa scripts, e com uma CSP que proíbe tudo (`sandbox`) para quem abrir o endereço direto.
 - **Política de entrega e pré-visualização por tipo MIME (`EM-29`):**
   - Cabeçalho `X-Content-Type-Options: nosniff` obrigatório.
   - Formatos executáveis (`.svg`, `.html`, `.xml`, `.js`) são servidos para download com `Content-Disposition: attachment`, usando *thumbnails* rasterizados (PNG/WebP gerados pelo worker de mídia do `EM-06`) como prévia padrão.

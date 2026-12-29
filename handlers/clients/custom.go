@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	"go.laravel.com/db"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/brand"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
@@ -123,7 +125,12 @@ func addCustom(r *web.Request, who modules.Who, id string, contacts []contact, s
 		if err != nil {
 			return err
 		}
-		mix(shown, append(ofClient, ofContacts...), id, contacts)
+		// Its ID is that of the client.
+		ofBrand, err := modules.CustomHistory(ctx, tx, registry.Core(brand.Kind), id)
+		if err != nil {
+			return err
+		}
+		mix(shown, slices.Concat(ofClient, ofBrand, ofContacts), id, contacts)
 
 		return nil
 	})

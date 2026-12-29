@@ -65,7 +65,7 @@ export interface Sending {
 }
 
 export const recordOf = (folder: Pick<Folder, 'key' | 'id'>) => `${folder.key}/${folder.id}`;
-export const openPath = (id: string, save = false) => `${PATH}/${id}/open${save ? '?save' : ''}`;
+export const openPath = (id: string, save = false, at = PATH) => `${at}/${id}/open${save ? '?save' : ''}`;
 
 export const endingOf = (name: string) => /[^.]\.([^.\s]{1,10})$/.exec(name)?.[1].toLowerCase() ?? '';
 
@@ -143,7 +143,8 @@ export function sendFiles(files: File[], folder: Folder) {
   advance();
 }
 
-const forget = (id: string) =>
+/** Takes away a file that nobody kept. */
+export const forget = (id: string) =>
   fetch(`${PATH}/${id}`, { method: 'DELETE', headers: { Accept: 'application/json' }, redirect: 'manual' }).catch(
     () => undefined, // The server takes it away one day later.
   );
@@ -169,7 +170,8 @@ function advance() {
   }
 }
 
-class Refusal extends Error {}
+/** What the server refused, with a text for the person. */
+export class Refusal extends Error {}
 
 async function post<Answer>(address: string, body: unknown): Promise<Answer | undefined> {
   const response = await fetch(address, {
@@ -183,17 +185,22 @@ async function post<Answer>(address: string, body: unknown): Promise<Answer | un
   return response.status === 204 ? undefined : ((await response.json()) as Answer);
 }
 
-function put(key: string, file: File, { url, headers }: { url: string; headers: Record<string, string> }) {
+interface Place {
+  id: string;
+  upload: { url: string; headers: Record<string, string> };
+}
+
+function put(
+  file: File,
+  { url, headers }: Place['upload'],
+  request: XMLHttpRequest, // fetch does not say how much it has sent.
+  hear: (percent: number) => void,
+) {
   return new Promise<void>((done, failed) => {
-    const request = new XMLHttpRequest(); // fetch does not say how much it has sent.
-    const source = sources.get(key);
-    if (!source) return failed(new Error('Somebody canceled it'));
-    source.request = request;
     request.open('PUT', url);
     for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
     request.upload.onprogress = ({ loaded, total }) => {
-      const percent = Math.floor((loaded / total) * 100);
-      if (all.find((one) => one.key === key)?.percent !== percent) change(key, { percent });
+      hear(Math.floor((loaded / total) * 100));
     };
     request.onload = () =>
       request.status >= 200 && request.status < 300 ? done() : failed(new Error(`The storage said ${request.status}`));
@@ -202,12 +209,37 @@ function put(key: string, file: File, { url, headers }: { url: string; headers: 
   });
 }
 
+/** Sends one file for a form, which keeps its ID. The signal stops it. */
+export async function sendOne(
+  file: File,
+  folder: Pick<Folder, 'key' | 'id'>,
+  signal: AbortSignal,
+  hear: (percent: number) => void,
+): Promise<string> {
+  const { key, id } = folder;
+  const place = await post<Place>(PATH, { key, id, name: file.name, size: file.size });
+  if (!place) throw new Error('The files gave no place');
+  try {
+    signal.throwIfAborted();
+    const request = new XMLHttpRequest();
+    signal.addEventListener('abort', () => request.abort(), { once: true });
+    await put(file, place.upload, request, hear);
+    await post(`${PATH}/${place.id}/sent`, {});
+    signal.throwIfAborted();
+
+    return place.id;
+  } catch (error) {
+    void forget(place.id);
+    throw error;
+  }
+}
+
 async function deliver({ key, to, name, size }: Sending) {
   const source = sources.get(key);
   if (!source) return;
   const [kind, id] = to.split('/');
   try {
-    const place = await post<{ id: string; upload: { url: string; headers: Record<string, string> } }>(PATH, {
+    const place = await post<Place>(PATH, {
       key: kind,
       id,
       name,
@@ -216,7 +248,10 @@ async function deliver({ key, to, name, size }: Sending) {
     if (!place) return;
     if (!sources.has(key)) return void forget(place.id);
     change(key, { id: place.id });
-    await put(key, source.file, place.upload);
+    source.request = new XMLHttpRequest();
+    await put(source.file, place.upload, source.request, (percent) => {
+      if (all.find((one) => one.key === key)?.percent !== percent) change(key, { percent });
+    });
     await post(`${PATH}/${place.id}/sent`, {});
     // The page shows the one of the server before this one leaves.
     router.reload({ only: ['files', 'tabs', 'record'], showProgress: false, onFinish: () => drop(key) });

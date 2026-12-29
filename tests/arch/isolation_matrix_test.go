@@ -508,6 +508,15 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), ownMember(f, tc), f.resource()}
 		},
 	},
+	// Also whoever works on a task of a client reads its brand, and only the module knows who that is (EM-87).
+	"client_brands": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `revision = 2`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'voice', '{}')`, []any{f.tenant(), f.party1()}
+		},
+	},
 	// As the comments: only the Core reads them, after it asked the module.
 	"attachments": {
 		rows:   map[string]int{"system": 1},
@@ -1020,6 +1029,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				f.id(92), tid, f.party1(), f.id(91))
 			exec(tx, `INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, body) VALUES ($1, $2, $3, 'projects.task', $4, 'Hi')`, f.id(84), tid, f.memberAdmin(), f.resource())
 			exec(tx, `INSERT INTO core.attachments (id, tenant_id, record_key, record_id, kind, name, state) VALUES ($1, $2, 'projects.task', $3, 'file', 'a.pdf', 'ready')`, f.id(93), tid, f.resource())
+			exec(tx, `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'logos', '[]')`, tid, f.party1())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
 			exec(tx, `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)
 				VALUES ($1, $2, $3, 'projects.task', $4, '2026-03-02', 60, TRUE, 'BRL', 'person', $5, $5)`, f.id(85), tid, f.memberAdmin(), f.resource(), f.userAdmin())

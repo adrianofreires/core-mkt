@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/account"
+	"github.com/adrianofreires/core-mkt/handlers/brand"
 	"github.com/adrianofreires/core-mkt/handlers/clients"
 	"github.com/adrianofreires/core-mkt/handlers/comments"
 	"github.com/adrianofreires/core-mkt/handlers/files"
@@ -142,6 +143,14 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Get(staff.PhotosPath+"/{member}/{checksum}", team.Photo)
 		records.Routes(route, registry)
 
+		// Each one asks whether the person sees the record, whose client may be one that they do not see (EM-87).
+		route.Get(brand.Path+"/{key}/{record}", brand.Shared)
+		route.Get(brand.Path+"/{key}/{record}/files/{file}/open", brand.File)
+		route.Get(brand.Path+"/{key}/{record}/files/{file}/picture", brand.Picture)
+		route.Get(brand.FontsPath, brand.SearchFonts)
+		route.Get(brand.FontsPath+"/{family}/{weight}", brand.SampleFont)
+		route.Get(brand.FontsPath+"/{family}/download", brand.DownloadFont)
+
 		// Which clients each person sees is up to the database (EM-41). The others answer 404.
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanSeeClients}).Group(func(route *routing.Router) {
 			route.Get(clients.Path+"/{client}", clients.Show)
@@ -159,6 +168,8 @@ func pages(route *routing.Router, registry *modules.Registry) {
 					route.Delete(clients.Path+"/{client}/accesses/{access}", clients.DestroyAccess)
 				})
 			})
+			route.Get(clients.Path+"/{client}/brand/files/{file}/open", brand.File)
+			route.Get(clients.Path+"/{client}/brand/files/{file}/picture", brand.Picture)
 			route.Post(clients.Path+"/{client}/notes", clients.StoreNote)
 			route.Delete(clients.Path+"/{client}/notes/{note}", clients.DestroyNote)
 			route.Middleware(middleware.Allow{If: (*auth.Principal).CanEditClients}).Group(func(route *routing.Router) {
@@ -171,6 +182,9 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Delete(clients.Path+"/{client}/archive", clients.Restore)
 				route.Post(clients.Path+"/{client}/logo", clients.StoreLogo)
 				route.Delete(clients.Path+"/{client}/logo", clients.DestroyLogo)
+
+				route.Put(clients.Path+"/{client}/brand/{section}", brand.Save)
+				route.Post(clients.Path+"/{client}/brand/{section}/undo", brand.Undo)
 
 				route.Get(clients.Path+"/{client}/contacts/new", clients.CreateContact)
 				route.Post(clients.Path+"/{client}/contacts", clients.StoreContact)

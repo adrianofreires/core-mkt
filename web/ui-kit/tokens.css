@@ -59,6 +59,9 @@
   /* QR codes: the same in every theme, because readers need dark on light */
   --qr-dark: #000000;
   --qr-light: #FFFFFF;
+  /* Behind the logo of a client, which was made for one of them. They do not change with the theme (EM-87). */
+  --logo-on-light: #FFFFFF;
+  --logo-on-dark: #1C1C1C;
 
   /* A tag without a color of its own. The others calculate their tones from the color (brand.ts, tag.css). */
   --tag-color: #737373;
