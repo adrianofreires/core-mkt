@@ -146,7 +146,7 @@ func firstTasks(ctx context.Context, tx sdk.Tx, p project, target sdk.Target, da
 	if target.Operation != sdk.Copy {
 		return field, nil
 	}
-	rows, err := tx.Query(ctx, selectTasks+` WHERE t.project_id = $1 AND t.parent_id IS NULL ORDER BY t.id LIMIT $2`, target.ID, maxFirstTasks)
+	rows, err := tx.Query(ctx, selectTasks+` WHERE t.project_id = $1 AND t.parent_id IS NULL AND `+deliverable+` ORDER BY t.id LIMIT $2`, target.ID, maxFirstTasks)
 	all, err := sdk.Collect(rows, err, scanTask)
 	for _, t := range all {
 		person := ""

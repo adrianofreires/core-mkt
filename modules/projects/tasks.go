@@ -40,6 +40,7 @@ func tasks() sdk.Resource {
 			{Name: sdk.PartOut, Permission: write, Run: partOut, Quiet: true},
 			{Name: sdk.PartInto, Permission: write, Run: partInto, Quiet: true},
 			{Name: sdk.FinishAll, Quiet: true, Run: finish},
+			{Name: sdk.Cancel, Permission: write, Quiet: true, Run: cancelTask},
 			{Name: reopen, Quiet: true, Run: reopenTask},
 			{Name: shift, Quiet: true, Run: shiftParts},
 			{Name: keepSum, Quiet: true, Run: forgetOwnHours},
@@ -400,7 +401,7 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 		}
 	}
 
-	if t.Status == done && before.Status != done {
+	if isOpen(before) && !isOpen(t) {
 		if err := tx.StopTimer(ctx, taskKind, t.ID); err != nil {
 			return err
 		}
@@ -419,10 +420,12 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 			return err
 		}
 	}
-	if t.Status != before.Status && (t.Status == done || before.Status == done) {
+	if t.Status != before.Status && (!isOpen(t) || !isOpen(before)) {
 		action := "task_finished"
-		if before.Status == done {
+		if isOpen(t) {
 			action = "task_reopened"
+		} else if t.Status == cancelled {
+			action = "task_cancelled"
 		}
 		if err := logInProject(ctx, tx, t, action); err != nil {
 			return err
@@ -442,9 +445,10 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 			title = $4, description = $5,
 			status = $6, priority = $7, starts_on = NULLIF($8, '')::date, due_on = NULLIF($9, '')::date, estimated_minutes = $10,
 			people = $11::uuid[], followers = $12::uuid[], everyone = $13,
-			done_at = CASE WHEN $6 = 'done' THEN COALESCE(done_at, NOW()) END, stage_id = NULLIF($15, '')::uuid,
+			done_at = CASE WHEN $6 IN ('done', 'cancelled') THEN COALESCE(done_at, NOW()) END, stage_id = NULLIF($15, '')::uuid,
 			pieces = $16::jsonb, airs_at = NULLIF($17, '')::timestamp,
-			freed = freed AND $6 <> 'done', back_by = CASE WHEN $6 <> 'done' THEN back_by END, back_why = CASE WHEN $6 <> 'done' THEN back_why END, updated_at = NOW(), updated_by = $14
+			freed = freed AND $6 NOT IN ('done', 'cancelled'), back_by = CASE WHEN $6 NOT IN ('done', 'cancelled') THEN back_by END,
+			back_why = CASE WHEN $6 NOT IN ('done', 'cancelled') THEN back_why END, updated_at = NOW(), updated_by = $14
 		WHERE id = $1`,
 		t.ID, t.ProjectID, t.ClientID, t.Title, t.Description, t.Status, t.Priority, t.StartsOn, t.DueOn, t.Minutes,
 		list(t.People), list(t.Followers), t.Everyone, tx.Person().UserID, t.StageID, string(pieces), t.AirsAt)
@@ -466,7 +470,7 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 			return err
 		}
 	}
-	if err := followWhole(ctx, tx, before, t); err != nil || t.Status != done || before.Status == done {
+	if err := followWhole(ctx, tx, before, t); err != nil || isOpen(t) || !isOpen(before) {
 		return err
 	}
 

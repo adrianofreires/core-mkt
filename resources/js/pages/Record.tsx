@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Link } from '@inertiajs/react';
 import {
   Button,
+  IconCircleX,
   IconCopy,
   IconDownload,
   IconListChecks,
@@ -43,6 +44,7 @@ import { useSaid } from '../records/Offered';
 import { KeepDialog } from '../records/Keeping';
 import { PartOf } from '../records/PartOf';
 import { RecordPanel } from '../records/panels';
+import { choicesOf } from '../records/parts';
 import { RecordCell } from '../records/RecordCell';
 import { RecordListing } from '../records/RecordListing';
 import { Beside, type BesideHandle, type BesideOf } from '../records/reviews/Beside';
@@ -262,6 +264,16 @@ export default function RecordPage({
         icon: <ModuleIcon name={icon} />,
         onSelect: () => editor.run(name),
       })),
+    ...(kind.cancels && !now?.final
+      ? [
+          {
+            id: 'cancel',
+            label: moduleText(`${texts}cancel`),
+            icon: <IconCircleX />,
+            onSelect: () => actions.cancel(subject),
+          },
+        ]
+      : []),
     ...(deletion && !review?.decisions.length // What somebody decided stays.
       ? [
           {
@@ -290,7 +302,7 @@ export default function RecordPage({
         if (chosen) actions.setStatus(subject, chosen);
       }}
     >
-      {statuses.map((option) => (
+      {choicesOf(statuses, record.status).map((option) => (
         <option key={option.value} value={option.value}>
           {optionText(option)}
         </option>

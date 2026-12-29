@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
-import { Button, Dialog, TextField, formatList, moduleText, t } from '../../../web/ui-kit';
+import { Button, Dialog, TextAreaField, TextField, formatList, moduleText, t } from '../../../web/ui-kit';
 import { clock } from '../hours/time';
 import { Conflict } from './Conflict';
 import { FinishDialog } from './FinishDialog';
@@ -14,6 +14,8 @@ export interface RecordActions {
   setStatus: (record: Subject, status: Status) => void;
   copy: (record: Subject) => void;
   remove: (record: Subject) => void;
+  /** Closes it as something that nobody will finish. */
+  cancel: (record: Subject) => void;
   /** Render it once: these actions may ask something first. */
   dialog: ReactNode;
 }
@@ -31,6 +33,7 @@ export function useRecordActions({ path, texts, statuses, copiesAtOnce, deletion
   const [finishing, setFinishing] = useState<{ record: Subject; status: Status }>();
   const [closing, setClosing] = useState<{ record: Subject; status: Status }>();
   const [removing, setRemoving] = useState<Subject>();
+  const [cancelling, setCancelling] = useState<Subject>();
 
   const [conflict, setConflict] = useState<{ record: Subject; status: Status; text: string }>();
 
@@ -61,6 +64,7 @@ export function useRecordActions({ path, texts, statuses, copiesAtOnce, deletion
         ? inTurn((done) => router.post(`${path}/${record.id}/copy`, {}, { ...STAY, onFinish: done }))
         : router.visit(`${path}/${record.id}/copy`),
     remove: setRemoving,
+    cancel: setCancelling,
     dialog: (
       <>
         {finishing && (
@@ -108,6 +112,15 @@ export function useRecordActions({ path, texts, statuses, copiesAtOnce, deletion
             text={conflict.text}
             onInsist={() => change(conflict.record, conflict.status, true)}
             onDrop={() => setConflict(undefined)}
+          />
+        )}
+        {cancelling && (
+          <CancelDialog
+            record={cancelling}
+            open={openParts(cancelling, statuses ?? []).length}
+            address={`${path}/${cancelling.id}`}
+            texts={texts}
+            onClose={() => setCancelling(undefined)}
           />
         )}
         {removing && (
@@ -195,21 +208,13 @@ function DeleteDialog({ record, address, texts, typed, onClose }: DeleteDialogPr
           />
         )}
         {record.repeats && (
-          <fieldset className="space-y-2">
-            <legend className="mb-2 text-sm font-medium">{moduleText(`${texts}repeat_turns`)}</legend>
-            {[false, true].map((all) => (
-              <label key={String(all)} className="flex items-center gap-2.5 text-sm max-md:min-h-10">
-                <input
-                  type="radio"
-                  name="turns"
-                  checked={ends === all}
-                  onChange={() => setEnds(all)}
-                  className="size-4 accent-[var(--accent-solid)]"
-                />
-                {all ? t('core.records.delete_all_turns') : moduleText(`${texts}repeat_skip`)}
-              </label>
-            ))}
-          </fieldset>
+          <Turns
+            title={moduleText(`${texts}repeat_turns`)}
+            one={moduleText(`${texts}repeat_skip`)}
+            all={t('core.records.delete_all_turns')}
+            ends={ends}
+            onChange={setEnds}
+          />
         )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
@@ -219,6 +224,114 @@ function DeleteDialog({ record, address, texts, typed, onClose }: DeleteDialogPr
             {parts.length > 0
               ? moduleText(`${texts}delete_many`, { count: parts.length + 1 })
               : moduleText(`${texts}delete`)}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+interface TurnsProps {
+  title: string;
+  one: string;
+  all: string;
+  ends: boolean;
+  onChange: (ends: boolean) => void;
+}
+
+/** Whether something happens only to this turn of a repetition, or also stops it. */
+function Turns({ title, one, all, ends, onChange }: TurnsProps) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="mb-2 text-sm font-medium">{title}</legend>
+      {[false, true].map((stops) => (
+        <label key={String(stops)} className="flex items-center gap-2.5 text-sm max-md:min-h-10">
+          <input
+            type="radio"
+            name="turns"
+            checked={ends === stops}
+            onChange={() => onChange(stops)}
+            className="size-4 accent-[var(--accent-solid)]"
+          />
+          {stops ? all : one}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+interface CancelDialogProps {
+  record: Subject;
+  /** How many open parts close with it. */
+  open: number;
+  address: string;
+  texts: string;
+  onClose: () => void;
+}
+
+function CancelDialog({ record, open, address, texts, onClose }: CancelDialogProps) {
+  const [why, setWhy] = useState('');
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [ends, setEnds] = useState(false);
+
+  return (
+    <Dialog title={moduleText(`${texts}cancel_question`, { name: record.title })} onClose={onClose}>
+      <form
+        noValidate
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (busy) return;
+          setBusy(true);
+          inTurn((done) =>
+            router.post(
+              `${address}/actions/cancel`,
+              { values: { why: [why.trim()], ...(record.repeats && ends && { ends: ['1'] }) } },
+              {
+                ...STAY,
+                onSuccess: onClose,
+                onError: (errors) => setError(Object.values(errors)[0]),
+                onFinish: () => {
+                  setBusy(false);
+                  done();
+                },
+              },
+            ),
+          );
+        }}
+      >
+        <p className="text-sm">
+          {open > 0 && <>{moduleText(`${texts}cancel_parts`, { count: open })} </>}
+          {moduleText(`${texts}cancel_help`)}
+        </p>
+        <TextAreaField
+          label={t('core.records.cancel_why')}
+          rows={3}
+          maxLength={500}
+          autoFocus
+          value={why}
+          error={error}
+          onChange={(event) => {
+            setWhy(event.target.value);
+            setError(undefined);
+          }}
+        />
+        {record.repeats && (
+          <Turns
+            title={moduleText(`${texts}repeat_turns`)}
+            one={moduleText(`${texts}cancel_turn`)}
+            all={moduleText(`${texts}cancel_turns`)}
+            ends={ends}
+            onChange={setEnds}
+          />
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            {t('core.records.go_back')}
+          </Button>
+          <Button type="submit" variant="primary" disabled={busy}>
+            {moduleText(`${texts}cancel`)}
           </Button>
         </div>
       </form>

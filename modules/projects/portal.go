@@ -20,8 +20,9 @@ const (
 	// joined as p, is there too.
 	shownTask   = `(t.shown_to IS NOT NULL AND t.shown_to = COALESCE(t.client_id, p.client_id))`
 	projectOpen = `(t.project_id IS NULL OR p.shown_to IS NOT NULL AND p.shown_to = p.client_id)`
-	// The client knows three situations of a task, and of a project only whether it ended.
-	taskState    = `CASE WHEN t.done_at IS NOT NULL THEN 'done' WHEN t.status = '` + todo + `' THEN 'waiting' ELSE 'running' END`
+	// The client knows whether a task waits, goes on, is done, or ended without that, and of a project only whether it
+	// ended.
+	taskState    = `CASE WHEN t.status = '` + cancelled + `' THEN 'ended' WHEN t.done_at IS NOT NULL THEN 'done' WHEN t.status = '` + todo + `' THEN 'waiting' ELSE 'running' END`
 	projectState = `CASE p.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'ended' WHEN 'planned' THEN 'waiting' ELSE 'running' END`
 )
 
@@ -206,7 +207,8 @@ func whoHearsClient(ctx context.Context, tx sdk.Tx, id string) ([]string, error)
 
 const portalProjectColumns = `
 	SELECT p.id::text, p.name, ` + projectState + `, COALESCE(p.due_on::text, ''), p.description,
-		(SELECT count(t.done_at) FROM mod_projects.tasks t WHERE t.project_id = p.id), (SELECT count(*) FROM mod_projects.tasks t WHERE t.project_id = p.id)
+		(SELECT count(t.done_at) FROM mod_projects.tasks t WHERE t.project_id = p.id AND ` + deliverable + `),
+		(SELECT count(*) FROM mod_projects.tasks t WHERE t.project_id = p.id AND ` + deliverable + `)
 	FROM mod_projects.projects p WHERE p.tenant_id = core.rls_tenant_id()`
 
 func scanPortalProject(row sdk.Scanner, item *sdk.PortalItem) error {

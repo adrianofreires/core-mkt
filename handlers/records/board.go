@@ -133,6 +133,9 @@ func (p pages) statuses(r *web.Request) *web.Response {
 			return err
 		}
 		for _, one := range now {
+			if one.Aside {
+				continue
+			}
 			name := one.Text
 			if name == "" {
 				if name, err = tx.Text(one.Label, nil); err != nil {

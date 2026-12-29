@@ -35,11 +35,12 @@ func TestEveryTextExistsInEveryLanguage(t *testing.T) {
 			changed_task_status changed_start changed_due changed_hours changed_lead changed_team changed_tags changed_settings
 			part_added parts_added part_from part_out part_left part_into
 			part_joined part_deleted changed_relation changed_priority changed_people changed_followers changed_everyone
-			stage_added stage_deleted changed_stage changed_stage_name changed_stage_about changed_stage_color changed_stage_start changed_stage_due changed_pieces changed_air`,
+			stage_added stage_deleted changed_stage changed_stage_name changed_stage_about changed_stage_color changed_stage_start changed_stage_due changed_pieces changed_air
+			task_cancelled cancel_why`,
 		"priority":  strings.Join(priorities, " "),
 		"tabs":      strings.Join(tabs, " "),
 		"task":      "about_mine about_following about_all",
-		"task_time": "late today week later undated done",
+		"task_time": "late today week later undated done cancelled",
 		"channel":   "instagram facebook tiktok youtube linkedin google_ads meta_ads blog email whatsapp print",
 		"template":  "stages tasks days due hours pieces parts checklists items",
 	} {

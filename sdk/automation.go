@@ -23,7 +23,9 @@ const (
 	TopicChanged  = "changed"
 	TopicFinished = "finished"
 	TopicReopened = "reopened"
-	TopicDeleted  = "deleted"
+	// TopicCancelled says that nobody will finish it.
+	TopicCancelled = "cancelled"
+	TopicDeleted   = "deleted"
 )
 
 // Happening is something that happened: see [Tx.Publish]. It holds IDs, dates, and values of a list, and never a name
@@ -59,7 +61,7 @@ func (a ActionRef) String() string { return fmt.Sprintf("%s.%s.v%d", a.Key, a.Na
 // Its texts are rule_<name>, rule_<name>_about, rule_<name>_none, and rule_<name>_told, which receives {count}
 // and {days}; with Days also rule_<name>_days, and _days_option with {days}; for each of Checks,
 // rule_<name>_<check> and _<check>_told; and for each role, rule_to_<role> and rule_to_<role>_told, which goes in
-// the middle of a sentence. A rule that does not repeat has rule_<name>_once, and with Days also _when, with {days}.
+// the middle of a sentence. A rule that does not repeat has rule_<name>_once, and _when, with {days}.
 // A role with Morning has rule_<name>_<role>_twice.
 type Rule struct {
 	Name string
@@ -120,13 +122,10 @@ func (r Rule) TextNames() []string {
 	start := "rule_" + r.Name
 	names := []string{start, start + "_about", start + "_none", start + "_told"}
 	if !r.Repeats {
-		names = append(names, start+"_once")
+		names = append(names, start+"_once", start+"_when")
 	}
 	if r.Days != nil {
 		names = append(names, start+"_days", start+"_days_option")
-	}
-	if r.Days != nil && !r.Repeats {
-		names = append(names, start+"_when")
 	}
 	for _, check := range r.Checks {
 		names = append(names, start+"_"+check, start+"_"+check+"_told")

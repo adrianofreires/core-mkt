@@ -51,6 +51,11 @@ func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error)
 		record.Keeping = &sdk.Keeping{About: sdk.Notice{Key: "projects.template.keep_task"}}
 	}
 	record.Facts = known.facts(t, record.Own, tx.Can(write))
+	past, err := pastFacts(ctx, tx, t)
+	if err != nil {
+		return nil, err
+	}
+	record.Facts = append(past, record.Facts...)
 	record.Following = followingOf(t, known, tx.Person().MembershipID)
 	if t.ParentID == "" && (record.Own || known.repeats[id]) {
 		s, err := seriesOf(ctx, tx, ofTask(id))
@@ -98,6 +103,56 @@ func showTask(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, error)
 	record.Panels = append(record.Panels, notes, events)
 
 	return record, err
+}
+
+// pastFacts are what the history says of the task now: the date that it had at first, when it is another one, and why
+// somebody cancelled it.
+func pastFacts(ctx context.Context, tx sdk.Tx, t task) ([]sdk.Fact, error) {
+	facts := []sdk.Fact{}
+	why, err := whyCancelled(ctx, tx, t)
+	if err != nil {
+		return nil, err
+	}
+	if why != "" {
+		facts = append(facts, sdk.Fact{Label: "projects.task.cancel_reason", Cell: sdk.TextCell(why)})
+	}
+	first, err := firstDue(ctx, tx, t)
+	if err != nil || first == "" {
+		return facts, err
+	}
+	cell := sdk.DateCell(first)
+	if t.DueOn != "" {
+		days, label := daysBetween(first, t.DueOn), "projects.task.due_later"
+		if days < 0 {
+			days, label = -days, "projects.task.due_earlier"
+		}
+		cell.Mark = &sdk.Mark{Label: label, Count: days}
+	}
+
+	return append(facts, sdk.Fact{Label: "projects.task.first_due", Cell: cell}), nil
+}
+
+// firstDue returns the date that a task had at first, or an empty text when it still has that one.
+func firstDue(ctx context.Context, tx sdk.Tx, t task) (first string, err error) {
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE((SELECT details ->> 'from' FROM mod_projects.activity
+			WHERE task_id = $1 AND action = 'changed_due' AND details ->> 'from' <> '' ORDER BY id LIMIT 1), '')`, t.ID).Scan(&first)
+	if first == t.DueOn {
+		first = ""
+	}
+
+	return first, err
+}
+
+// dueBefore says the first date of a task next to the one that it has now.
+func dueBefore(ctx context.Context, tx sdk.Tx, t task) (*sdk.Notice, error) {
+	first, err := firstDue(ctx, tx, t)
+	if err != nil || first == "" {
+		return nil, err
+	}
+	date, err := tx.Date(first)
+
+	return &sdk.Notice{Key: "projects.task.due_was", Values: map[string]any{"date": date}}, err
 }
 
 // facts has what nobody changes on the page. Whoever only reads the task gets the rest as facts too.

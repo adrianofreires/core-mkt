@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Frontend (`React`, `TypeScript`, `Inertia`, `Vite`), `@erp/ui-kit`, i18n/l10n, RTL
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-75`, `EM-76`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-96`, `EM-97`, `EM-98`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-75`, `EM-76`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-96`, `EM-97`, `EM-98`, `EM-99`
 
 ## Context
 
@@ -48,6 +48,7 @@ Invariantes comuns: barra fixa inviolável de *Portal Preview* quando `is_previe
 - **Faixa de anúncio (`EM-95`):** a agência e o portal mostram no alto da página um só anúncio em destaque, com quantos mais esperam. É neutra, sem cor de alerta, some quando a pessoa o lê, e não aparece na página que já o mostra.
 - **Botões do topo (`EM-97`):** ao lado do sininho ficam o "+", que cria, e o cronômetro. Enquanto o cronômetro conta, ele fica largo e passa para antes do "+", e volta ao parar. Por meio segundo depois da troca o "+" ignora o clique, para um clique duplo não abrir o menu. No celular, o cronômetro que conta tem uma linha só dele.
 - **Notificações no navegador (`EM-98`):** ficam no começo de "O que avisar" e em "Minha conta" no portal. O navegador só pergunta depois do clique da pessoa, nunca ao abrir uma página, e o convite no sino aparece até alguém ligar ou fechar, uma vez só. O código que roda com o sistema fechado é `/push.js`, sem dados de ninguém.
+- **Cancelar (`EM-99`):** fica no menu da tarefa, ao lado de excluir, e sem a cor de perigo, porque dá para reabrir. No Kanban, a coluna "Cancelada" só aparece quando o filtro pede, e não recebe cartão. O prazo original fica embaixo do prazo, em texto neutro, e nos dados da tarefa com a diferença em dias, só quando o prazo mudou.
 - **Zero FOUC:** a *Root View* (`app.html`) injeta `lang`, `dir`, tema e variáveis CSS de white-label no servidor antes da hidratação do React.
 
 ### 5. Resiliência, Performance e Tempo Real

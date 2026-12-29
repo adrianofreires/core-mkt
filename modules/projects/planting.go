@@ -444,12 +444,12 @@ func keepTask(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 		return err
 	}
 	made := template{ID: sdk.NewID(), Kind: taskKind, Name: values.Get("name"), About: t.Description, content: content{
-		Minutes: t.Minutes, Days: 3, work: work{Priority: t.Priority, Pieces: t.Pieces, Airs: airingOf(t.AirsAt, t.DueOn), Parts: stepsOf(parts[id]), Custom: custom[id]},
+		Minutes: t.Minutes, Days: 3, work: work{Priority: t.Priority, Pieces: t.Pieces, Airs: airingOf(t.AirsAt, t.DueOn), Parts: stepsOf(going(parts[id])), Custom: custom[id]},
 	}}
 	if made.Minutes == 0 {
-		made.Minutes = sumOf(parts[id])
+		made.Minutes = sumOf(going(parts[id]))
 	}
-	if made.Flow, err = all.keepFlow(ctx, tx, t, parts[id], true); err != nil {
+	if made.Flow, err = all.keepFlow(ctx, tx, t, going(parts[id]), true); err != nil {
 		return err
 	}
 	if made.Flow != nil {
@@ -482,7 +482,7 @@ func keepProject(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) e
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, selectTasks+` WHERE t.project_id = $1 AND t.parent_id IS NULL ORDER BY t.due_on NULLS LAST, t.id LIMIT $2`, id, sdk.MaxPlanTasks+1)
+	rows, err := tx.Query(ctx, selectTasks+` WHERE t.project_id = $1 AND t.parent_id IS NULL AND `+deliverable+` ORDER BY t.due_on NULLS LAST, t.id LIMIT $2`, id, sdk.MaxPlanTasks+1)
 	tasks, err := sdk.Collect(rows, err, scanTask)
 	if err != nil {
 		return err
@@ -540,12 +540,12 @@ func keepProject(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) e
 	}
 	for _, t := range tasks {
 		next := line{PlanTask: sdk.PlanTask{ID: t.ID, Title: t.Title, Stage: t.StageID, Minutes: t.Minutes, Due: day(t.DueOn)}, Work: &work{
-			Description: t.Description, Priority: t.Priority, Pieces: t.Pieces, Airs: airingOf(t.AirsAt, t.DueOn), Parts: stepsOf(parts[t.ID]), Lists: bare(lists[t.ID]), Custom: custom[t.ID],
+			Description: t.Description, Priority: t.Priority, Pieces: t.Pieces, Airs: airingOf(t.AirsAt, t.DueOn), Parts: stepsOf(going(parts[t.ID])), Lists: bare(lists[t.ID]), Custom: custom[t.ID],
 		}}
 		if next.Minutes == 0 {
-			next.Minutes = sumOf(parts[t.ID])
+			next.Minutes = sumOf(going(parts[t.ID]))
 		}
-		if next.Work.Flow, err = all.keepFlow(ctx, tx, t, parts[t.ID], values.Get("people") != ""); err != nil {
+		if next.Work.Flow, err = all.keepFlow(ctx, tx, t, going(parts[t.ID]), values.Get("people") != ""); err != nil {
 			return err
 		}
 		if next.Work.Flow != nil {

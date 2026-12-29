@@ -90,6 +90,11 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 	if err != nil {
 		return nil, err
 	}
+	if after == nil && editing {
+		if after, err = dueBefore(ctx, tx, t); err != nil {
+			return nil, err
+		}
+	}
 	doers := sdk.Field{Name: "people", Kind: sdk.FieldPeople, Label: "projects.task.people", Hint: "projects.task.people_help", Options: people, Value: list(t.People), Within: "relation", Half: true}
 	if t.ParentID != "" && !tx.Can(write) {
 		known, err := tx.People(ctx, t.People...)
@@ -123,8 +128,12 @@ func taskForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, e
 	if flow != nil {
 		fields = append(fields, *flow)
 	}
+	choices := statuses.options()
+	if t.Status == cancelled {
+		choices = append(choices, sdk.Option{Value: cancelled, Label: cancelledStatus.Label})
+	}
 	fields = append(fields,
-		sdk.Field{Name: "status", Kind: sdk.FieldSelect, Label: "projects.task.status", Options: statuses.options(), Value: []string{t.Status}, Half: true},
+		sdk.Field{Name: "status", Kind: sdk.FieldSelect, Label: "projects.task.status", Options: choices, Value: []string{t.Status}, Half: true},
 		sdk.Field{Name: "priority", Kind: sdk.FieldSelect, Label: "projects.task.priority", Options: ranks, Value: []string{t.Priority}, Half: true},
 		doers,
 		sdk.Field{Name: "followers", Kind: sdk.FieldPeople, Label: "projects.task.followers", Hint: "projects.task.followers_help", Options: people, Value: list(t.Followers), Within: "relation", Except: "people", Half: true},

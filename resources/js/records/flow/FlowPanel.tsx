@@ -30,6 +30,7 @@ import { optionText, type FlowOption, type Kind, type Option, type Panel, type P
 import type { RecordActions } from '../useRecordActions';
 import { stateOf } from './flow';
 import { MovesDialog } from './MovesDialog';
+import { doneOf } from '../parts';
 import { StepList, StepNotes } from './Waiting';
 
 const MAX_WHY = 500;
@@ -80,7 +81,7 @@ export function FlowPanel({ panel, kind, actions, own, whole }: FlowPanelProps) 
   const final = statuses.find((one) => one.final);
   const doing = statuses.find((one) => one.icon === 'circle-play') ?? statuses.slice(1).find((one) => !one.final);
   const stateIn = (part: Part) => stateOf(part, statuses);
-  const done = list.filter((part) => stateIn(part) === 'done').length;
+  const { done, total } = doneOf(list, statuses);
   // One button of the screen is the main one: the first step that this person may finish.
   const lead = list.find((part) => part.own && stateIn(part) === 'open');
 
@@ -92,10 +93,10 @@ export function FlowPanel({ panel, kind, actions, own, whole }: FlowPanelProps) 
             <bdi>{t('core.flow.named', { name: flow?.name ?? '' })}</bdi>
           </h2>
           <span className={`text-xs whitespace-nowrap tabular-nums ${MUTED}`}>
-            {t('core.records.progress', { done, total: list.length })}
+            {total > 0 && t('core.records.progress', { done, total })}
           </span>
         </div>
-        <ProgressBar value={(done / list.length) * 100} />
+        {total > 0 && <ProgressBar value={(done / total) * 100} />}
       </div>
       {flow?.moves && (
         <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] px-5 py-3 text-sm">

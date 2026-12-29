@@ -72,6 +72,7 @@ func taskBulk() []sdk.Bulk {
 			Name: "tags", Version: 1, Label: "projects.project.tags", Title: "projects.bulk.tags", Icon: sdk.IconTag,
 			Fields: tagFields(taskKind, "tasks"), Each: tagTask, Done: tagsDone,
 		},
+		cancelBulk(),
 		{
 			Name: "delete", Label: "core.records.delete", Title: "projects.bulk.delete_tasks", Help: "projects.bulk.delete_tasks_help", Button: "core.bulk.delete",
 			Icon: sdk.IconDelete, Permission: write, Danger: true,
