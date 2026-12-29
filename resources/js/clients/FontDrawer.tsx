@@ -12,7 +12,7 @@ import {
 import { newId } from '../records/checklists';
 import { FormDrawer } from '../records/FormDrawer';
 import { MUTED, WEB } from '../records/look';
-import { FONTS, USES, drawSample, filesOf, installed, sampleWeight, type Brand, type Font } from './brand';
+import { USES, drawSample, filesOf, fontsPath, installed, sampleWeight, type Brand, type Font } from './brand';
 import { Refused } from './BrandDrawers';
 import { CHIP, DrawnSample, FOCUS, GoogleText, LINES, PieceLines, Pick, Wrong } from './BrandParts';
 import { useChange, usePieces } from './useBrand';
@@ -39,7 +39,7 @@ function useFamilies(query: string): Family[] | false | undefined {
     const stop = new AbortController();
     const wait = setTimeout(
       () => {
-        fetch(`${FONTS}?q=${encodeURIComponent(query)}`, {
+        fetch(`${fontsPath()}?q=${encodeURIComponent(query)}`, {
           headers: { Accept: 'application/json' },
           signal: stop.signal,
         })

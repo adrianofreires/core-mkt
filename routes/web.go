@@ -20,6 +20,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/notices"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
+	"github.com/adrianofreires/core-mkt/handlers/portal"
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/handlers/roles"
 	"github.com/adrianofreires/core-mkt/handlers/search"
@@ -33,7 +34,6 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/staff"
-	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/middleware"
 )
 
@@ -45,28 +45,14 @@ func Web(registry *modules.Registry) func(*routing.Router, *config.Config) {
 func pages(route *routing.Router, registry *modules.Registry) {
 	route.Get("/", home.Root)
 
-	route.Get(middleware.SignInPath, signin.Show)
-	route.Post(middleware.SignInPath, signin.Store)
-
 	route.Post("/auth/agency/logout", signin.Destroy)
 
 	// On the sign-in page too.
 	route.Get(branding.LogoPath+"/{checksum}", settings.Logo)
 
-	route.Get(middleware.SecondFactorPath, secondfactor.Show)
-	route.Post(middleware.SecondFactorPath, secondfactor.Store)
-	route.Get(secondfactor.SetupPath, secondfactor.Setup)
-	route.Post(secondfactor.SetupPath, secondfactor.Enable)
-
-	route.Get(passwords.ForgotPath, passwords.Request)
-	route.Post(passwords.ForgotPath, passwords.Send)
-	route.Get(mails.ResetPasswordPath, passwords.Edit)
-	route.Post(mails.ResetPasswordPath, passwords.Update)
-	route.Post(mails.ResetPasswordPath+"/open", passwords.Open)
-
-	route.Get(mails.InvitationPath, invitations.Show)
-	route.Post(mails.InvitationPath, invitations.Accept)
-	route.Post(mails.InvitationPath+"/open", invitations.Open)
+	entrance(route, middleware.TeamEntry)
+	// The contacts of the clients have a door of their own, which the server keeps closed (EM-89).
+	route.Middleware(middleware.RequirePortal{}, middleware.ReadOnlyPreview(portal.ExitPath)).Group(clientPortal)
 
 	route.Middleware(middleware.RequireSignIn{}).Group(func(route *routing.Router) {
 		route.Get("/app", home.Show)
@@ -82,12 +68,12 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Delete("/app/sessions/{session}", sessions.Destroy)
 
 		route.Post(secondfactor.IdentityPath, secondfactor.ConfirmIdentity)
-		route.Get(secondfactor.Path, secondfactor.Index)
-		route.Get(secondfactor.RecoveryCodesPath, secondfactor.RecoveryCodes)
+		route.Get(middleware.TeamEntry.TwoFactor, secondfactor.Index)
+		route.Get(middleware.TeamEntry.RecoveryCodes, secondfactor.RecoveryCodes)
 		route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
-			route.Post(secondfactor.Path, secondfactor.Start)
-			route.Delete(secondfactor.Path, secondfactor.Destroy)
-			route.Post(secondfactor.RecoveryCodesPath, secondfactor.RenewRecoveryCodes)
+			route.Post(middleware.TeamEntry.TwoFactor, secondfactor.Start)
+			route.Delete(middleware.TeamEntry.TwoFactor, secondfactor.Destroy)
+			route.Post(middleware.TeamEntry.RecoveryCodes, secondfactor.RenewRecoveryCodes)
 		})
 
 		route.Get(live.Path, live.Show)
@@ -195,6 +181,23 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Delete(clients.Path+"/{client}/contacts/{contact}", clients.DestroyContact)
 				route.Post(clients.Path+"/{client}/contacts/{contact}/main", clients.MainContact)
 			})
+			// Who enters the portal. An invitation, and whatever opens it again, gives access to it.
+			route.Middleware(middleware.RequirePortal{}, middleware.Reaches{If: (*auth.Principal).CanInviteContacts}).Group(func(route *routing.Router) {
+				const access = clients.Path + "/{client}/contacts/{contact}/portal"
+				route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+					route.Post(access, clients.InviteToPortal)
+					route.Post(access+"/invitation", clients.RenewPortalInvitation)
+					route.Delete(access+"/suspension", clients.RestorePortal)
+					route.Delete(access+"/two-factor", clients.ResetPortalFactor)
+				})
+				route.Put(access, clients.SavePortalAreas)
+				route.Delete(access+"/invitation", clients.CancelPortalInvitation)
+				route.Post(access+"/invitation/undo", clients.RestorePortalInvitation)
+				route.Post(access+"/suspension", clients.SuspendPortal)
+			})
+			route.Middleware(middleware.RequirePortal{}, middleware.Reaches{If: (*auth.Principal).CanPreviewPortal}).Group(func(route *routing.Router) {
+				route.Post(clients.Path+"/{client}/preview", clients.PreviewPortal)
+			})
 			route.Middleware(middleware.Allow{If: (*auth.Principal).CanAssignClients}).Group(func(route *routing.Router) {
 				route.Put(clients.Path+"/{client}/team", clients.Assign)
 			})
@@ -229,6 +232,14 @@ func pages(route *routing.Router, registry *modules.Registry) {
 
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanKeepAccesses}).Group(func(route *routing.Router) {
 			route.Get(page.AccessesPath, settings.Accesses)
+		})
+		route.Middleware(middleware.Reaches{If: (*auth.Principal).CanManagePortal}).Group(func(route *routing.Router) {
+			route.Get(page.PortalPath, settings.Portal)
+			route.Middleware(middleware.RequirePortal{}).Group(func(route *routing.Router) {
+				route.Put(page.PortalPath+"/areas/{area}", settings.TurnPortalArea)
+				route.Put(page.PortalPath+"/second-factor", settings.SavePortalFactor)
+				route.Put(page.PortalPath+"/welcome", settings.SavePortalWelcome)
+			})
 		})
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageAgency}).Group(func(route *routing.Router) {
 			route.Get(page.AgencyPath, settings.Agency)
@@ -297,6 +308,65 @@ func pages(route *routing.Router, registry *modules.Registry) {
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
+	})
+}
+
+// entrance has the pages of whoever is not in yet.
+func entrance(route *routing.Router, entry middleware.Entry) {
+	route.Get(entry.SignIn, signin.Show)
+	route.Post(entry.SignIn, signin.Store)
+
+	route.Get(entry.SecondFactor, secondfactor.Show)
+	route.Post(entry.SecondFactor, secondfactor.Store)
+	route.Get(entry.Setup, secondfactor.Setup)
+	route.Post(entry.Setup, secondfactor.Enable)
+
+	route.Get(entry.Forgot, passwords.Request)
+	route.Post(entry.Forgot, passwords.Send)
+	route.Get(entry.Reset, passwords.Edit)
+	route.Post(entry.Reset, passwords.Update)
+	route.Post(entry.Reset+"/open", passwords.Open)
+
+	route.Get(entry.Invitation, invitations.Show)
+	route.Post(entry.Invitation, invitations.Accept)
+	route.Post(entry.Invitation+"/open", invitations.Open)
+}
+
+// clientPortal has the pages of the contacts of the clients. None of them says of which client it is: the session does.
+func clientPortal(route *routing.Router) {
+	entrance(route, middleware.PortalEntry)
+	route.Post(portal.SignOut, signin.Destroy)
+	route.Get(portal.LogoPath+"/{checksum}", settings.Logo)
+	route.Get(portal.EnterPath, portal.Enter)
+	route.Post(portal.EnterPath+"/open", portal.OpenPreview)
+	route.Post(portal.ExitPath, portal.ExitPreview)
+
+	route.Middleware(middleware.RequireSignIn{}).Group(func(route *routing.Router) {
+		route.Get(portal.Path, portal.Home)
+		route.Get(brand.PortalPath, portal.Brand)
+		route.Get(brand.PortalPath+"/files/{file}/open", brand.PortalFile)
+		route.Get(brand.PortalPath+"/files/{file}/picture", brand.PortalPicture)
+		route.Get(brand.PortalFontsPath+"/{family}/{weight}", brand.SampleFont)
+		route.Get(brand.PortalFontsPath+"/{family}/download", brand.DownloadFont)
+		route.Get(portal.AccountPath, portal.Account)
+
+		route.Middleware(portal.Guarded{}).Group(func(route *routing.Router) {
+			route.Put(portal.AccountPath, portal.SaveAccount)
+			route.Post(portal.AccountPath+"/password", portal.SendPassword)
+			route.Delete(portal.AccountPath+"/sessions", portal.EndOthers)
+			route.Get(portal.PhotoPath+"/{checksum}", portal.Photo)
+			route.Post(portal.SwitchPath, portal.Switch)
+			route.Post(secondfactor.PortalIdentityPath, secondfactor.ConfirmIdentity)
+			route.Get(middleware.PortalEntry.TwoFactor, secondfactor.Index)
+			route.Get(middleware.PortalEntry.RecoveryCodes, secondfactor.RecoveryCodes)
+			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+				route.Post(middleware.PortalEntry.TwoFactor, secondfactor.Start)
+				route.Delete(middleware.PortalEntry.TwoFactor, secondfactor.Destroy)
+				route.Post(middleware.PortalEntry.RecoveryCodes, secondfactor.RenewRecoveryCodes)
+			})
+		})
+
+		route.Get(portal.Path+"/{rest...}", portal.Missing)
 	})
 }
 

@@ -145,6 +145,27 @@ try {
   assert.equal((await probe.goto(bakery)).status(), 404, 'the address of a client of someone else works');
   console.log('OK: someone with limited access sees only their clients, also by the address');
 
+  await openSection(reader, 'Settings', 'Client portal');
+  await reader.getByRole('switch', { name: 'Brand' }).click();
+  await reader.getByText('This area can appear in the portal').waitFor();
+  const contact = `contact.${email}`;
+  await reader.goto(bakery);
+  await reader.getByRole('button', { name: 'Invite to the portal' }).click();
+  await reader.getByRole('dialog').getByLabel('E-mail').fill(contact);
+  await reader.getByRole('button', { name: 'Send invitation' }).click();
+  await reader.getByText('The invitation was sent').waitFor();
+  const visitor = await open(await linkSentTo(contact));
+  await visitor.getByLabel('Password', { exact: true }).fill('the password of the contact');
+  await visitor.getByRole('button', { name: 'Create password and sign in' }).click();
+  await visitor.getByRole('heading', { name: 'Hello, Contact' }).waitFor();
+  await visitor.getByRole('link', { name: 'Brand', exact: true }).click();
+  await visitor.getByRole('heading', { name: 'Brand of Bakery' }).waitFor();
+  const stranger = await visitor.context().newPage();
+  await stranger.goto(bakery); // The team has a door of its own.
+  await stranger.getByRole('heading', { name: /^Sign in/ }).waitFor();
+  assert.ok(new URL(stranger.url()).pathname.startsWith('/auth/agency/'), 'a contact of a client is inside the pages of the team');
+  console.log('OK: a contact enters the portal by invitation, sees the brand of their client, and nothing of the team');
+
   await reader.getByRole('link', { name: 'Projects', exact: true }).first().click();
   await reader.getByRole('link', { name: 'New project' }).first().click();
   await reader.getByLabel('Name', { exact: true }).fill('New website');

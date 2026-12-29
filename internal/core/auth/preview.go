@@ -22,15 +22,16 @@ const (
 	defaultPreviewSessionTTL = 30 * time.Minute
 )
 
-// IssueHandoffRequest requests a one-time cross-domain preview handoff token for a client membership.
+// IssueHandoffRequest requests a one-time cross-domain preview handoff token for the portal of a client.
 type IssueHandoffRequest struct {
-	TargetPartyID      string
-	TargetMembershipID string
-	TargetHostname     string
-	ReturnPath         string
-	TTL                time.Duration
-	IPAddress          string
-	RequestID          string
+	TargetPartyID string
+	// TargetContactID is the contact whose areas the preview has, or empty for someone who sees every area of the agency.
+	TargetContactID string
+	TargetHostname  string
+	ReturnPath      string
+	TTL             time.Duration
+	IPAddress       string
+	RequestID       string
 }
 
 // HandoffResult contains the one-time raw handoff token and target portal metadata.
@@ -81,7 +82,7 @@ func SanitizePortalReturnPath(raw string) string {
 	return "/portal"
 }
 
-// IssueHandoff validates agency impersonation permission, target domain scope, and client membership,
+// IssueHandoff validates agency impersonation permission, target domain scope, and that the actor sees the client and the contact,
 // inserts a short-lived SHA-256 handoff token into core.handoff_tokens, and writes a hidden audit entry.
 func (s *PreviewService) IssueHandoff(ctx context.Context, actor *Principal, req IssueHandoffRequest) (*HandoffResult, error) {
 	if s == nil || s.db == nil {
@@ -98,7 +99,7 @@ func (s *PreviewService) IssueHandoff(ctx context.Context, actor *Principal, req
 	}
 
 	targetHost := strings.ToLower(strings.TrimSpace(req.TargetHostname))
-	if targetHost == "" || req.TargetPartyID == "" || req.TargetMembershipID == "" {
+	if targetHost == "" || req.TargetPartyID == "" {
 		return nil, ErrHandoffInvalid
 	}
 
@@ -147,39 +148,46 @@ func (s *PreviewService) IssueHandoff(ctx context.Context, actor *Principal, req
 			return ErrHandoffInvalid
 		}
 
-		// 2. Target party must exist, be active, and be client_visible.
-		var partyVisibility, partyStatus string
+		// 2. The person must see the client, which must be active. Nobody needs to have invited a contact yet: whoever
+		// decides what the client will see looks at it first.
+		var active bool
 		if err := tx.QueryRowContext(innerCtx, `
-			SELECT visibility, status
-			FROM core.parties
-			WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
-		`, actor.TenantID, req.TargetPartyID).Scan(&partyVisibility, &partyStatus); err != nil {
+			SELECT p.status = 'active' FROM core.parties p
+			JOIN core.party_roles r ON r.tenant_id = p.tenant_id AND r.party_id = p.id AND r.role_type = 'client'
+			WHERE p.tenant_id = $1 AND p.id::text = $2 AND p.deleted_at IS NULL
+		`, actor.TenantID, req.TargetPartyID).Scan(&active); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
 			return fmt.Errorf("auth: verify target preview party: %w", err)
 		}
-		if partyVisibility != string(VisibilityClientVisible) || partyStatus != "active" {
+		if !active {
 			return ErrNotFound
 		}
 
-		// 3. Target membership must be an active client_user bound to target_party_id.
-		var targetUserID string
-		if err := tx.QueryRowContext(innerCtx, `
-			SELECT m.user_id::text
-			FROM core.memberships m
-			JOIN core.users u ON u.id = m.user_id AND u.deleted_at IS NULL AND u.status = 'active'
-			WHERE m.tenant_id = $1
-			  AND m.id = $2
-			  AND m.actor_type = 'client_user'
-			  AND m.party_id = $3
-			  AND m.status = 'active'
-			  AND m.deleted_at IS NULL
-		`, actor.TenantID, req.TargetMembershipID, req.TargetPartyID).Scan(&targetUserID); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
+		// 3. The contact must be one of that client, that the person sees and somebody invited.
+		if req.TargetContactID != "" {
+			var invited bool
+			if err := tx.QueryRowContext(innerCtx, `
+				SELECT EXISTS (SELECT 1 FROM core.party_relationships r
+					JOIN core.parties c ON c.tenant_id = r.tenant_id AND c.id = r.source_party_id AND c.deleted_at IS NULL
+					WHERE r.tenant_id = $1 AND r.source_party_id::text = $2 AND r.target_party_id::text = $3 AND r.relation_type = 'contact_of')
+			`, actor.TenantID, req.TargetContactID, req.TargetPartyID).Scan(&invited); err != nil {
+				return fmt.Errorf("auth: verify target preview contact: %w", err)
+			}
+			if !invited {
 				return ErrNotFound
 			}
-			return fmt.Errorf("auth: verify target preview membership: %w", err)
+			if err := rls.AsSystem(innerCtx, tx, func() error {
+				return tx.QueryRowContext(innerCtx, `
+					SELECT EXISTS (SELECT 1 FROM core.portal_accesses WHERE tenant_id = $1 AND contact_id::text = $2 AND party_id::text = $3)
+				`, actor.TenantID, req.TargetContactID, req.TargetPartyID).Scan(&invited)
+			}); err != nil {
+				return fmt.Errorf("auth: verify target preview access: %w", err)
+			}
+			if !invited {
+				return ErrNotFound
+			}
 		}
 
 		// 4. Persist one-time SHA-256 handoff token.
@@ -187,13 +195,13 @@ func (s *PreviewService) IssueHandoff(ctx context.Context, actor *Principal, req
 			INSERT INTO core.handoff_tokens (
 				id, tenant_id, token_hash,
 				impersonator_user_id, impersonator_membership_id,
-				target_user_id, target_membership_id, target_party_id,
+				target_party_id, target_contact_id,
 				target_hostname, return_path, expires_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			) VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, '')::uuid, $8, $9, $10)
 		`,
 			handoffID, actor.TenantID, tokenHash,
 			actor.UserID, actor.MembershipID,
-			targetUserID, req.TargetMembershipID, req.TargetPartyID,
+			req.TargetPartyID, req.TargetContactID,
 			targetHost, returnPath, expiresAt,
 		); err != nil {
 			return fmt.Errorf("auth: insert handoff_tokens: %w", err)
@@ -259,11 +267,11 @@ func (s *PreviewService) RedeemHandoff(ctx context.Context, tenantID, currentHos
 	sessionExpiresAt := now.Add(defaultPreviewSessionTTL)
 
 	var (
-		impersonatorUserID string
-		targetUserID       string
-		targetMembershipID string
-		targetPartyID      string
-		returnPath         string
+		impersonatorUserID       string
+		impersonatorMembershipID string
+		targetPartyID            string
+		targetContactID          string
+		returnPath               string
 	)
 
 	err = rls.WithSystemTx(ctx, s.db, tenantID, nil, func(innerCtx context.Context, tx *sql.Tx) error {
@@ -278,15 +286,15 @@ func (s *PreviewService) RedeemHandoff(ctx context.Context, tenantID, currentHos
 			  AND expires_at > $1
 			RETURNING
 				impersonator_user_id::text,
-				target_user_id::text,
-				target_membership_id::text,
+				impersonator_membership_id::text,
 				target_party_id::text,
+				COALESCE(target_contact_id::text, ''),
 				return_path
 		`, now, tenantID, tokenHash, normHost).Scan(
 			&impersonatorUserID,
-			&targetUserID,
-			&targetMembershipID,
+			&impersonatorMembershipID,
 			&targetPartyID,
+			&targetContactID,
 			&returnPath,
 		)
 		if errors.Is(scanErr, sql.ErrNoRows) {
@@ -296,26 +304,25 @@ func (s *PreviewService) RedeemHandoff(ctx context.Context, tenantID, currentHos
 			return fmt.Errorf("auth: consume handoff token: %w", scanErr)
 		}
 
-		// 2. Re-verify target membership and party are still active and client_visible.
-		var ok int
+		// 2. The session belongs to the person of the agency, so it ends with their access. AuthenticateSession checks the
+		// client, the contact, and the permission on every request, and this keeps a dead session from being made.
+		var ok bool
 		if err := tx.QueryRowContext(innerCtx, `
-			SELECT 1
-			FROM core.memberships m
-			JOIN core.users u ON u.id = m.user_id AND u.deleted_at IS NULL AND u.status = 'active'
-			JOIN core.parties p ON p.tenant_id = m.tenant_id AND p.id = m.party_id
-				AND p.deleted_at IS NULL AND p.status = 'active' AND p.visibility = 'client_visible'
-			WHERE m.tenant_id = $1
-			  AND m.id = $2
-			  AND m.user_id = $3
-			  AND m.party_id = $4
-			  AND m.actor_type = 'client_user'
-			  AND m.status = 'active'
-			  AND m.deleted_at IS NULL
-		`, tenantID, targetMembershipID, targetUserID, targetPartyID).Scan(&ok); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrHandoffInvalid
-			}
-			return fmt.Errorf("auth: re-verify preview target: %w", err)
+			SELECT EXISTS (SELECT 1 FROM core.memberships m JOIN core.users u ON u.id = m.user_id AND u.deleted_at IS NULL AND u.status = 'active'
+				WHERE m.tenant_id = $1 AND m.id = $2 AND m.actor_type = 'agency_member' AND m.status = 'active' AND m.deleted_at IS NULL)
+				AND EXISTS (SELECT 1 FROM core.parties p WHERE p.tenant_id = $1 AND p.id = $3 AND p.deleted_at IS NULL AND p.status = 'active')
+		`, tenantID, impersonatorMembershipID, targetPartyID).Scan(&ok); err != nil {
+			return fmt.Errorf("auth: re-verify the preview: %w", err)
+		}
+		if !ok {
+			return ErrHandoffInvalid
+		}
+
+		// Another preview in the same browser replaces this one, so those before end.
+		if _, err := tx.ExecContext(innerCtx, `
+			UPDATE core.user_sessions SET revoked_at = $3 WHERE tenant_id = $1 AND user_id = $2 AND is_preview AND revoked_at IS NULL
+		`, tenantID, impersonatorUserID, now); err != nil {
+			return fmt.Errorf("auth: end the previews before: %w", err)
 		}
 
 		// 3. Mint read-only Portal Preview session bound strictly to currentHostname.
@@ -323,30 +330,30 @@ func (s *PreviewService) RedeemHandoff(ctx context.Context, tenantID, currentHos
 			INSERT INTO core.user_sessions (
 				id, tenant_id, user_id, membership_id, actor_type, party_id,
 				hostname, token_hash, is_preview, impersonator_user_id,
-				auth_method, ip_address, user_agent, expires_at
+				auth_method, ip_address, user_agent, expires_at, preview_contact_id
 			) VALUES (
 				$1, $2, $3, $4, 'client_user', $5,
-				$6, $7, TRUE, $8,
-				'handoff_preview', NULLIF($9, '')::inet, NULLIF($10, ''), $11
+				$6, $7, TRUE, $3,
+				'handoff_preview', NULLIF($8, '')::inet, NULLIF($9, ''), $10, NULLIF($11, '')::uuid
 			)
 		`,
-			sessionID, tenantID, targetUserID, targetMembershipID, targetPartyID,
-			normHost, sessionTokenHash, impersonatorUserID,
-			ipAddress, userAgent, sessionExpiresAt,
+			sessionID, tenantID, impersonatorUserID, impersonatorMembershipID, targetPartyID,
+			normHost, sessionTokenHash,
+			ipAddress, cleanUserAgent(userAgent), sessionExpiresAt, targetContactID,
 		); err != nil {
 			return fmt.Errorf("auth: insert preview session: %w", err)
 		}
 
-		// 4. Hidden audit trail recording both impersonator_user_id and simulated target_user_id.
+		// 4. Hidden audit trail with who is really there.
 		if _, err := tx.ExecContext(innerCtx, `
 			INSERT INTO core.audit_logs (
 				id, tenant_id, actor_type, actor_user_id, impersonator_user_id,
 				is_preview, action, module_id, entity_type, entity_id, ip_address
 			) VALUES (
-				$1, $2, 'client_user', $3, $4,
-				TRUE, 'portal.preview.started', 'core', 'party', $5, NULLIF($6, '')::inet
+				$1, $2, 'agency_member', $3, $3,
+				TRUE, 'portal.preview.started', 'core', 'party', $4, NULLIF($5, '')::inet
 			)
-		`, auditID, tenantID, targetUserID, impersonatorUserID, targetPartyID, ipAddress); err != nil {
+		`, auditID, tenantID, impersonatorUserID, targetPartyID, ipAddress); err != nil {
 			return fmt.Errorf("auth: insert preview started audit: %w", err)
 		}
 
@@ -362,8 +369,8 @@ func (s *PreviewService) RedeemHandoff(ctx context.Context, tenantID, currentHos
 		Session: &SessionRecord{
 			ID:                 sessionID,
 			TenantID:           tenantID,
-			UserID:             targetUserID,
-			MembershipID:       targetMembershipID,
+			UserID:             impersonatorUserID,
+			MembershipID:       impersonatorMembershipID,
 			ActorType:          sdk.ActorClientUser,
 			PartyID:            targetPartyID,
 			Hostname:           normHost,

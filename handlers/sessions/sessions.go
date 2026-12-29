@@ -31,18 +31,27 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	active, err := auth.NewSessionStore(db.From(r).Pool()).ActiveSessions(r, principal)
+	entries, err := Of(r, principal)
 	if err != nil {
 		return web.Fail(err)
 	}
 
+	return page.Render(r, "Sessions", "core.account.sessions", inertia.Props{"sessions": entries})
+}
+
+// Of returns where a person is signed in, for a page.
+func Of(r *web.Request, principal *auth.Principal) ([]entry, error) {
+	active, err := auth.NewSessionStore(db.From(r).Pool()).ActiveSessions(r, principal)
+	if err != nil {
+		return nil, err
+	}
 	entries := make([]entry, len(active))
 	for i, s := range active {
 		browser, system := device(s.UserAgent)
 		entries[i] = entry{s.ID, browser, system, s.IPAddress, s.CreatedAt, s.LastActiveAt, s.ID == principal.SessionID}
 	}
 
-	return page.Render(r, "Sessions", "core.account.sessions", inertia.Props{"sessions": entries})
+	return entries, nil
 }
 
 // Destroy ends one of the person's sessions.

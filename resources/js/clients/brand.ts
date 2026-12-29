@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { MessageKey } from '../../../web/ui-kit';
+import { inPortal } from '../entry';
 import { endingOf, openPath, type Folder, type Stored } from '../files/files';
 import type { CustomValue, Field } from '../records/types';
 
@@ -254,7 +255,7 @@ export const dataOf = (file: Blob) =>
     reader.readAsDataURL(file);
   });
 
-export const FONTS = '/app/fonts';
+export const fontsPath = () => (inPortal(window.location.pathname) ? '/portal/fonts' : '/app/fonts');
 
 /** The weight of a sample: the first that the brand uses. */
 export const sampleWeight = ({ weights }: Pick<Font, 'weights'>) => (weights.includes(400) ? 400 : (weights[0] ?? 400));
@@ -267,11 +268,13 @@ function load(name: string, weight: number): Promise<string> {
   const before = loads.get(key);
   if (before) return before;
   const family = `Sample ${key.replace('/', ' ')}`;
-  const loading = new FontFace(family, `url("${FONTS}/${encodeURIComponent(name)}/${weight}")`).load().then((face) => {
-    document.fonts.add(face);
+  const loading = new FontFace(family, `url("${fontsPath()}/${encodeURIComponent(name)}/${weight}")`)
+    .load()
+    .then((face) => {
+      document.fonts.add(face);
 
-    return family;
-  });
+      return family;
+    });
   loads.set(key, loading);
   loading.catch(() => loads.delete(key));
 

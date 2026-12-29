@@ -212,6 +212,27 @@ Cada cliente pode ter uma aba com as senhas que a agência guarda dele, cifradas
 
 Para ligar, acrescente a variável `CLIENT_VAULT` com o valor `true` na stack e atualize a stack. Quem controla o servidor e a chave mestra consegue abrir todas as senhas, e perder a chave mestra é perder todas elas.
 
+## O portal do cliente
+
+O portal é onde os contatos dos clientes entram, com a senha deles, para ver o que a agência mostra. **Ele vem fechado**, e fechado todo endereço dele responde "página não encontrada". Só o abra para clientes de verdade depois da mesma revisão de segurança do cofre.
+
+Para experimentar antes, use o modo de teste: só entram os e-mails que você listar. Acrescente estas variáveis na stack e atualize a stack:
+
+```bash
+CLIENT_PORTAL=test
+CLIENT_PORTAL_TESTERS=teste@exemplo.com.br,outro@exemplo.com.br
+```
+
+O e-mail de teste precisa ser diferente do da equipe, porque a mesma pessoa não pode ser da equipe e contato de um cliente. Um apelido do seu e-mail, como `ana+portal@exemplo.com.br`, serve. Depois escolha em Configurações, Portal do cliente, o que os clientes podem ver, e convide o contato na página do cliente. O convite sai por e-mail, então a instalação precisa enviar e-mails. Quem você tirar da lista sai do portal na hora. `CLIENT_PORTAL=on` abre para todos os convidados, e `off` fecha.
+
+O portal fica no endereço da agência, em `/portal`. Para dar a ele um endereço próprio, onde nada da equipe existe, aponte o DNS para o servidor e rode:
+
+```bash
+core-mkt agency:portal-domain --domain erp.exemplo.com.br --portal clientes.exemplo.com.br
+```
+
+Acrescente também o endereço novo nas duas regras do Traefik, como em [Outra agência](#outra-agência).
+
 ## Atualizar
 
 Na stack, abra **Editor**, ligue a opção de baixar a imagem de novo e clique em **Update the stack**. Quando as notas de uma versão disserem que o `stack.yaml` mudou, cole o novo antes. O sistema fica fora do ar por alguns segundos.

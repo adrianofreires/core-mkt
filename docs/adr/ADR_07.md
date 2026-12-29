@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Secrets Management, Active Media Security, Session Hardening, White-Label Email, Multi-Tenant Operations, Backup & Observability
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-05, ADR-06
-- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`
+- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`
 
 ## Context
 
@@ -22,6 +22,8 @@ Credenciais sensíveis (tokens de anúncios, chaves de gateways, senhas SMTP, se
 - **Contrato *Write-Only* no SDK e na UI:** campos sensíveis no `tenant_config_schema` são marcados como `write-only` e jamais retornam em props do Inertia, API, diffs do `core.audit_logs` ou exportações padrão de tenant.
 
 - **Cofre de acessos do cliente (`EM-85`):** as senhas das contas dos clientes usam a mesma cifra, em `core.client_access_secrets`, com o acesso e o lugar da senha no AAD. É a única exceção ao *write-only*: a senha volta para quem tem a permissão, em uma resposta própria, depois da confirmação de identidade e com um registro que ninguém apaga. Fica desligado (`CLIENT_VAULT`) até a revisão externa de segurança.
+
+- **Portal do Cliente (`EM-89`):** a senha de um contato vale só na agência que o convidou, e a sessão dele usa um cookie separado do da equipe. Fica fechado (`CLIENT_PORTAL`) até a mesma revisão externa.
 
 ### 2. Segurança de Mídia Ativa e Endurecimento de Sessão
 

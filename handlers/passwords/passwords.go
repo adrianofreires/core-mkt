@@ -1,4 +1,4 @@
-// Package passwords lets a team member who forgot the password choose a new one.
+// Package passwords lets someone of the team, or a contact of a client, who forgot the password choose a new one.
 package passwords
 
 import (
@@ -20,13 +20,11 @@ import (
 	"github.com/adrianofreires/core-mkt/jobs"
 	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/middleware"
+	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-const (
-	ForgotPath = "/auth/agency/forgot-password"
-	// tokenKey names, in the encrypted session of the browser, the token of the link it opened.
-	tokenKey = "core.password_reset"
-)
+// tokenKey names, in the encrypted session of the browser, the token of the link it opened.
+const tokenKey = "core.password_reset"
 
 // Requests are counted per network and per address, whether or not it belongs to someone.
 var (
@@ -50,7 +48,12 @@ func Send(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return SendTo(r, strings.ToLower(strings.TrimSpace(fields.Email)), ForgotPath, "core.auth.reset_requested")
+	entry, asked := middleware.EntryOf(r), "core.auth.reset_requested"
+	if entry.As == sdk.ActorClientUser {
+		asked = "core.portal.reset_requested"
+	}
+
+	return SendTo(r, strings.ToLower(strings.TrimSpace(fields.Email)), entry.Forgot, asked)
 }
 
 // SendTo asks the worker for the e-mail to an address, and goes to a page with the message done.
@@ -64,12 +67,15 @@ func SendTo(r *web.Request, email, path, done string) *web.Response {
 	}
 	if refusal := form.Throttle(r,
 		form.Limit{Key: form.Key("password-reset", tenant.TenantID, r.IPNetwork()), Per: perNetwork},
-		form.Limit{Key: form.Key("password-reset", tenant.TenantID, email), Per: perAddress},
+		form.Limit{Key: form.Key("password-reset", string(middleware.EntryOf(r).As), tenant.TenantID, email), Per: perAddress},
 	); refusal != nil {
 		return refusal
 	}
 
-	if _, err := queue.Dispatch(r, jobs.SendPasswordReset{TenantID: tenant.TenantID, Email: email, URL: r.Root()}); err != nil {
+	// In the portal the address is already that of the portal.
+	if _, err := queue.Dispatch(r, jobs.SendPasswordReset{
+		TenantID: tenant.TenantID, Email: email, URL: r.Root(), Portal: middleware.EntryOf(r).As == sdk.ActorClientUser,
+	}); err != nil {
 		return web.Fail(err)
 	}
 
@@ -80,7 +86,7 @@ func SendTo(r *web.Request, email, path, done string) *web.Response {
 
 // Open receives the token that the browser took from the link, so that no address ever holds it.
 func Open(r *web.Request) *web.Response {
-	return form.KeepToken(r, tokenKey, mails.ResetPasswordPath)
+	return form.KeepToken(r, tokenKey, middleware.EntryOf(r).Reset)
 }
 
 // Edit renders the form for the new password.
@@ -91,7 +97,7 @@ func Edit(r *web.Request) *web.Response {
 	}
 	valid := false
 	if token, ok := r.Session().Value[string](tokenKey); ok {
-		err := auth.NewSessionStore(db.From(r).Pool()).CheckPasswordReset(r, tenant.TenantID, token)
+		err := auth.NewSessionStore(db.From(r).Pool()).CheckPasswordReset(r, tenant.TenantID, token, middleware.EntryOf(r).As)
 		if err != nil && !errors.Is(err, auth.ErrLinkInvalid) {
 			return web.Fail(err)
 		}
@@ -116,15 +122,15 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	token, _ := r.Session().Value[string](tokenKey)
-	err = auth.NewSessionStore(db.From(r).Pool()).ResetPassword(r, tenant.TenantID, token, fields.Password, r.IP())
+	err = auth.NewSessionStore(db.From(r).Pool()).ResetPassword(r, tenant.TenantID, token, fields.Password, r.IP(), middleware.EntryOf(r).As)
 	if errors.Is(err, auth.ErrLinkInvalid) {
 		// The page explains that the link no longer works.
-		return web.Redirect(mails.ResetPasswordPath)
+		return web.Redirect(middleware.EntryOf(r).Reset)
 	}
 	if err != nil {
 		return web.Fail(err)
 	}
 	r.Session().Forget(tokenKey)
 
-	return form.Done(r, middleware.SignInPath, "core.auth.password_changed", nil)
+	return form.Done(r, middleware.EntryOf(r).SignIn, "core.auth.password_changed", nil)
 }

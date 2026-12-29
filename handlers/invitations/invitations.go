@@ -113,6 +113,8 @@ func Store(r *web.Request) *web.Response {
 	switch {
 	case errors.Is(err, auth.ErrAlreadyMember):
 		return form.RefuseField(r, "email", "core.invitations.already_member", nil)
+	case errors.Is(err, auth.ErrIsContact):
+		return form.RefuseField(r, "email", "core.invitations.is_contact", nil)
 	case errors.Is(err, auth.ErrAlreadyInvited):
 		return form.RefuseField(r, "email", "core.invitations.already_invited", nil)
 	case errors.Is(err, auth.ErrRoleUnavailable):

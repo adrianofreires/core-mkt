@@ -1,17 +1,18 @@
 import type { FormEvent } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import { Button, PasswordField, t } from '../../../web/ui-kit';
+import { useEntry } from '../entry';
 import { CheckingLink, EntryLayout, entryLinkClass, useLinkToken } from '../layouts/EntryLayout';
 
-const PATH = '/auth/agency/reset-password';
-
 export default function ResetPassword({ valid, minCharacters }: { valid: boolean; minCharacters: number }) {
-  const opening = useLinkToken(PATH);
+  const { base } = useEntry();
+  const path = `${base}/reset-password`;
+  const opening = useLinkToken(path);
   const form = useForm({ password: '' });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    form.post(PATH);
+    form.post(path);
   };
 
   if (opening) {
@@ -25,7 +26,7 @@ export default function ResetPassword({ valid, minCharacters }: { valid: boolean
     return (
       <EntryLayout title={t('core.auth.link_invalid')}>
         <p className="text-sm text-[var(--text-secondary)]">{t('core.auth.link_invalid_reset')}</p>
-        <Link href="/auth/agency/forgot-password" className={entryLinkClass}>
+        <Link href={`${base}/forgot-password`} className={entryLinkClass}>
           {t('core.auth.ask_new_link')}
         </Link>
       </EntryLayout>

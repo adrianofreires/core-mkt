@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
 - **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-74`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-74`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`
 
 ## Context
 
@@ -46,7 +46,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - `core.party_assignments` (`EM-41`): `party_id`, `membership_id`. Contas clientes alocadas a um membro da equipe.
 - `core.memberships`: `user_id`, `tenant_id`, `actor_type` (`agency_member` | `client_user`), `party_id`, `role_id`, `data_scope` (`all`, `assigned_accounts`, `assigned_records`, `own_only` — `EM-11`), `status`.
 - `core.invitations`: `email`, `actor_type`, `party_id`, `role_id`, `token_hash`, `expires_at`, `accepted_at`, `revoked_at`.
-- `core.handoff_tokens`: `purpose` (`portal_preview` | `workspace_switch`), `token_hash`, `impersonator_user_id`, `target_party_id`, `target_membership_id`, `expires_at`, `consumed_at`.
+- `core.handoff_tokens`: `purpose` (`portal_preview` | `workspace_switch`), `token_hash`, `impersonator_user_id`, `target_party_id`, `target_contact_id` (vazio para alguém com todas as áreas, `EM-89`), `expires_at`, `consumed_at`.
 - `core.guest_links` (`EM-02`): `party_id`, `module_id`, `resource_type`, `resource_id`, `label`, `token_hash` (apenas hash), `allowed_actions`, `require_email_otp`, `recipient_email`, `recipient_name`, `max_uses`, `use_count`, `expires_at`, `revoked_at`, `last_accessed_at`, `created_by`.
 
 #### Bloco C — Cadastros Base Unificados e Vínculos (*Master Data*)
@@ -69,6 +69,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 #### Bloco D — Transparência do Portal
 - `core.portal_policy_definitions`: catálogo global (`policy_key`, `module_id`, `default_enabled`, `description_key`), incluindo `core.guest_links.enabled` (`EM-02`).
 - `core.portal_policy_values`: `policy_key`, `party_id` (nulo = padrão da agência; preenchido = exceção da conta), `enabled`, `config` JSONB.
+- `core.portal_accesses` (`EM-89`): o acesso de cada contato (`party_id`, `contact_id`, `areas`, `email`, `invitation_id`, `membership_id`). As políticas não o mostram a ninguém: o Core primeiro pergunta, como a pessoa, se ela vê o cliente.
 
 #### Bloco E — Serviços Transversais
 - `core.attachments` (`EM-01`, `EM-06`): `disk`, `object_key`, `original_name`, `mime_type`, `size_bytes`, `checksum_sha256`, **`party_id`** (opcional/nulo para arquivos internos sem cliente), `visibility`, `owner_module`, `owner_entity_type`, `owner_entity_id`, `scan_status` (`pending` | `clean` | `quarantined` — apenas `clean` é servível ao portal), **`parent_attachment_id`** e **`variant_kind`** (`original` | `thumbnail` | `poster` | `web_preview` — variantes herdam `visibility` do pai). Upload de arquivos grandes usa **upload direto multipart pré-assinado** para S3. **O que existe desde o `EM-86`:** `record_key` e `record_id` no lugar do dono, `state` (`sending` | `checking` | `ready` | `refused`) no lugar de `scan_status`, a miniatura na própria linha, e um só PUT pré-assinado, com o tamanho exato na assinatura, em vez de multipart. `visibility` e as variantes chegam com o portal.

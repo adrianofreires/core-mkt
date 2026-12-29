@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Core (`tenancy`, `identity`, `portal`, `rbac`, `guest_links`)
 - **Related ADRs:** ADR-02, ADR-03, ADR-04, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`, `EM-89`
 
 ## Context
 
@@ -22,7 +22,7 @@ O Core não fixa uma URL única por agência. Cada `tenant` possui domínios ver
 
 - **`both` (Modo Unificado):** serve equipe da agência e clientes no mesmo host, separados por caminho (`/app/*` e `/portal/*`).
 - **`agency_only` (Modo Separado — Agência):** atende exclusivamente membros internos da agência.
-- **`portal_only` (Modo Separado — Portal):** atende exclusivamente usuários do Portal do Cliente e links convidados, **servindo as rotas do portal diretamente na raiz** (ex.: `portal.agenciax.com/approvals`).
+- **`portal_only` (Modo Separado — Portal):** atende exclusivamente usuários do Portal do Cliente e links convidados, com as mesmas rotas `/portal/*` do modo unificado, e a raiz leva a elas (`EM-89`).
 
 Regras de borda e roteamento:
 - **Rotas reservadas no Core:** `/auth/*`, `/api/*`, `/vendor/*`, **`/runtime/*`** (`EM-36`), `/preview/*`, **`/g/*`** (`EM-02`), `/up`, **`/ready`**, `/account/*` e `/settings/*`.
@@ -58,6 +58,7 @@ Qualquer dado ou ação só é exposto/executado no Portal do Cliente quando **t
 > **`módulo ativo no tenant`** **E** **`política de portal habilitada` (`core.portal_policy_values`)** **E** **`permissão do papel concedida` (ou ação em `allowed_actions` no `guest_token`)** **E** **`registro = 'client_visible'`** (com hierarquia ancestral igualmente visível).
 
 Regras adicionais:
+- **Quem entra (`EM-89`):** só um contato que a agência convidou, por cliente, em `core.portal_accesses`. O Core confere esse acesso, o cliente e a porta do servidor (`CLIENT_PORTAL`) a cada requisição, e as páginas nunca recebem o cliente pelo endereço: quem diz é a sessão.
 - **Consistência hierárquica e agregações (`EM-10`):** nenhum registro filho `client_visible` (subtarefa, comentário, anexo) pode vazar no portal quando seu registro-pai estiver `internal_only`. Contadores e barras de progresso do portal são calculados exclusivamente sobre o conjunto visível ao cliente.
 - **Troca confirmada em links multi-marca (`EM-03`):** quando um contato com acesso a múltiplas marcas (ex.: Marcas A e B) está logado na Marca A e abre um link direto da Marca B, o Core exibe uma tela intermediária explícita de confirmação de troca de marca (nunca troca silenciosamente e nunca retorna `404` seco).
 - **Anti-vazamento de existência:** quando o usuário não tem acesso ao registro em nenhuma marca (ou o registro é `internal_only`), o sistema responde **`404 Not Found`** (nunca `403 Forbidden`).
@@ -65,7 +66,7 @@ Regras adicionais:
 ### 5. Modo "Ver como Cliente" (*Portal Preview*)
 Permite que gestores com permissão `core.portal.impersonate` validem a visão real do cliente (ou de um link convidado):
 - **Modos:** simular perfil padrão da **Conta Cliente**, simular um **Contato Específico** ou pré-visualizar um **Link Convidado** (sem consumir `use_count`).
-- **Ponte segura entre domínios:** o painel da agência gera um token criptográfico efêmero (uso único, TTL ~30s) em `core.handoff_tokens`. O `primary_portal_domain` consome e invalida o token, abrindo uma sessão temporária dedicada (~30 min) sem afetar a sessão original do gestor.
+- **Ponte segura entre domínios:** o painel da agência gera um token criptográfico efêmero (uso único, TTL de 1 minuto) em `core.handoff_tokens`. O `primary_portal_domain` consome e invalida o token, abrindo uma sessão temporária dedicada (~30 min) sem afetar a sessão original do gestor.
 - **Somente leitura real:** requisições mutáveis (`POST`, `PUT`, `PATCH`, `DELETE`) em rotas de módulos são recusadas automaticamente pelo middleware do Core e por política restritiva no PostgreSQL quando `is_preview = true`.
 - **Fidelidade RLS e auditoria oculta:** o banco executa sob `actor_type = 'client_user'` e `client_account_id` do alvo, enquanto `impersonator_user_id` trafega apenas em metadados ocultos para `core.audit_logs`.
 - **Blindagem contra efeitos colaterais:** nenhuma navegação no preview gera recibos de leitura, atualiza `last_seen_at`, dispara notificações/webhooks de atividade ou inclui o gestor em canais de presença.

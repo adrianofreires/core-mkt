@@ -212,6 +212,27 @@ Each client can have a tab with the passwords that the agency keeps for them, en
 
 To turn it on, add the variable `CLIENT_VAULT` with the value `true` to the stack and choose **Update the stack**. Whoever controls the server and the master key can open every password, and losing the master key loses all of them.
 
+## The client portal
+
+The portal is where the contacts of your clients enter, with a password of their own, to see what the agency shows them. **It comes closed**, and while it is closed every address of it answers "page not found". Open it to real clients only after the same security review as the vault.
+
+To try it before, use the test mode: only the e-mails that you list can enter. Add these variables to the stack and update it:
+
+```bash
+CLIENT_PORTAL=test
+CLIENT_PORTAL_TESTERS=test@example.com,other@example.com
+```
+
+The test e-mail has to be different from those of the team, because the same person cannot be on the team and a contact of a client. An alias of your e-mail, such as `ana+portal@example.com`, works. Then choose what clients can see in Settings, Client portal, and invite the contact on the page of the client. The invitation goes by e-mail, so the installation has to send e-mails. Whoever you take off the list leaves the portal at once. `CLIENT_PORTAL=on` opens it to everyone invited, and `off` closes it.
+
+The portal is on the address of the agency, at `/portal`. To give it an address of its own, where nothing of the team exists, point the DNS to the server and run:
+
+```bash
+core-mkt agency:portal-domain --domain erp.example.com --portal clients.example.com
+```
+
+Add the new address to both rules of Traefik too, as in [Another agency](#another-agency).
+
 ## Updating
 
 In the stack, open **Editor**, turn on the option to pull the image again, and choose **Update the stack**. When the notes of a version say that `stack.yaml` changed, paste the new one first. The system is out for some seconds.

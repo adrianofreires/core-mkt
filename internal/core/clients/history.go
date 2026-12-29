@@ -45,6 +45,15 @@ const (
 	BrandStyle     Deed = "brand_style"
 	BrandVoice     Deed = "brand_voice"
 	BrandMore      Deed = "brand_more"
+
+	PortalInvited     Deed = "portal_invited"
+	PortalRenewed     Deed = "portal_renewed"
+	PortalCanceled    Deed = "portal_canceled"
+	PortalUncanceled  Deed = "portal_uncanceled"
+	PortalAreas       Deed = "portal_areas"
+	PortalSuspended   Deed = "portal_suspended"
+	PortalRestored    Deed = "portal_restored"
+	PortalFactorReset Deed = "portal_factor_reset"
 )
 
 // deeds are the entries of the audit trail that the history tells. Changes to fields are not here, because
@@ -70,6 +79,15 @@ var deeds = map[string]Deed{
 	"core.brand.style_changed":  BrandStyle,
 	"core.brand.voice_changed":  BrandVoice,
 	"core.brand.more_changed":   BrandMore,
+
+	"core.portal.contact_invited":     PortalInvited,
+	"core.portal.invitation_renewed":  PortalRenewed,
+	"core.portal.invitation_canceled": PortalCanceled,
+	"core.portal.invitation_restored": PortalUncanceled,
+	"core.portal.areas_changed":       PortalAreas,
+	"core.portal.contact_suspended":   PortalSuspended,
+	"core.portal.contact_restored":    PortalRestored,
+	"core.portal.second_factor_reset": PortalFactorReset,
 
 	"core.contacts.main_changed":  MainChanged,
 	"core.contacts.photo_changed": PhotoChanged,

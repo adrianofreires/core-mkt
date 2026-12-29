@@ -1,17 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useForm, usePage } from '@inertiajs/react';
 import { Button, Notice, TextField, t } from '../../../web/ui-kit';
+import { useEntry } from '../entry';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { EntryLayout, entryLinkClass } from '../layouts/EntryLayout';
 
 export default function TwoFactorChallenge() {
+  const { portal, base } = useEntry();
   const { agency } = usePage<SharedProps>().props;
   const [recovery, setRecovery] = useState(false);
   const form = useForm<{ code: string; form?: string }>({ code: '' });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    form.post('/auth/agency/two-factor', { onError: () => form.reset('code') });
+    form.post(`${base}/two-factor`, { onError: () => form.reset('code') });
   };
 
   return (
@@ -19,7 +21,9 @@ export default function TwoFactorChallenge() {
       <form onSubmit={submit} className="space-y-4">
         {form.errors.form && <Notice tone="danger">{form.errors.form}</Notice>}
         <p className="text-sm text-[var(--text-secondary)]">
-          {recovery ? t('core.two_factor.lost_app') : t('core.two_factor.app_help', { agency: agency.name })}
+          {recovery
+            ? t(portal ? 'core.portal.lost_app' : 'core.two_factor.lost_app')
+            : t('core.two_factor.app_help', { agency: agency.name })}
         </p>
         <TextField
           key={recovery ? 'recovery' : 'app'}
@@ -50,7 +54,7 @@ export default function TwoFactorChallenge() {
         >
           {recovery ? t('core.two_factor.use_app') : t('core.two_factor.use_recovery')}
         </button>
-        <Link href="/auth/agency/logout" method="post" as="button" className={`${entryLinkClass} block text-start`}>
+        <Link href={`${base}/logout`} method="post" as="button" className={`${entryLinkClass} block text-start`}>
           {t('core.two_factor.sign_in_as_other')}
         </Link>
       </div>

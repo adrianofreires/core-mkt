@@ -1,0 +1,106 @@
+import { Link, usePage } from '@inertiajs/react';
+import { IconArrow, formatList, t } from '../../../web/ui-kit';
+import { hasStyle, hasVoice, isEmpty, type Brand } from '../clients/brand';
+import { PortalLayout, type PortalProps } from '../layouts/PortalLayout';
+import { PORTAL_BRAND, PORTAL_H1 } from '../portal/look';
+import { CARD, H2, MUTED } from '../records/look';
+
+interface PortalHomeProps {
+  welcome: { message: string; email: string; phone: string };
+  /** Missing for whoever does not see it. */
+  brand: Brand | null;
+}
+
+/** The first page of a contact. */
+export default function PortalHome({ welcome, brand }: PortalHomeProps) {
+  const { user, portal } = usePage<PortalProps>().props;
+  const name = user.name.split(' ')[0] || t('core.portal.preview_someone');
+
+  return (
+    <PortalLayout>
+      <div className="space-y-6">
+        <div>
+          <h1 className={PORTAL_H1}>{t('core.portal.hello', { name })}</h1>
+          {welcome.message && (
+            <p className={`mt-2 max-w-[60ch] text-sm break-words whitespace-pre-line ${MUTED}`}>{welcome.message}</p>
+          )}
+        </div>
+        <div className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          {brand && !isEmpty(brand) ? (
+            <BrandCard brand={brand} client={portal.client} />
+          ) : (
+            <section className={`${CARD} p-6`}>
+              <h2 className={H2}>{t('core.portal.nothing')}</h2>
+              <p className={`mt-1 text-sm ${MUTED}`}>{t('core.portal.nothing_help', { client: portal.client })}</p>
+            </section>
+          )}
+          {(welcome.email || welcome.phone) && (
+            <section className={`${CARD} p-5`}>
+              <h2 className={H2}>{t('core.portal.talk')}</h2>
+              <dl className="mt-3 space-y-2 text-sm">
+                {welcome.email && (
+                  <div>
+                    <dt className={`text-xs ${MUTED}`}>{t('core.clients.email')}</dt>
+                    <dd className="break-all">
+                      <a href={`mailto:${welcome.email}`} className="underline underline-offset-4">
+                        {welcome.email}
+                      </a>
+                    </dd>
+                  </div>
+                )}
+                {welcome.phone && (
+                  <div>
+                    <dt className={`text-xs ${MUTED}`}>{t('core.clients.phone')}</dt>
+                    <dd className="tabular-nums">
+                      <a href={`tel:${welcome.phone.replace(/[^+\d]/g, '')}`} className="underline underline-offset-4">
+                        <bdi dir="ltr">{welcome.phone}</bdi>
+                      </a>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </section>
+          )}
+        </div>
+      </div>
+    </PortalLayout>
+  );
+}
+
+function BrandCard({ brand, client }: { brand: Brand; client: string }) {
+  const { logos, colors, fonts, style, voice, more } = brand.sections;
+  const parts = [
+    ...(logos.length ? [t('core.portal.logos', { count: logos.length })] : []),
+    ...(colors.length ? [t('core.portal.colors', { count: colors.length })] : []),
+    ...(fonts.length ? [t('core.portal.fonts', { count: fonts.length })] : []),
+    ...(hasStyle(style) ? [t('core.portal.style')] : []),
+    ...(hasVoice(voice) ? [t('core.portal.voice')] : []),
+    ...(more.guide ? [t('core.portal.guide')] : []),
+  ];
+
+  return (
+    <Link
+      href={PORTAL_BRAND}
+      className={`${CARD} block overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-solid)]`}
+    >
+      {colors.length > 0 && (
+        <span className="flex h-28" aria-hidden="true">
+          {colors.map((color) => (
+            <span key={color.id} className="flex-1" style={{ backgroundColor: color.hex }} />
+          ))}
+        </span>
+      )}
+      <span className="flex items-center gap-4 p-5">
+        <span className="min-w-0 flex-1">
+          <span className={`block break-words ${H2}`}>{t('core.portal.brand_of', { client })}</span>
+          {parts.length > 0 && (
+            <span className={`mt-1 block text-sm ${MUTED}`}>
+              {t('core.portal.brand_has', { parts: formatList(parts) })}
+            </span>
+          )}
+        </span>
+        <IconArrow className="size-4 shrink-0 rtl:rotate-180" />
+      </span>
+    </Link>
+  );
+}

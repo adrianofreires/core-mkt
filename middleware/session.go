@@ -10,6 +10,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/sdk"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 const (
@@ -27,7 +28,7 @@ const (
 type Session struct{}
 
 func (Session) Handle(r *web.Request, next web.Next) *web.Response {
-	token := r.CookieValue(auth.SessionCookieName(r.IsSecure()))
+	token := r.CookieValue(CookieOf(r))
 	tenant, ok := tenancy.FromContext(r.Context())
 	if token == "" || !ok {
 		return next(r)
@@ -38,10 +39,14 @@ func (Session) Handle(r *web.Request, next web.Next) *web.Response {
 	case errors.Is(err, auth.ErrUnauthenticated), errors.Is(err, auth.ErrSessionRevoked),
 		errors.Is(err, auth.ErrSessionExpired), errors.Is(err, auth.ErrHostnameMismatch):
 		return next(r)
+	case errors.Is(err, auth.ErrSecondFactorPending) && principal.ActorType == sdk.ActorClientUser && !lets(r, principal):
+		return next(r)
 	case errors.Is(err, auth.ErrSecondFactorPending):
 		return next(r.WithContext(auth.WithPendingPrincipal(r.Context(), principal)))
 	case err != nil:
 		return web.Fail(err)
+	case principal.ActorType == sdk.ActorClientUser && !lets(r, principal):
+		return next(r)
 	case !principal.AllowedOnSurface(tenancy.ClassifyRoute(r.URL.Path)):
 		return web.Abort(http.StatusNotFound)
 	}
@@ -50,24 +55,33 @@ func (Session) Handle(r *web.Request, next web.Next) *web.Response {
 	return next(r.WithContext(ctx))
 }
 
+// lets asks the server again whether a contact may be in the portal, which it may have closed since. Whoever previews is of
+// the agency.
+func lets(r *web.Request, p *auth.Principal) bool {
+	door := services.From(r.Context()).Portal
+
+	return door.Exists() && (p.IsPreview || door.Lets(p.Email))
+}
+
 // RequireSignIn sends a visitor to the sign-in page, or to the second factor when only that is missing,
 // and back to the page they wanted after it.
 type RequireSignIn struct{}
 
 func (RequireSignIn) Handle(r *web.Request, next web.Next) *web.Response {
 	if _, ok := auth.PrincipalFromContext(r.Context()); !ok {
+		entry := EntryOf(r)
 		if r.ExpectsJSON() {
 			return web.Abort(http.StatusUnauthorized)
 		}
 		if r.Method == http.MethodGet {
-			r.Session().Put(IntendedKey, r.URL.RequestURI())
+			r.Session().Put(entry.Intended, r.URL.RequestURI())
 		}
 
 		if _, pending := auth.PendingPrincipalFromContext(r.Context()); pending {
-			return web.Redirect(SecondFactorPath)
+			return web.Redirect(entry.SecondFactor)
 		}
 
-		return web.Redirect(SignInPath)
+		return web.Redirect(entry.SignIn)
 	}
 
 	// Shared computers: no copy of the page stays after the session ends. Only a logo asks for more.

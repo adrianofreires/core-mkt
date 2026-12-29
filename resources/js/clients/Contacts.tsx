@@ -1,10 +1,14 @@
 import { useState } from 'react';
-import { Link, router } from '@inertiajs/react';
-import { Button, Dialog, IconMore, Menu, SelectField, t } from '../../../web/ui-kit';
+import { Link, router, usePage } from '@inertiajs/react';
+import { Button, Dialog, IconEye, IconMore, Menu, SelectField, t } from '../../../web/ui-kit';
+import type { useIdentityCheck } from '../components/IdentityCheck';
+import type { SharedProps } from '../layouts/AgencyLayout';
 import { CARD, H2, LINK, MUTED, PRIMARY_LINK } from '../records/look';
 import type { Option } from '../records/types';
 import { ContactDrawer, type Editing } from './ContactDrawer';
-import { Face, Reach, Tags } from './parts';
+import { preview, usePortal } from './PortalAccess';
+import { ANCHOR, Face, Reach, Tags } from './parts';
+import { areaNames, statusOf, type ClientPortal } from './portal';
 import { speaks, type Client, type Contact, type Ways } from './types';
 
 interface ContactsProps {
@@ -16,10 +20,15 @@ interface ContactsProps {
   editing?: Editing;
   path: string;
   canEdit: boolean;
+  portal?: ClientPortal | null;
+  attempt: ReturnType<typeof useIdentityCheck>['attempt'];
 }
 
 /** Who speaks for the client, with the main one first. */
-export function Contacts({ client, agency, contacts, tags, editing, path, canEdit }: ContactsProps) {
+export function Contacts(props: ContactsProps) {
+  const { client, agency, contacts, tags, editing, path, canEdit, portal, attempt } = props;
+  const { timeZone } = usePage<SharedProps>().props.user;
+  const access = usePortal(client.id, portal, attempt);
   const [leaving, setLeaving] = useState<Contact>();
   const here = `${path}/contacts`;
   const go = (address: string) => router.visit(address, { preserveState: true, preserveScroll: true });
@@ -32,11 +41,32 @@ export function Contacts({ client, agency, contacts, tags, editing, path, canEdi
   return (
     <>
       <section aria-labelledby="contacts" className={CARD}>
-        <div className="flex min-h-14 items-center justify-between gap-2 border-b border-[var(--border-subtle)] py-2 ps-5 pe-3">
+        <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] py-2 ps-5 pe-3">
           <h2 id="contacts" className={H2}>
             {t('core.clients.contacts')}
           </h2>
-          {canEdit && contacts.length > 0 && create(LINK)}
+          {contacts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3">
+              {portal?.previews && (
+                <Menu
+                  label={t('core.portal.preview')}
+                  text={
+                    <span className="flex items-center gap-2 text-sm">
+                      <IconEye className="size-4" />
+                      {t('core.portal.preview')}
+                    </span>
+                  }
+                  choices={[
+                    { id: 'any', label: t('core.portal_access.see_any'), onSelect: () => preview(client.id) },
+                    ...contacts
+                      .filter(({ id }) => ['active', 'invited'].includes(portal.accesses[id]?.status ?? ''))
+                      .map(({ id, name }) => ({ id, label: name, onSelect: () => preview(client.id, id) })),
+                  ]}
+                />
+              )}
+              {canEdit && create(LINK)}
+            </div>
+          )}
         </div>
         {contacts.length === 0 ? (
           <div className="space-y-4 px-5 py-10 text-center">
@@ -67,18 +97,36 @@ export function Contacts({ client, agency, contacts, tags, editing, path, canEdi
                     <Reach email={contact.email} phone={contact.phone} />
                   </div>
                   <Tags names={contact.tags} all={tags} />
+                  {portal && (
+                    <div className="flex flex-wrap items-center gap-x-3 pt-1">
+                      <PortalStatus portal={portal} contact={contact} timeZone={timeZone} />
+                      {portal.invites && !client.archived && !entered(portal, contact) && (
+                        <button
+                          type="button"
+                          onClick={() => access.invite(contact)}
+                          className={`min-h-8 text-start max-md:min-h-11 ${ANCHOR}`}
+                        >
+                          {t('core.portal_access.invite')}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-                {canEdit && (
+                {(canEdit || access.choices(contact).length > 0) && (
                   <Menu
                     label={t('core.contacts.options', { name: contact.name })}
                     icon={<IconMore />}
                     choices={[
-                      {
-                        id: 'edit',
-                        label: t('core.clients.edit_action'),
-                        onSelect: () => go(`${here}/${contact.id}`),
-                      },
-                      ...(contact.main
+                      ...(canEdit
+                        ? [
+                            {
+                              id: 'edit',
+                              label: t('core.clients.edit_action'),
+                              onSelect: () => go(`${here}/${contact.id}`),
+                            },
+                          ]
+                        : []),
+                      ...(contact.main || !canEdit
                         ? []
                         : [
                             {
@@ -87,11 +135,10 @@ export function Contacts({ client, agency, contacts, tags, editing, path, canEdi
                               onSelect: () => router.post(`${here}/${contact.id}/main`, {}, { preserveScroll: true }),
                             },
                           ]),
-                      {
-                        id: 'delete',
-                        label: t('core.contacts.delete'),
-                        onSelect: () => setLeaving(contact),
-                      },
+                      ...access.choices(contact),
+                      ...(canEdit
+                        ? [{ id: 'delete', label: t('core.contacts.delete'), onSelect: () => setLeaving(contact) }]
+                        : []),
                     ]}
                   />
                 )}
@@ -111,6 +158,7 @@ export function Contacts({ client, agency, contacts, tags, editing, path, canEdi
           onClose={() => go(here)}
         />
       )}
+      {access.dialog}
       {leaving && (
         <DeleteContact
           contact={leaving}
@@ -120,6 +168,23 @@ export function Contacts({ client, agency, contacts, tags, editing, path, canEdi
         />
       )}
     </>
+  );
+}
+
+/** Whether somebody already invited a contact. */
+const entered = (portal: ClientPortal, { id }: Contact) => (portal.accesses[id]?.status ?? 'none') !== 'none';
+
+function PortalStatus({ portal, contact, timeZone }: { portal: ClientPortal; contact: Contact; timeZone: string }) {
+  const access = portal.accesses[contact.id];
+  const known = entered(portal, contact);
+
+  return (
+    <p className={known ? '' : MUTED}>
+      {statusOf(access, timeZone)}
+      {known && access && access.areas.length > 0 && (
+        <span className={MUTED}>{` · ${t('core.portal_access.sees', { areas: areaNames(access.areas) })}`}</span>
+      )}
+    </p>
   );
 }
 

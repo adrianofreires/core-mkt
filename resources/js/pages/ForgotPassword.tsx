@@ -1,16 +1,18 @@
 import type { FormEvent } from 'react';
 import { Link, useForm, usePage } from '@inertiajs/react';
 import { Button, Notice, TextField, t } from '../../../web/ui-kit';
+import { useEntry } from '../entry';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { EntryLayout, entryLinkClass } from '../layouts/EntryLayout';
 
 export default function ForgotPassword({ available }: { available: boolean }) {
+  const { base } = useEntry();
   const { status } = usePage<SharedProps>().props;
   const form = useForm<{ email: string; form?: string }>({ email: '' });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    form.post('/auth/agency/forgot-password');
+    form.post(`${base}/forgot-password`);
   };
 
   return (
@@ -39,7 +41,7 @@ export default function ForgotPassword({ available }: { available: boolean }) {
       ) : (
         <Notice tone="warning">{t('core.auth.mail_unavailable')}</Notice>
       )}
-      <Link href="/auth/agency/login" className={entryLinkClass}>
+      <Link href={`${base}/login`} className={entryLinkClass}>
         {t('core.auth.back_to_sign_in')}
       </Link>
     </EntryLayout>

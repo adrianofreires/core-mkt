@@ -183,6 +183,16 @@ func (l *logoList) start()  { *l = logoList{} }
 func (l *colorList) start() { *l = colorList{} }
 func (l *fontList) start()  { *l = fontList{} }
 
+// Files are the IDs of those that the page shows. Others may wait for a form that somebody still has open.
+func (b *Brand) Files() []string {
+	ids := []string{}
+	for _, one := range b.Sections {
+		ids = append(ids, one.uses()...)
+	}
+
+	return ids
+}
+
 // Any reports whether a client has something in its brand that everyone may read. The caller has checked that the person
 // may see it.
 func (s *Store) Any(ctx context.Context, client string) (some bool, err error) {
@@ -307,11 +317,8 @@ func (s *Store) uses(ctx context.Context, client string) (ids []string, err erro
 	if err != nil {
 		return nil, err
 	}
-	for _, one := range shown.Sections {
-		ids = append(ids, one.uses()...)
-	}
 
-	return ids, nil
+	return shown.Files(), nil
 }
 
 func without(list, others []string) []string {

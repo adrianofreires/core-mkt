@@ -80,7 +80,15 @@ export interface Past {
     | 'brand_fonts'
     | 'brand_style'
     | 'brand_voice'
-    | 'brand_more';
+    | 'brand_more'
+    | 'portal_invited'
+    | 'portal_renewed'
+    | 'portal_canceled'
+    | 'portal_uncanceled'
+    | 'portal_areas'
+    | 'portal_suspended'
+    | 'portal_restored'
+    | 'portal_factor_reset';
   /** Of the contact, which has none once it left, of who works with the client, or of the access. */
   names?: string[];
   fields?: PastField[];
@@ -265,6 +273,8 @@ export function sentence({ deed, names }: Past): string {
       return t('core.history.brand_voice');
     case 'brand_more':
       return t('core.history.brand_more');
+    default:
+      return names?.length ? t(`core.history.${deed}`, values) : t('core.history.portal_gone');
   }
 }
 

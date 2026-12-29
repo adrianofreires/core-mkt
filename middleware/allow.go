@@ -22,6 +22,19 @@ func (m RequireModule) Handle(r *web.Request, next web.Next) *web.Response {
 	return next(r)
 }
 
+// Reaches is [Allow] for what nobody else should know about: it answers 404.
+type Reaches struct {
+	If func(*auth.Principal) bool
+}
+
+func (a Reaches) Handle(r *web.Request, next web.Next) *web.Response {
+	if p, ok := auth.PrincipalFromContext(r.Context()); !ok || !a.If(p) {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	return next(r)
+}
+
 // Allow protects the pages that only some of the team may open.
 type Allow struct {
 	// If decides about the signed-in person.

@@ -15,7 +15,7 @@ dsn() { echo "postgres://$1:$1_dev_only@$POSTGRES/core_mkt?sslmode=disable&searc
 APP_KEY=$(docker run --rm "$IMAGE" key:generate --show)
 VAULT_KEYS=$(docker run --rm "$IMAGE" vault:key)
 FLAGS=(--network host --read-only --cap-drop ALL -e "APP_KEY=$APP_KEY" -e "VAULT_KEYS=$VAULT_KEYS" -e "DATABASE_URL=$(dsn erp_app framework)"
-  -e CLIENT_VAULT=true -e MAIL_MAILER=smtp -e MAIL_HOST=127.0.0.1 -e MAIL_PORT=1025 -e MAIL_ENCRYPTION=none -e MAIL_FROM_ADDRESS=erp@demo.test
+  -e CLIENT_VAULT=true -e CLIENT_PORTAL=on -e MAIL_MAILER=smtp -e MAIL_HOST=127.0.0.1 -e MAIL_PORT=1025 -e MAIL_ENCRYPTION=none -e MAIL_FROM_ADDRESS=erp@demo.test
   -e STORAGE_ENDPOINT=http://127.0.0.1:7070 -e STORAGE_BUCKET=files -e STORAGE_REGION=us-east-1 -e STORAGE_ACCESS_KEY=check -e STORAGE_SECRET_KEY=check_only)
 
 expect() {

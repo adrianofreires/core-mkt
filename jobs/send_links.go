@@ -12,6 +12,8 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/mails"
+	"github.com/adrianofreires/core-mkt/sdk"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // A link is worth sending only while the person still waits for it.
@@ -21,21 +23,28 @@ var linkOptions = queue.Options{
 	Backoff: []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute, 15 * time.Minute},
 }
 
-// SendPasswordReset e-mails a link to choose a new password, if the address belongs to the team. The
+// SendPasswordReset e-mails a link to choose a new password, if the address belongs to the team, or to a contact of the portal. The
 // search happens here, not in the request, so the time of the answer tells nothing. The token is
 // created here too, so the queue never stores it.
 type SendPasswordReset struct {
 	TenantID string `json:"tenant_id"`
 	Email    string `json:"email"`
 	URL      string `json:"url"`
+	// Portal is for a contact of a client, and the URL that of the portal.
+	Portal bool `json:"portal,omitempty"`
 }
 
 func (SendPasswordReset) JobName() string           { return "core.auth.send_password_reset" }
 func (SendPasswordReset) JobOptions() queue.Options { return linkOptions }
 
 func (j SendPasswordReset) Handle(ctx context.Context) error {
-	pool := db.From(ctx).Pool()
-	reset, err := auth.NewSessionStore(pool).IssuePasswordReset(ctx, j.TenantID, j.Email)
+	pool, as := db.From(ctx).Pool(), sdk.ActorAgencyMember
+	if j.Portal {
+		if as = sdk.ActorClientUser; !services.From(ctx).Portal.Lets(j.Email) {
+			return nil
+		}
+	}
+	reset, err := auth.NewSessionStore(pool).IssuePasswordReset(ctx, j.TenantID, j.Email, as)
 	if errors.Is(err, auth.ErrNotFound) {
 		return nil
 	}
@@ -43,7 +52,7 @@ func (j SendPasswordReset) Handle(ctx context.Context) error {
 		return err
 	}
 
-	return send(ctx, reset.Email, mails.PasswordReset{Reset: reset, URL: j.URL, Own: messages.ForLink(ctx, pool, j.TenantID, messages.Reset, reset.Locale)})
+	return send(ctx, reset.Email, mails.PasswordReset{Reset: reset, URL: j.URL, Portal: j.Portal, Own: messages.ForLink(ctx, pool, j.TenantID, messages.Reset, reset.Locale)})
 }
 
 // SendInvitation e-mails the link of an invitation that is still open.
@@ -66,8 +75,20 @@ func (j SendInvitation) Handle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	own := messages.ForLink(ctx, pool, j.TenantID, messages.Invitation, issued.Locale)
-	if err := send(ctx, issued.Email, mails.Invitation{Invitation: issued, URL: j.URL, Own: own}); err != nil {
+	own := func(template string) messages.Text {
+		return messages.ForLink(ctx, pool, j.TenantID, template, issued.Locale)
+	}
+	var letter mail.Mailable
+	if issued.Portal {
+		// The server may have closed the portal since.
+		if !services.From(ctx).Portal.Lets(issued.Email) {
+			return nil
+		}
+		letter = mails.PortalInvitation{Invitation: issued, URL: j.URL, Own: own(messages.PortalInvitation)}
+	} else {
+		letter = mails.Invitation{Invitation: issued, URL: j.URL, Own: own(messages.Invitation)}
+	}
+	if err := send(ctx, issued.Email, letter); err != nil {
 		return err
 	}
 

@@ -13,6 +13,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/live"
 	"github.com/adrianofreires/core-mkt/internal/core/lookup"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/internal/core/storage"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
 )
@@ -36,6 +37,8 @@ type Services struct {
 	Fonts *fonts.Client
 	// ClientVault says that agencies may keep the passwords of their clients here.
 	ClientVault bool
+	// Portal says whether the contacts of the clients may enter, and which ones (EM-89).
+	Portal portal.Door
 	// Disk has the files that the team sends, and who checks them (EM-86).
 	Disk *files.Disk
 }
@@ -77,6 +80,11 @@ func CheckDisk(env *config.Env) error {
 // security of the system (EM-85), so there is no button for it: only whoever runs the server turns it on.
 func VaultOn(env *config.Env) bool { return env.Bool("CLIENT_VAULT", false) }
 
+// PortalDoor reads whether the server has the Client Portal. As with the vault, there is no button for it.
+func PortalDoor(env *config.Env) (portal.Door, error) {
+	return portal.NewDoor(env.String("CLIENT_PORTAL", ""), env.String("CLIENT_PORTAL_TESTERS", ""))
+}
+
 func New(env *config.Env, registry *modules.Registry) Services {
 	// Register refuses keys that do not parse.
 	keys, _ := vault.ParseKeyRing(env.String("VAULT_KEYS", ""), "")
@@ -84,6 +92,8 @@ func New(env *config.Env, registry *modules.Registry) Services {
 	if err != nil {
 		disk = &files.Disk{}
 	}
+
+	door, _ := PortalDoor(env) // Register refuses a wrong one, and it is closed.
 
 	return Services{
 		MigrationURL: env.String("DATABASE_MIGRATION_URL", ""),
@@ -94,6 +104,7 @@ func New(env *config.Env, registry *modules.Registry) Services {
 		Lookups:      lookup.New(),
 		Fonts:        fonts.New(),
 		ClientVault:  VaultOn(env),
+		Portal:       door,
 		Disk:         disk,
 	}
 }

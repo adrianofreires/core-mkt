@@ -17,13 +17,15 @@ import (
 
 // The templates. Their originals are the texts core.mail.<id>_subject and core.mail.<id>_body.
 const (
-	Reset        = "reset"
-	Invitation   = "invitation"
-	Assigned     = "assigned"
-	Mention      = "mention"
-	Morning      = "morning"
-	Reminder     = "reminder"
-	ReminderFrom = "reminder_from"
+	Reset      = "reset"
+	Invitation = "invitation"
+	// PortalInvitation is for a contact of a client.
+	PortalInvitation = "portal_invitation"
+	Assigned         = "assigned"
+	Mention          = "mention"
+	Morning          = "morning"
+	Reminder         = "reminder"
+	ReminderFrom     = "reminder_from"
 )
 
 // Most characters of each part, as the person writes it.
@@ -60,6 +62,7 @@ var Templates = []Template{
 	{ID: ReminderFrom, Group: "reminders", Fields: []string{"name", "person", "text", "agency"}},
 	{ID: Reset, Group: "access", Fixed: true, Fields: []string{"name", "agency"}},
 	{ID: Invitation, Group: "access", Fixed: true, Fields: []string{"person", "agency"}},
+	{ID: PortalInvitation, Group: "access", Fixed: true, Fields: []string{"name", "client", "agency"}},
 }
 
 // Find returns a template.

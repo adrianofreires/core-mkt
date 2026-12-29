@@ -2,11 +2,13 @@ import '../../../web/ui-kit/tokens.css';
 import { useEffect, useState, type ReactNode } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { AgencyMark, AppVersion, t } from '../../../web/ui-kit';
+import { useEntry } from '../entry';
 import type { SharedProps } from './AgencyLayout';
 
 /** The frame of the pages that people see before they sign in. */
 export function EntryLayout({ title, children }: { title: string; children: ReactNode }) {
   const { version, agency } = usePage<SharedProps>().props;
+  const { portal } = useEntry();
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--surface-canvas)] px-6 py-10 text-[var(--text-primary)]">
@@ -20,7 +22,8 @@ export function EntryLayout({ title, children }: { title: string; children: Reac
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {children}
       </main>
-      <AppVersion version={version} />
+      {/* For a client, the portal is of the agency, and nobody else. */}
+      {!portal && <AppVersion version={version} />}
     </div>
   );
 }

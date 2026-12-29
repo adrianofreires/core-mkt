@@ -19,6 +19,15 @@ func SessionCookieName(secure bool) string {
 	return "coremkt_session"
 }
 
+// PortalCookieName is [SessionCookieName] for the Client Portal, which may be on the same host.
+func PortalCookieName(secure bool) string {
+	if secure {
+		return "__Host-coremkt_portal"
+	}
+
+	return "coremkt_portal"
+}
+
 // PreviewReadOnlyConfig configures the HTTP-layer Portal Preview mutation lock (ADR-01).
 type PreviewReadOnlyConfig struct {
 	// AllowedPostPaths lists explicit paths (such as "/portal/preview/exit") permitted to POST

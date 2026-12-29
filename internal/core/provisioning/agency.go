@@ -27,7 +27,7 @@ var (
 // Conflicts with an agency that already exists.
 var (
 	ErrSlugTaken   = errors.New("another agency already uses this slug")
-	ErrDomainTaken = errors.New("another agency already uses this domain")
+	ErrDomainTaken = errors.New("this domain is already in use")
 )
 
 // cleanupTimeout bounds the removal of a half-created agency, which runs even when ctx is cancelled.

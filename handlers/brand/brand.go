@@ -262,32 +262,28 @@ func of(r *web.Request) (who modules.Who, client string, err error) {
 }
 
 // File goes to a file of the brand in the storage.
-func File(r *web.Request) *web.Response {
-	who, client, err := of(r)
-	id := r.PathValue("file")
-	if err == nil && !sdk.IsID(id) {
-		err = sdk.ErrNotFound
-	}
-	if err != nil {
-		return records.Failure(r, err)
-	}
-	address, err := files.StoreOf(r).OpenShared(r.Context(), who, clients.BrandKey, client, id, r.URL.Query().Has("save"))
-	if err != nil {
-		return records.Failure(r, err)
-	}
-
-	return web.Redirect(address).WithHeader("Cache-Control", "no-store")
-}
+func File(r *web.Request) *web.Response { return send(r, sendFile) }
 
 // Picture shows an SVG. The policy stops every script in it, even if somebody opens its address alone.
-func Picture(r *web.Request) *web.Response {
-	who, client, err := of(r)
+func Picture(r *web.Request) *web.Response { return send(r, sendPicture) }
+
+func send(r *web.Request, answer func(r *web.Request, client, id string) *web.Response) *web.Response {
+	_, client, err := of(r)
 	id := r.PathValue("file")
 	if err == nil && !sdk.IsID(id) {
 		err = sdk.ErrNotFound
 	}
 	if err != nil {
 		return records.Failure(r, err)
+	}
+
+	return answer(r, client, id)
+}
+
+func sendPicture(r *web.Request, client, id string) *web.Response {
+	who, err := whoOf(r)
+	if err != nil {
+		return web.Fail(err)
 	}
 	picture, err := files.StoreOf(r).Picture(r.Context(), who, clients.BrandKey, client, id)
 	if err != nil {

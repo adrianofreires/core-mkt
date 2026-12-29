@@ -3,7 +3,7 @@ export type { AgencyPerson } from './shells/PersonMenu';
 export type { AgencyNavItem, AgencyShellProps } from './shells/AgencyShell';
 
 export { ClientPortalShell } from './shells/ClientPortalShell';
-export type { ClientPortalShellProps, PortalBrandOption } from './shells/ClientPortalShell';
+export type { ClientPortalShellProps, PortalClient } from './shells/ClientPortalShell';
 
 export { GuestViewShell } from './shells/GuestViewShell';
 export type { GuestViewShellProps } from './shells/GuestViewShell';

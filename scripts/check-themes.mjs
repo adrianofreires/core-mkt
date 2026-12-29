@@ -49,6 +49,16 @@ const send = (page, path, fields) =>
     },
     [path, fields],
   );
+const put = (page, path, body) =>
+  page.evaluate(
+    async ([path, body]) => {
+      const token = decodeURIComponent(document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? '');
+      const headers = { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token };
+      const answer = await fetch(path, { method: 'PUT', body: JSON.stringify(body), headers, redirect: 'manual' });
+      if (answer.type !== 'opaqueredirect') throw new Error(`${path} answered ${answer.status}`);
+    },
+    [path, body],
+  );
 const values = (fields) => Object.fromEntries(Object.entries(fields).map(([name, value]) => [`values[${name}][]`, value]));
 const search = async (page, text) =>
   (await page.evaluate(async (q) => (await fetch(`/app/search?${new URLSearchParams({ q })}`)).json(), text)).found;
@@ -121,15 +131,7 @@ try {
     style: { how: 'Morning light.', avoid: 'Stock photos.', refs: [], links: [{ name: 'Canva', url: 'https://example.com/canva' }] },
     voice: { people: 'Neighbors', traits: ['Friendly'], how: 'Short sentences.', say: ['iced coffee'], avoid: ['dear customer'], never: ['Delivery in 30 minutes'], good: ['Good morning! The oven is on.'] },
   })) {
-    await page.evaluate(
-      async ([path, content]) => {
-        const token = decodeURIComponent(document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? '');
-        const headers = { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token };
-        const answer = await fetch(path, { method: 'PUT', body: JSON.stringify({ content, revision: 0 }), headers, redirect: 'manual' });
-        if (answer.type !== 'opaqueredirect') throw new Error(`${path} answered ${answer.status}`);
-      },
-      [`${client}/brand/${section}`, content],
-    );
+    await put(page, `${client}/brand/${section}`, { content, revision: 0 });
   }
   await send(page, '/app/modules/brazil/activation', {});
   await send(page, '/app/settings/fields', { key: 'core.member', name: 'Shift', kind: 'text', width: 6, after: 'last' });
@@ -217,8 +219,39 @@ try {
   await page.getByRole('dialog').getByRole('button', { name: 'Send version 2' }).click();
   await page.getByText('Version 2 sent.').waitFor();
 
+  // The portal, as one of the contacts sees it.
+  await put(page, '/app/settings/portal/areas/brand', { on: true });
+  await put(page, '/app/settings/portal/welcome', { message: 'Everything about your brand is here.', email: 'hello@demo.test', phone: '+55 11 99999-0000' });
+  await page.goto(`${address}${client}/contacts`);
+  await page.getByRole('button', { name: 'Invite to the portal' }).first().click();
+  await page.getByRole('dialog', { name: 'Invite Maria' }).waitFor();
+  await check(page, 'light an invitation to the portal');
+  await page.getByRole('button', { name: 'Send invitation' }).click();
+  await page.getByText('The invitation was sent').waitFor();
+  const outside = await browser.open(`${address}/auth/portal/login`);
+  await outside.getByRole('heading', { name: 'Sign in to the portal' }).waitFor();
+  await check(outside, 'light sign in to the portal');
+  await page.getByRole('button', { name: 'See as a client' }).click();
+  await page.getByRole('button', { name: 'A contact with every area' }).click();
+  await page.waitForURL(/\/portal$/);
+  for (const theme of ['light', 'dark']) {
+    for (const path of ['/portal', '/portal/brand', '/portal/account']) {
+      await page.goto(address + path);
+      await page.getByRole('heading', { level: 1 }).waitFor();
+      await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+      await check(page, `${theme} ${path}`);
+      await page.setViewportSize(PHONE);
+      await check(page, `${theme} phone ${path}`);
+      await page.setViewportSize(COMPUTER);
+    }
+  }
+  await page.getByRole('button', { name: 'Exit' }).click();
+  await page.waitForURL(/\/app\/clients\//);
+  // Inertia goes to another part of the system with a 409, which the browser reports as an error.
+  problems.splice(0, Infinity, ...problems.filter((line) => !line.includes('409 (Conflict)')));
+
   const paths = [
-    '/app/approvals', '/app/approvals?tab=all', '/app/approvals?new=1', '/app/approvals/reasons', piece, `${client}/approvals`,
+    '/app/settings/portal', '/app/approvals', '/app/approvals?tab=all', '/app/approvals?new=1', '/app/approvals/reasons', piece, `${client}/approvals`,
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
     ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',

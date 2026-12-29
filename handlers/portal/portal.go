@@ -1,0 +1,308 @@
+// Package portal has the pages of the Client Portal, for the contacts of the clients (EM-89). Whatever a page has comes from
+// the session: no address says of which client it is, so that changing one finds nothing.
+package portal
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"time"
+
+	"go.laravel.com/config"
+	"go.laravel.com/db"
+	"go.laravel.com/inertia"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+
+	"github.com/adrianofreires/core-mkt/handlers/brand"
+	"github.com/adrianofreires/core-mkt/handlers/form"
+	"github.com/adrianofreires/core-mkt/handlers/page"
+	"github.com/adrianofreires/core-mkt/handlers/passwords"
+	"github.com/adrianofreires/core-mkt/handlers/records"
+	"github.com/adrianofreires/core-mkt/handlers/sessions"
+	"github.com/adrianofreires/core-mkt/handlers/signin"
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/i18n"
+	"github.com/adrianofreires/core-mkt/internal/core/picture"
+	"github.com/adrianofreires/core-mkt/internal/core/portal"
+	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
+	"github.com/adrianofreires/core-mkt/mails"
+	"github.com/adrianofreires/core-mkt/middleware"
+	"github.com/adrianofreires/core-mkt/sdk"
+	"github.com/adrianofreires/core-mkt/services"
+)
+
+// The addresses of the portal. Those to get in are in [middleware.PortalEntry].
+const (
+	Path        = portal.Path
+	AccountPath = Path + "/account"
+	PhotoPath   = Path + "/photo"
+	SwitchPath  = Path + "/client"
+	// LogoPath is the logo of the agency, also for whoever has not signed in.
+	LogoPath = "/auth/portal/logo"
+	SignOut  = "/auth/portal/logout"
+	// EnterPath receives someone of the agency who sees the portal as a client, and ExitPath takes them back.
+	EnterPath = "/auth/portal/enter"
+	ExitPath  = "/auth/portal/preview/exit"
+)
+
+const maxNameLength = 80
+
+func store(r *web.Request) *portal.Store {
+	return &portal.Store{DB: db.From(r).Pool(), Door: services.From(r.Context()).Portal}
+}
+
+func sessionsOf(r *web.Request) *auth.SessionStore { return auth.NewSessionStore(db.From(r).Pool()) }
+
+// Shared is what every page of the portal needs, and nothing of the agency beyond its name.
+func Shared(r *web.Request, p *auth.Principal) (inertia.Props, error) {
+	others, err := sessionsOf(r).OtherClients(r, p)
+	if err != nil {
+		return nil, err
+	}
+
+	return inertia.Props{
+		"user": map[string]any{
+			"name": p.FullName, "email": p.Email, "timeZone": p.Timezone, "theme": p.Theme, "hasSecondFactor": p.HasSecondFactor,
+		},
+		"portal": map[string]any{
+			"client": p.ClientName, "others": others, "areas": append([]string{}, p.Areas...), "preview": p.IsPreview,
+		},
+	}, nil
+}
+
+// Home is the first page.
+func Home(r *web.Request) *web.Response {
+	p, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	settings, err := store(r).Settings(r, p.TenantID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	props := inertia.Props{"welcome": settings.Welcome, "brand": nil}
+	if p.SeesArea(auth.AreaBrand) {
+		if props["brand"], err = brand.Theirs(r); err != nil {
+			return records.Failure(r, err)
+		}
+	}
+
+	return page.Render(r, "PortalHome", "core.nav.home", props)
+}
+
+// Brand is the brand of the client.
+func Brand(r *web.Request) *web.Response {
+	view, err := brand.Theirs(r)
+	if errors.Is(err, sdk.ErrNotFound) {
+		return Missing(r)
+	}
+	if err != nil {
+		return records.Failure(r, err)
+	}
+
+	return page.Render(r, "PortalBrand", "core.client_brand.tab", inertia.Props{"brand": view})
+}
+
+// Missing says that there is no such page, and is the same for one that the person may not open.
+func Missing(r *web.Request) *web.Response {
+	return page.Render(r, "PortalMissing", "core.portal.missing").WithStatus(http.StatusNotFound)
+}
+
+// Account is what each person takes care of. Whoever previews does not see it.
+func Account(r *web.Request) *web.Response {
+	p, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	if p.IsPreview {
+		return page.Render(r, "PortalAccount", "core.account.title", inertia.Props{"own": nil})
+	}
+	photo, err := clients.NewStore(db.From(r).Pool()).OwnPhoto(r, p, PhotoPath)
+	if err != nil {
+		return web.Fail(err)
+	}
+	devices, err := sessions.Of(r, p)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return page.Render(r, "PortalAccount", "core.account.title", inertia.Props{"own": map[string]any{
+		"photo":   photo,
+		"profile": auth.Profile{Name: p.FullName, Locale: p.Locale, TimeZone: p.Timezone},
+		"locales": i18n.Core().Locales(), "maxNameLength": maxNameLength, "mailAvailable": mails.Configured(config.From(r)),
+		"secondFactorRequired": p.RequiresSecondFactor, "devices": devices,
+	}})
+}
+
+// SaveAccount changes the profile of the person.
+func SaveAccount(r *web.Request) *web.Response {
+	p, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	var fields struct {
+		auth.Profile
+		Photo       string `json:"photo"`
+		RemovePhoto bool   `json:"removePhoto"`
+	}
+	if err := r.ValidateInto(&fields, rule.Field(&fields.Name, rule.Required, rule.Max(maxNameLength))); err != nil {
+		return web.Fail(err)
+	}
+	photo, err := form.PhotoOf(fields.Photo)
+	if err == nil {
+		err = sessionsOf(r).SaveProfile(r, p, fields.Profile, r.IP(), func(ctx context.Context, tx *sql.Tx) error {
+			if len(photo) == 0 && !fields.RemovePhoto {
+				return nil
+			}
+
+			return clients.SaveOwnPhoto(ctx, tx, p, photo, fields.RemovePhoto, r.IP())
+		})
+	}
+	if errors.Is(err, picture.ErrInvalid) {
+		return form.RefusePhoto(r)
+	}
+	if field, ok := errors.AsType[*sdk.FieldError](err); ok {
+		return form.RefuseField(r, field.Field, field.Key, field.Values)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return form.Done(r, AccountPath, "core.account.saved", nil)
+}
+
+// SendPassword sends the person the link that changes their password.
+func SendPassword(r *web.Request) *web.Response {
+	p, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return passwords.SendTo(r, p.Email, AccountPath, "core.account.password_sent")
+}
+
+// EndOthers signs the person out everywhere else.
+func EndOthers(r *web.Request) *web.Response {
+	p, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := sessionsOf(r).EndOtherSessions(r, p); err != nil {
+		return web.Fail(err)
+	}
+
+	return form.Done(r, AccountPath, "core.portal.others_ended", nil)
+}
+
+// Photo serves the photo of the person, to them.
+func Photo(r *web.Request) *web.Response {
+	p, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	drawn, err := clients.NewStore(db.From(r).Pool()).OwnImage(r, p, r.PathValue("checksum"))
+	if errors.Is(err, auth.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return form.Image(drawn)
+}
+
+// Switch goes to another client of the same person, with another session.
+func Switch(r *web.Request) *web.Response {
+	p, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	var fields struct {
+		Client string `json:"client"`
+	}
+	if err := r.BindInto(&fields); err != nil {
+		return web.Fail(err)
+	}
+	token, err := sessionsOf(r).SwitchClient(r, p, fields.Client, r.IP(), r.UserAgent())
+	if errors.Is(err, auth.ErrNotFound) {
+		return web.Abort(http.StatusNotFound)
+	}
+	if errors.Is(err, auth.ErrSessionRevoked) {
+		return web.Redirect(Path)
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	// The back button must not bring back pages of the other client.
+	inertia.ClearHistory(r)
+
+	return web.Redirect(Path).WithCookie(signin.Cookie(r, token, time.Until(p.ExpiresAt)))
+}
+
+// Enter is where someone of the agency arrives, with a token that works once.
+func Enter(r *web.Request) *web.Response {
+	return page.Render(r, "PortalEnter", "core.portal.preview").WithHeader("Cache-Control", "no-store")
+}
+
+// OpenPreview changes the token for a session that only reads.
+func OpenPreview(r *web.Request) *web.Response {
+	tenant, err := tenancy.MustFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	var fields struct {
+		Token string `json:"token"`
+	}
+	if err := r.ValidateInto(&fields, rule.Field(&fields.Token, rule.Required, rule.Max(100))); err != nil {
+		return web.Fail(err)
+	}
+	opened, err := auth.NewPreviewService(db.From(r).Pool(), sessionsOf(r)).RedeemHandoff(r, tenant.TenantID, tenant.Hostname, fields.Token, r.IP(), r.UserAgent())
+	if errors.Is(err, auth.ErrHandoffInvalid) {
+		return web.Redirect(EnterPath) // The page says that the link no longer works.
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	inertia.ClearHistory(r)
+
+	return web.Redirect(Path).WithCookie(signin.Cookie(r, opened.RawSessionToken, time.Until(opened.Session.ExpiresAt)))
+}
+
+// ExitPreview ends the session and goes back to the contacts of the client.
+func ExitPreview(r *web.Request) *web.Response {
+	tenant, err := tenancy.MustFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	address, err := portal.AgencyAddress(r.Context(), db.From(r).Pool(), tenant.TenantID, r.Root())
+	if err != nil {
+		return web.Fail(err)
+	}
+	p, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		return inertia.Location(address + middleware.TeamEntry.Home) // It ended on its own.
+	}
+	if !p.IsPreview {
+		return web.Abort(http.StatusNotFound)
+	}
+	if err := sessionsOf(r).EndSession(r, p, p.SessionID); err != nil && !errors.Is(err, auth.ErrNotFound) {
+		return web.Fail(err)
+	}
+	inertia.ClearHistory(r)
+
+	return inertia.Location(address + clients.Path + "/" + p.PartyID + "/contacts").WithCookie(signin.Cookie(r, "", -time.Second))
+}
+
+// Guarded keeps whoever previews out of what is only of the person: their photo, their devices, and their second factor.
+type Guarded struct{}
+
+func (Guarded) Handle(r *web.Request, next web.Next) *web.Response {
+	if p, ok := auth.PrincipalFromContext(r.Context()); !ok || p.IsPreview {
+		return Missing(r)
+	}
+
+	return next(r)
+}

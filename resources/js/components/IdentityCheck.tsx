@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useForm, usePage } from '@inertiajs/react';
 import { Button, Dialog, Notice, TextField, t } from '../../../web/ui-kit';
+import { useEntry } from '../entry';
 import type { SharedProps } from '../layouts/AgencyLayout';
 
 type Errors = Record<string, unknown>;
@@ -34,13 +35,14 @@ export function useIdentityCheck(): { attempt: (visit: Visit) => void; dialog: R
 }
 
 function IdentityDialog({ onClose, onConfirmed }: { onClose: () => void; onConfirmed: () => void }) {
+  const { identity } = useEntry();
   const { user } = usePage<SharedProps>().props;
   const field = user.hasSecondFactor ? 'code' : 'password';
   const form = useForm<{ code: string; password: string; form?: string }>({ code: '', password: '' });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    form.post('/app/identity', { preserveScroll: true, onSuccess: onConfirmed, onError: () => form.reset(field) });
+    form.post(identity, { preserveScroll: true, onSuccess: onConfirmed, onError: () => form.reset(field) });
   };
 
   return (

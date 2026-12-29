@@ -33,7 +33,7 @@ Multi-tenant ERP for marketing agencies with a white-label Client Portal and mod
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-88`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-89`)](./docs/adr/amendments-log.md)
 - **How to create a module:** [`docs/modules.md`](./docs/modules.md) ([em português](./docs/modules.pt-BR.md))
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
@@ -75,7 +75,7 @@ A new agency has three roles: owner, administrator, and team member. The agency 
 
 ### Docker image
 
-`docker build -t core-mkt .` builds one image for every role. It runs as an unprivileged user and works with a read-only file system. The command picks the role: `serve` (default), `queue:work`, `schedule:work`, `erp:migrate --force`, `agency:create`, `user:password`, `user:reset-two-factor`, `vault:key`, `vault:check`, or `mail:test`. To install it on a real server, with HTTPS and backups, follow [`docs/install.md`](./docs/install.md) ([em português](./docs/install.pt-BR.md)). If the server already has Portainer and Traefik, follow [`docs/install-portainer.md`](./docs/install-portainer.md) ([em português](./docs/install-portainer.pt-BR.md)).
+`docker build -t core-mkt .` builds one image for every role. It runs as an unprivileged user and works with a read-only file system. The command picks the role: `serve` (default), `queue:work`, `schedule:work`, `erp:migrate --force`, `agency:create`, `agency:portal-domain`, `user:password`, `user:reset-two-factor`, `vault:key`, `vault:check`, or `mail:test`. To install it on a real server, with HTTPS and backups, follow [`docs/install.md`](./docs/install.md) ([em português](./docs/install.pt-BR.md)). If the server already has Portainer and Traefik, follow [`docs/install-portainer.md`](./docs/install-portainer.md) ([em português](./docs/install-portainer.pt-BR.md)).
 
 ## Repository Roadmap
 

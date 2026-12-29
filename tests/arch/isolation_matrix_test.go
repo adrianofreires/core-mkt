@@ -272,7 +272,7 @@ var isolationMatrix = map[string]tableRule{
 	"party_logos": {
 		// Clients 1 and 2 have a logo, and each one is as visible as its client.
 		rows:   map[string]int{"admin": 2, "staff_accounts": 1, "staff_records": 1, "api": 2, "preview_agency": 2, "system": 2},
-		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "api": "IUD"},
+		writes: map[string]string{"admin": "IUD", "staff_accounts": "IUD", "staff_records": "IUD", "api": "IUD", "system": "IUD"},
 		update: `updated_at = NOW()`,
 		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
 			return `INSERT INTO core.party_logos (tenant_id, party_id, image, checksum) VALUES ($1, $2, 'png', repeat('0', 64))`, []any{f.tenant(), f.contact1()}
@@ -827,6 +827,16 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.recovery_codes (tenant_id, user_id, code_hash) VALUES ($1, $2, 'matrix-new')`, []any{f.tenant(), f.userAdmin()}
 		},
 	},
+	// Who enters the portal, and what each one sees there: nobody reads it directly, not even the contact (EM-89).
+	"portal_accesses": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `areas = '{}'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.portal_accesses (tenant_id, party_id, contact_id, email, invitation_id) VALUES ($1, $2, $3, 'new@matrix.test', $4)`,
+				[]any{f.tenant(), f.party2(), f.contact2(), f.id(60)}
+		},
+	},
 	"handoff_tokens": {
 		rows: map[string]int{"system": 1},
 		writes: map[string]string{
@@ -838,9 +848,9 @@ var isolationMatrix = map[string]tableRule{
 			if user == "" {
 				user, member = f.userAdmin(), f.memberAdmin()
 			}
-			return `INSERT INTO core.handoff_tokens (id, tenant_id, token_hash, impersonator_user_id, impersonator_membership_id, target_user_id, target_membership_id, target_party_id, target_hostname, expires_at)
-				VALUES ($1, $2, 'matrix-new', $3, $4, $5, $6, $7, 'portal.matrix.test', NOW() + INTERVAL '1 minute')`,
-				[]any{f.fresh(), f.tenant(), user, member, f.userClient1(), f.memberClient1(), f.party1()}
+			return `INSERT INTO core.handoff_tokens (id, tenant_id, token_hash, impersonator_user_id, impersonator_membership_id, target_contact_id, target_party_id, target_hostname, expires_at)
+				VALUES ($1, $2, 'matrix-new', $3, $4, $5, $6, 'portal.matrix.test', NOW() + INTERVAL '1 minute')`,
+				[]any{f.fresh(), f.tenant(), user, member, f.contact1(), f.party1()}
 		},
 	},
 	"audit_logs": {
@@ -1022,8 +1032,8 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.tenant_secrets (id, tenant_id, namespace, secret_key, kek_id, wrapped_dek, ciphertext)
 				VALUES ($1, $2, 'core.smtp', 'password', 'v1', decode(repeat('00', 60), 'hex'), decode(repeat('00', 28), 'hex'))`, f.id(64), tid)
 			exec(tx, `INSERT INTO core.audit_logs (id, tenant_id, actor_type, actor_user_id, action, entity_type) VALUES ($1, $2, 'agency_member', $3, 'matrix.seed', 'probe')`, f.id(65), tid, f.userAdmin())
-			exec(tx, `INSERT INTO core.handoff_tokens (id, tenant_id, token_hash, impersonator_user_id, impersonator_membership_id, target_user_id, target_membership_id, target_party_id, target_hostname, expires_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'portal.matrix.test', $9)`, f.id(66), tid, "handoff-"+sfx, f.userAdmin(), f.memberAdmin(), f.userClient1(), f.memberClient1(), f.party1(), time.Now().Add(time.Minute))
+			exec(tx, `INSERT INTO core.handoff_tokens (id, tenant_id, token_hash, impersonator_user_id, impersonator_membership_id, target_contact_id, target_party_id, target_hostname, expires_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, 'portal.matrix.test', $8)`, f.id(66), tid, "handoff-"+sfx, f.userAdmin(), f.memberAdmin(), f.contact1(), f.party1(), time.Now().Add(time.Minute))
 			return nil
 		}); err != nil {
 			t.Fatalf("seed agency: %v", err)
@@ -1039,6 +1049,8 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				($1, $2, $3, 'contact_of', $8), ($1, $4, $5, 'contact_of', $8), ($1, $6, $7, 'contact_of', $9)`,
 				tid, f.contact1(), f.party1(), f.contact2(), f.party2(), f.contact3(), f.party3(), f.userAdmin(), f.userStaff())
 			exec(tx, `INSERT INTO core.invitations (id, tenant_id, email, actor_type, actor_scope, role_id, data_scope, expires_at) VALUES ($1, $2, 'seed@matrix.test', 'agency_member', 'agency', $3, 'all', $4)`, f.id(60), tid, f.roleAgency(), exp)
+			exec(tx, `INSERT INTO core.portal_accesses (tenant_id, party_id, contact_id, areas, email, invitation_id, membership_id) VALUES ($1, $2, $3, '{brand}', 'c1@matrix.test', $4, $5)`,
+				tid, f.party1(), f.contact1(), f.id(60), f.memberClient1())
 			exec(tx, `INSERT INTO core.password_resets (tenant_id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)`, tid, f.userAdmin(), "reset-"+sfx, exp)
 			exec(tx, `INSERT INTO core.user_second_factors (tenant_id, user_id, kek_id, wrapped_dek, ciphertext, last_step) VALUES ($1, $2, 'v1', '\x00', '\x00', 0)`, tid, f.userAdmin())
 			exec(tx, `INSERT INTO core.recovery_codes (tenant_id, user_id, code_hash) VALUES ($1, $2, 'hash')`, tid, f.userAdmin())
@@ -1277,9 +1289,9 @@ func TestIsolationAttacks(t *testing.T) {
 		`INSERT INTO core.audit_logs (id, tenant_id, actor_type, actor_user_id, action, entity_type) VALUES ($1, $2, 'agency_member', $3, 'forged', 'x')`,
 		own.fresh(), own.tenant(), own.userAdmin())
 	deny("start a preview in the name of a colleague", "staff_accounts",
-		`INSERT INTO core.handoff_tokens (id, tenant_id, token_hash, impersonator_user_id, impersonator_membership_id, target_user_id, target_membership_id, target_party_id, target_hostname, expires_at)
-			VALUES ($1, $2, 'x', $3, $4, $5, $6, $7, 'portal.matrix.test', NOW() + INTERVAL '1 minute')`,
-		own.fresh(), own.tenant(), own.userAdmin(), own.memberAdmin(), own.userClient1(), own.memberClient1(), own.party1())
+		`INSERT INTO core.handoff_tokens (id, tenant_id, token_hash, impersonator_user_id, impersonator_membership_id, target_contact_id, target_party_id, target_hostname, expires_at)
+			VALUES ($1, $2, 'x', $3, $4, $5, $6, 'portal.matrix.test', NOW() + INTERVAL '1 minute')`,
+		own.fresh(), own.tenant(), own.userAdmin(), own.memberAdmin(), own.contact1(), own.party1())
 	deny("reactivate its own suspended agency", "admin", `UPDATE core.tenants SET status = 'active'`)
 	deny("register a domain as already verified", "admin",
 		`INSERT INTO core.tenant_domains (id, tenant_id, hostname, host_scope, kind, verification_status) VALUES ($1, $2, 'bank.matrix.test', 'both', 'custom_domain', 'verified')`,
