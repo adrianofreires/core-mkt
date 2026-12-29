@@ -1,9 +1,14 @@
 import { expect, test } from 'vite-plus/test';
 import { accentOf, inkOf, isColor, typedColor } from './brand';
 import cases from './testdata/brand.json';
+import gradients from './testdata/gradient.json';
 
 test.each(cases)('$why', ({ color, solid, onSolid, text }) => {
   expect(accentOf(color)).toMatchObject({ solid, onSolid, text });
+});
+
+test.each(gradients)('$why', ({ color, color2, fill, onFill }) => {
+  expect(accentOf(color, color2)).toMatchObject({ fill, onFill });
 });
 
 /** WCAG 2.1, written again, so that a mistake in the calculation does not hide itself. */

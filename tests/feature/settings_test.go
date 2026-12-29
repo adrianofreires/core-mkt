@@ -118,6 +118,15 @@ func TestTheBrandOfTheAgency(t *testing.T) {
 	save(url.Values{"color": {"#2563EB"}, "removeLogo": {"1"}}).AssertProp("agency.logo", "").AssertProp("color", "#2563EB")
 	a.client.NewBrowser().Do(tests.Request(a.domain, logo)).AssertNotFound()
 	assertAudited(t, a.domain, "core.brand.changed")
+
+	// Two colors are a gradient, for everyone, and the same one twice is a color alone.
+	const gradient = "linear-gradient(135deg,#67ED3F,#19EFC7)"
+	save(url.Values{"color": {"#67ED3F"}, "color2": {"red;}"}}).AssertProp("errors.color2", "The code has # and 6 more letters or numbers, such as #0F6B5C.")
+	signInPage().AssertDontSee("linear-gradient")
+	save(url.Values{"color": {"#67ED3F"}, "color2": {"#19efc7"}}).AssertProp("color2", "#19EFC7")
+	signInPage().AssertSee("--accent-fill:" + gradient)
+	save(url.Values{"color": {"#67ED3F"}, "color2": {"#67ed3f"}}).AssertProp("color2", "")
+	save(url.Values{"color": {""}, "color2": {"#19EFC7"}}).AssertProp("color2", "").AssertProp("brandStyle", "")
 }
 
 func (a *agencyTeam) tags() (tags []string, ids map[string]string) {

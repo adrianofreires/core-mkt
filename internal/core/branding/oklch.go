@@ -22,7 +22,9 @@ const (
 
 // AccentPalette contains the server-derived white-label CSS token values injected into app.html (zero FOUC).
 type AccentPalette struct {
-	InputHex   string
+	InputHex string
+	// InputHex2 is where the gradient ends, or empty for a color alone.
+	InputHex2  string
 	SolidHex   string
 	OnSolidHex string
 	// SolidDarkHex differs from SolidHex when that one would disappear on the dark theme: there the button
@@ -36,6 +38,9 @@ type AccentPalette struct {
 	ContrastRatio  float64
 	Calibrated     bool
 	OKLCHLightness float64
+
+	// What fills the buttons and the symbol. Everything thin, such as a border, has a color alone.
+	light, dark gradient
 }
 
 type rgb struct{ r, g, b float64 }
@@ -98,7 +103,11 @@ func DeriveAccent(hexColor string) (AccentPalette, error) {
 	solidHex := formatHex(solid)
 	solidQuant, _, _ := parseHex(solidHex)
 
+	onSolidDark, _, _ := parseHex(onSolidDarkHex)
+
 	return AccentPalette{
+		light:          gradient{solid, solid, onSolidRGB},
+		dark:           gradient{solidDark, solidDark, onSolidDark},
 		InputHex:       normalized,
 		SolidHex:       solidHex,
 		OnSolidHex:     onSolidHex,
@@ -119,12 +128,21 @@ func DeriveAccent(hexColor string) (AccentPalette, error) {
 // theme of its own. Every value comes from a
 // calculation, so nothing that a person typed reaches the page.
 func (p AccentPalette) CSS() string {
-	return ":root:root,:root:root [data-theme=\"light\"]{" + variables(p.SolidHex, p.OnSolidHex, p.SoftLightCSS, p.TextLightHex) +
-		"}:root:root[data-theme=\"dark\"],:root:root [data-theme=\"dark\"]{" + variables(p.SolidDarkHex, p.OnSolidDarkHex, p.SoftDarkCSS, p.TextDarkHex) + "}"
+	return ":root:root,:root:root [data-theme=\"light\"]{" + variables(p.SolidHex, p.OnSolidHex, p.SoftLightCSS, p.TextLightHex, p.fill(p.light), formatHex(p.light.ink)) +
+		"}:root:root[data-theme=\"dark\"],:root:root [data-theme=\"dark\"]{" + variables(p.SolidDarkHex, p.OnSolidDarkHex, p.SoftDarkCSS, p.TextDarkHex, p.fill(p.dark), formatHex(p.dark.ink)) + "}"
 }
 
-func variables(solid, on, soft, text string) string {
-	return fmt.Sprintf("--accent-solid:%s;--accent-on-solid:%s;--accent-soft:%s;--accent-text:%s;", solid, on, soft, text)
+func (p AccentPalette) fill(g gradient) string {
+	if p.InputHex2 == "" {
+		return formatHex(g.from)
+	}
+
+	return g.css()
+}
+
+func variables(solid, on, soft, text, fill, onFill string) string {
+	return fmt.Sprintf("--accent-solid:%s;--accent-on-solid:%s;--accent-soft:%s;--accent-text:%s;--accent-fill:%s;--accent-on-fill:%s;",
+		solid, on, soft, text, fill, onFill)
 }
 
 func calibrateDown(L, C, H float64, against rgb, target float64) rgb {
@@ -258,18 +276,17 @@ func ContrastRatio(c1, c2 rgb) float64 {
 	return (l1 + 0.05) / (l2 + 0.05)
 }
 
-// Colors returns the ones of a solid surface and of what is written on it, for an image: those of the brand, or the
-// neutral ones of a page without it.
-func (b Brand) Colors() (solid, on color.Color) {
-	back, ink := darkTextRGB, whiteTextRGB
-	if palette, err := DeriveAccent(b.Color); err == nil {
-		back, _, _ = parseHex(palette.SolidHex)
-		ink, _, _ = parseHex(palette.OnSolidHex)
+// Colors returns the two ends of what fills a surface, and what is written on it, for an image: those of the brand, or
+// the neutral ones of a page without it. A color alone is both ends.
+func (b Brand) Colors() (from, to color.NRGBA, on color.Color) {
+	g := gradient{darkTextRGB, darkTextRGB, whiteTextRGB}
+	if palette, err := b.Palette(); err == nil {
+		g = palette.light
 	}
 
-	return back.color(), ink.color()
+	return g.from.color(), g.to.color(), g.ink.color()
 }
 
-func (c rgb) color() color.Color {
+func (c rgb) color() color.NRGBA {
 	return color.NRGBA{R: uint8(channel(c.r)), G: uint8(channel(c.g)), B: uint8(channel(c.b)), A: 255}
 }

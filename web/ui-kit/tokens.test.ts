@@ -55,10 +55,18 @@ for (const [theme, colors] of Object.entries(themes)) {
       SURFACES.map((surface): [string, string] => [text, surface]),
     ),
     ...STATUSES.flatMap((status) =>
-      ['surface-canvas', 'surface-base', 'surface-elevated'].map((surface): [string, string, string] => [status, `${status}-soft`, surface]),
+      ['surface-canvas', 'surface-base', 'surface-elevated'].map((surface): [string, string, string] => [
+        status,
+        `${status}-soft`,
+        surface,
+      ]),
     ),
-    ...['neutral', 'blue', 'teal', 'amber', 'orange', 'rose', 'green', 'brown'].map((tag): [string, string] => [`tag-${tag}-fg`, `tag-${tag}-bg`]),
+    ...['neutral', 'blue', 'teal', 'amber', 'orange', 'rose', 'green', 'brown'].map((tag): [string, string] => [
+      `tag-${tag}-fg`,
+      `tag-${tag}-bg`,
+    ]),
     ['accent-on-solid', 'accent-solid'],
+    ['accent-on-fill', 'accent-fill'],
     ['status-portal-on-solid', 'status-portal'],
   ];
   test(`every text of the ${theme} theme is easy to read (WCAG 2.1 AA)`, () => {

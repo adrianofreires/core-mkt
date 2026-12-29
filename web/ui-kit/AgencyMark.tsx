@@ -13,7 +13,7 @@ export function AgencyMark({ name, image, large = false }: AgencyMarkProps) {
   return (
     <span
       aria-hidden="true"
-      className={`${size} inline-flex shrink-0 items-center justify-center rounded-md bg-[var(--accent-solid)] font-semibold text-[var(--accent-on-solid)]`}
+      className={`${size} inline-flex shrink-0 items-center justify-center rounded-md [background:var(--accent-fill)] font-semibold text-[var(--accent-on-fill)]`}
     >
       {name.slice(0, 2).toUpperCase()}
     </span>

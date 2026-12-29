@@ -7,6 +7,8 @@ import "encoding/json"
 type Brand struct {
 	// Color is #RRGGBB, or empty for the neutral one.
 	Color string `json:"color,omitempty"`
+	// Color2 is where a gradient ends, or empty for a color alone. Without Color it says nothing.
+	Color2 string `json:"color2,omitempty"`
 	// Logo is the checksum of its symbol in core.tenant_logos, or empty without one.
 	Logo string `json:"logo,omitempty"`
 }
@@ -35,10 +37,27 @@ func (b Brand) LogoURL() string {
 
 // CSS is the style of the brand for the page, or empty for the neutral one.
 func (b Brand) CSS() string {
-	palette, err := DeriveAccent(b.Color)
+	palette, err := b.Palette()
 	if err != nil {
 		return ""
 	}
 
 	return palette.CSS()
+}
+
+// Palette is what the page shows of the colors.
+func (b Brand) Palette() (AccentPalette, error) {
+	palette, err := DeriveAccent(b.Color)
+	if err != nil || b.Color2 == "" {
+		return palette, err
+	}
+	one, _, _ := parseHex(b.Color)
+	two, normalized, err := parseHex(b.Color2)
+	if err != nil {
+		return AccentPalette{}, err
+	}
+	palette.InputHex2 = normalized
+	palette.light, palette.dark = deriveGradients(one, two)
+
+	return palette, nil
 }

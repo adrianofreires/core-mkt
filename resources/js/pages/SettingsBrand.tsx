@@ -9,29 +9,37 @@ import { Row, Rows, SaveBar } from '../settings/parts';
 
 interface SettingsBrandProps {
   color: string;
+  /** Where the gradient ends, or empty for a color alone. */
+  color2: string;
   /** The style that this brand gives to every page. */
   brandStyle: string;
   maxMegabytes: number;
 }
 
-const variables = ({ solid, onSolid, soft, text }: Accent) =>
+const variables = ({ solid, onSolid, soft, text, fill, onFill }: Accent) =>
   ({
     '--accent-solid': solid,
     '--accent-on-solid': onSolid,
     '--accent-soft': soft,
     '--accent-text': text,
+    '--accent-fill': fill,
+    '--accent-on-fill': onFill,
   }) as CSSProperties;
 
-export default function SettingsBrand({ color, brandStyle, maxMegabytes }: SettingsBrandProps) {
+export default function SettingsBrand({ color, color2, brandStyle, maxMegabytes }: SettingsBrandProps) {
   const { agency, errors } = usePage<SharedProps & { errors: Record<string, string> }>().props;
-  const { value, dirty, set, reset } = useDraft({ color });
+  const { value, dirty, set, reset } = useDraft({ color, color2 });
   // The file that will replace the symbol, or null to take it away.
   const [logo, setLogo] = useState<{ file: File; preview: string } | null>();
   const [broken, setBroken] = useState(false);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const valid = !value.color || isColor(value.color);
-  const accent = value.color && valid ? accentOf(value.color) : NEUTRAL;
+  // Two fields, even while the second one is still empty.
+  const [two, setTwo] = useState(color2 !== '');
+  const valid = !value.color || (isColor(value.color) && (!two || isColor(value.color2)));
+  const second = two && isColor(value.color2) ? value.color2 : '';
+  const accent = isColor(value.color) ? accentOf(value.color, second) : NEUTRAL;
+  const wanted = second ? `linear-gradient(135deg,${value.color},${second})` : value.color;
   const shown = logo === undefined ? agency.logo : (logo?.preview ?? '');
 
   // The page keeps the style that it came with, so a new brand takes its place here.
@@ -42,6 +50,7 @@ export default function SettingsBrand({ color, brandStyle, maxMegabytes }: Setti
 
   const cancel = () => {
     reset();
+    setTwo(color2 !== '');
     setLogo(undefined);
     setBroken(false);
   };
@@ -56,12 +65,21 @@ export default function SettingsBrand({ color, brandStyle, maxMegabytes }: Setti
   const save = () =>
     router.post(
       '/app/settings/brand',
-      { color: value.color, removeLogo: logo === null ? 1 : 0, ...(logo ? { logo: logo.file } : {}) },
+      {
+        color: value.color,
+        color2: two ? value.color2 : '',
+        removeLogo: logo === null ? 1 : 0,
+        ...(logo ? { logo: logo.file } : {}),
+      },
       {
         forceFormData: true,
         preserveScroll: true,
         onStart: () => setBusy(true),
-        onSuccess: cancel,
+        onSuccess: () => {
+          setTwo(two && value.color2 !== value.color);
+          setLogo(undefined);
+          setBroken(false);
+        },
         onFinish: () => setBusy(false),
       },
     );
@@ -108,24 +126,51 @@ export default function SettingsBrand({ color, brandStyle, maxMegabytes }: Setti
         <Row title={t('core.brand.color')} about={t('core.brand.color_help')}>
           <div className="flex flex-wrap items-start gap-3">
             <ColorField
-              label={t('core.brand.choose')}
+              label={t(two ? 'core.brand.start' : 'core.brand.choose')}
               value={value.color}
               error={errors.color}
               onChange={(next) => set({ color: next })}
             />
-            {value.color && (
-              <Button variant="ghost" className="sm:mt-[26px]" onClick={() => set({ color: '' })}>
-                {t('core.brand.neutral')}
-              </Button>
+            {two && (
+              <ColorField
+                label={t('core.brand.end')}
+                value={value.color2}
+                error={errors.color2}
+                onChange={(next) => set({ color2: next })}
+              />
             )}
           </div>
-          {value.color && valid && accent.solid !== value.color && (
+          {value.color && (
+            <div className="-ms-3 flex flex-wrap items-center gap-1">
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setTwo(!two);
+                  set({ color2: two ? '' : value.color });
+                }}
+              >
+                {t(two ? 'core.brand.one_color' : 'core.brand.gradient')}
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setTwo(false);
+                  set({ color: '', color2: '' });
+                }}
+              >
+                {t('core.brand.neutral')}
+              </Button>
+            </div>
+          )}
+          {value.color && valid && accent.fill !== wanted && (
             <p role="status" className="flex items-center gap-2 text-sm">
-              <span aria-hidden="true" className="flex shrink-0">
-                <span className="size-5 rounded-s" style={{ background: value.color }} />
-                <span className="size-5 rounded-e" style={{ background: accent.solid }} />
-              </span>
-              {t('core.brand.calibrated', { color: accent.solid })}
+              {!second && (
+                <span aria-hidden="true" className="flex shrink-0">
+                  <span className="size-5 rounded-s" style={{ background: value.color }} />
+                  <span className="size-5 rounded-e" style={{ background: accent.solid }} />
+                </span>
+              )}
+              {second ? t('core.brand.calibrated_two') : t('core.brand.calibrated', { color: accent.solid })}
             </p>
           )}
           <Sample accent={accent} name={agency.name} logo={shown} />
@@ -142,15 +187,17 @@ function Sample({ accent, name, logo }: { accent: Accent; name: string; logo: st
     <figure className="max-w-sm">
       <div
         aria-hidden="true"
+        // The colors are those of a light page, whatever the theme of the person.
+        data-theme="light"
         style={variables(accent)}
-        className="space-y-3 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-canvas)] p-3 text-sm"
+        className="space-y-3 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-canvas)] p-3 text-sm text-[var(--text-primary)]"
       >
         <div className="flex items-center gap-2 font-semibold">
           <AgencyMark name={name} image={logo} />
           <span className="truncate">{name}</span>
         </div>
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-base)] p-3 font-medium">
-          <span className="rounded-md bg-[var(--accent-solid)] px-3 py-2 text-[var(--accent-on-solid)]">
+          <span className="rounded-md [background:var(--accent-fill)] px-3 py-2 text-[var(--accent-on-fill)]">
             {t('core.brand.sample_button')}
           </span>
           <span className="rounded-md bg-[var(--accent-soft)] px-2.5 py-1.5">{t('core.brand.sample_chosen')}</span>

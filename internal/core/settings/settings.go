@@ -155,6 +155,8 @@ func (s *Store) SaveAgency(ctx context.Context, p *auth.Principal, a Agency, ip 
 type BrandChange struct {
 	// Color is a color such as #0F6B5C, or empty for the neutral one.
 	Color string
+	// Color2 is where a gradient that starts in Color ends, or empty for a color alone.
+	Color2 string
 	// Logo is the file of a new symbol, or nil to keep the one that is there. RemoveLogo takes it away.
 	Logo       io.Reader
 	RemoveLogo bool
@@ -163,13 +165,18 @@ type BrandChange struct {
 // SaveBrand changes the brand of the agency. It returns a [sdk.FieldError] for a color that is not one,
 // picture.ErrInvalid for a file that is not an image, and auth.ErrForbidden.
 func (s *Store) SaveBrand(ctx context.Context, p *auth.Principal, change BrandChange, ip string) error {
-	var color string
+	var color, color2 string
 	if change.Color != "" {
-		palette, err := branding.DeriveAccent(change.Color)
-		if err != nil {
+		if _, err := branding.DeriveAccent(change.Color); err != nil {
 			return &sdk.FieldError{Field: "color", Key: "core.brand.color_invalid"}
 		}
-		color = palette.InputHex
+		palette, err := branding.Brand{Color: change.Color, Color2: change.Color2}.Palette()
+		if err != nil {
+			return &sdk.FieldError{Field: "color2", Key: "core.brand.color_invalid"}
+		}
+		if color = palette.InputHex; palette.InputHex2 != color {
+			color2 = palette.InputHex2
+		}
 	}
 	var drawn []byte
 	var checksum string
@@ -189,7 +196,7 @@ func (s *Store) SaveBrand(ctx context.Context, p *auth.Principal, change BrandCh
 			return err
 		}
 		before := branding.Parse(stored)
-		after := branding.Brand{Color: color, Logo: before.Logo}
+		after := branding.Brand{Color: color, Color2: color2, Logo: before.Logo}
 		switch {
 		case drawn != nil:
 			after.Logo = checksum
@@ -217,7 +224,7 @@ func (s *Store) SaveBrand(ctx context.Context, p *auth.Principal, change BrandCh
 		}
 
 		return auth.AuditChange(ctx, tx, p, "core.brand.changed", "tenant", p.TenantID, ip, map[string]any{
-			"color": auth.Change{From: before.Color, To: after.Color}, "logo": auth.Change{From: before.Logo, To: after.Logo},
+			"color": auth.Change{From: before.Color, To: after.Color}, "color2": auth.Change{From: before.Color2, To: after.Color2}, "logo": auth.Change{From: before.Logo, To: after.Logo},
 		})
 	})
 }
