@@ -40,7 +40,7 @@ export function Drawer({ title, onClose, footer, children }: DrawerProps) {
           <h2 id={titleId} className="text-lg font-semibold tracking-tight">
             {title}
           </h2>
-          <IconButton label={t('core.records.close')} onClick={onClose}>
+          <IconButton below label={t('core.records.close')} onClick={onClose}>
             <IconX />
           </IconButton>
         </div>

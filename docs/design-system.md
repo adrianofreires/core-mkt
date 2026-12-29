@@ -63,7 +63,7 @@ O tema é de cada pessoa: claro (o padrão), escuro ou igual ao do aparelho. O s
 
 ### 3.2 Motor de White-Label Seguro em OKLCH (Regra 90 / 8 / 2)
 - **90% neutro:** fundos, textos e divisórias. O sistema permanece íntegro mesmo monocromático.
-- **8% cor da agência (contida):** a agência informa apenas uma cor primária em `core.tenants.branding` (sem CSS livre). Sem cor configurada, `--accent-solid` assume grafite/preto neutro (`#171717` no claro / `#F2F2F2` no escuro).
+- **8% cor da agência (contida):** a agência informa uma cor primária em `core.tenants.branding`, ou duas para um degradê (`EM-101`), sem CSS livre. Sem cor configurada, `--accent-solid` assume grafite/preto neutro (`#171717` no claro / `#F2F2F2` no escuro).
 - **2% semântica de exceção:** sucesso, atenção, erro e fronteira de portal.
 
 #### Regra de Contraste Perceptivo e Auto-Calibração (OKLCH + WCAG 2.1 AA)
@@ -73,6 +73,7 @@ Para evitar o problema clássico do WCAG 2.1 em verdes e laranjas médios (onde 
 2. **Cores médias e escuras (`L < 0.72` em OKLCH — ex.: verde esmeralda `#059669`, laranja médio, azul vibrante):** travam `--accent-on-solid: #FFFFFF` e reduzem gradualmente a luminosidade `L` do `--accent-solid` (preservando o matiz `H` original da marca) até atingir contraste **≥ 4.5:1 no WCAG 2.1** (ex.: `#059669` calibra automaticamente para `#047857`, `5.48:1`).
 3. **`--accent-soft`:** tinta suave (~10% opacidade no claro / ~15% no escuro) para item ativo da sidebar e chips selecionados.
 4. **`--accent-text`:** versão ajustada em `L` sobre `--surface-base` garantindo contraste mínimo `4.5:1` em claro e escuro.
+5. **`--accent-fill` e `--accent-on-fill` (`EM-101`):** o fundo dos botões principais e do símbolo, que é a cor única ou o degradê a 135° entre as duas, e o texto sobre ele, com `4.5:1` em todo o caminho. Use com `[background:var(--accent-fill)]`, porque `bg-[...]` não aceita um degradê. O que é fino (links, bordas, foco, marcadores) usa só `--accent-solid`.
 
 ### 3.3 Paleta Semântica de Estados
 - **`--status-positive`** (verde esmeralda contido): aprovações concluídas, faturas pagas, integrações saudáveis.
@@ -91,6 +92,7 @@ Para evitar o problema clássico do WCAG 2.1 em verdes e laranjas médios (onde 
 | **Display / KPI** | `24px / 30px` | `600` | Números principais no `MetricsDashboard` |
 | **Page Title** | `20px / 28px` | `600` | Título da tela no topo do Shell |
 | **Section Title** | `15px / 22px` | `600` | Blocos, drawers e cabeçalhos de seção |
+| **Menu Group** | `13px / 20px` | `600` | Nome de um grupo de links ao lado da página (`GROUP`), em `--text-primary` |
 | **Body** | `14px / 20px` | `400 / 500` | Formulários, comentários, Portal do Cliente |
 | **Dense UI / Table** | `13px / 18px` | `400 / 500` | `ResourceList`, sidebar, `KanbanBoard` |
 | **Micro / Label** | `12px / 16px` | `500` | Cabeçalhos de coluna, metadados, chips |

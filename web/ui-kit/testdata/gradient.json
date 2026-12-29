@@ -1,0 +1,10 @@
+[
+  {"why": "two light ones, with dark text", "color": "#67ED3F", "color2": "#19EFC7", "fill": "linear-gradient(135deg,#67ED3F,#19EFC7)", "onFill": "#111111", "fillDark": "linear-gradient(135deg,#67ED3F,#19EFC7)", "onFillDark": "#111111"},
+  {"why": "two dark ones, with white text", "color": "#7C3AED", "color2": "#2563EB", "fill": "linear-gradient(135deg,#7C3AED,#2563EB)", "onFill": "#FFFFFF", "fillDark": "linear-gradient(135deg,#7C3AED,#2563EB)", "onFillDark": "#FFFFFF"},
+  {"why": "a light and a dark one take the text that changes them less", "color": "#67ED3F", "color2": "#2563EB", "fill": "linear-gradient(135deg,#67ED3F,#3474FD)", "onFill": "#111111", "fillDark": "linear-gradient(135deg,#67ED3F,#3474FD)", "onFillDark": "#111111"},
+  {"why": "a dark and a light one", "color": "#1E1B4B", "color2": "#FACC15", "fill": "linear-gradient(135deg,#1E1B4B,#9A6E00)", "onFill": "#FFFFFF", "fillDark": "linear-gradient(135deg,#898DC7,#FACC15)", "onFillDark": "#111111"},
+  {"why": "a red and a green, with dark text", "color": "#FF7A7A", "color2": "#00D084", "fill": "linear-gradient(135deg,#FF7A7A,#00D084)", "onFill": "#111111", "fillDark": "linear-gradient(135deg,#FF7A7A,#00D084)", "onFillDark": "#111111"},
+  {"why": "two that disappear on the dark theme", "color": "#111111", "color2": "#1E1B4B", "fill": "linear-gradient(135deg,#111111,#1E1B4B)", "onFill": "#FFFFFF", "fillDark": "linear-gradient(135deg,#919191,#898DC7)", "onFillDark": "#111111"},
+  {"why": "black and white", "color": "#000000", "color2": "#FFFFFF", "fill": "linear-gradient(135deg,#000000,#767676)", "onFill": "#FFFFFF", "fillDark": "linear-gradient(135deg,#919191,#FFFFFF)", "onFillDark": "#111111"},
+  {"why": "orange and pink", "color": "#EA580C", "color2": "#DB2777", "fill": "linear-gradient(135deg,#D44300,#DB2777)", "onFill": "#FFFFFF", "fillDark": "linear-gradient(135deg,#D44300,#DB2777)", "onFillDark": "#FFFFFF"}
+]

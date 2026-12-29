@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link } from '@inertiajs/react';
 import { formatNumber, moduleText, t } from '../../../web/ui-kit';
-import { MUTED } from '../records/look';
+import { GROUP, MUTED } from '../records/look';
 import type { ClientTab } from './types';
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]';
@@ -38,8 +38,8 @@ export function ClientTabs({ tabs, current, path, label = t('core.client.parts')
     <>
       <nav aria-label={label} className="space-y-4 text-start max-lg:hidden">
         {groups.map((group) => (
-          <div key={group}>
-            <h2 className={`mb-1 px-3 text-xs font-medium ${MUTED}`}>{moduleText(group)}</h2>
+          <div key={group} className="border-t border-[var(--border-subtle)] pt-4 first:border-0 first:pt-0">
+            <h2 className={`mb-1.5 px-3 ${GROUP}`}>{moduleText(group)}</h2>
             <ul className="space-y-0.5">
               {tabs
                 .filter((tab) => tab.group === group)

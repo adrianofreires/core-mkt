@@ -27,6 +27,8 @@
   --accent-on-solid: #FFFFFF;
   --accent-soft: rgba(23, 23, 23, 0.08);
   --accent-text: #171717;
+  --accent-fill: #171717;
+  --accent-on-fill: #FFFFFF;
 
   /* Semantic Statuses (4-Level Attention Budget) */
   --status-positive: #13723A;
@@ -140,6 +142,8 @@
   --accent-on-solid: #111111;
   --accent-soft: rgba(242, 242, 242, 0.14);
   --accent-text: #F2F2F2;
+  --accent-fill: #F2F2F2;
+  --accent-on-fill: #111111;
 
   --status-positive: #4ADE80;
   --status-positive-soft: rgba(74, 222, 128, 0.14);

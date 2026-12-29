@@ -6,7 +6,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANTS = {
-  primary: 'bg-[var(--accent-solid)] text-[var(--accent-on-solid)] hover:opacity-90',
+  primary: '[background:var(--accent-fill)] text-[var(--accent-on-fill)] hover:opacity-90',
   secondary: 'border border-[var(--border-strong)] bg-[var(--surface-base)] hover:bg-[var(--surface-subtle)]',
   ghost: 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]',
   danger: 'bg-[var(--status-danger)] text-[var(--surface-base)] hover:opacity-90',

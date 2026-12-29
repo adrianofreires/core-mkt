@@ -81,7 +81,7 @@ export function Viewer({ files, id, onOpen, onClose, at: place }: ViewerProps) {
             <IconDownload />
             <span className="max-md:sr-only">{t('core.files.download')}</span>
           </a>
-          <IconButton label={t('core.files.close')} onClick={onClose}>
+          <IconButton below label={t('core.files.close')} onClick={onClose}>
             <IconX />
           </IconButton>
         </div>

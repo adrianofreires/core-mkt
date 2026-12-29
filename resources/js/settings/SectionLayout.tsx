@@ -28,7 +28,7 @@ import {
   type ModuleIconName,
 } from '../../../web/ui-kit';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
-import { MUTED } from '../records/look';
+import { GROUP, MUTED } from '../records/look';
 
 /** A page of the settings: page.Section. */
 export interface Section {
@@ -133,11 +133,14 @@ function SectionLayout({ home, name, sections, title, help, action, wide, childr
       <div className="text-start lg:grid lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-10">
         <nav
           aria-label={name}
-          className={`space-y-5 lg:sticky lg:top-19 lg:self-start ${atHome ? '' : 'max-lg:hidden'}`}
+          className={`space-y-5 lg:space-y-4 lg:sticky lg:top-19 lg:self-start ${atHome ? '' : 'max-lg:hidden'}`}
         >
           {groups.map((group) => (
-            <div key={group}>
-              {group && <h2 className={`mb-1.5 px-3 text-xs font-medium ${MUTED}`}>{moduleText(group)}</h2>}
+            <div
+              key={group}
+              className="lg:border-t lg:border-[var(--border-subtle)] lg:pt-4 lg:first:border-0 lg:first:pt-0"
+            >
+              {group && <h2 className={`mb-1.5 px-3 ${GROUP}`}>{moduleText(group)}</h2>}
               <ul className="max-lg:divide-y max-lg:divide-[var(--border-subtle)] max-lg:rounded-lg max-lg:border max-lg:border-[var(--border-subtle)] max-lg:bg-[var(--surface-base)] lg:space-y-0.5">
                 {sections
                   .filter((section) => section.group === group)

@@ -20,18 +20,18 @@ import (
 var IconSizes = []int{180, 192, 512}
 
 // Icon draws the square that a phone or a notification shows for an agency: its logo on white, or the first letter of
-// its name on its color. Phones cut the corners, so what matters stays in the middle.
-func Icon(size int, name string, logo []byte, back, ink color.Color, letters []byte) ([]byte, error) {
+// its name on its color, or on the gradient between two. Phones cut the corners, so what matters stays in the middle.
+func Icon(size int, name string, logo []byte, from, to color.NRGBA, ink color.Color, letters []byte) ([]byte, error) {
 	icon := image.NewNRGBA(image.Rect(0, 0, size, size))
-	if from, err := png.Decode(bytes.NewReader(logo)); err == nil {
+	if drawn, err := png.Decode(bytes.NewReader(logo)); err == nil {
 		scale.Draw(icon, icon.Bounds(), image.White, image.Point{}, scale.Src)
-		side, all := size*62/100, from.Bounds()
+		side, all := size*62/100, drawn.Bounds()
 		longest := max(all.Dx(), all.Dy(), 1)
 		width, height := all.Dx()*side/longest, all.Dy()*side/longest
 		corner := image.Pt((size-width)/2, (size-height)/2)
-		scale.CatmullRom.Scale(icon, image.Rectangle{Min: corner, Max: corner.Add(image.Pt(width, height))}, from, all, scale.Over, nil)
+		scale.CatmullRom.Scale(icon, image.Rectangle{Min: corner, Max: corner.Add(image.Pt(width, height))}, drawn, all, scale.Over, nil)
 	} else {
-		scale.Draw(icon, icon.Bounds(), image.NewUniform(back), image.Point{}, scale.Src)
+		fill(icon, from, to)
 		if err := write(icon, initial(name), ink, letters); err != nil {
 			return nil, err
 		}
@@ -42,6 +42,18 @@ func Icon(size int, name string, logo []byte, back, ink color.Color, letters []b
 	}
 
 	return out.Bytes(), nil
+}
+
+// fill goes from one color to the other, from the top corner to the bottom one, as the buttons do.
+func fill(icon *image.NRGBA, from, to color.NRGBA) {
+	size := icon.Bounds().Dx()
+	last := max(2*(size-1), 1)
+	between := func(a, b uint8, at int) uint8 { return uint8((int(a)*(last-at) + int(b)*at + last/2) / last) }
+	for y := range size {
+		for x := range size {
+			icon.SetNRGBA(x, y, color.NRGBA{R: between(from.R, to.R, x+y), G: between(from.G, to.G, x+y), B: between(from.B, to.B, x+y), A: 255})
+		}
+	}
 }
 
 func initial(name string) string {

@@ -289,8 +289,8 @@ func Icon(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 	}
-	solid, on := brand.Colors()
-	drawn, err := picture.Icon(size, strings.TrimSpace(tenant.DisplayName), logo, solid, on, paper.SemiBold())
+	from, to, on := brand.Colors()
+	drawn, err := picture.Icon(size, strings.TrimSpace(tenant.DisplayName), logo, from, to, on, paper.SemiBold())
 	if err != nil {
 		return web.Fail(err)
 	}

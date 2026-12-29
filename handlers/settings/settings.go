@@ -80,7 +80,7 @@ func Brand(r *web.Request) *web.Response {
 	brand := branding.Parse(tenant.BrandingJSON)
 
 	return page.Settings(r, "SettingsBrand", "core.settings.brand", inertia.Props{
-		"color": brand.Color, "brandStyle": brand.CSS(), "maxMegabytes": picture.MaxBytes >> 20,
+		"color": brand.Color, "color2": brand.Color2, "brandStyle": brand.CSS(), "maxMegabytes": picture.MaxBytes >> 20,
 	})
 }
 
@@ -88,6 +88,7 @@ func Brand(r *web.Request) *web.Response {
 func SaveBrand(r *web.Request) *web.Response {
 	var fields struct {
 		Color      string      `json:"color"`
+		Color2     string      `json:"color2"`
 		Logo       *web.Upload `json:"logo"`
 		RemoveLogo bool        `json:"removeLogo"`
 	}
@@ -111,7 +112,7 @@ func SaveBrand(r *web.Request) *web.Response {
 	}
 
 	return change(r, page.BrandPath, "core.brand.saved", invalid, func(p *auth.Principal) error {
-		return store(r).SaveBrand(r, p, settings.BrandChange{Color: fields.Color, Logo: file, RemoveLogo: fields.RemoveLogo}, r.IP())
+		return store(r).SaveBrand(r, p, settings.BrandChange{Color: fields.Color, Color2: fields.Color2, Logo: file, RemoveLogo: fields.RemoveLogo}, r.IP())
 	})
 }
 
