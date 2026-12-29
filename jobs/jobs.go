@@ -9,10 +9,12 @@ import (
 )
 
 var All = []any{
+	SendAccountWarning{},
 	SendApprovalCode{},
 	SendInvitation{},
 	SendPasswordReset{},
 	SendSample{},
+	SendVaultWarning{},
 }
 
 // WorkEveryQueue completes the command line of queue:work. Without --queue the framework works only

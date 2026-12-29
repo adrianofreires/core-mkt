@@ -21,6 +21,7 @@ Usage: core-mkt <command>
   backups            List the backups
   restore <file>     Replace everything with a backup. Add --yes to skip the question, and --lost-key when
                      the VAULT_KEYS of the backup is gone
+  keys               Say which master keys of VAULT_KEYS the database still needs
   new-env <domain>   Print the settings of a new installation, with its own passwords and keys
   <anything else>    A command of the application, such as agency:create, user:password, or mail:test
 TEXT
@@ -128,6 +129,21 @@ create_module_roles() {
   done
 }
 
+# Says which master keys the secrets of the database need. Only the names of the keys leave it.
+keys() {
+  local used
+  used=$(sql -At -c "SELECT kek_id || ': ' || count(*) FROM (
+      SELECT kek_id FROM core.user_second_factors UNION ALL SELECT kek_id FROM core.tenant_secrets
+      UNION ALL SELECT kek_id FROM core.client_access_secrets) AS secrets GROUP BY kek_id ORDER BY kek_id")
+  if [ -z "$used" ]; then
+    echo "Nothing is encrypted yet."
+  else
+    echo "Master keys that the database needs, and how many secrets each one opens:"
+    echo "$used"
+    echo "A key of VAULT_KEYS that is not in this list opens nothing here. Old backups still need it."
+  fi
+}
+
 # Fails unless VAULT_KEYS opens what is encrypted in the restored database: one secret of each key.
 check_vault_keys() {
   local columns="'kek_id', kek_id, 'wrapped_dek', encode(wrapped_dek, 'base64'), 'ciphertext', encode(ciphertext, 'base64')"
@@ -217,6 +233,7 @@ case "$command" in
   backup) backup ;;
   backups) ls -lh "$BACKUPS" ;;
   restore) restore "$@" ;;
+  keys) keys ;;
   *)
     export DATABASE_CONTROL_URL="postgres://erp_control:${CONTROL_PASSWORD:-}@$PGHOST:5432/core_mkt?sslmode=disable&search_path=core"
     exec /app/core-mkt "$command" "$@"

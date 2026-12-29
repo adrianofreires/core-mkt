@@ -317,6 +317,32 @@ type Revealed struct {
 	Note     string `json:"note"`
 	// Fields are the secret custom fields that the person sees.
 	Fields []Secret `json:"fields"`
+	// OpenedInTheHour counts this time too. It never leaves the server.
+	OpenedInTheHour int `json:"-"`
+}
+
+// How many times a person opens passwords before the vault reacts. Somebody who works with clients opens a few in a
+// day, and whoever takes every password of the agency needs many. The record counts, so a restart forgets nothing.
+const (
+	// DailyReveals is the most in 24 hours. After it, the person waits.
+	DailyReveals = 200
+	// RevealsWorthAWarning in one hour tell the owners.
+	RevealsWorthAWarning = 40
+)
+
+// ErrTooManyReveals says that the person reached [DailyReveals].
+var ErrTooManyReveals = errors.New("accesses: too many passwords opened in a day")
+
+// opened counts how many times the person saw or copied a password in the last 24 hours, and in the last one.
+func (s *Store) opened(ctx context.Context) (day, hour int, err error) {
+	err = s.asSystem(ctx, func() error {
+		return s.raw.QueryRowContext(ctx, `
+			SELECT count(*), count(*) FILTER (WHERE created_at > NOW() - INTERVAL '1 hour') FROM core.client_access_log
+			WHERE tenant_id = $1 AND user_id = $2 AND deed IN ('seen', 'copied') AND created_at > NOW() - INTERVAL '24 hours'`,
+			s.p().TenantID, s.p().UserID).Scan(&day, &hour)
+	})
+
+	return day, hour, err
 }
 
 // Reveal returns the password of an access with everything that is secret in it, and records who saw it, or copied only
@@ -337,10 +363,17 @@ func (s *Store) Reveal(ctx context.Context, client, id string, copied bool) (*Re
 	if copied {
 		deed = Copied
 	}
+	day, hour, err := s.opened(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if day >= DailyReveals {
+		return nil, ErrTooManyReveals
+	}
 	if err := s.record(ctx, client, access.ID, access.Name, access.OnlySome, deed); err != nil {
 		return nil, err
 	}
-	shown := &Revealed{Fields: []Secret{}}
+	shown := &Revealed{Fields: []Secret{}, OpenedInTheHour: hour + 1}
 	if shown.Password, err = s.open(ctx, id, SlotPassword); err != nil || copied {
 		return shown, err
 	}

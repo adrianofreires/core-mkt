@@ -382,6 +382,8 @@ func answer(r *web.Request, path, done string, fn func(*auth.Principal) error) *
 		return form.Refuse(r, "core.roles.out_of_reach", nil)
 	case errors.Is(err, auth.ErrRoleInUse):
 		return form.Refuse(r, "core.roles.in_use", nil)
+	case errors.Is(err, auth.ErrSecondFactorFirst):
+		return form.Refuse(r, "core.roles.second_factor_first", nil)
 	case errors.Is(err, auth.ErrRoleNameTaken):
 		return form.RefuseField(r, "name", "core.roles.name_taken", nil)
 	case err != nil:

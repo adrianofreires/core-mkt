@@ -88,6 +88,8 @@ func (s *Store) Check(ctx context.Context, client, id string, params Params) ([]
 		}
 	}
 	long := func(field, text string, most int) {
+		// The database keeps no text with a zero byte, and would answer with an error of its own.
+		refuse(strings.ContainsRune(text, 0), field, "core.form.characters", nil)
 		refuse(utf8.RuneCountInString(text) > most, field, "core.form.too_long", map[string]any{"max": most})
 	}
 	refuse(params.Name == "", "name", "core.form.required", nil)

@@ -17,6 +17,8 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/internal/core/twofactor"
+	"github.com/adrianofreires/core-mkt/jobs"
+	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/services"
 )
@@ -135,6 +137,7 @@ func Enable(r *web.Request) *web.Response {
 	}
 	forgive(r, person)
 	r.Session().Forget(secretKey)
+	jobs.Warn(r, jobs.SendAccountWarning{TenantID: person.TenantID, Person: person.UserID, What: mails.SecondFactorOn})
 
 	return web.Redirect(middleware.EntryOf(r).RecoveryCodes).With(codesKey, codes)
 }
@@ -180,6 +183,9 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	if err != nil && !errors.Is(err, twofactor.ErrNotSet) {
 		return web.Fail(err)
+	}
+	if err == nil {
+		jobs.Warn(r, jobs.SendAccountWarning{TenantID: principal.TenantID, Person: principal.UserID, What: mails.SecondFactorOff})
 	}
 
 	return form.Done(r, middleware.EntryOf(r).TwoFactor, "core.two_factor.disabled", nil)

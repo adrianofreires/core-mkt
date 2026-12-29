@@ -17,6 +17,8 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/picture"
 	"github.com/adrianofreires/core-mkt/internal/core/staff"
 	"github.com/adrianofreires/core-mkt/internal/core/twofactor"
+	"github.com/adrianofreires/core-mkt/jobs"
+	"github.com/adrianofreires/core-mkt/mails"
 	"github.com/adrianofreires/core-mkt/services"
 )
 
@@ -90,6 +92,9 @@ func ResetSecondFactor(r *web.Request) *web.Response {
 		if errors.Is(err, twofactor.ErrNotSet) {
 			return nil // Someone else was faster.
 		}
+		if err == nil {
+			jobs.Warn(r, jobs.SendAccountWarning{TenantID: p.TenantID, Person: id, What: mails.SecondFactorOff})
+		}
 
 		return err
 	})
@@ -129,6 +134,8 @@ func failure(r *web.Request, err error) *web.Response {
 		return form.Refuse(r, "core.team.out_of_reach", nil)
 	case errors.Is(err, auth.ErrRoleUnavailable):
 		return form.RefuseField(r, "role", "core.invitations.role_unavailable", nil)
+	case errors.Is(err, auth.ErrSecondFactorFirst):
+		return form.RefuseField(r, "role", "core.team.second_factor_first", nil)
 	case errors.Is(err, picture.ErrInvalid):
 		return form.RefusePhoto(r)
 	}

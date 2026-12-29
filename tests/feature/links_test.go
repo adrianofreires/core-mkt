@@ -286,7 +286,7 @@ func TestOnlyWhoManagesTheTeamInvites(t *testing.T) {
 		owner.Do(tests.Request(domain, invitationsPath)).AssertForbidden()
 		submit(owner, domain, invitationsPath, url.Values{"email": {"eva@" + domain}, "role": {managerRole}}).AssertForbidden()
 	}
-	emails.AssertNothingSent()
+	emails.AssertNotSent[mails.Invitation]()
 }
 
 func TestAnInvitationDoesNotUndoASuspension(t *testing.T) {
