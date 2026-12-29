@@ -73,7 +73,14 @@ export interface Past {
     | 'access_deleted'
     | 'file_added'
     | 'file_deleted'
-    | 'file_restored';
+    | 'file_restored'
+    | 'brand_logos'
+    | 'brand_rules'
+    | 'brand_colors'
+    | 'brand_fonts'
+    | 'brand_style'
+    | 'brand_voice'
+    | 'brand_more';
   /** Of the contact, which has none once it left, of who works with the client, or of the access. */
   names?: string[];
   fields?: PastField[];
@@ -244,6 +251,20 @@ export function sentence({ deed, names }: Past): string {
       return t('core.history.file_deleted');
     case 'file_restored':
       return t('core.history.file_restored');
+    case 'brand_logos':
+      return t('core.history.brand_logos');
+    case 'brand_rules':
+      return t('core.history.brand_rules');
+    case 'brand_colors':
+      return t('core.history.brand_colors');
+    case 'brand_fonts':
+      return t('core.history.brand_fonts');
+    case 'brand_style':
+      return t('core.history.brand_style');
+    case 'brand_voice':
+      return t('core.history.brand_voice');
+    case 'brand_more':
+      return t('core.history.brand_more');
   }
 }
 

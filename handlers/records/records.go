@@ -327,8 +327,11 @@ func (p pages) show(r *web.Request) *web.Response {
 			}
 		}
 		if record.Stages != nil {
-			props["stages"], err = p.stages(ctx, tx, r, who, record.Stages)
+			if props["stages"], err = p.stages(ctx, tx, r, who, record.Stages); err != nil {
+				return err
+			}
 		}
+		props["brand"], err = p.brandOf(ctx, tx, id)
 
 		return err
 	}, func(who modules.Who) *web.Response {

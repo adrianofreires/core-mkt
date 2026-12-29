@@ -75,7 +75,7 @@ func undo(ctx context.Context, tx *sql.Tx, p *auth.Principal, key, action string
 				return nil, err
 			}
 		}
-		if err := entity.Forget(ctx, tx, p.TenantID, key, id); err != nil {
+		if err := errors.Join(entity.Forget(ctx, tx, p.TenantID, key, id), entity.Forget(ctx, tx, p.TenantID, BrandKey, id)); err != nil {
 			return nil, err
 		}
 		if err := auth.Audit(ctx, tx, p.TenantID, p.UserID, action, "party", id, ip); err != nil {

@@ -38,6 +38,7 @@ import { useFresh } from '../records/fresh';
 import { Fact, InlineFields, InlineText, RenameDialog, useInline } from '../records/InlineFields';
 import { CARD, H2, LINK, MUTED } from '../records/look';
 import { IntoDialog } from '../records/IntoDialog';
+import { BrandButton } from '../clients/BrandButton';
 import { useSaid } from '../records/Offered';
 import { KeepDialog } from '../records/Keeping';
 import { PartOf } from '../records/PartOf';
@@ -111,6 +112,8 @@ interface RecordProps extends Kind {
   talk?: Talk;
   /** The files, on the page or on the tab that has them. */
   files?: Folder;
+  /** Where the brand of its client is, once that has something. */
+  brand?: string;
 }
 
 /** One record of a module. The module chooses the tabs, the facts, the panels, and the fields. */
@@ -125,6 +128,7 @@ export default function RecordPage({
   about,
   talk,
   files,
+  brand,
   hours,
   groupHours,
   ...kind
@@ -139,7 +143,20 @@ export default function RecordPage({
   const create = useCreate(children, 'children');
 
   useFresh(
-    ['record', 'statuses', 'fields', 'children', 'stages', 'exports', 'about', 'talk', 'files', 'hours', 'groupHours'],
+    [
+      'record',
+      'statuses',
+      'fields',
+      'children',
+      'stages',
+      'exports',
+      'about',
+      'talk',
+      'files',
+      'brand',
+      'hours',
+      'groupHours',
+    ],
     kind.module,
   );
 
@@ -251,6 +268,8 @@ export default function RecordPage({
       ))}
     </SelectField>
   );
+  // Beside the name of the client, where the page shows it.
+  const brandButton = brand && !facts.some(({ cell }) => cell.kind === 'client') && <BrandButton address={brand} />;
   const factList = (
     <dl className="space-y-3 text-sm">
       {!changes && record.status && (
@@ -260,7 +279,10 @@ export default function RecordPage({
       )}
       {facts.map((fact) => (
         <Fact key={fact.label} name={moduleText(fact.label)}>
-          <RecordCell cell={fact.cell} statuses={statuses ?? []} />
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <RecordCell cell={fact.cell} statuses={statuses ?? []} />
+            {brand && fact.cell.kind === 'client' && <BrandButton address={brand} />}
+          </span>
         </Fact>
       ))}
     </dl>
@@ -343,6 +365,7 @@ export default function RecordPage({
           {unknown && <Notice tone="danger">{unknown[1]}</Notice>}
           {statusField}
           <InlineFields inline={editor} fields={aside.find((part) => !part.name)?.fields ?? []} />
+          {brandButton}
           {facts.length > 0 && (
             <div className="border-t border-[var(--border-subtle)] space-y-3 pt-4">
               {factList}
@@ -372,6 +395,7 @@ export default function RecordPage({
             {news}
             {changes && statusField}
             {factList}
+            {brandButton}
             {note}
           </aside>
           <div className="space-y-4 max-lg:order-3">{extras}</div>

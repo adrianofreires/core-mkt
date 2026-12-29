@@ -218,18 +218,27 @@ const within = ` a.tenant_id = $1 AND a.deleted_at IS NULL AND EXISTS (
 
 // Of returns the files of a record, and those of the records inside it.
 func (s *Store) Of(ctx context.Context, who modules.Who, key, id string) (*Folder, error) {
+	return s.folder(ctx, who, key, id, func(ctx context.Context, tx *sql.Tx, res *modules.Resource) (sight, error) {
+		return s.around(ctx, tx, who, res, id)
+	}, false)
+}
+
+func (s *Store) folder(ctx context.Context, who modules.Who, key, id string, look func(context.Context, *sql.Tx, *modules.Resource) (sight, error), readOnly bool) (*Folder, error) {
 	res, err := s.resource(key)
 	if err != nil {
 		return nil, err
 	}
 	folder := &Folder{Key: key, ID: id, Files: []File{}, Stored: s.Disk.Files != nil, Scanned: s.Disk.Antivirus != nil, Label: res.Key(res.Module, "one"), Tab: res.Files.Tab}
 	err = s.as(ctx, who, true, func(ctx context.Context, tx *sql.Tx) error {
-		seen, err := s.around(ctx, tx, who, res, id)
+		seen, err := look(ctx, tx, res)
 		if err != nil {
 			return err
 		}
 		keeps := map[string][]string{}
 		for other, records := range seen {
+			if readOnly {
+				break
+			}
 			ids := []string{}
 			for one := range records {
 				ids = append(ids, one)
@@ -578,15 +587,23 @@ func (s *Store) Restore(ctx context.Context, who modules.Who, id string) error {
 
 // Open returns an address of the storage that opens a file now, in the page or to save it.
 func (s *Store) Open(ctx context.Context, who modules.Who, id string, save bool) (address string, err error) {
+	return s.open(ctx, who, id, save, func(ctx context.Context, tx *sql.Tx, f *File) error {
+		if _, err := s.resource(f.key); err != nil {
+			return err
+		}
+		_, err := notices.Seen(ctx, tx, s.Reg, who, f.key, f.record)
+
+		return err
+	})
+}
+
+func (s *Store) open(ctx context.Context, who modules.Who, id string, save bool, may permit) (address string, err error) {
 	err = s.as(ctx, who, true, func(ctx context.Context, tx *sql.Tx) error {
 		f, err := s.find(ctx, tx, who, id, false, "")
 		if err != nil {
 			return err
 		}
-		if _, err := s.resource(f.key); err != nil {
-			return err
-		}
-		if _, err := notices.Seen(ctx, tx, s.Reg, who, f.key, f.record); err != nil {
+		if err := may(ctx, tx, f); err != nil {
 			return err
 		}
 		if f.Kind == "link" || f.State != "ready" || s.Disk.Files == nil {

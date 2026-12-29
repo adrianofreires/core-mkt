@@ -1,5 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { IconMore, Menu, Notice, formatList, moduleText, t } from '../../../web/ui-kit';
+import { BrandView } from '../clients/BrandView';
+import type { Brand } from '../clients/brand';
 import { Accesses } from '../clients/Accesses';
 import type { Access, EditingAccess } from '../clients/vault';
 import { ClientHead } from '../clients/ClientHead';
@@ -51,6 +53,7 @@ interface ClientProps {
   children?: Listing & { list: List };
   talk?: Talk;
   files?: Folder;
+  brand?: Brand;
   notes?: Note[];
   about?: About;
   accesses?: Access[];
@@ -78,6 +81,7 @@ export default function ClientPage(props: ClientProps) {
       'children',
       'talk',
       'files',
+      'brand',
       'notes',
       'about',
       'accesses',
@@ -195,6 +199,7 @@ export default function ClientPage(props: ClientProps) {
                 <RecordListing key={`${tab}/${children.list.tab}`} {...children} />
               </>
             )}
+            {props.brand && <BrandView key={client.id} brand={props.brand} />}
             {props.files && <Files key={client.id} folder={props.files} />}
             {props.talk && <Comments key={client.id} talk={props.talk} titled />}
             {props.notes && props.about && (

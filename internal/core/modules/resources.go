@@ -92,7 +92,7 @@ type Who struct {
 
 // corePaths are the pages of the Core below /app, which no module may take.
 var corePaths = []string{
-	"account", "clients", "comments", "contacts", "fields", "edit", "files", "filters", "history", "hours", "invitations", "live", "logos", "modules", "notes", "notices", "photos", "reminders", "roles", "search", "sessions",
+	"account", "brand", "clients", "comments", "contacts", "fields", "edit", "files", "filters", "fonts", "history", "hours", "invitations", "live", "logos", "modules", "notes", "notices", "photos", "reminders", "roles", "search", "sessions",
 	"settings", "team", "two-factor",
 }
 

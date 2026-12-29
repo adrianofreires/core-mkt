@@ -109,6 +109,28 @@ try {
   await page.goto(`${address}${client}/accesses`);
   const access = await page.evaluate(() => JSON.parse(document.querySelector('script[data-page]').textContent).props.accesses[1].id);
   await send(page, '/app/settings/client-groups', { name: 'Monthly' });
+  await send(page, '/app/settings/fields', { key: 'core.brand', name: 'Mascot', kind: 'text', width: 6, after: 'last' });
+  for (const [section, content] of Object.entries({
+    rules: { room: 'The height of the cup', min: '24 px', never: ['Stretch it'] },
+    colors: [
+      { name: 'Roast', hex: '#4A2C1D', role: 'main', cmyk: '0 40 61 71', pantone: '4695 C' },
+      { name: 'Milk', hex: '#FBF4EA', role: 'background', cmyk: '', pantone: '' },
+      { name: 'Copper', hex: '#C2703D', role: 'support', cmyk: '', pantone: '' },
+    ],
+    fonts: [{ name: 'Recoleta', use: 'titles', from: 'other', styles: 'Bold', url: 'https://example.com/recoleta', instead: 'Georgia' }],
+    style: { how: 'Morning light.', avoid: 'Stock photos.', refs: [], links: [{ name: 'Canva', url: 'https://example.com/canva' }] },
+    voice: { people: 'Neighbors', traits: ['Friendly'], how: 'Short sentences.', say: ['iced coffee'], avoid: ['dear customer'], never: ['Delivery in 30 minutes'], good: ['Good morning! The oven is on.'] },
+  })) {
+    await page.evaluate(
+      async ([path, content]) => {
+        const token = decodeURIComponent(document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? '');
+        const headers = { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token };
+        const answer = await fetch(path, { method: 'PUT', body: JSON.stringify({ content, revision: 0 }), headers, redirect: 'manual' });
+        if (answer.type !== 'opaqueredirect') throw new Error(`${path} answered ${answer.status}`);
+      },
+      [`${client}/brand/${section}`, content],
+    );
+  }
   await send(page, '/app/modules/brazil/activation', {});
   await send(page, '/app/settings/fields', { key: 'core.member', name: 'Shift', kind: 'text', width: 6, after: 'last' });
   await page.goto(`${address}/app/projects/new`);
@@ -161,7 +183,7 @@ try {
 
   const paths = [
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
-    ...['contacts', 'contacts/new', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
+    ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'files', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
@@ -223,6 +245,13 @@ try {
     await page.getByRole('button', { name: 'See the record' }).click();
     await page.getByText('saw the password').first().waitFor();
     await check(page, `${theme} the record of a password`);
+    await page.goto(`${address}${client}/brand`);
+    await page.getByText('Delivery in 30 minutes').waitFor();
+    await page.getByText('Recoleta').first().waitFor();
+    await page.goto(address + task);
+    await page.getByRole('button', { name: 'See the brand' }).click();
+    await page.getByRole('dialog').getByText('Roast').waitFor();
+    await check(page, `${theme} the brand from a task`);
     await page.goto(`${address}/app/settings/fields?of=core.access`);
     await page.getByRole('button', { name: 'New field' }).click();
     await page.getByRole('checkbox', { name: /^Secret/ }).waitFor();

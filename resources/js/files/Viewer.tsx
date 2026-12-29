@@ -20,10 +20,12 @@ interface ViewerProps {
   id: string;
   onOpen: (id: string) => void;
   onClose: () => void;
+  /** Where the files are, when they are not of a record that has them. */
+  at?: string;
 }
 
 /** A file over the page. What a browser cannot show safely is only downloaded. */
-export function Viewer({ files, id, onOpen, onClose }: ViewerProps) {
+export function Viewer({ files, id, onOpen, onClose, at: place }: ViewerProps) {
   const { user } = usePage<SharedProps>().props;
   const box = useRef<HTMLDialogElement>(null);
   const at = files.findIndex((one) => one.id === id);
@@ -45,7 +47,7 @@ export function Viewer({ files, id, onOpen, onClose }: ViewerProps) {
     if (next) onOpen(next.id);
   };
   const kind = file.kind === 'link' ? undefined : t(`core.files.kind_${file.kind}`);
-  const address = openPath(file.id);
+  const address = openPath(file.id, false, place);
 
   return (
     <dialog
@@ -75,7 +77,7 @@ export function Viewer({ files, id, onOpen, onClose }: ViewerProps) {
                 .join(' · ')}
             </p>
           </div>
-          <a href={openPath(file.id, true)} className={`inline-flex min-h-9 items-center gap-2 ${LINK}`}>
+          <a href={openPath(file.id, true, place)} className={`inline-flex min-h-9 items-center gap-2 ${LINK}`}>
             <IconDownload />
             <span className="max-md:sr-only">{t('core.files.download')}</span>
           </a>

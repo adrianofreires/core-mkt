@@ -37,6 +37,9 @@ const (
 	ContactTags = "core.contact"
 )
 
+// BrandKey names the brand of a client, whose ID is that of the client, for its files and its custom fields (EM-87).
+const BrandKey = "core.brand"
+
 // unknownCountry marks a document whose country nobody informed (EM-43).
 const unknownCountry = "ZZ"
 

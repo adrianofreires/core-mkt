@@ -226,8 +226,8 @@ func (s *Store) Deleted(ctx context.Context, who modules.Who) (gone []Gone, err 
 		seen, keeps := sight{}, map[string][]string{}
 		for key, ids := range records {
 			res, err := s.resource(key)
-			if err != nil {
-				continue // Of a module that left.
+			if err != nil || key == clients.BrandKey {
+				continue // Of a module that left, or of a brand, where only its page brings a file back.
 			}
 			// The records that someone deleted are not here, and neither are their files.
 			if seen[key], err = s.Reg.Briefs(ctx, tx, who, key, ids); err != nil {
