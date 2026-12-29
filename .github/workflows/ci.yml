@@ -43,8 +43,8 @@ jobs:
       - name: Verify Binary Build
         run: go build -o /tmp/core-mkt-ci .
 
-  arch-regression-postgres:
-    name: EM-37 Architectural Regression Suite (PostgreSQL 16)
+  arch-and-modules:
+    name: Isolation Matrix & Module Gates (PostgreSQL 16)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -99,13 +99,6 @@ jobs:
         run: |
           go test -race -v -count=1 ./tests/arch/...
 
-      - name: Run Feature Tests as erp_app
-        env:
-          CI: "true"
-          TEST_ADMIN_URL: "postgres://postgres:postgres_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable"
-        run: |
-          bash scripts/test-feature.sh
-
       # Also proves that each gate refuses a module with a mistake.
       - name: Certify the Modules (7 gates of ADR-03)
         env:
@@ -113,6 +106,70 @@ jobs:
           TEST_ADMIN_URL: "postgres://postgres:postgres_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable"
         run: |
           go test -v -count=1 ./tests/gates
+
+  # Each part is a machine of its own: in a single one the suite came too close to its limit of time.
+  feature-tests:
+    name: Feature Tests (${{ matrix.part }} of 3)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: core_mkt
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_dev_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d core_mkt"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Bootstrap PostgreSQL Roles & Governed Schemas (EM-35)
+        env:
+          PGPASSWORD: postgres_dev_only
+        run: |
+          psql -h 127.0.0.1 -U postgres -d core_mkt -v ON_ERROR_STOP=1 -f database/init/01-bootstrap.sql
+
+      # Follows the README on an empty database, so a broken .env.example fails the build.
+      - name: Run Feature Tests as erp_app
+        env:
+          CI: "true"
+          PART: ${{ matrix.part }}/3
+          TEST_ADMIN_URL: "postgres://postgres:postgres_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable"
+        run: |
+          bash scripts/test-feature.sh
+
+  # The rules of main ask for this name, so it answers for both jobs above. It runs always, because GitHub takes a
+  # required check that was skipped as passed.
+  arch-regression-postgres:
+    name: EM-37 Architectural Regression Suite (PostgreSQL 16)
+    needs: [arch-and-modules, feature-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every Test on PostgreSQL Passed
+        env:
+          ARCH_AND_MODULES: ${{ needs.arch-and-modules.result }}
+          FEATURE_TESTS: ${{ needs.feature-tests.result }}
+        run: |
+          echo "Isolation and modules: $ARCH_AND_MODULES. Feature tests: $FEATURE_TESTS."
+          [ "$ARCH_AND_MODULES" = success ] && [ "$FEATURE_TESTS" = success ]
 
   docker-image:
     name: Docker Image (build, migrate, create an agency, serve)
