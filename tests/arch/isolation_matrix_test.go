@@ -508,6 +508,16 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), ownMember(f, tc), f.resource()}
 		},
 	},
+	// What the agency and a client write to each other. A contact is not the system, and reads them only through the Core (EM-90).
+	"client_messages": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `body = 'New'`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_messages (id, tenant_id, party_id, record_key, record_id, author_id, from_client, body) VALUES ($1, $2, $3, 'projects.task', $4, $5, FALSE, 'Hi')`,
+				[]any{f.fresh(), f.tenant(), f.party1(), f.resource(), ownMember(f, tc)}
+		},
+	},
 	// Also whoever works on a task of a client reads its brand, and only the module knows who that is (EM-87).
 	"client_brands": {
 		rows:   map[string]int{"system": 1},
@@ -1069,6 +1079,8 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.client_access_log (id, tenant_id, party_id, access_id, access_name, deed, only_some, actor_type) VALUES ($1, $2, $3, $4, 'Site', 'stored', FALSE, 'agency_member')`,
 				f.id(92), tid, f.party1(), f.id(91))
 			exec(tx, `INSERT INTO core.comments (id, tenant_id, author_id, record_key, record_id, body) VALUES ($1, $2, $3, 'projects.task', $4, 'Hi')`, f.id(84), tid, f.memberAdmin(), f.resource())
+			exec(tx, `INSERT INTO core.client_messages (id, tenant_id, party_id, record_key, record_id, author_id, from_client, body) VALUES ($1, $2, $3, 'projects.task', $4, $5, FALSE, 'Hi')`,
+				f.id(97), tid, f.party1(), f.resource(), f.memberAdmin())
 			exec(tx, `INSERT INTO core.attachments (id, tenant_id, record_key, record_id, kind, name, state) VALUES ($1, $2, 'projects.task', $3, 'file', 'a.pdf', 'ready')`, f.id(93), tid, f.resource())
 			exec(tx, `INSERT INTO core.review_versions (id, tenant_id, record_key, record_id, number, author_id) VALUES ($1, $3, 'approvals.piece', $4, 1, $5), ($2, $3, 'approvals.piece', $4, 2, $5)`,
 				f.id(94), f.id(95), tid, f.resource(), f.memberAdmin())

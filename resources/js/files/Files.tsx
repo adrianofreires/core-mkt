@@ -5,6 +5,8 @@ import {
   Dialog,
   IconButton,
   IconDownload,
+  IconEye,
+  IconEyeOff,
   IconFileArchive,
   IconFileText,
   IconGrid,
@@ -31,6 +33,7 @@ import {
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { useHold } from '../records/fresh';
 import { CARD, H2, MUTED, WEB } from '../records/look';
+import { Seen } from '../records/showing/Seen';
 import {
   PATH,
   WHY,
@@ -152,6 +155,9 @@ export function Files({ folder, compact, use }: FilesProps) {
   const remove = (id: string) =>
     router.delete(`${PATH}/${id}`, { only: ONLY, preserveScroll: true, preserveState: true });
 
+  const reveal = (id: string, shown: boolean) =>
+    router.put(`${PATH}/${id}/shown`, { shown }, { only: ONLY, preserveScroll: true, preserveState: true });
+
   const title = (file: Stored, className: string) =>
     file.kind === 'link' ? (
       <a
@@ -198,6 +204,16 @@ export function Files({ folder, compact, use }: FilesProps) {
               ? [{ id: 'use', label: use.label, icon: <IconImage />, onSelect: () => use.onSelect(file.id) }]
               : []),
           ]),
+      ...(folder.reveals && !file.from && !file.client && file.kind !== 'link'
+        ? [
+            {
+              id: 'reveal',
+              label: t(file.shown ? 'core.showing.file_hide' : 'core.showing.show'),
+              icon: file.shown ? <IconEyeOff /> : <IconEye />,
+              onSelect: () => reveal(file.id, !file.shown),
+            },
+          ]
+        : []),
       ...(file.keeps
         ? [
             {
@@ -336,10 +352,18 @@ export function Files({ folder, compact, use }: FilesProps) {
                   <span className="block truncate tabular-nums">
                     {size(file)} · {day(file)}
                   </span>
+                  {file.client && (
+                    <span className="block break-words">{t('core.showing.from_client', { name: file.by })}</span>
+                  )}
                   {origin(file)}
                 </div>
                 {more(file)}
               </div>
+              {file.shown && !file.client && (
+                <div className="px-3 pb-3">
+                  <Seen />
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -355,6 +379,7 @@ export function Files({ folder, compact, use }: FilesProps) {
               <div className={`min-w-0 flex-1 text-xs ${MUTED}`}>
                 {title(file, 'block max-w-full truncate text-start text-sm font-medium text-[var(--text-primary)]')}
                 {origin(file)}
+                {file.shown && !file.client && <Seen />}
                 <span className="tabular-nums md:hidden">{size(file)}</span>
               </div>
               <span className={`w-28 shrink-0 truncate text-end text-xs tabular-nums max-md:hidden ${MUTED}`}>
@@ -386,7 +411,7 @@ export function Files({ folder, compact, use }: FilesProps) {
 
 const LINE = 'flex items-center gap-3 px-4 py-3 text-sm';
 
-function Upload({ one }: { one: Sending }) {
+export function Upload({ one }: { one: Sending }) {
   const { state, name, size, percent, message } = one;
   const wrong = state === 'lost' ? t('core.files.lost') : message;
 
@@ -420,7 +445,7 @@ function Upload({ one }: { one: Sending }) {
   );
 }
 
-function Pending({ file, scanned, onDismiss }: { file: Stored; scanned: boolean; onDismiss: () => void }) {
+export function Pending({ file, scanned, onDismiss }: { file: Stored; scanned: boolean; onDismiss?: () => void }) {
   const wrong =
     file.state === 'refused'
       ? t(WHY[file.why ?? 'unsure'])
@@ -439,7 +464,7 @@ function Pending({ file, scanned, onDismiss }: { file: Stored; scanned: boolean;
           {wrong ?? t(scanned ? 'core.files.checking' : 'core.files.checking_image')}
         </p>
       </div>
-      {wrong && file.keeps && (
+      {wrong && file.keeps && onDismiss && (
         <IconButton label={t('core.files.dismiss')} onClick={onDismiss}>
           <IconX />
         </IconButton>

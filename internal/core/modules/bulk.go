@@ -37,6 +37,7 @@ var errOnlyChecking = errors.New("modules: the change was only a check")
 // person knows exactly which records would stay out. Without values, a check only returns the fields. confirmed is
 // how many records the person agreed to, for a change that nobody can undo.
 func (r *Registry) Bulk(ctx context.Context, db *sql.DB, who Who, res *Resource, name string, ids []string, values sdk.Values, check bool, confirmed int) (result BulkResult, err error) {
+	res = r.Current(res)
 	at := slices.IndexFunc(res.Bulk, func(action sdk.Bulk) bool { return action.Name == name })
 	if at < 0 || !res.Allows(who.Principal) {
 		return result, sdk.ErrNotFound

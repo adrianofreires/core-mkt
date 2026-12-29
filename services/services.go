@@ -95,6 +95,10 @@ func New(env *config.Env, registry *modules.Registry) Services {
 
 	door, _ := PortalDoor(env) // Register refuses a wrong one, and it is closed.
 
+	if registry != nil && !door.Exists() {
+		registry = registry.WithoutPortal()
+	}
+
 	return Services{
 		MigrationURL: env.String("DATABASE_MIGRATION_URL", ""),
 		ControlURL:   env.String("DATABASE_CONTROL_URL", ""),

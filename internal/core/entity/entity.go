@@ -24,7 +24,7 @@ func Forget(ctx context.Context, tx *sql.Tx, tenantID, key string, ids ...string
 			return err
 		}
 		for _, table := range []string{"notifications", "notification_mutes", "reminders", "comments", "time_entries", "timers", "hour_values", "automation_marks",
-			"custom_values", "custom_changes", "review_versions"} {
+			"custom_values", "custom_changes", "review_versions", "client_messages"} {
 			if _, err := tx.ExecContext(ctx, `
 				DELETE FROM core.`+table+` WHERE tenant_id = $1 AND record_key = $2 AND record_id = ANY($3::uuid[])`, tenantID, key, ids); err != nil {
 				return fmt.Errorf("entity: forget the %s: %w", table, err)
@@ -47,6 +47,7 @@ func Kept(ctx context.Context, tx *sql.Tx, tenantID, key string, ids ...string) 
 		rows, err := tx.QueryContext(ctx, `
 			SELECT record_id::text FROM core.comments
 			WHERE tenant_id = $1 AND record_key = $2 AND record_id = ANY($3::uuid[]) AND deleted_at IS NULL
+			UNION SELECT record_id::text FROM core.client_messages WHERE tenant_id = $1 AND record_key = $2 AND record_id = ANY($3::uuid[])
 			UNION SELECT record_id::text FROM core.time_entries
 			WHERE tenant_id = $1 AND record_key = $2 AND record_id = ANY($3::uuid[]) AND deleted_at IS NULL
 			UNION SELECT record_id::text FROM core.attachments

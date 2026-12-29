@@ -486,6 +486,8 @@ export const MODULE_ICONS = {
   repeat: IconRepeat,
   banknote: IconBanknote,
   image: IconImage,
+  eye: IconEye,
+  'eye-off': IconEyeOff,
 } satisfies Record<string, ComponentType<IconProps>>;
 
 export type ModuleIconName = keyof typeof MODULE_ICONS;

@@ -144,7 +144,7 @@ func (p pages) statuses(r *web.Request) *web.Response {
 
 		return nil
 	}, func(who modules.Who) *web.Response {
-		return page.Settings(r, "RecordStatuses", p.key("statuses"), p.about(who), inertia.Props{
+		return page.Settings(r, "RecordStatuses", p.key("statuses"), p.about(r, who), inertia.Props{
 			"list": list, "kinds": p.StatusEditor.Kinds, "most": p.StatusEditor.Max, "address": page.StatusesPath(p.Resource),
 		})
 	})

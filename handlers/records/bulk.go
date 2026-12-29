@@ -38,10 +38,10 @@ type bulk struct {
 }
 
 // bulks are the changes that a person may choose. The export comes before what takes records away.
-func (p pages) bulks(who modules.Who) []bulk {
+func (p pages) bulks(r *web.Request, who modules.Who) []bulk {
 	offered := []bulk{}
 	exported := p.ExportMany == nil
-	for _, action := range p.Bulk {
+	for _, action := range p.here(r).Bulk {
 		if !p.Offers(who.Principal, action) {
 			continue
 		}

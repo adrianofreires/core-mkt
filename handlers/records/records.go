@@ -154,6 +154,11 @@ func item(resource *modules.Resource) MenuItem {
 	return MenuItem{resource.Path, pages{resource}.path(), resource.Key(resource.Module, "title"), resource.Icon}
 }
 
+// here is the same kind of record as this server has it: without its portal, while that is closed.
+func (p pages) here(r *web.Request) pages {
+	return pages{services.From(r.Context()).Modules.Current(p.Resource)}
+}
+
 func (p pages) path() string { return "/app/" + p.Path }
 
 func (p pages) key(name string) string { return p.Key(p.Module, name) }
@@ -229,7 +234,7 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 		for i := range page.Rows {
 			rows = append(rows, &page.Rows[i])
 		}
-		if err := errors.Join(p.countComments(ctx, tx, rows...), p.countTime(ctx, tx, rows...), p.covers(ctx, r, tx, rows)); err != nil {
+		if err := errors.Join(p.countComments(ctx, tx, rows...), p.countTime(ctx, tx, rows...), p.covers(ctx, r, tx, rows), p.inPortal(ctx, tx, r, rows...)); err != nil {
 			return nil, err
 		}
 		if err := p.boardOf(ctx, tx, r, &query, props); err != nil {
@@ -369,6 +374,11 @@ func (p pages) show(r *web.Request) *web.Response {
 				return failure(r, err)
 			}
 		}
+		if p.here(r).Portal != nil {
+			if props["portal"], err = showing(r).Of(r.Context(), who, p.ListKey(), id, Asked(r, "messages")); err != nil {
+				return failure(r, err)
+			}
+		}
 		if err := p.hoursOf(r, who, id, record.Tab, props); err != nil {
 			return failure(r, err)
 		}
@@ -389,7 +399,7 @@ func (p pages) children(ctx context.Context, tx sdk.Tx, r *web.Request, who modu
 	if err != nil {
 		return nil, err
 	}
-	all := child.about(who)
+	all := child.about(r, who)
 	maps.Copy(all, props) // Its statuses are those of the agency.
 	all["quick"] = record.Children.Quick
 
@@ -678,6 +688,7 @@ func (p pages) setStatus(r *web.Request) *web.Response {
 
 func (p pages) run(r *web.Request) *web.Response {
 	id, name := r.PathValue("record"), r.PathValue("action")
+	p = p.here(r)
 	at := slices.IndexFunc(p.Actions, func(action sdk.Action) bool { return action.Name == name })
 	if !sdk.IsID(id) || at < 0 {
 		return web.Abort(http.StatusNotFound)
@@ -713,10 +724,10 @@ func (p pages) run(r *web.Request) *web.Response {
 
 // about is what the screens need to know of a kind of record. The browser composes the keys of its texts
 // from "texts".
-func (p pages) about(who modules.Who) inertia.Props {
+func (p pages) about(r *web.Request, who modules.Who) inertia.Props {
 	props := inertia.Props{
 		"refills": p.Refills, "path": p.path(), "texts": p.key(""), "statuses": p.Statuses, "canWrite": who.Principal.HasPermission(p.Write),
-		"inline": p.Inline, "copiesAtOnce": p.Copy != nil, "bulk": p.bulks(who), "module": p.Module,
+		"inline": p.Inline, "copiesAtOnce": p.Copy != nil, "bulk": p.bulks(r, who), "module": p.Module,
 		"reviews": p.Review != nil, "creates": !p.StartsElsewhere && who.Principal.HasPermission(p.Write),
 	}
 	if p.Board != nil {
@@ -733,7 +744,7 @@ func (p pages) about(who modules.Who) inertia.Props {
 }
 
 func (p pages) render(r *web.Request, who modules.Who, component string, props inertia.Props) *web.Response {
-	return page.Render(r, component, p.key("title"), p.about(who), props)
+	return page.Render(r, component, p.key("title"), p.about(r, who), props)
 }
 
 func (p pages) read(r *web.Request, fn func(context.Context, sdk.Tx) error, done func(modules.Who) *web.Response) *web.Response {

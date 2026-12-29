@@ -92,7 +92,7 @@ type Who struct {
 
 // corePaths are the pages of the Core below /app, which no module may take.
 var corePaths = []string{
-	"account", "brand", "clients", "comments", "contacts", "fields", "edit", "files", "filters", "fonts", "history", "hours", "invitations", "live", "logos", "modules", "notes", "notices", "photos", "reminders", "roles", "search", "sessions",
+	"account", "brand", "clients", "comments", "contacts", "fields", "edit", "files", "filters", "fonts", "history", "hours", "invitations", "live", "logos", "messages", "modules", "notes", "notices", "photos", "reminders", "roles", "search", "sessions",
 	"settings", "team", "two-factor",
 }
 
@@ -148,6 +148,7 @@ func (r *Registry) addResources(m module) error {
 		if err := r.checkKeys(resource); err != nil {
 			return err
 		}
+		resource.inPortal()
 		resource.customize()
 		r.resources = append(r.resources, resource)
 	}
@@ -196,7 +197,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
 		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
-	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkReview(), r.checkTimed(), r.checkAutomation()); err != nil {
+	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkPortal(), r.checkReview(), r.checkTimed(), r.checkAutomation()); err != nil {
 		return err
 	}
 	icons := []sdk.Icon{r.Icon}
@@ -220,6 +221,9 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	}
 	if r.Library != nil {
 		permissions = append(permissions, r.Library.Permission)
+	}
+	if r.Portal != nil {
+		permissions = append(permissions, r.Portal.Permission)
 	}
 	for _, action := range r.Actions {
 		if action.Run == nil || !kindRe.MatchString(action.Name) {

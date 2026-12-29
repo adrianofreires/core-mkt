@@ -92,7 +92,7 @@ func (p pages) templates(r *web.Request) *web.Response {
 			shelves = append(shelves, one)
 		}
 
-		return page.Settings(r, "Templates", p.key("templates"), p.about(who), inertia.Props{
+		return page.Settings(r, "Templates", p.key("templates"), p.about(r, who), inertia.Props{
 			"shelves": shelves, "shelf": open.Name, "list": list, "address": page.LibraryPath(p.Resource),
 		})
 	})
@@ -125,7 +125,7 @@ func (p pages) template(r *web.Request) *web.Response {
 
 		return err
 	}, func(who modules.Who) *web.Response {
-		return page.Settings(r, "Template", p.key("templates"), p.about(who), inertia.Props{
+		return page.Settings(r, "Template", p.key("templates"), p.about(r, who), inertia.Props{
 			"shelf": shelf.Name, "id": id, "name": name, "fields": fields, "address": page.LibraryPath(p.Resource), "colors": tags.Suggested,
 		})
 	})

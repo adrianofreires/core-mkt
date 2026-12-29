@@ -220,7 +220,7 @@ try {
   await page.getByText('Version 2 sent.').waitFor();
 
   // The portal, as one of the contacts sees it.
-  await put(page, '/app/settings/portal/areas/brand', { on: true });
+  for (const area of ['brand', 'projects']) await put(page, `/app/settings/portal/areas/${area}`, { on: true });
   await put(page, '/app/settings/portal/welcome', { message: 'Everything about your brand is here.', email: 'hello@demo.test', phone: '+55 11 99999-0000' });
   await page.goto(`${address}${client}/contacts`);
   await page.getByRole('button', { name: 'Invite to the portal' }).first().click();
@@ -228,20 +228,38 @@ try {
   await check(page, 'light an invitation to the portal');
   await page.getByRole('button', { name: 'Send invitation' }).click();
   await page.getByText('The invitation was sent').waitFor();
+  await page.goto(address + project);
+  await page.getByRole('button', { name: 'Show to the client' }).click();
+  await page.getByRole('dialog').waitFor();
+  await check(page, 'light a project to show');
+  await page.getByRole('dialog').getByRole('button', { name: 'Show to the client' }).click();
+  await page.getByText('The client sees this project now').waitFor();
+  await send(page, `${task}/actions/portal_show`, {});
+  await send(page, '/app/messages', { key: 'projects.task', id: hits[0].id, text: 'What do you think of the first page?' });
+  await page.goto(`${address}${task}`);
+  await page.getByRole('button', { name: 'Actions of home page.png' }).click();
+  await page.getByRole('button', { name: 'Show to the client' }).last().click();
+  await page.getByText('Visible to the client').nth(1).waitFor();
+  await page.getByRole('tab', { name: /With the client/ }).click();
+  await page.getByText('What do you think of the first page?').waitFor();
+  await check(page, 'light a conversation with the client');
   const outside = await browser.open(`${address}/auth/portal/login`);
   await outside.getByRole('heading', { name: 'Sign in to the portal' }).waitFor();
   await check(outside, 'light sign in to the portal');
+  await page.goto(`${address}${client}/contacts`);
   await page.getByRole('button', { name: 'See as a client' }).click();
   await page.getByRole('button', { name: 'A contact with every area' }).click();
   await page.waitForURL(/\/portal$/);
   for (const theme of ['light', 'dark']) {
-    for (const path of ['/portal', '/portal/brand', '/portal/account']) {
+    for (const path of [
+      '/portal', '/portal/projects', project.replace('/app/', '/portal/'), '/portal/tasks', `/portal/tasks/${hits[0].id}`, '/portal/brand', '/portal/account',
+    ]) {
       await page.goto(address + path);
       await page.getByRole('heading', { level: 1 }).waitFor();
       await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
-      await check(page, `${theme} ${path}`);
+      await check(page, `${theme} ${path.replaceAll(/[0-9a-f-]{36}/g, 'x')}`);
       await page.setViewportSize(PHONE);
-      await check(page, `${theme} phone ${path}`);
+      await check(page, `${theme} phone ${path.replaceAll(/[0-9a-f-]{36}/g, 'x')}`);
       await page.setViewportSize(COMPUTER);
     }
   }

@@ -172,7 +172,7 @@ func List(ctx context.Context, db *sql.DB, reg *modules.Registry, person modules
 func (n *Notice) fill(reg *modules.Registry, details Details, briefs map[string]map[string]sdk.Brief, names map[string]string) {
 	n.Texts, n.Who, n.Lines = textsOf(reg, n.key), []string{}, []Said{}
 	if brief, sees := briefs[n.key][n.record]; sees {
-		n.Title, n.Place, n.Path = brief.Title, brief.Place, pathOf(reg, n.key, n.record)+commentIn(reg, n.key, details)
+		n.Title, n.Place, n.Path = brief.Title, brief.Place, pathOf(reg, n.key, n.record)+commentIn(reg, n.key, details)+circleOf(n.Kind)
 		n.Mutes = n.Kind != Reminder && n.Kind != ForgottenTimer && n.Kind != string(sdk.NoticeAssigned) && n.Kind != string(sdk.NoticeDeadline)
 	}
 	for _, actor := range details.Actors {

@@ -26,7 +26,27 @@ type Settings struct {
 	Areas []string `json:"areas"`
 	// SecondFactor asks it of every contact.
 	SecondFactor bool `json:"secondFactor"`
+	Rules
 	Welcome
+}
+
+// Rules are what the contacts may do with the projects and the tasks that they see (EM-90).
+type Rules struct {
+	// Replies lets them write in the conversation of a task, and Uploads send files there.
+	Replies bool `json:"replies"`
+	Uploads bool `json:"uploads"`
+	// Names shows them who of the team wrote or sent something. Without it, it is the team of the agency.
+	Names bool `json:"names"`
+}
+
+// RulesOf returns the choices of an agency, in any transaction of it.
+func RulesOf(ctx context.Context, tx *sql.Tx, tenantID string) (rules Rules, err error) {
+	err = rls.AsSystem(ctx, tx, func() error {
+		return tx.QueryRowContext(ctx, `SELECT portal_replies, portal_uploads, portal_names FROM core.tenants WHERE id = $1`, tenantID).
+			Scan(&rules.Replies, &rules.Uploads, &rules.Names)
+	})
+
+	return rules, err
 }
 
 // Welcome is what every contact reads on the first page.
@@ -40,9 +60,9 @@ type Welcome struct {
 func (c *Settings) read(ctx context.Context, tx *sql.Tx, tenantID string) error {
 	var areas string
 	err := tx.QueryRowContext(ctx, `
-		SELECT portal_second_factor, portal_message, portal_email, portal_phone,
+		SELECT portal_second_factor, portal_message, portal_email, portal_phone, portal_replies, portal_uploads, portal_names,
 			ARRAY_TO_STRING(ARRAY(SELECT policy_key FROM core.portal_policy_values WHERE tenant_id = $1 AND party_id IS NULL AND enabled), ' ')
-		FROM core.tenants WHERE id = $1`, tenantID).Scan(&c.SecondFactor, &c.Message, &c.Email, &c.Phone, &areas)
+		FROM core.tenants WHERE id = $1`, tenantID).Scan(&c.SecondFactor, &c.Message, &c.Email, &c.Phone, &c.Replies, &c.Uploads, &c.Names, &areas)
 	c.Areas = []string{}
 	for _, area := range auth.PortalAreas {
 		if slices.Contains(strings.Fields(areas), auth.PortalPolicy(area)) {
@@ -85,6 +105,12 @@ func (s *Store) SetArea(ctx context.Context, p *auth.Principal, area string, on 
 // SetSecondFactor asks a second factor of every contact, or leaves it to each one. Whoever has none sets it up on their next page.
 func (s *Store) SetSecondFactor(ctx context.Context, p *auth.Principal, on bool, ip string) error {
 	return s.save(ctx, p, `portal_second_factor = $2`, ip, map[string]any{"second_factor": on}, on)
+}
+
+// SetRules changes what the contacts may do with what they see.
+func (s *Store) SetRules(ctx context.Context, p *auth.Principal, rules Rules, ip string) error {
+	return s.save(ctx, p, `portal_replies = $2, portal_uploads = $3, portal_names = $4`, ip,
+		map[string]any{"replies": rules.Replies, "uploads": rules.Uploads, "names": rules.Names}, rules.Replies, rules.Uploads, rules.Names)
 }
 
 // SetWelcome changes what every contact reads on the first page. It returns a [sdk.FieldError] for what it does not take.

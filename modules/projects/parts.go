@@ -318,7 +318,7 @@ func partInto(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 		return stayInTask(err)
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE mod_projects.tasks SET parent_id = $2, parent_title = $3, flow_id = NULL, flow_name = NULL, flow_dated = false, slip_step = NULL, slip_day = NULL,
+		UPDATE mod_projects.tasks SET parent_id = $2, parent_title = $3, flow_id = NULL, flow_name = NULL, flow_dated = false, slip_step = NULL, slip_day = NULL, shown_to = NULL,
 			place = 1 + COALESCE((SELECT MAX(p.place) FROM mod_projects.tasks p WHERE p.parent_id = $2), 0) WHERE id = $1`,
 		id, into, whole.Title); err != nil {
 		return err

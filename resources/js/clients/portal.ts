@@ -1,6 +1,6 @@
 import { formatDate, formatDateTime, formatList, t } from '../../../web/ui-kit';
 
-export type Area = 'brand';
+export type Area = 'brand' | 'projects';
 
 /** What a contact has of the portal: auth.PortalContact. */
 export interface PortalAccess {

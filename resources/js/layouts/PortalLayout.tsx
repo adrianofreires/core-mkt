@@ -1,8 +1,9 @@
 import '../../../web/ui-kit/tokens.css';
 import type { ReactNode } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { ClientPortalShell, Notice, t, type PortalClient } from '../../../web/ui-kit';
+import { ClientPortalShell, Notice, moduleText, t, type PortalClient } from '../../../web/ui-kit';
 import { PORTAL, PORTAL_ACCOUNT, PORTAL_BRAND } from '../portal/look';
+import type { Works } from '../portal/works';
 import type { Theme } from '../theme';
 
 /** What every page of the portal has. Nothing else of the agency goes there: handlers/portal.Shared. */
@@ -11,7 +12,7 @@ export interface PortalProps {
   agency: { name: string; logo: string };
   /** In a preview, the name is that of the contact, or empty for someone who sees every area. */
   user: { name: string; email: string; timeZone: string; theme: Theme; hasSecondFactor: boolean };
-  portal: { client: string; others: PortalClient[]; areas: string[]; preview: boolean };
+  portal: { client: string; others: PortalClient[]; areas: string[]; works: Works[]; preview: boolean };
   status?: string | null;
   [key: string]: unknown;
 }
@@ -23,6 +24,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
   const path = url.split('?')[0];
   const pages = [
     { href: PORTAL, label: t('core.nav.home') },
+    ...portal.works.map((kind) => ({ href: kind.path, label: moduleText(`${kind.texts}portal_title`) })),
     ...(portal.areas.includes('brand') ? [{ href: PORTAL_BRAND, label: t('core.client_brand.tab') }] : []),
   ];
 
@@ -32,7 +34,10 @@ export function PortalLayout({ children }: { children: ReactNode }) {
       agencyLogo={agency.logo}
       homeHref={PORTAL}
       linkComponent={Link}
-      navItems={pages.map((page) => ({ ...page, active: page.href === path }))}
+      navItems={pages.map((page) => ({
+        ...page,
+        active: page.href === path || (page.href !== PORTAL && path.startsWith(`${page.href}/`)),
+      }))}
       client={portal.client}
       others={portal.others}
       onSwitch={(client) => router.post('/portal/client', { client })}

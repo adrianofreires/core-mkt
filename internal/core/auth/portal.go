@@ -19,8 +19,11 @@ import (
 // each contact.
 const AreaBrand = "brand"
 
+// AreaProjects has the projects and the tasks that the team shows to the client (EM-90).
+const AreaProjects = "projects"
+
 // PortalAreas are the areas, in the order of the screens.
-var PortalAreas = []string{AreaBrand}
+var PortalAreas = []string{AreaBrand, AreaProjects}
 
 // PortalPolicy is the key of the choice of the agency about an area.
 func PortalPolicy(area string) string { return "core.portal." + area }

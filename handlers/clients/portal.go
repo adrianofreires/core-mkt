@@ -188,7 +188,9 @@ func portalFailure(r *web.Request, err error) *web.Response {
 // PreviewPortal goes to the portal as a contact of the client sees it, or as someone with every area.
 func PreviewPortal(r *web.Request) *web.Response {
 	var fields struct {
-		Contact string `json:"contact"`
+		Contact *string `json:"contact"` // The framework turns an empty text into null.
+		// Path is the page of the portal to open, such as that of a task.
+		Path *string `json:"path"`
 	}
 	if err := r.BindInto(&fields); err != nil {
 		return web.Fail(err)
@@ -205,7 +207,7 @@ func PreviewPortal(r *web.Request) *web.Response {
 		}
 		pool := db.From(r).Pool()
 		handoff, err := auth.NewPreviewService(pool, nil).IssueHandoff(r, p, auth.IssueHandoffRequest{
-			TargetPartyID: r.PathValue("client"), TargetContactID: fields.Contact, TargetHostname: at.Hostname(), IPAddress: r.IP(),
+			TargetPartyID: r.PathValue("client"), TargetContactID: text(fields.Contact), TargetHostname: at.Hostname(), ReturnPath: text(fields.Path), IPAddress: r.IP(),
 		})
 		if err != nil {
 			return failure(err)
@@ -213,4 +215,12 @@ func PreviewPortal(r *web.Request) *web.Response {
 
 		return inertia.Location(address + portalpages.EnterPath + "#" + handoff.RawToken)
 	})
+}
+
+func text(value *string) string {
+	if value == nil {
+		return ""
+	}
+
+	return *value
 }

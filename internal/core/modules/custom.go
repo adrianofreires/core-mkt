@@ -1636,7 +1636,16 @@ func (r *Resource) Targets() bool {
 
 // Within runs fn in a read-only transaction as the person, for what belongs to no kind of record.
 func (r *Registry) Within(ctx context.Context, db *sql.DB, who Who, fn func(context.Context, sdk.Tx) error) error {
-	return rls.WithTenantTx(sdk.WithTenantContext(ctx, who.Principal.ToTenantContext()), db, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
+	return r.within(ctx, db, who, true, fn)
+}
+
+// Writing is [Registry.Within] for a change. Whatever fn changes, it checks and audits.
+func (r *Registry) Writing(ctx context.Context, db *sql.DB, who Who, fn func(context.Context, sdk.Tx) error) error {
+	return r.within(ctx, db, who, false, fn)
+}
+
+func (r *Registry) within(ctx context.Context, db *sql.DB, who Who, readOnly bool, fn func(context.Context, sdk.Tx) error) error {
+	return rls.WithTenantTx(sdk.WithTenantContext(ctx, who.Principal.ToTenantContext()), db, &sql.TxOptions{ReadOnly: readOnly}, func(ctx context.Context, tx *sql.Tx) error {
 		return fn(ctx, r.inside(tx, who, CoreID))
 	})
 }

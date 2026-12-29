@@ -64,7 +64,7 @@ func ListOf(r *web.Request, who modules.Who, resource *modules.Resource, with ma
 		if err != nil {
 			return err
 		}
-		props = p.about(who)
+		props = p.about(r, who)
 		maps.Copy(props, listed)
 
 		return nil

@@ -72,7 +72,7 @@ func tasks() sdk.Resource {
 		Timed:  timedTasks(),
 		Briefs: taskBriefs, Day: taskDay, Topics: topics(), Rules: taskRules(),
 		Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeStatus, sdk.NoticeDue, sdk.NoticeDone},
-		List:    listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask,
+		List:    listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask, Portal: taskPortal(),
 		Matching: matchingTasks, Search: searchTasks, SearchTexts: searchInTasks, Bulk: taskBulk(), ExportMany: exportTasks, ExportHelp: "projects.bulk.export_help",
 		Wholes: findWholes, Import: importTasks(),
 	}
@@ -436,7 +436,10 @@ func updateTask(ctx context.Context, tx sdk.Tx, before, t task, tags *[]string) 
 		return err
 	}
 	_, err = tx.Exec(ctx, `
-		UPDATE mod_projects.tasks SET project_id = NULLIF($2, '')::uuid, client_id = NULLIF($3, '')::uuid, title = $4, description = $5,
+		UPDATE mod_projects.tasks SET project_id = NULLIF($2, '')::uuid, client_id = NULLIF($3, '')::uuid,
+			shown_to = CASE WHEN project_id::text IS NOT DISTINCT FROM NULLIF($2, '') AND client_id::text IS NOT DISTINCT FROM NULLIF($3, '')
+				OR shown_to = COALESCE(NULLIF($3, '')::uuid, (SELECT p.client_id FROM mod_projects.projects p WHERE p.id = NULLIF($2, '')::uuid)) THEN shown_to END,
+			title = $4, description = $5,
 			status = $6, priority = $7, starts_on = NULLIF($8, '')::date, due_on = NULLIF($9, '')::date, estimated_minutes = $10,
 			people = $11::uuid[], followers = $12::uuid[], everyone = $13,
 			done_at = CASE WHEN $6 = 'done' THEN COALESCE(done_at, NOW()) END, stage_id = NULLIF($15, '')::uuid,

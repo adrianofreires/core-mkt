@@ -23,6 +23,8 @@ export function noticeText(one: Told): string {
   if (one.kind === 'mention') return t('core.notices.said_mention');
   if (one.kind === 'everyone') return t('core.notices.said_everyone');
   if (one.kind === 'reply') return t('core.notices.said_reply');
+  if (one.kind === 'client_wrote' || one.kind === 'client_sent')
+    return t(`core.notices.said_${one.kind}`, { count: one.changes || 1 });
   if (one.kind === 'comment') {
     const count = one.changes || 1;
 
