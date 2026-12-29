@@ -358,6 +358,10 @@ func TestThePageMayOnlyReachItsStorage(t *testing.T) {
 		}
 	}
 	without := newProjectTeam(t)
+	// Without a storage, only the sites of videos enter a frame (EM-88).
+	if policy := without.open(without.owner, "/app").Header.Get("Content-Security-Policy"); !strings.Contains(policy, "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com;") {
+		t.Errorf("the policy is %q", policy)
+	}
 	if policy := without.open(without.owner, "/app").Header.Get("Content-Security-Policy"); !strings.Contains(policy, "connect-src 'self';") {
 		t.Errorf("got %q", policy)
 	}
