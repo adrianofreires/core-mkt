@@ -14,12 +14,16 @@ import (
 const (
 	tabWaiting = "waiting"
 	tabOpen    = "open"
+	tabClient  = "client"
 	tabAll     = "all"
 )
 
 const (
 	orderOfPieces = ` ORDER BY COALESCE(p.due_on, DATE 'infinity'), p.id`
-	isRunning     = `p.state <> 'approved' AND p.archived_at IS NULL`
+	isRunning     = `p.state NOT IN ('approved', 'client', 'client_approved') AND p.archived_at IS NULL`
+	isWithClient  = `p.state = 'client' AND p.archived_at IS NULL`
+	// isToSend is what the team approved and the client has not seen. It is work only for an agency that sends pieces.
+	isToSend = `p.state = 'approved' AND p.archived_at IS NULL`
 )
 
 // around narrows a list to the page where it is: of a client, or of a record of another module.
@@ -38,22 +42,39 @@ func around(q sdk.ListQuery) *sdk.Where {
 // tabsOf counts each list. The first one is that of the work of the person, unless it is empty.
 func tabsOf(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) ([]sdk.Tab, string, error) {
 	where := around(q)
-	var waits, runs, all int
+	sends, err := tx.InPortal(ctx, area)
+	if err != nil {
+		return nil, "", err
+	}
+	var waits, runs, theirs, all int
 	if err := tx.QueryRow(ctx, `
-		SELECT count(*) FILTER (WHERE `+isWaiting+`), count(*) FILTER (WHERE `+isRunning+`), count(*) FILTER (WHERE p.archived_at IS NULL)
-		FROM mod_approvals.pieces p WHERE p.tenant_id = core.rls_tenant_id()`+where.String(), where.Args...).Scan(&waits, &runs, &all); err != nil {
+		SELECT count(*) FILTER (WHERE `+isWaiting+`), count(*) FILTER (WHERE `+withTeam(sends)+`), count(*) FILTER (WHERE `+isWithClient+`), count(*) FILTER (WHERE p.archived_at IS NULL)
+		FROM mod_approvals.pieces p WHERE p.tenant_id = core.rls_tenant_id()`+where.String(), where.Args...).Scan(&waits, &runs, &theirs, &all); err != nil {
 		return nil, "", err
 	}
 	tabs := []sdk.Tab{
 		{Name: tabWaiting, Label: "approvals.tab.waiting", Count: &waits}, {Name: tabOpen, Label: "approvals.tab.open", Count: &runs}, {Name: tabAll, Label: "approvals.tab.all", Count: &all},
 	}
 
+	if sends || theirs > 0 {
+		tabs = slices.Insert(tabs, 2, sdk.Tab{Name: tabClient, Label: "approvals.tab.client", Count: &theirs})
+	}
+
 	return tabs, tabOf(q, waits), nil
+}
+
+// withTeam is what the team still has to do something about.
+func withTeam(sends bool) string {
+	if sends {
+		return "((" + isRunning + ") OR (" + isToSend + "))"
+	}
+
+	return isRunning
 }
 
 func tabOf(q sdk.ListQuery, waits int) string {
 	switch {
-	case q.Tab == tabWaiting, q.Tab == tabOpen, q.Tab == tabAll:
+	case q.Tab == tabWaiting, q.Tab == tabOpen, q.Tab == tabClient, q.Tab == tabAll:
 		return q.Tab
 	case len(q.With) > 0 || q.Search != "":
 		return tabAll
@@ -77,7 +98,13 @@ func which(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, tab string) (*sdk.Wh
 	case tab == tabWaiting:
 		where.And(isWaiting)
 	case tab == tabOpen:
-		where.And(isRunning)
+		sends, err := tx.InPortal(ctx, area)
+		if err != nil {
+			return nil, err
+		}
+		where.And(withTeam(sends))
+	case tab == tabClient:
+		where.And(isWithClient)
 	default:
 		where.And(`p.archived_at IS NULL`)
 	}
@@ -171,6 +198,8 @@ func emptyText(q sdk.ListQuery, page *sdk.List) string {
 		return "approvals.piece.no_match"
 	case page.Tab == tabWaiting:
 		return "approvals.piece.none_waiting"
+	case page.Tab == tabClient:
+		return "approvals.piece.none_client"
 	}
 
 	return "approvals.piece.none"
@@ -278,7 +307,7 @@ func (l lookup) due(p piece) sdk.Cell {
 	if p.DueOn == "" {
 		return sdk.NoValue("approvals.piece.no_due")
 	}
-	if p.State == sdk.ReviewApproved || p.Archived {
+	if p.approved() || p.Archived {
 		return sdk.DueCell(p.DueOn, nil)
 	}
 	start, _ := time.Parse(time.DateOnly, l.today) // Both come from the database.
@@ -305,10 +334,13 @@ func (l lookup) row(tx sdk.Tx, p piece, named bool) (sdk.Row, error) {
 	if p.Version > 0 {
 		version = sdk.NumberCell(int64(p.Version))
 	}
-	if p.State == sdk.ReviewWaiting {
+	if p.State == sdk.ReviewWaiting || p.State == sdk.ReviewWithClient {
 		text := ""
 		var err error
 		switch {
+		case p.State == sdk.ReviewWithClient && p.Asked > 1:
+			text, err = tx.Text("approvals.piece.some_approved", map[string]any{"some": p.Answered, "all": p.Asked})
+		case p.State == sdk.ReviewWithClient:
 		case p.waits(tx.Person().MembershipID):
 			text, err = tx.Text("approvals.piece.waits_you", nil)
 		case p.NeedsAll:
@@ -349,7 +381,7 @@ func search(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (*sdk.SearchResul
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (`+selectPieces+where.String()+`) found`, where.Args...).Scan(&result.Total); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, selectPieces+where.String()+` ORDER BY p.state = 'approved', p.id DESC LIMIT `+where.Arg(q.Limit), where.Args...)
+	rows, err := tx.Query(ctx, selectPieces+where.String()+` ORDER BY p.state IN ('approved', 'client_approved'), p.id DESC LIMIT `+where.Arg(q.Limit), where.Args...)
 	found, err := sdk.Collect(rows, err, scan)
 	if err != nil {
 		return nil, err
@@ -360,7 +392,7 @@ func search(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (*sdk.SearchResul
 	l, err := lookUp(ctx, tx, found...)
 	for _, p := range found {
 		at := slices.IndexFunc(statuses, func(one sdk.Status) bool { return one.Value == p.State })
-		hit := sdk.Hit{ID: p.ID, Title: p.Name, About: []string{l.clients[p.ClientID].Name}, Muted: p.State == sdk.ReviewApproved}
+		hit := sdk.Hit{ID: p.ID, Title: p.Name, About: []string{l.clients[p.ClientID].Name}, Muted: p.State == sdk.ReviewApproved || p.State == sdk.ReviewClientApproved}
 		if p.State != sdk.ReviewDraft {
 			hit.Status = &statuses[at]
 		}

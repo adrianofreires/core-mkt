@@ -57,7 +57,8 @@ export interface Tray {
 
 export interface Review {
   key: string;
-  state: 'draft' | 'review' | 'changes' | 'approved';
+  /** The last three are of a version that the team approved and sent to the client. */
+  state: 'draft' | 'review' | 'changes' | 'approved' | 'client' | 'client_changes' | 'client_approved';
   /** The last one that somebody sent, or 0. */
   version: number;
   versions: Version[];
@@ -75,7 +76,88 @@ export interface Review {
   waiting: number;
   next?: string;
   tray?: Tray;
+  /** What went to the client, and what the person may do with it. Missing where no client answers. */
+  client?: Outward;
 }
+
+/** What the page says of the client of a record: internal/core/reviews/outward.go. */
+export interface Outward {
+  /** Empty for who does not see the client. */
+  name: string;
+  id?: string;
+  sends: boolean;
+  withdraws: boolean;
+  registers: boolean;
+  speaks: boolean;
+  approvers?: Approver[];
+  /** Who received the last one. */
+  chosen?: string[];
+  needsAll?: boolean;
+  today?: string;
+  /** The client reads who of the team writes. */
+  names: boolean;
+  sendings: Sent[];
+  missing: { id: string; name: string; link: boolean; sees: boolean }[];
+  notes: ClientNote[];
+  /** Its address in the portal, for who may see it as the client does. */
+  path?: string;
+  max: number;
+}
+
+export interface Approver {
+  id: string;
+  name: string;
+  jobTitle: string;
+  way: 'portal' | 'link' | '';
+  why?: 'links_off' | 'no_email' | 'closed';
+}
+
+/** A version that went to the client. */
+export interface Sent {
+  version: number;
+  by: string;
+  at: string;
+  to: string[];
+  needsAll: boolean;
+  due?: string;
+  message?: string;
+  state: 'client' | 'client_changes' | 'client_approved';
+  backBy?: string;
+  backAt?: string;
+  answers: Received[];
+}
+
+export interface Received {
+  name: string;
+  at: string;
+  kind: 'approve' | 'change';
+  via: 'portal' | 'link' | 'team';
+  by?: string;
+  reasons: string[];
+  message?: string;
+  fingerprint: string;
+}
+
+/** A comment of the client, or an answer of the team that the client reads. */
+export interface ClientNote {
+  id: string;
+  number?: number;
+  version: number;
+  place: Place | null;
+  name: string;
+  /** A contact wrote it. */
+  client: boolean;
+  /** Whoever looks wrote it, where a client looks. */
+  mine: boolean;
+  text: string;
+  at: string;
+  resolved?: boolean;
+  replies?: ClientNote[];
+}
+
+/** The team approved the last version, whatever the client did since. */
+export const isLocked = ({ state }: Pick<Review, 'state'>) =>
+  state === 'approved' || state === 'client' || state === 'client_changes' || state === 'client_approved';
 
 /** Where a comment points. Every number is a percentage of the image: see comments.Place. */
 export interface Place {
@@ -92,6 +174,22 @@ export interface Mark {
   is: 'pen' | 'arrow';
   at: [number, number][];
 }
+
+/** Where a comment is about, in a sentence of its own. */
+export const placeOf = (place?: Place | null) =>
+  place?.caption
+    ? t('core.reviews.on_caption')
+    : place?.slide !== undefined
+      ? t('core.reviews.on_item', { number: place.slide + 1 })
+      : t('core.reviews.on_whole');
+
+/** What the field of a comment says while somebody points. */
+export const aboutPlace = (place: Place) =>
+  place.caption
+    ? t('core.reviews.about_caption')
+    : t(place.marks ? 'core.reviews.about_drawing' : place.w ? 'core.reviews.about_area' : 'core.reviews.about_point', {
+        number: (place.slide ?? 0) + 1,
+      });
 
 export type Tool = 'point' | 'area' | 'arrow' | 'pen';
 
@@ -208,11 +306,20 @@ export function threads(comments: Comment[], version: number) {
 }
 
 /** What happened to the versions, the newest first. */
-export function eventsOf({ versions, decisions }: Pick<Review, 'versions' | 'decisions'>) {
+export function eventsOf({ versions, decisions, client }: Pick<Review, 'versions' | 'decisions' | 'client'>) {
+  const out = client?.sendings ?? [];
+
   return [
     ...versions
       .filter(({ draft }) => !draft)
       .map(({ number, by, at, note }) => ({ kind: 'sent' as const, version: number, by, at, note })),
     ...decisions.map((one) => ({ ...one, note: undefined })),
+    ...out.map(({ version, by, at, to, message }) => ({ kind: 'out_sent' as const, version, by, at, to, message })),
+    ...out.flatMap(({ version, backBy, backAt }) =>
+      backAt ? [{ kind: 'out_back' as const, version, by: backBy ?? '', at: backAt }] : [],
+    ),
+    ...out.flatMap(({ version, answers }) =>
+      answers.map(({ name, by, ...one }) => ({ ...one, version, by: name, written: by })),
+    ),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || Number(a.kind === 'sent') - Number(b.kind === 'sent'));
 }

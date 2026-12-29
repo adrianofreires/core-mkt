@@ -28,6 +28,9 @@ const (
 type Session struct{}
 
 func (Session) Handle(r *web.Request, next web.Next) *web.Response {
+	if tenancy.ClassifyRoute(r.URL.Path) == tenancy.SurfaceGuest {
+		return byLink(r, next)
+	}
 	token := r.CookieValue(CookieOf(r))
 	tenant, ok := tenancy.FromContext(r.Context())
 	if token == "" || !ok {

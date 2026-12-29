@@ -1,15 +1,19 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from '@inertiajs/react';
 import {
   Button,
   IconArrow,
   IconCheck,
   IconDownload,
+  IconEye,
+  IconEyeOff,
   IconImage,
+  IconLink,
   IconMessage,
   IconUndo,
   IconUpload,
   Menu,
+  Notice,
   formatDateTime,
   formatList,
   formatNumber,
@@ -17,17 +21,30 @@ import {
   t,
   type MenuChoice,
 } from '../../../../web/ui-kit';
+import { preview } from '../../clients/PortalAccess';
+import { copyWhenReady } from '../../clients/vault';
 import { useTalk } from '../comments/Comments';
 import type { Comment, Talk } from '../comments/talk';
 import { useHold } from '../fresh';
 import { CARD, H2, MUTED } from '../look';
 import type { Entry } from '../types';
+import {
+  ClientSide,
+  LinkDialog,
+  OutState,
+  RegisterDialog,
+  TakeBackDialog,
+  linkOf,
+  outNow,
+  useAgency,
+} from './ClientSide';
 import { Compare } from './Compare';
 import { ApproveDialog, ChangeDialog, DownloadDialog, ReopenDialog, decide } from './dialogs';
 import { Composer, Notes } from './Notes';
 import { Past } from './Past';
 import { FOCUS, PLAIN_LINK } from './Picture';
-import { threads, type Place, type Review } from './review';
+import { isLocked, placeOf, threads, type ClientNote, type Place, type Review } from './review';
+import { SendDrawer } from './SendDrawer';
 import { Stage, isNarrow } from './Stage';
 import { Strip } from './Strip';
 import { VersionDrawer } from './VersionDrawer';
@@ -48,8 +65,8 @@ interface WorkspaceProps {
   more: MenuChoice[];
 }
 
-type Asks = '' | 'approve' | 'change' | 'version' | 'reopen' | 'download';
-type Side = 'notes' | 'details' | 'past';
+type Asks = '' | 'approve' | 'change' | 'version' | 'reopen' | 'download' | 'client' | 'register' | 'back';
+type Side = 'notes' | 'client' | 'details' | 'past';
 
 /** The review of a record: a version on one side, and on the other what people say and decide about it (ADR-04). */
 export function Workspace(props: WorkspaceProps) {
@@ -62,7 +79,9 @@ export function Workspace(props: WorkspaceProps) {
   const start = roots.find(({ id }) => id === talk.focus)?.version;
   const [seen, setSeen] = useState(start ?? last?.number);
   const [at, setAt] = useState(0);
-  const [side, setSide] = useState<Side>('notes');
+  const [side, setSide] = useState<Side>(review.state === 'client_changes' && !talk.focus ? 'client' : 'notes');
+  const [link, setLink] = useState<{ name: string; link: string }>();
+  const [copied, setCopied] = useState('');
   const [place, setPlace] = useState<Place>();
   const [ready, setReady] = useState(false);
   const [active, setActive] = useState(talk.focus ?? '');
@@ -72,6 +91,10 @@ export function Workspace(props: WorkspaceProps) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useHold(!!place);
+  const agency = useAgency().name;
+  const { client } = review;
+  const locked = isLocked(review);
+  const out = outNow(review);
 
   const drop = () => {
     setPlace(undefined);
@@ -87,21 +110,40 @@ export function Workspace(props: WorkspaceProps) {
     if (last && last.number !== seen && !talk.focus) go(last.number);
   }, [last?.number]);
   // Another decision makes the message of the last one wrong.
-  useEffect(() => setError(''), [review.state, review.version]);
+  useEffect(() => {
+    setError('');
+    setCopied('');
+  }, [review.state, review.version]);
 
   const version = sent.find(({ number }) => number === seen) ?? last ?? draft;
   const isLast = !!version && version.number === last?.number;
   const item = version?.items.at(at) ?? version?.items.at(0);
   const index = version?.items[at] ? at : 0;
   const { open, here } = threads(roots, version?.number ?? 0);
-  const comments = !!version && isLast && !review.closed && review.state !== 'approved';
+  const comments = !!version && isLast && !review.closed && !locked;
   const points = comments && item?.kind === 'image' && item.state === 'ready';
-  const openHere = useMemo(() => here.filter(({ resolved }) => !resolved), [here]);
 
-  const pick = (one: Comment) => {
+  const pick = (one: Comment | ClientNote) => {
     setActive(one.id);
     if (one.version !== seen) go(one.version);
     if (one.place?.slide !== undefined) setAt(one.place.slide);
+  };
+  // What shows over the image is the conversation of the open tab: that of the team never mixes with that of the client.
+  const theirs = (client?.notes ?? []).filter((one) => one.version === version?.number);
+  const shown =
+    side === 'client'
+      ? theirs.map((one) => ({ ...one, place: one.place ?? undefined }))
+      : here.map(({ id, number, place: one, resolved }) => ({ id, number, place: one, resolved: !!resolved }));
+  const copyLink = (contact: { id: string; name: string }) => {
+    const name = contact.name.split(' ')[0];
+    const coming = linkOf(address, contact.id);
+    setError('');
+    setCopied('');
+    copyWhenReady(coming)
+      .then(async (done) =>
+        done ? setCopied(t('core.reviews.out_copied', { name })) : setLink({ name, link: await coming }),
+      )
+      .catch(() => setError(t('core.reviews.out_link_failed')));
   };
   const point = (next: Place | undefined, done: boolean) => {
     setPlace(next);
@@ -135,10 +177,15 @@ export function Workspace(props: WorkspaceProps) {
     <p>{t('core.reviews.is_closed')}</p>
   ) : review.state === 'draft' ? (
     <p>{t('core.reviews.is_draft')}</p>
+  ) : out ? (
+    <OutState review={review} short={side === 'client'} />
   ) : review.state === 'approved' ? (
     <p className="flex items-start gap-2">
       <IconCheck className="mt-0.5 size-4 shrink-0" />
-      <span>{t('core.reviews.is_approved', { names: formatList(approvedBy), version: review.version })}</span>
+      <span>
+        {t('core.reviews.is_approved', { names: formatList(approvedBy), version: review.version })}
+        {client?.sends && ` ${t('core.reviews.out_unseen')}`}
+      </span>
     </p>
   ) : review.state === 'changes' && asked ? (
     <div className="space-y-1">
@@ -168,6 +215,10 @@ export function Workspace(props: WorkspaceProps) {
   );
 
   const canDecide = review.decides && !review.ownWork;
+  const links = (client?.registers ? client.missing : []).filter((one) => one.link);
+  const sees = client?.path && client.id ? { client: client.id, path: client.path } : undefined;
+  const see = (at: NonNullable<typeof sees>) =>
+    preview(at.client, client?.missing.find((one) => one.sees)?.id ?? '', at.path);
   const bar =
     last && !isLast ? (
       <>
@@ -184,6 +235,7 @@ export function Workspace(props: WorkspaceProps) {
             {error}
           </p>
         )}
+        {copied && <Notice tone="positive">{copied}</Notice>}
         {canDecide && (
           <>
             <Button variant="primary" className="min-h-11 flex-1" disabled={busy} onClick={approve}>
@@ -204,7 +256,24 @@ export function Workspace(props: WorkspaceProps) {
             {t(last ? 'core.reviews.send_version' : 'core.reviews.send_first', { version: review.version + 1 })}
           </Button>
         )}
-        {review.state === 'approved' && (
+        {client?.sends && (
+          <Button variant="primary" className="min-h-11 flex-1" onClick={() => setAsks('client')}>
+            <IconEye />
+            {t('core.reviews.out_send')}
+          </Button>
+        )}
+        {links[0] && (
+          <Button className="min-h-11 flex-1" onClick={() => copyLink(links[0])}>
+            <IconLink />
+            {t('core.reviews.out_copy', { name: links[0].name.split(' ')[0] })}
+          </Button>
+        )}
+        {review.state === 'client' && sees && (
+          <Button className="min-h-11 flex-1" onClick={() => see(sees)}>
+            {t('core.reviews.out_see')}
+          </Button>
+        )}
+        {(review.state === 'approved' || review.state === 'client_approved') && !client?.sends && (
           <Button className="min-h-11 flex-1" onClick={() => setAsks('download')}>
             <IconDownload />
             {t('core.reviews.download')}
@@ -225,6 +294,35 @@ export function Workspace(props: WorkspaceProps) {
           },
         ]
       : []),
+    ...(locked && (client?.sends || (review.state !== 'approved' && review.state !== 'client_approved'))
+      ? [
+          {
+            id: 'download',
+            label: t('core.reviews.download'),
+            icon: <IconDownload />,
+            onSelect: () => setAsks('download'),
+          },
+        ]
+      : []),
+    ...links.slice(1).map((one) => ({
+      id: `link-${one.id}`,
+      label: t('core.reviews.out_copy', { name: one.name.split(' ')[0] }),
+      icon: <IconLink />,
+      onSelect: () => copyLink(one),
+    })),
+    ...(client?.registers && client.missing.length > 0
+      ? [
+          {
+            id: 'register',
+            label: t('core.reviews.register'),
+            icon: <IconCheck />,
+            onSelect: () => setAsks('register'),
+          },
+        ]
+      : []),
+    ...(client?.withdraws
+      ? [{ id: 'back', label: t('core.reviews.out_take'), icon: <IconEyeOff />, onSelect: () => setAsks('back') }]
+      : []),
     ...(review.reopens
       ? [{ id: 'reopen', label: t('core.reviews.reopen'), icon: <IconUndo />, onSelect: () => setAsks('reopen') }]
       : []),
@@ -232,7 +330,14 @@ export function Workspace(props: WorkspaceProps) {
   ];
   const other = sent.find(({ number }) => number === (version?.number ?? 0) - 1);
   const sides: [Side, string, number][] = [
-    ['notes', t('core.comments.title'), open.length],
+    ['notes', t(client ? 'core.reviews.team' : 'core.comments.title'), open.length],
+    ...(client && client.sendings.length > 0
+      ? ([['client', t('core.reviews.client'), client.notes.filter(({ resolved }) => !resolved).length]] as [
+          Side,
+          string,
+          number,
+        ][])
+      : []),
     ['details', t('core.reviews.details'), 0],
     ['past', t('core.reviews.past'), 0],
   ];
@@ -319,7 +424,7 @@ export function Workspace(props: WorkspaceProps) {
                     <Stage
                       item={item}
                       at={index}
-                      comments={here.filter(
+                      comments={shown.filter(
                         ({ id, place: one, resolved }) =>
                           one?.slide === index && (!resolved || showDone || active === id),
                       )}
@@ -328,7 +433,7 @@ export function Workspace(props: WorkspaceProps) {
                       active={active}
                       onPick={(id) => {
                         setActive(id);
-                        setSide('notes');
+                        if (side !== 'client') setSide('notes');
                       }}
                       can={points}
                     />
@@ -339,7 +444,9 @@ export function Workspace(props: WorkspaceProps) {
                         setAt(next);
                         drop();
                       }}
-                      count={(slide) => openHere.filter(({ place: one }) => one?.slide === slide).length}
+                      count={(slide) =>
+                        shown.filter(({ place: one, resolved }) => !resolved && one?.slide === slide).length
+                      }
                     />
                     {comments && item.kind !== 'image' && (
                       <p className={`text-center text-xs ${MUTED}`}>{t('core.reviews.whole_file')}</p>
@@ -389,6 +496,26 @@ export function Workspace(props: WorkspaceProps) {
             ))}
           </nav>
           <div className="min-h-0 flex-1 lg:overflow-y-auto">
+            {side === 'notes' && client && (
+              <p className={`border-b border-[var(--border-subtle)] px-4 py-2.5 text-xs ${MUTED}`}>
+                {t('core.reviews.team_only')}
+              </p>
+            )}
+            {side === 'client' && client && (
+              <ClientSide
+                address={address}
+                client={client}
+                agency={agency}
+                timeZone={user.timeZone}
+                active={active}
+                onPick={pick}
+                where={({ place: one, version: from }) => {
+                  const at = placeOf(one);
+
+                  return from === review.version ? at : t('core.reviews.on_version', { place: at, version: from });
+                }}
+              />
+            )}
             {side === 'notes' &&
               (version && !version.draft ? (
                 <Notes
@@ -404,7 +531,23 @@ export function Workspace(props: WorkspaceProps) {
               ) : (
                 <p className={`px-4 py-6 text-sm ${MUTED}`}>{t('core.reviews.comments_later')}</p>
               ))}
-            {side === 'details' && <div className="space-y-5 p-4">{details}</div>}
+            {side === 'details' && (
+              <div className="space-y-5 p-4">
+                {details}
+                {out && (
+                  <dl className="text-sm">
+                    <dt className={`text-xs ${MUTED}`}>{t('core.reviews.out_answers')}</dt>
+                    <dd className="mt-0.5 break-words">
+                      {out.to.length === 1
+                        ? out.to[0]
+                        : t(out.needsAll ? 'core.reviews.out_answers_all' : 'core.reviews.out_answers_one', {
+                            names: formatList(out.to),
+                          })}
+                    </dd>
+                  </dl>
+                )}
+              </div>
+            )}
             {side === 'past' && <Past review={review} entries={entries} timeZone={user.timeZone} />}
           </div>
           {side === 'notes' && comments && !compares && (
@@ -436,6 +579,22 @@ export function Workspace(props: WorkspaceProps) {
       )}
       {asks === 'reopen' && <ReopenDialog address={address} review={review} onClose={() => setAsks('')} />}
       {asks === 'download' && last && <DownloadDialog version={last} name={title} onClose={() => setAsks('')} />}
+      {asks === 'client' && client?.sends && last && (
+        <SendDrawer
+          address={address}
+          title={title}
+          client={client}
+          version={last}
+          open={open}
+          agency={agency}
+          onClose={() => setAsks('')}
+        />
+      )}
+      {asks === 'register' && client && client.missing.length > 0 && (
+        <RegisterDialog address={address} review={review} onClose={() => setAsks('')} />
+      )}
+      {asks === 'back' && <TakeBackDialog address={address} onClose={() => setAsks('')} />}
+      {link && <LinkDialog {...link} onClose={() => setLink(undefined)} />}
       {asks === 'version' && review.tray && (
         <VersionDrawer
           address={address}

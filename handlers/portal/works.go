@@ -18,6 +18,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	corefiles "github.com/adrianofreires/core-mkt/internal/core/files"
+	"github.com/adrianofreires/core-mkt/internal/core/guest"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/internal/core/showing"
@@ -56,6 +57,9 @@ func worksOf(res *modules.Resource) works {
 func registry(r *web.Request) *modules.Registry { return services.From(r.Context()).Modules }
 
 func whoOf(r *web.Request) (modules.Who, error) {
+	if in, ok := guest.InsideOf(r.Context()); ok {
+		return modules.Who{Principal: in.Principal, Locale: middleware.CurrentLocale(r.Context()), IP: r.IP()}, nil
+	}
 	p, err := auth.MustPrincipalFromContext(r.Context())
 
 	return modules.Who{Principal: p, Locale: middleware.CurrentLocale(r.Context()), IP: r.IP()}, err
@@ -78,11 +82,19 @@ func read(r *web.Request, fn func(ctx context.Context, tx *sql.Tx, who modules.W
 // menuOf has the pages of the work that the contact reaches.
 func menuOf(r *web.Request, p *auth.Principal) (menu []works, err error) {
 	menu = []works{}
-	if !p.SeesArea(auth.AreaProjects) {
+	if !p.SeesArea(auth.AreaProjects) && !p.SeesArea(auth.AreaApprovals) {
 		return menu, nil
 	}
 
 	return menu, read(r, func(ctx context.Context, tx *sql.Tx, who modules.Who) error {
+		// What waits for the client comes first.
+		approvals, err := registry(r).AllAnswered(ctx, tx, who)
+		if err != nil {
+			return err
+		}
+		for _, res := range approvals {
+			menu = append(menu, approvalsOf(r, res))
+		}
 		all, err := registry(r).InPortal(ctx, tx, who)
 		for _, res := range all {
 			menu = append(menu, worksOf(res))
@@ -136,6 +148,10 @@ func failed(r *web.Request, err error) *web.Response {
 func Works(r *web.Request) *web.Response {
 	res := registry(r).PortalAt(r.PathValue("kind"))
 	if res == nil {
+		if res := registry(r).Answered(r.PathValue("kind")); res != nil {
+			return approvals(r, res)
+		}
+
 		return Missing(r)
 	}
 	asked := r.URL.Query()
@@ -180,6 +196,10 @@ func Work(r *web.Request) *web.Response {
 	reg := registry(r)
 	res, id := reg.PortalAt(r.PathValue("kind")), r.PathValue("record")
 	if res == nil {
+		if res := reg.Answered(r.PathValue("kind")); res != nil {
+			return approval(r, res, id)
+		}
+
 		return Missing(r)
 	}
 	props := inertia.Props{"kind": worksOf(res), "inside": nil, "holder": nil, "talk": nil, "files": nil}

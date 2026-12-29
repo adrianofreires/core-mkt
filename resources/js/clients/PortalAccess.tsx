@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { router, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import {
   Button,
   CheckboxField,
   Dialog,
   Notice,
+  Switch,
   TextAreaField,
   TextField,
   formatList,
@@ -13,7 +14,7 @@ import {
 } from '../../../web/ui-kit';
 import type { useIdentityCheck } from '../components/IdentityCheck';
 import { FormDrawer } from '../records/FormDrawer';
-import { H2, MUTED } from '../records/look';
+import { CARD, H2, MUTED } from '../records/look';
 import type { ClientPortal, PortalAccess } from './portal';
 import type { Contact } from './types';
 
@@ -116,6 +117,92 @@ export function usePortal(client: string, portal: ClientPortal | null | undefine
   );
 
   return { choices, dialog, invite: (contact: Contact) => setDoing({ what: 'invite', contact }) };
+}
+
+interface AnsweringProps {
+  client: string;
+  portal: ClientPortal;
+  contacts: Contact[];
+}
+
+/** Who answers for the client about what the agency sends to approve, and whether that works by a link (EM-91). */
+export function Answering({ client, portal, contacts }: AnsweringProps) {
+  const { answering, invites, managesPortal } = portal;
+  const [busy, setBusy] = useState(false);
+  const put = (path: string, on: boolean) =>
+    router.put(
+      `/app/clients/${client}/${path}`,
+      { on },
+      { ...KEEP, onStart: () => setBusy(true), onFinish: () => setBusy(false) },
+    );
+  const settings = managesPortal && (
+    <>
+      {' '}
+      <Link href="/app/settings/portal" className="underline underline-offset-4">
+        {t('core.portal_access.open_settings')}
+      </Link>
+    </>
+  );
+
+  return (
+    <>
+      <section aria-labelledby="approvers" className={CARD}>
+        <div className="space-y-1 px-5 py-4">
+          <h2 id="approvers" className={H2}>
+            {t('core.portal_access.approvers')}
+          </h2>
+          {!portal.open.includes('approvals') && (
+            <p className={`text-sm ${MUTED}`}>
+              {t('core.portal_access.approvers_closed')}
+              {settings}
+            </p>
+          )}
+        </div>
+        <ul>
+          {contacts.map(({ id, name, jobTitle }) => (
+            <li key={id} className="flex items-center gap-x-4 border-t border-[var(--border-subtle)] px-5 py-3 text-sm">
+              <div className="min-w-0 flex-1">
+                <bdi className="font-medium break-words">{name}</bdi>
+                <p className={`text-xs break-words ${MUTED}`}>
+                  {[
+                    jobTitle,
+                    t(
+                      portal.accesses[id]?.status === 'active'
+                        ? 'core.portal_access.has_account'
+                        : 'core.portal_access.no_account',
+                    ),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
+              <Switch
+                label={t('core.portal_access.approver_switch', { name })}
+                on={answering.contacts.includes(id)}
+                disabled={busy || !invites}
+                onChange={(on) => put(`contacts/${id}/approver`, on)}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className={`${CARD} flex items-start gap-4 p-5`}>
+        <div className="min-w-0 flex-1 space-y-1">
+          <h2 className={H2}>{t('core.portal_access.links')}</h2>
+          <p className={`text-sm ${MUTED}`}>
+            {t(answering.allowed ? 'core.portal_access.links_help' : 'core.portal_access.links_off')}
+            {!answering.allowed && settings}
+          </p>
+        </div>
+        <Switch
+          label={t('core.portal_access.links')}
+          on={answering.allowed && answering.links}
+          disabled={busy || !invites || !answering.allowed}
+          onChange={(on) => put('approval-links', on)}
+        />
+      </section>
+    </>
+  );
 }
 
 interface AskProps {

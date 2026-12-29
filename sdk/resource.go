@@ -206,6 +206,8 @@ const (
 	TonePositive Tone = "positive"
 	ToneWarning  Tone = "warning"
 	ToneDanger   Tone = "danger"
+	// TonePortal is only for what the client sees now.
+	TonePortal Tone = "portal"
 )
 
 // Status is a situation of a record. Label is the key of its name, and Text a name that the agency gave
@@ -962,6 +964,8 @@ type Tx interface {
 	Can(permission string) bool
 	// Today is the civil date in the time zone of the agency.
 	Today(ctx context.Context) (string, error)
+	// InPortal reports whether the agency opened an area of the Client Portal to its clients.
+	InPortal(ctx context.Context, area string) (bool, error)
 	// Calendar says on which days the agency works. A module that counts days asks for it, and never decides on its
 	// own what a weekend or a holiday is.
 	Calendar(ctx context.Context) (WorkCalendar, error)

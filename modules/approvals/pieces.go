@@ -19,16 +19,20 @@ type piece struct {
 	NeedsAll, Decided, Archived                bool
 	State, AuthorID                            string
 	Version                                    int
+	// ShownTo is the client that received it, or empty. Asked is how many contacts have to approve.
+	ShownTo         string
+	Asked, Answered int
 }
 
 const selectPieces = `
 	SELECT p.id::text, p.name, p.client_id::text, CASE WHEN p.record_key = '` + taskKey + `' THEN p.record_id::text ELSE '' END, p.channel, COALESCE(p.due_on::text, ''),
-		ARRAY_TO_STRING(p.reviewers, ' '), ARRAY_TO_STRING(p.approved, ' '), p.needs_all, p.decided, p.archived_at IS NOT NULL, p.state, p.author_id::text, p.version
+		ARRAY_TO_STRING(p.reviewers, ' '), ARRAY_TO_STRING(p.approved, ' '), p.needs_all, p.decided, p.archived_at IS NOT NULL, p.state, p.author_id::text, p.version,
+		COALESCE(p.shown_to::text, ''), p.asked, p.answered
 	FROM mod_approvals.pieces p WHERE p.tenant_id = core.rls_tenant_id()`
 
 func scan(row sdk.Scanner, p *piece) error {
 	var reviewers, approved string
-	err := row.Scan(&p.ID, &p.Name, &p.ClientID, &p.TaskID, &p.Channel, &p.DueOn, &reviewers, &approved, &p.NeedsAll, &p.Decided, &p.Archived, &p.State, &p.AuthorID, &p.Version)
+	err := row.Scan(&p.ID, &p.Name, &p.ClientID, &p.TaskID, &p.Channel, &p.DueOn, &reviewers, &approved, &p.NeedsAll, &p.Decided, &p.Archived, &p.State, &p.AuthorID, &p.Version, &p.ShownTo, &p.Asked, &p.Answered)
 	p.Reviewers, p.Approved = strings.Fields(reviewers), strings.Fields(approved)
 
 	return err
@@ -49,6 +53,11 @@ func some(ctx context.Context, tx sdk.Tx, ids []string) ([]piece, error) {
 	rows, err := tx.Query(ctx, selectPieces+` AND p.id = ANY($1::uuid[])`, ids)
 
 	return sdk.Collect(rows, err, scan)
+}
+
+// approved reports that the team approved the last version, so that who reviews it no longer changes.
+func (p piece) approved() bool {
+	return p.State == sdk.ReviewApproved || p.State == sdk.ReviewWithClient || p.State == sdk.ReviewClientApproved
 }
 
 // waits reports that the piece needs a decision of someone.
@@ -229,8 +238,10 @@ func check(ctx context.Context, tx sdk.Tx, before, p piece) error {
 	switch {
 	case p.State != sdk.ReviewDraft && len(p.Reviewers) == 0:
 		return &sdk.FieldError{Field: "reviewers", Key: "approvals.errors.no_reviewer"}
-	case p.State == sdk.ReviewApproved && (!sameTeam || p.NeedsAll != before.NeedsAll):
+	case p.approved() && (!sameTeam || p.NeedsAll != before.NeedsAll):
 		return &sdk.FieldError{Field: "reviewers", Key: "approvals.errors.approved"}
+	case before.ShownTo != "" && p.ClientID != before.ClientID:
+		return &sdk.FieldError{Field: "client", Key: "approvals.errors.client_has_it"}
 	}
 	if p.TaskID == "" || p.TaskID == before.TaskID && p.ClientID == before.ClientID {
 		return nil
@@ -281,6 +292,9 @@ func archive(ctx context.Context, tx sdk.Tx, id string, away bool) (string, erro
 	}
 	if p.Archived == away {
 		return p.Name, sdk.ErrUnchanged
+	}
+	if away && p.State == sdk.ReviewWithClient {
+		return p.Name, &sdk.FieldError{Field: "form", Key: "approvals.errors.with_client"}
 	}
 	before := p
 	p.Archived = away

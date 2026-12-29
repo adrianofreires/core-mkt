@@ -16,8 +16,8 @@ const LEAVING = 2_000;
  */
 function connect() {
   clearTimeout(closing);
-  // Only the team has it: the portal asks every 30 seconds.
-  const wanted = listeners.size > 0 && !document.hidden && !location.pathname.startsWith('/portal');
+  // Only the team has it: the pages of a client ask every 30 seconds.
+  const wanted = listeners.size > 0 && !document.hidden && !/^\/(portal|g)(\/|$)/.test(location.pathname);
   // The browser gives up after an answer such as 503, while the server restarts.
   if (source?.readyState === EventSource.CLOSED) source = undefined;
   if (wanted && !source) {

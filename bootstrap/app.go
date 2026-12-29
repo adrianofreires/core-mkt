@@ -173,6 +173,18 @@ func share(r *web.Request) (inertia.Props, error) {
 	if surface, _ := tenancy.SurfaceFromContext(r.Context()); surface == tenancy.SurfacePortal {
 		return inPortal(r, props, principal)
 	}
+	if surface, _ := tenancy.SurfaceFromContext(r.Context()); surface == tenancy.SurfaceGuest {
+		zone := props["agency"]
+		if props, err := inPortal(r, props, nil); err != nil {
+			return props, err
+		}
+		if of, ok := zone.(map[string]string); ok {
+			props["user"] = map[string]any{"timeZone": of["timeZone"]}
+		}
+		props["guest"] = portal.GuestShared(r)
+
+		return props, nil
+	}
 	if ok {
 		unread, err := notices.Unread(r.Context(), db.From(r).Pool(), principal)
 		if err != nil {

@@ -317,6 +317,11 @@ func (r *Resource) checkReview() error {
 			}
 		}
 	}
+	if r.Review != nil && r.Review.Client != nil {
+		if err := r.checkClientReview(); err != nil {
+			return err
+		}
+	}
 	for _, key := range r.Beside {
 		if module, kind, ok := strings.Cut(key, "."); !ok || !kindRe.MatchString(module) || !kindRe.MatchString(kind) {
 			return fmt.Errorf("Beside needs keys such as projects.task, and not %q", key)

@@ -7,7 +7,8 @@ import type { SharedProps } from './AgencyLayout';
 
 /** The frame of the pages that people see before they sign in. */
 export function EntryLayout({ title, children }: { title: string; children: ReactNode }) {
-  const { version, agency } = usePage<SharedProps>().props;
+  const { url, props } = usePage<SharedProps>();
+  const { version, agency } = props;
   const { portal } = useEntry();
 
   return (
@@ -22,8 +23,8 @@ export function EntryLayout({ title, children }: { title: string; children: Reac
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         {children}
       </main>
-      {/* For a client, the portal is of the agency, and nobody else. */}
-      {!portal && <AppVersion version={version} />}
+      {/* For a client, the portal and the links are of the agency, and nobody else. */}
+      {!portal && !/^\/g(\/|\?|$)/.test(url) && <AppVersion version={version} />}
     </div>
   );
 }

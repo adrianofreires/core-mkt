@@ -2,9 +2,13 @@ package modules
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"slices"
 	"strings"
 
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -82,4 +86,78 @@ func (r *Registry) offeredBeside(ctx context.Context, run *request, key, text st
 	}
 
 	return options, nil
+}
+
+// The rest of this file has the versions that a client answers about (EM-91). As with an [sdk.Portal], the contact reads
+// everything in a transaction of their own.
+
+func (r *Resource) checkClientReview() error {
+	client := r.Review.Client
+	if !slices.Contains(auth.PortalAreas, client.Area) || client.Area == auth.AreaBrand || !pathRe.MatchString(client.Path) || slices.Contains(portalPaths, client.Path) {
+		return errors.New("Review.Client needs an area of the portal, and a lowercase path of its own")
+	}
+	if client.Permission == "" || client.Read == nil || r.Portal != nil {
+		return errors.New("Review.Client needs Permission and Read, and is not for a kind with a Portal")
+	}
+
+	return nil
+}
+
+// Answered returns the kind of record that the clients approve at an address below /portal, or nil.
+func (r *Registry) Answered(path string) *Resource {
+	return r.which(func(res *Resource) bool {
+		return res.Review != nil && res.Review.Client != nil && res.Review.Client.Path == path
+	})
+}
+
+// AllAnswered returns the kinds of records that a contact answers about, in the order of the menu.
+func (r *Registry) AllAnswered(ctx context.Context, tx *sql.Tx, who Who) (all []*Resource, err error) {
+	for _, res := range r.resources {
+		if res.Review == nil || res.Review.Client == nil {
+			continue
+		}
+		is, err := r.reaches(ctx, tx, who, res.Review.Client.Area, res.Module)
+		if err != nil {
+			return nil, err
+		}
+		if is {
+			all = append(all, res)
+		}
+	}
+
+	return all, nil
+}
+
+// ReadOut returns what the client reads of these records, only of those that they received. tx is of [Registry.AsContact],
+// and everything about such a record in the portal starts here.
+func (r *Registry) ReadOut(ctx context.Context, tx *sql.Tx, who Who, res *Resource, ids ...string) (map[string]sdk.ClientBrief, error) {
+	if res == nil || res.Review == nil || res.Review.Client == nil {
+		return nil, sdk.ErrNotFound
+	}
+	is, err := r.reaches(ctx, tx, who, res.Review.Client.Area, res.Module)
+	if err != nil {
+		return nil, err
+	}
+	if !is {
+		return nil, sdk.ErrNotFound
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	return res.Review.Client.Read(ctx, outsider{r.inside(tx, who, res.Module)}, ids)
+}
+
+// AfterClient runs fn as the agency, in the transaction of a contact who has answered: the module hears of it from the Core,
+// and never from the contact. member is who sent the record to the client. They may have left since, and the work goes on. tx
+// is of the system.
+func (r *Registry) AfterClient(ctx context.Context, tx *sql.Tx, who Who, member string, res *Resource, fn func(tx sdk.Tx) error) error {
+	p := &auth.Principal{TenantID: who.Principal.TenantID, MembershipID: member, ActorType: sdk.ActorAgencyMember, DataScope: auth.DataScope(sdk.DataScopeAll)}
+	if err := tx.QueryRowContext(ctx, `SELECT user_id::text FROM core.memberships WHERE tenant_id = $1 AND id = $2`, p.TenantID, member).Scan(&p.UserID); err != nil {
+		return err
+	}
+	run := r.inside(tx, Who{Principal: p, Locale: who.Locale, IP: who.IP}, res.Module)
+	run.chore = true
+
+	return rls.AsPerson(ctx, tx, p.ToTenantContext(), func() error { return fn(run) })
 }

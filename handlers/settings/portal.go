@@ -108,6 +108,25 @@ func SavePortalRules(r *web.Request) *web.Response {
 	})
 }
 
+// SavePortalLinks lets contacts without an account answer by a link and a code, or ends every such link at once (EM-91).
+func SavePortalLinks(r *web.Request) *web.Response {
+	var fields struct {
+		On bool `json:"on"`
+	}
+	if err := r.BindInto(&fields); err != nil {
+		return web.Fail(err)
+	}
+
+	return change(r, page.PortalPath, "core.portal_settings.saved", nil, func(p *auth.Principal) error {
+		return portalStore(r).SetLinks(r, p, fields.On, r.IP())
+	})
+}
+
+// outward reports that the clients may see records of a kind.
+func outward(res *modules.Resource) bool {
+	return res.Portal != nil || res.Review != nil && res.Review.Client != nil
+}
+
 // portalField is a custom field that the agency may show to its clients. Label is the key of the name of the records.
 type portalField struct {
 	ID         string `json:"id"`
@@ -123,7 +142,7 @@ func portalFields(r *web.Request, p *auth.Principal) ([]portalField, error) {
 	err := registry.Within(r.Context(), db.From(r).Pool(), whoIn(r, p), func(ctx context.Context, tx sdk.Tx) error {
 		raw, _ := modules.Core(tx)
 		for _, res := range registry.Resources() {
-			if res.Portal == nil {
+			if !outward(res) {
 				continue
 			}
 			all, err := custom.Fields(ctx, raw, p.TenantID, res.ListKey())
@@ -165,7 +184,7 @@ func TurnPortalField(r *web.Request) *web.Response {
 			if err != nil {
 				return err
 			}
-			if res := registry.Find(key); res == nil || res.Portal == nil {
+			if res := registry.Find(key); res == nil || !outward(res) {
 				return auth.ErrNotFound
 			}
 			if err := custom.Lock(ctx, raw, p.TenantID, key); err != nil {

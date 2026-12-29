@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/mail"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/guest"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
@@ -69,6 +70,19 @@ func (m PortalInvitation) Build(ctx context.Context) mail.Message {
 	return notice(ctx, letter{
 		template: messages.PortalInvitation, locale: one.Locale, agency: one.Agency, link: m.URL + PortalInvitationPath + "#" + one.Token, own: m.Own, said: one.Note,
 		values: map[string]any{"name": one.Contact, "client": one.Client, "agency": one.Agency, "days": int(auth.InvitationTTL.Hours() / 24)},
+	})
+}
+
+// ApprovalCode carries the code of a contact who opened a link. It has no link, so that nobody learns to trust one here.
+type ApprovalCode struct {
+	guest.Code
+	Own messages.Text
+}
+
+func (m ApprovalCode) Build(ctx context.Context) mail.Message {
+	return notice(ctx, letter{
+		template: messages.ApprovalCode, locale: m.Locale, agency: m.Agency, code: m.Code.Code, own: m.Own,
+		values: map[string]any{"name": m.Name, "agency": m.Agency, "minutes": messages.CodeMinutes},
 	})
 }
 
@@ -142,10 +156,17 @@ func (m Sample) Build(ctx context.Context) mail.Message {
 		items = append(items, Item{Text: text})
 	}
 
-	return notice(ctx, letter{
-		template: m.Template, locale: locale, agency: m.Agency, link: m.URL + "/app", items: items, own: m.Own, note: "core.mail.sample",
+	sample := letter{
+		template: m.Template, locale: locale, agency: m.Agency, items: items, own: m.Own, note: "core.mail.sample",
 		values: template.Examples(locale, m.Name, m.Agency),
-	})
+	}
+	if template.Coded {
+		sample.code = messages.ExampleCode
+	} else {
+		sample.link = m.URL + "/app"
+	}
+
+	return notice(ctx, sample)
 }
 
 // Test proves that the e-mail service works.
@@ -160,6 +181,7 @@ type Item struct{ Text, URL string }
 
 type letter struct {
 	template, locale, agency, link string
+	code                           string // It shows large, in place of the button.
 	action                         string // Key of the text of the button, when it is not that of the template.
 	note                           string // Key of a text after the explanation.
 	said                           string // What somebody wrote for this person alone, before the button.
@@ -197,16 +219,20 @@ func notice(ctx context.Context, l letter) mail.Message {
 		"Paragraphs": append(messages.Paragraphs(words.Body), messages.Paragraphs(l.said)...),
 		"Items":      l.items,
 		"URL":        l.link,
+		"Code":       l.code,
+	}
+	if l.link != "" || l.code != "" {
+		footnote := text(name + "_footnote")
+		if l.note != "" {
+			footnote += " " + text(l.note)
+		}
+		data["Footnote"] = footnote
 	}
 	if l.link != "" {
 		if l.action == "" {
 			l.action = name + "_action"
 		}
-		footnote := text(name + "_footnote")
-		if l.note != "" {
-			footnote += " " + text(l.note)
-		}
-		data["Action"], data["Footnote"], data["CopyLink"] = text(l.action), footnote, text("core.mail.copy_link")
+		data["Action"], data["CopyLink"] = text(l.action), text("core.mail.copy_link")
 	}
 	message := mail.Message{Subject: words.Subject, View: "mails.notice", TextView: "mails.notice", Data: data}
 	if l.agency != "" {

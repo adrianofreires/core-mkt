@@ -17,7 +17,7 @@ func reviewing(ctx context.Context, tx sdk.Tx, ids []string) (map[string]sdk.Rev
 	own, err := ownWork(ctx, tx)
 	all := map[string]sdk.Reviewing{}
 	for _, p := range found {
-		all[p.ID] = sdk.Reviewing{Reviewers: p.Reviewers, NeedsAll: p.NeedsAll, Sends: tx.Can(write), OwnWork: own, Author: p.AuthorID, Closed: p.Archived}
+		all[p.ID] = sdk.Reviewing{Reviewers: p.Reviewers, NeedsAll: p.NeedsAll, Sends: tx.Can(write), OwnWork: own, Author: p.AuthorID, Closed: p.Archived, Client: p.ClientID}
 	}
 
 	return all, err
@@ -29,27 +29,49 @@ func moved(ctx context.Context, tx sdk.Tx, id string, now sdk.ReviewState) error
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE mod_approvals.pieces SET state = $2, version = $3, approved = $4::uuid[], decided = $5, updated_at = NOW(), updated_by = $6 WHERE id = $1`,
-		id, now.State, now.Version, append([]string{}, now.Approved...), now.Decided, tx.Person().UserID); err != nil {
+		UPDATE mod_approvals.pieces SET state = $2, version = $3, approved = $4::uuid[], decided = $5, shown_to = NULLIF($6, '')::uuid, asked = $7, answered = $8,
+			updated_at = NOW(), updated_by = $9
+		WHERE id = $1`,
+		id, now.State, now.Version, append([]string{}, now.Approved...), now.Decided, now.ShownTo, now.Asked, now.Answered, tx.Person().UserID); err != nil {
 		return err
 	}
-	topic := ""
-	switch {
-	case now.Version > p.Version:
-		topic = topicSent
-	case now.State == p.State:
-		return nil
-	case now.State == sdk.ReviewApproved:
-		topic = topicApproved
-	case now.State == sdk.ReviewChanges:
-		topic = topicChanges
-	case now.State == sdk.ReviewWaiting:
-		topic = sdk.TopicReopened
-	default:
+	topic := topicSent
+	if now.Version == p.Version {
+		if now.State == p.State {
+			return nil
+		}
+		topic = map[string]string{
+			sdk.ReviewWaiting: sdk.TopicReopened, sdk.ReviewChanges: topicChanges, sdk.ReviewApproved: topicApproved,
+			sdk.ReviewWithClient: topicToClient, sdk.ReviewClientChanges: topicClientChanges, sdk.ReviewClientApproved: topicClientApproved,
+		}[now.State]
+		if now.State == sdk.ReviewApproved && p.State == sdk.ReviewWithClient {
+			topic = topicBack
+		}
+	}
+	if topic == "" {
 		return nil
 	}
 
 	return tx.Publish(ctx, sdk.Happening{Kind: kind, ID: id, Topic: topic})
+}
+
+// forClient has what a contact reads of the pieces that the team sent to their client. The policies of the table decide which.
+func forClient(ctx context.Context, tx sdk.Tx, ids []string) (map[string]sdk.ClientBrief, error) {
+	type sent struct{ id, name, channel string }
+	rows, err := tx.Query(ctx, `SELECT p.id::text, p.name, p.channel FROM mod_approvals.pieces p WHERE p.tenant_id = core.rls_tenant_id() AND p.id = ANY($1::uuid[])`, ids)
+	found, err := sdk.Collect(rows, err, func(row sdk.Scanner, one *sent) error { return row.Scan(&one.id, &one.name, &one.channel) })
+	all := map[string]sdk.ClientBrief{}
+	for _, one := range found {
+		brief := sdk.ClientBrief{Title: one.name}
+		if one.channel != "" {
+			if brief.About, err = tx.Text("approvals.channel."+one.channel, nil); err != nil {
+				return nil, err
+			}
+		}
+		all[one.id] = brief
+	}
+
+	return all, err
 }
 
 const isWaiting = `p.state = 'review' AND p.archived_at IS NULL AND p.reviewers @> ARRAY[core.rls_membership_id()] AND NOT p.approved @> ARRAY[core.rls_membership_id()]`

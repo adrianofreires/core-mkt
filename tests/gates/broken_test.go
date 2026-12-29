@@ -203,6 +203,8 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 		{name: "files of every client", gate: contract, says: "Files.OfClient shows the records of another one", make: withFiles},
 		{name: "a review of what the person does not see", gate: isolation, says: "finds the record in Review.Of", make: withReview},
 		{name: "a decision about what the person does not see", gate: isolation, says: "Review.Moved", make: withReview},
+		{name: "a piece that nobody sent to the client", gate: portal, says: "someone of the client finds the record in Review.Client.Read", make: withClientReview},
+		{name: "a piece that nobody sent, by a link", gate: portal, says: "a guest finds the record in Review.Client.Read", make: withClientReview},
 		{name: "someone else in the database", gate: isolation, says: "who the database thinks is asking", file: "more.go", code: "package example\n\nconst more = `SELECT set_config('app.current_tenant_id', $1, true)`"},
 
 		{name: "a client who sees what is internal", gate: portal, says: "someone of the client reads mod_example.ideas", make: func(b *broken) {
@@ -323,6 +325,23 @@ func withReview(b *broken) {
 		Moved:   func(context.Context, sdk.Tx, string, sdk.ReviewState) error { return nil },
 		Reasons: func(context.Context, sdk.Tx) ([]sdk.Option, error) { return nil, nil },
 		Waiting: func(context.Context, sdk.Tx) ([]string, error) { return nil, nil },
+	}
+	b.texts = withTexts(b.texts, (&modules.Resource{Resource: b.resource}).TextKeys("example"))
+}
+
+// withClientReview shows an idea to its client before anyone sent it.
+func withClientReview(b *broken) {
+	withReview(b)
+	b.resource.Review.Client = &sdk.ClientReview{
+		Area: "approvals", Path: "approvals", Permission: "example.write",
+		Read: func(_ context.Context, _ sdk.Tx, ids []string) (map[string]sdk.ClientBrief, error) {
+			all := map[string]sdk.ClientBrief{}
+			for _, id := range ids {
+				all[id] = sdk.ClientBrief{Title: "An idea"}
+			}
+
+			return all, nil
+		},
 	}
 	b.texts = withTexts(b.texts, (&modules.Resource{Resource: b.resource}).TextKeys("example"))
 }

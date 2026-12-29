@@ -1,7 +1,7 @@
 {
     "id": "approvals",
-    "version": "0.1.0",
-    "core_sdk_version": "0.14.0",
+    "version": "0.2.0",
+    "core_sdk_version": "0.15.0",
     "kind": "domain_module",
     "license": "LicenseRef-Core-MKT",
     "db_schema": "mod_approvals",
@@ -10,7 +10,7 @@
     "ui_mode": "declarative",
     "supports_guest_links": false,
     "permissions": {
-        "agency": ["approvals.read", "approvals.write", "approvals.delete", "approvals.settings"],
+        "agency": ["approvals.read", "approvals.write", "approvals.delete", "approvals.settings", "approvals.client"],
         "portal": []
     }
 }

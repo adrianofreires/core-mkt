@@ -556,6 +556,51 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), f.id(94), ownMember(f, tc)}
 		},
 	},
+	// What went to a client, and what the client answered (EM-91). The first sending has an answer, so nobody takes it back.
+	"review_approvers": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "ID"},
+		update: `created_by = NULL`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.review_approvers (tenant_id, party_id, contact_id) VALUES ($1, $2, $3)`, []any{f.tenant(), f.party2(), f.contact2()}
+		},
+	},
+	"review_sendings": {
+		rows:     map[string]int{"system": 2},
+		writes:   map[string]string{"system": "IU"},
+		affected: map[string]int{"system": 1},
+		update:   `withdrawn_at = NOW(), withdrawn_by = author_id`,
+		insert: func(f fixture, _ actor, tc sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.review_sendings (id, tenant_id, version_id, party_id, author_id, needs_all) VALUES ($1, $2, $3, $4, $5, TRUE)`,
+				[]any{f.fresh(), f.tenant(), f.id(94), f.party1(), ownMember(f, tc)}
+		},
+	},
+	"review_recipients": {
+		rows:   map[string]int{"system": 2},
+		writes: map[string]string{"system": "I"},
+		update: `name = 'New'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.review_recipients (tenant_id, sending_id, contact_id, name) VALUES ($1, $2, $3, 'Ana')`, []any{f.tenant(), f.id(45), f.contact2()}
+		},
+	},
+	"review_answers": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "I"}, // Nobody rewrites what the client answered.
+		update: `answer = 'approve'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.review_answers (id, tenant_id, sending_id, contact_id, name, answer, via, fingerprint, contents) VALUES ($1, $2, $3, $4, 'Ana', 'approve', 'portal', repeat('0', 64), '{}')`,
+				[]any{f.fresh(), f.tenant(), f.id(45), f.contact1()}
+		},
+	},
+	"review_notes": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `resolved_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.review_notes (id, tenant_id, party_id, record_key, record_id, version, number, contact_id, name, body) VALUES ($1, $2, $3, 'approvals.piece', $4, 1, 2, $5, 'Ana', 'Hi')`,
+				[]any{f.fresh(), f.tenant(), f.party1(), f.resource(), f.contact1()}
+		},
+	},
 	// As the comments: only the Core reads them, after it asked the module.
 	"attachments": {
 		rows:   map[string]int{"system": 1},
@@ -750,7 +795,9 @@ var isolationMatrix = map[string]tableRule{
 			"admin": 3, "staff_accounts": 2, "staff_records": 2, "staff_own": 1, "staff_no_scope": 1,
 			"api": 3, "preview_agency": 3, "system": 3,
 		},
-		writes: map[string]string{"admin": "IUD"},
+		// The Core turns only the links on and off, because it ends those that work in the same transaction (EM-91). All of
+		// these rows are of links, and the new one is not.
+		writes: map[string]string{"admin": "IUD", "system": "UD"},
 		update: `enabled = TRUE`,
 		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
 			return `INSERT INTO core.portal_policy_values (id, tenant_id, policy_key, enabled) VALUES ($1, $2, 'core.portal.show_assignees', TRUE)`, []any{f.fresh(), f.tenant()}
@@ -1087,6 +1134,14 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.review_items (tenant_id, version_id, position, url, name) VALUES ($1, $2, 0, 'https://youtu.be/x', 'x'), ($1, $3, 0, 'https://youtu.be/x', 'x')`, tid, f.id(94), f.id(95))
 			exec(tx, `UPDATE core.review_versions SET sent_at = NOW() WHERE id = $1`, f.id(94))
 			exec(tx, `INSERT INTO core.review_decisions (id, tenant_id, version_id, member_id, decision, final, fingerprint, contents) VALUES ($1, $2, $3, $4, 'approve', TRUE, repeat('0', 64), '{}')`, f.id(96), tid, f.id(94), f.memberAdmin())
+			exec(tx, `INSERT INTO core.review_approvers (tenant_id, party_id, contact_id) VALUES ($1, $2, $3)`, tid, f.party1(), f.contact1())
+			exec(tx, `INSERT INTO core.review_sendings (id, tenant_id, version_id, party_id, author_id, needs_all) VALUES ($1, $3, $4, $5, $6, TRUE), ($2, $3, $4, $5, $6, TRUE)`,
+				f.id(98), f.id(45), tid, f.id(94), f.party1(), f.memberAdmin())
+			exec(tx, `INSERT INTO core.review_recipients (tenant_id, sending_id, contact_id, name) VALUES ($1, $2, $4, 'Ana'), ($1, $3, $4, 'Ana')`, tid, f.id(98), f.id(45), f.contact1())
+			exec(tx, `INSERT INTO core.review_answers (id, tenant_id, sending_id, contact_id, name, answer, via, fingerprint, contents) VALUES ($1, $2, $3, $4, 'Ana', 'change', 'portal', repeat('0', 64), '{}')`,
+				f.id(46), tid, f.id(98), f.contact1())
+			exec(tx, `INSERT INTO core.review_notes (id, tenant_id, party_id, record_key, record_id, version, number, contact_id, name, body) VALUES ($1, $2, $3, 'approvals.piece', $4, 1, 1, $5, 'Ana', 'Hi')`,
+				f.id(47), tid, f.party1(), f.resource(), f.contact1())
 			exec(tx, `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'logos', '[]')`, tid, f.party1())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
 			exec(tx, `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)

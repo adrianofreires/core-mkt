@@ -94,6 +94,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.Review != nil { // The module says who may do each one.
 				route.Post(p.path()+"/{record}/versions", p.putVersion)
 				route.Post(p.path()+"/{record}/decisions", p.decide)
+				if resource.Review.Client != nil {
+					p.toClient(route)
+				}
 			}
 			if resource.Export != nil {
 				route.Get(p.path()+"/{record}/export", p.export)

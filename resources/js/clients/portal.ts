@@ -1,6 +1,6 @@
 import { formatDate, formatDateTime, formatList, t } from '../../../web/ui-kit';
 
-export type Area = 'brand' | 'projects';
+export type Area = 'brand' | 'projects' | 'approvals';
 
 /** What a contact has of the portal: auth.PortalContact. */
 export interface PortalAccess {
@@ -30,6 +30,16 @@ export interface ClientPortal {
   /** How long an invitation works. */
   days: number;
   maxNote: number;
+  /** Who answers about what the agency sends to approve, with or without an account (EM-91). */
+  answering: {
+    /** The IDs of the contacts. */
+    contacts: string[];
+    /** The choice of the agency about links, and that of this client. */
+    allowed: boolean;
+    links: boolean;
+  };
+  /** The person may change the settings of the portal. */
+  managesPortal: boolean;
 }
 
 export const areaNames = (areas: Area[]) => formatList(areas.map((area) => t(`core.portal_settings.area_${area}`)));

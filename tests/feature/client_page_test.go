@@ -63,6 +63,13 @@ func (a *agencyTeam) clientWith(browser *laraveltest.Client, name string, more u
 // sendJSON sends a form with an image inside, as the browser does.
 func (a *agencyTeam) sendJSON(browser *laraveltest.Client, method, path string, body map[string]any) *webtest.Response {
 	a.t.Helper()
+
+	return a.sendFrom(browser, clientsPath, method, path, body)
+}
+
+// sendFrom sends it from a page, where the answer comes back to.
+func (a *agencyTeam) sendFrom(browser *laraveltest.Client, page, method, path string, body map[string]any) *webtest.Response {
+	a.t.Helper()
 	raw, err := json.Marshal(body)
 	if err != nil {
 		a.t.Fatal(err)
@@ -70,7 +77,7 @@ func (a *agencyTeam) sendJSON(browser *laraveltest.Client, method, path string, 
 	request := httptest.NewRequest(method, a.url(path), strings.NewReader(string(raw)))
 	request.Header.Set("Content-Type", "application/json")
 
-	return browser.From(a.url(clientsPath)).Do(request)
+	return browser.From(a.url(page)).Do(request)
 }
 
 func tinyPNG(t *testing.T, width, height int) []byte {

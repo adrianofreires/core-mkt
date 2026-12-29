@@ -26,6 +26,7 @@ export const TONES = {
   positive: 'text-[var(--status-positive)]',
   warning: 'text-[var(--status-warning)]',
   danger: 'text-[var(--status-danger)]',
+  portal: 'text-[var(--status-portal)]',
 };
 
 export function StatusIcon({ status }: { status: Status }) {

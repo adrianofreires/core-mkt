@@ -48,10 +48,15 @@ func (s *sheet) portalOf(r *web.Request) (any, error) {
 		return nil, err
 	}
 	settings, err := store.Settings(r, p.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	answering, err := store.Answering(r, p, s.client.ID)
 
 	return map[string]any{
 		"accesses": accesses, "areas": auth.PortalAreas, "open": settings.Areas, "invites": p.CanInviteContacts(), "previews": p.CanPreviewPortal() && !s.client.Archived,
 		"writesEmail": p.CanEditClients(), "days": int(auth.InvitationTTL.Hours() / 24), "maxNote": portal.MaxNote,
+		"answering": answering, "managesPortal": p.CanManagePortal(),
 	}, err
 }
 
@@ -171,6 +176,47 @@ func changePortal(r *web.Request, done string, fn func(p *auth.Principal, client
 		}
 
 		return form.Done(r, contactsOf(r), done, nil)
+	})
+}
+
+// SetApprover lets a contact approve what the agency sends, with or without an account, or stops that at once (EM-91).
+func SetApprover(r *web.Request) *web.Response {
+	var fields struct {
+		On bool `json:"on"`
+	}
+	if err := r.BindInto(&fields); err != nil {
+		return web.Fail(err)
+	}
+
+	return with(r, func(p *auth.Principal) *web.Response {
+		name, err := portalStore(r).SetApprover(r, p, r.PathValue("client"), r.PathValue("contact"), fields.On, r.IP())
+		if err != nil {
+			return portalFailure(r, err)
+		}
+		done := "core.portal_access.approver_off"
+		if fields.On {
+			done = "core.portal_access.approver_on"
+		}
+
+		return form.Done(r, contactsOf(r), done, map[string]any{"name": name})
+	})
+}
+
+// SetApprovalLinks lets the contacts of a client answer by a link and a code, or ends every link of theirs at once.
+func SetApprovalLinks(r *web.Request) *web.Response {
+	var fields struct {
+		On bool `json:"on"`
+	}
+	if err := r.BindInto(&fields); err != nil {
+		return web.Fail(err)
+	}
+	done := "core.portal_access.links_turned_off"
+	if fields.On {
+		done = "core.portal_access.links_turned_on"
+	}
+
+	return changePortal(r, done, func(p *auth.Principal, client, _ string) error {
+		return portalStore(r).SetClientLinks(r, p, client, fields.On, r.IP())
 	})
 }
 

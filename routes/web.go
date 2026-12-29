@@ -53,6 +53,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 	entrance(route, middleware.TeamEntry)
 	// The contacts of the clients have a door of their own, which the server keeps closed (EM-89).
 	route.Middleware(middleware.RequirePortal{}, middleware.ReadOnlyPreview(portal.ExitPath)).Group(clientPortal)
+	route.Middleware(middleware.RequirePortal{}).Group(guestLinks)
 
 	route.Middleware(middleware.RequireSignIn{}).Group(func(route *routing.Router) {
 		route.Get("/app", home.Show)
@@ -197,6 +198,8 @@ func pages(route *routing.Router, registry *modules.Registry) {
 					route.Delete(access+"/two-factor", clients.ResetPortalFactor)
 				})
 				route.Put(access, clients.SavePortalAreas)
+				route.Put(clients.Path+"/{client}/contacts/{contact}/approver", clients.SetApprover)
+				route.Put(clients.Path+"/{client}/approval-links", clients.SetApprovalLinks)
 				route.Delete(access+"/invitation", clients.CancelPortalInvitation)
 				route.Post(access+"/invitation/undo", clients.RestorePortalInvitation)
 				route.Post(access+"/suspension", clients.SuspendPortal)
@@ -246,6 +249,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Put(page.PortalPath+"/second-factor", settings.SavePortalFactor)
 				route.Put(page.PortalPath+"/welcome", settings.SavePortalWelcome)
 				route.Put(page.PortalPath+"/rules", settings.SavePortalRules)
+				route.Put(page.PortalPath+"/links", settings.SavePortalLinks)
 				route.Put(page.PortalPath+"/fields/{field}", settings.TurnPortalField)
 			})
 		})
@@ -361,6 +365,7 @@ func clientPortal(route *routing.Router) {
 		route.Get(portal.FilesPath+"/{file}/open", portal.OpenFile)
 		route.Get(portal.Path+"/{kind}", portal.Works)
 		route.Get(portal.Path+"/{kind}/{record}", portal.Work)
+		route.Get(portal.Path+"/{kind}/{record}/files/{file}/open", portal.ApprovalFile)
 
 		route.Middleware(portal.Guarded{}).Group(func(route *routing.Router) {
 			route.Put(portal.AccountPath, portal.SaveAccount)
@@ -368,6 +373,7 @@ func clientPortal(route *routing.Router) {
 			route.Delete(portal.AccountPath+"/sessions", portal.EndOthers)
 			route.Get(portal.PhotoPath+"/{checksum}", portal.Photo)
 			route.Post(portal.SwitchPath, portal.Switch)
+			approving(route, portal.Path)
 			route.Post(portal.MessagesPath, portal.Answer)
 			route.Post(portal.FilesPath, portal.StartFile)
 			route.Post(portal.FilesPath+"/{file}/sent", portal.FileSent)
@@ -382,6 +388,28 @@ func clientPortal(route *routing.Router) {
 		})
 
 		route.Get(portal.Path+"/{rest...}", portal.Missing)
+	})
+}
+
+// approving has what a contact does with what the agency sent to approve, in the portal or by a link.
+func approving(route *routing.Router, base string) {
+	const of = "/{kind}/{record}"
+	route.Post(base+of+"/answer", portal.AnswerApproval)
+	route.Post(base+of+"/notes", portal.CommentApproval)
+	route.Delete(base+of+"/notes/{note}", portal.EraseApprovalComment)
+}
+
+// guestLinks has the pages of who came by a link and a code (EM-91).
+func guestLinks(route *routing.Router) {
+	route.Get(portal.GuestPath, portal.Link)
+	route.Post(portal.GuestPath+"/open", portal.OpenLink)
+	route.Post(portal.GuestPath+"/code", portal.SendCode)
+	route.Post(portal.GuestPath+"/enter", portal.EnterLink)
+	route.Post(portal.GuestPath+"/leave", portal.LeaveLink)
+	route.Middleware(portal.RequireCode{}).Group(func(route *routing.Router) {
+		route.Get(portal.GuestPath+"/{kind}/{record}", portal.ByLink)
+		route.Get(portal.GuestPath+"/{kind}/{record}/files/{file}/open", portal.ApprovalFile)
+		approving(route, portal.GuestPath)
 	})
 }
 

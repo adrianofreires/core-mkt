@@ -4,7 +4,7 @@ import { Button, Dialog, IconCheck, IconDownload, TextAreaField, t } from '../..
 import { openPath } from '../../files/files';
 import { plain, type Comment } from '../comments/talk';
 import { MUTED } from '../look';
-import { optionText } from '../types';
+import { optionText, type Option } from '../types';
 import { FOCUS, PLAIN_LINK } from './Picture';
 import { nameOf, type Review, type Version } from './review';
 
@@ -33,7 +33,7 @@ export function decide(
   );
 }
 
-const Wrong = ({ text }: { text: string }) =>
+export const Wrong = ({ text }: { text: string }) =>
   text && (
     <p role="alert" className="text-xs text-[var(--status-danger)]">
       {text}
@@ -105,6 +105,35 @@ export function ReopenDialog(asked: Asked) {
   );
 }
 
+interface ReasonsProps {
+  all: Option[];
+  picked: string[];
+  onPick: (picked: string[]) => void;
+}
+
+export function Reasons({ all, picked, onPick }: ReasonsProps) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {all.map((one) => {
+        const on = picked.includes(one.value);
+
+        return (
+          <button
+            key={one.value}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onPick(on ? picked.filter((value) => value !== one.value) : [...picked, one.value])}
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-3 text-sm max-md:min-h-11 ${FOCUS} ${on ? 'border-[var(--accent-solid)] bg-[var(--accent-soft)] font-medium' : 'border-[var(--border-strong)]'}`}
+          >
+            {on && <IconCheck className="size-3.5" />}
+            {optionText(one)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Asks for another version: why, and what to change, unless the person already wrote it in the comments. */
 export function ChangeDialog({ mine, ...asked }: Asked & { mine: number }) {
   const reasons = asked.review.reasons ?? [];
@@ -133,27 +162,14 @@ export function ChangeDialog({ mine, ...asked }: Asked & { mine: number }) {
         {reasons.length > 0 && (
           <fieldset>
             <legend className="mb-2 text-sm font-medium">{t('core.reviews.why')}</legend>
-            <div className="flex flex-wrap gap-2">
-              {reasons.map((one) => {
-                const on = picked.includes(one.value);
-
-                return (
-                  <button
-                    key={one.value}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => {
-                      setPicked(on ? picked.filter((value) => value !== one.value) : [...picked, one.value]);
-                      setError('');
-                    }}
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-3 text-sm max-md:min-h-11 ${FOCUS} ${on ? 'border-[var(--accent-solid)] bg-[var(--accent-soft)] font-medium' : 'border-[var(--border-strong)]'}`}
-                  >
-                    {on && <IconCheck className="size-3.5" />}
-                    {optionText(one)}
-                  </button>
-                );
-              })}
-            </div>
+            <Reasons
+              all={reasons}
+              picked={picked}
+              onPick={(next) => {
+                setPicked(next);
+                setError('');
+              }}
+            />
           </fieldset>
         )}
         <TextAreaField

@@ -2,7 +2,10 @@
 // (EM-88). Row-Level Security shows them to nobody, because only the module knows who sees a record and who reviews it:
 // each function first asks it, as the person ([modules.Reviewing]), and only then reads or writes as the system.
 //
-// A version that somebody sent never changes, and a decision never changes nor goes away: the database refuses both.
+// What the team approved goes to the client from here too, and the contacts answer in the Client Portal, or by a link and a
+// code (EM-91). A contact reaches a record only through [modules.Registry.ReadOut].
+//
+// A version that somebody sent never changes, and a decision or an answer never changes nor goes away: the database refuses it.
 package reviews
 
 import (
@@ -56,11 +59,11 @@ type Item struct {
 func (c Contents) Empty() bool { return len(c.Items) == 0 && c.Caption == "" }
 
 type version struct {
-	id, author, caption, note string
-	number                    int
-	at                        time.Time
-	sent                      bool
-	items                     []item
+	id, record, author, caption, note string
+	number                            int
+	at                                time.Time
+	sent                              bool
+	items                             []item
 }
 
 type item struct{ version, file, url, name string }
@@ -86,6 +89,7 @@ const (
 type history struct {
 	versions  []*version
 	decisions []decision
+	sendings  []*sending
 }
 
 func (h *history) last(sent bool) *version {
@@ -99,21 +103,32 @@ func (h *history) last(sent bool) *version {
 }
 
 func read(ctx context.Context, tx *sql.Tx, tenant, key, record string) (*history, error) {
-	h := &history{}
+	all, err := readAll(ctx, tx, tenant, key, record)
+
+	return all[record], err
+}
+
+// readAll returns the history of each record, also of one that has nothing yet.
+func readAll(ctx context.Context, tx *sql.Tx, tenant, key string, records ...string) (map[string]*history, error) {
+	all := map[string]*history{}
+	for _, record := range records {
+		all[record] = &history{}
+	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id::text, author_id::text, caption, note, number, COALESCE(sent_at, created_at), sent_at IS NOT NULL FROM core.review_versions
-		WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3 ORDER BY number`, tenant, key, record)
-	h.versions, err = sdk.Collect(rows, err, func(row sdk.Scanner, v **version) error {
+		SELECT id::text, record_id::text, author_id::text, caption, note, number, COALESCE(sent_at, created_at), sent_at IS NOT NULL FROM core.review_versions
+		WHERE tenant_id = $1 AND record_key = $2 AND record_id = ANY($3::uuid[]) ORDER BY number`, tenant, key, records)
+	versions, err := sdk.Collect(rows, err, func(row sdk.Scanner, v **version) error {
 		*v = &version{}
 
-		return row.Scan(&(*v).id, &(*v).author, &(*v).caption, &(*v).note, &(*v).number, &(*v).at, &(*v).sent)
+		return row.Scan(&(*v).id, &(*v).record, &(*v).author, &(*v).caption, &(*v).note, &(*v).number, &(*v).at, &(*v).sent)
 	})
-	if err != nil || len(h.versions) == 0 {
-		return h, err
+	if err != nil || len(versions) == 0 {
+		return all, err
 	}
 	ids, byID := []string{}, map[string]*version{}
-	for _, v := range h.versions {
+	for _, v := range versions {
 		ids, byID[v.id] = append(ids, v.id), v
+		all[v.record].versions = append(all[v.record].versions, v)
 	}
 	rows, err = tx.QueryContext(ctx, `
 		SELECT version_id::text, COALESCE(attachment_id::text, ''), COALESCE(url, ''), name FROM core.review_items
@@ -130,7 +145,7 @@ func read(ctx context.Context, tx *sql.Tx, tenant, key, record string) (*history
 	rows, err = tx.QueryContext(ctx, `
 		SELECT version_id::text, member_id::text, decision, message, fingerprint, final, to_json(reasons)::text, created_at FROM core.review_decisions
 		WHERE tenant_id = $1 AND version_id = ANY($2::uuid[]) ORDER BY created_at, id`, tenant, ids)
-	h.decisions, err = sdk.Collect(rows, err, func(row sdk.Scanner, d *decision) error {
+	decisions, err := sdk.Collect(rows, err, func(row sdk.Scanner, d *decision) error {
 		var reasons string
 		if err := row.Scan(&d.version, &d.by, &d.kind, &d.message, &d.sum, &d.final, &reasons, &d.at); err != nil {
 			return err
@@ -138,8 +153,20 @@ func read(ctx context.Context, tx *sql.Tx, tenant, key, record string) (*history
 
 		return json.Unmarshal([]byte(reasons), &d.reasons)
 	})
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range decisions {
+		h := all[byID[d.version].record]
+		h.decisions = append(h.decisions, d)
+	}
+	sendings, err := readSendings(ctx, tx, tenant, ids)
+	for _, s := range sendings {
+		h := all[byID[s.version].record]
+		h.sendings = append(h.sendings, s)
+	}
 
-	return h, err
+	return all, err
 }
 
 // standing calculates the situation of a record. It is always calculated again, and never changed on its own.
@@ -172,8 +199,43 @@ func (h *history) standing(of sdk.Reviewing) sdk.ReviewState {
 	if now.State == sdk.ReviewWaiting && complete(of, now.Approved) {
 		now.State = sdk.ReviewApproved
 	}
+	for _, s := range h.sendings {
+		if s.back.IsZero() {
+			now.ShownTo = of.Client
+		}
+	}
+	if now.State == sdk.ReviewApproved {
+		if out := h.out(); out != nil {
+			now.State, now.Asked, now.Answered = out.state(), out.needed(), len(out.approvals())
+		}
+	}
 
 	return now
+}
+
+// out is what the client has of the last version now, or nil. What went to them before somebody opened the review again no
+// longer counts.
+func (h *history) out() *sending {
+	last := h.last(true)
+	if last == nil || len(h.sendings) == 0 {
+		return nil
+	}
+	s := h.sendings[len(h.sendings)-1]
+	if s.version != last.id || !s.back.IsZero() {
+		return nil
+	}
+	for _, d := range h.decisions {
+		if d.version == last.id && d.kind == reopen && d.at.After(s.at) {
+			return nil
+		}
+	}
+
+	return s
+}
+
+// approved reports that nobody changes a version now, because the team, or then the client, approved it.
+func approved(state string) bool {
+	return state == sdk.ReviewApproved || state == sdk.ReviewClientApproved
 }
 
 func complete(of sdk.Reviewing, approved []string) bool {
@@ -273,7 +335,9 @@ func put(ctx context.Context, tx *sql.Tx, who modules.Who, key, record string, o
 	}
 	now, last := h.standing(of), h.last(true)
 	switch {
-	case now.State == sdk.ReviewApproved:
+	case now.State == sdk.ReviewWithClient:
+		return 0, refuse("with_client", nil)
+	case approved(now.State):
 		return 0, refuse("locked", nil)
 	case now.Version != c.Seen:
 		return 0, &sdk.Changed{Key: "core.reviews.newer"}
@@ -385,23 +449,8 @@ func Decide(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string, v 
 	}
 	reasons := []string{}
 	if v.Kind == change {
-		options, err := res.Review.Reasons(ctx, tx)
-		if err != nil {
+		if reasons, err = reasonsOf(ctx, tx, res, v.Reasons); err != nil {
 			return err
-		}
-		for _, one := range options {
-			if !slices.Contains(v.Reasons, one.Value) {
-				continue
-			}
-			if one.Text == "" {
-				if one.Text, err = tx.Text(one.Label, nil); err != nil {
-					return err
-				}
-			}
-			reasons = append(reasons, one.Text)
-		}
-		if len(reasons) == 0 && len(options) > 0 {
-			return &sdk.FieldError{Field: "reasons", Key: "core.reviews.no_reason"}
 		}
 	}
 	var author string
@@ -418,6 +467,31 @@ func Decide(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string, v 
 	}
 
 	return Settle(ctx, tx, res, id)
+}
+
+// reasonsOf returns the names of the reasons that somebody chose, as they are now.
+func reasonsOf(ctx context.Context, tx sdk.Tx, res *modules.Resource, chosen []string) ([]string, error) {
+	options, err := res.Review.Reasons(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	reasons := []string{}
+	for _, one := range options {
+		if !slices.Contains(chosen, one.Value) {
+			continue
+		}
+		if one.Text == "" {
+			if one.Text, err = tx.Text(one.Label, nil); err != nil {
+				return nil, err
+			}
+		}
+		reasons = append(reasons, one.Text)
+	}
+	if len(reasons) == 0 && len(options) > 0 {
+		return nil, &sdk.FieldError{Field: "reasons", Key: "core.reviews.no_reason"}
+	}
+
+	return reasons, nil
 }
 
 func decide(ctx context.Context, tx *sql.Tx, who modules.Who, key, record string, of sdk.Reviewing, v Verdict, reasons []string) (author string, final bool, err error) {
@@ -439,7 +513,7 @@ func decide(ctx context.Context, tx *sql.Tx, who modules.Who, key, record string
 	// Someone else may have decided while the page was open.
 	fits := now.State == sdk.ReviewWaiting && !slices.Contains(now.Approved, me)
 	if v.Kind == reopen {
-		fits = now.State == sdk.ReviewApproved || now.State == sdk.ReviewChanges
+		fits = approved(now.State) || now.State == sdk.ReviewChanges
 	}
 	if !fits {
 		return "", false, &sdk.Changed{Key: "core.reviews.decided"}

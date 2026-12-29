@@ -204,7 +204,13 @@ export default function SettingsMessage({ template, sender, maxSubject, maxBody,
             </ul>
           </div>
           <p className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-xs">
-            {t(version.items.length > 0 ? 'core.messages.always_goes_list' : 'core.messages.always_goes')}
+            {t(
+              version.code
+                ? 'core.messages.always_goes_code'
+                : version.items.length > 0
+                  ? 'core.messages.always_goes_list'
+                  : 'core.messages.always_goes',
+            )}
           </p>
         </div>
         <section aria-label={t('core.messages.preview')} className="min-w-0 space-y-2 text-start xl:sticky xl:top-20">

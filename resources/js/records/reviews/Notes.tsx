@@ -6,7 +6,7 @@ import type { Comment, Talk } from '../comments/talk';
 import { MUTED } from '../look';
 import { TONES } from '../RecordCell';
 import { FOCUS, PLAIN_LINK } from './Picture';
-import { threads, type Place, type Review, type Version } from './review';
+import { aboutPlace, isLocked, placeOf, threads, type Place, type Review, type Version } from './review';
 import { Num } from './Stage';
 
 interface NotesProps {
@@ -24,17 +24,12 @@ interface NotesProps {
 /** The comments about a version, and those that earlier ones left open. */
 export function Notes({ talk, talking, review, version, active, onPick, showDone, onShowDone }: NotesProps) {
   const { roots, shared, send, setError, answer, lit, error, held, show, said } = talking;
-  const locked = review.state === 'approved' || !!review.closed;
+  const locked = isLocked(review) || !!review.closed;
   const { here, before } = threads(roots, version.number);
   const done = here.filter(({ resolved }) => resolved);
   const shown = here.filter((one) => !one.resolved || showDone || one.id === active);
   const where = ({ place, version: from }: Comment) => {
-    const at =
-      place?.caption === true
-        ? t('core.reviews.on_caption')
-        : place?.slide !== undefined
-          ? t('core.reviews.on_item', { number: place.slide + 1 })
-          : t('core.reviews.on_whole');
+    const at = placeOf(place);
 
     return from === review.version ? at : t('core.reviews.on_version', { place: at, version: from ?? 0 });
   };
@@ -169,18 +164,7 @@ export function Composer({ talk, talking, version, place, ready, onCancel, onSen
     >
       {points && (
         <p className="flex items-center justify-between gap-2 text-xs">
-          <span>
-            {place.caption
-              ? t('core.reviews.about_caption')
-              : t(
-                  place.marks
-                    ? 'core.reviews.about_drawing'
-                    : place.w
-                      ? 'core.reviews.about_area'
-                      : 'core.reviews.about_point',
-                  { number: (place.slide ?? 0) + 1 },
-                )}
-          </span>
+          <span>{aboutPlace(place)}</span>
           <button type="button" className={`min-h-6 max-md:min-h-10 ${PLAIN_LINK}`} onClick={onCancel}>
             {t('core.form.cancel')}
           </button>

@@ -301,7 +301,7 @@ func TestVaultAEADAndGuestLinksAntiUnfurlingPostgres(t *testing.T) {
 		t.Fatalf("closed-by-default CreateLink err=%v, want ErrGuestPolicyDisabled", err)
 	}
 
-	// B2. Enable core.guest_links.enabled for Tenant A and create the OTP-protected link (max_uses=1).
+	// B2. Enable core.guest_links.enabled for Tenant A, which is not enough, and for its client, and create the OTP-protected link (max_uses=1).
 	err = rls.WithTenantTx(ctxAgencyA, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(txCtx, `
 			INSERT INTO core.portal_policy_values (id, tenant_id, policy_key, party_id, enabled)
@@ -311,6 +311,18 @@ func TestVaultAEADAndGuestLinksAntiUnfurlingPostgres(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("enable core.guest_links.enabled: %v", err)
+	}
+	if _, err := gSvc.CreateLink(ctx, adminActor, guest.CreateLinkRequest{
+		PartyID: partyVisibleA, ModuleID: "approvals", ResourceType: "creative", ResourceID: resourceID1, AllowedActions: []string{"view"},
+	}); !errors.Is(err, guest.ErrGuestPolicyDisabled) {
+		t.Fatalf("a link without the choice of the client: %v, want ErrGuestPolicyDisabled", err)
+	}
+	if err := rls.WithTenantTx(ctxAgencyA, appDB, nil, func(txCtx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(txCtx, `INSERT INTO core.portal_policy_values (id, tenant_id, policy_key, party_id, enabled)
+			VALUES ($1, $2, 'core.guest_links.enabled', $3, TRUE)`, sdk.NewID(), tenantA, partyVisibleA)
+		return err
+	}); err != nil {
+		t.Fatalf("enable core.guest_links.enabled for the client: %v", err)
 	}
 
 	createdLink, err := gSvc.CreateLink(ctx, adminActor, guest.CreateLinkRequest{

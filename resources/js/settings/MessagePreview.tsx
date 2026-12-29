@@ -39,11 +39,17 @@ export function MessagePreview({ version, text, agency, sender }: MessagePreview
             ))}
           </ul>
         )}
-        <p>
-          <span className="inline-block rounded-md border border-[var(--text-primary)] px-4 py-2 font-semibold">
-            {version.action}
-          </span>
-        </p>
+        {version.code ? (
+          <p dir="ltr" className="font-mono text-2xl font-semibold tracking-[.3em]">
+            {version.code}
+          </p>
+        ) : (
+          <p>
+            <span className="inline-block rounded-md border border-[var(--text-primary)] px-4 py-2 font-semibold">
+              {version.action}
+            </span>
+          </p>
+        )}
         <p className={`text-xs ${MUTED}`}>{version.footnote}</p>
       </div>
     </div>

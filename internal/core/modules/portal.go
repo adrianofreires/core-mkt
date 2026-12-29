@@ -39,7 +39,7 @@ func (r *Resource) checkPortal() error {
 }
 
 // portalPaths are the pages of the Core below /portal.
-var portalPaths = []string{"account", "brand", "client", "files", "photo", "messages"}
+var portalPaths = []string{"account", "brand", "client", "files", "photo", "messages", "two-factor", "reviews"}
 
 // inPortal adds the changes that show the records to their clients, and take them back.
 func (r *Resource) inPortal() {
@@ -84,16 +84,22 @@ func (r *Resource) inPortal() {
 // WithoutPortal returns the same modules for a server whose portal is closed: nothing says that a record could be shown.
 func (r *Registry) WithoutPortal() *Registry {
 	closed := *r
+	closed.noPortal = true
 	closed.resources = make([]*Resource, len(r.resources))
 	of := func(name string) bool { return name == PortalShow || name == PortalHide }
 	for i, res := range r.resources {
-		if res.Portal == nil {
+		if res.Portal == nil && (res.Review == nil || res.Review.Client == nil) {
 			closed.resources[i] = res
 
 			continue
 		}
 		without := *res
 		without.Portal = nil
+		if res.Review != nil {
+			review := *res.Review
+			review.Client = nil
+			without.Review = &review
+		}
 		without.Actions = slices.DeleteFunc(slices.Clone(res.Actions), func(action sdk.Action) bool { return of(action.Name) })
 		without.Bulk = slices.DeleteFunc(slices.Clone(res.Bulk), func(action sdk.Bulk) bool { return of(action.Name) })
 		closed.resources[i] = &without
@@ -144,12 +150,21 @@ func (r *Registry) Outward(res *Resource) *Resource {
 // ofContact reports whether a contact reaches a kind of record: the agency opened the area, somebody opened it to the
 // contact, and the module is on.
 func (r *Registry) ofContact(ctx context.Context, tx *sql.Tx, who Who, res *Resource) (is bool, err error) {
-	if res == nil || res.Portal == nil || !who.Principal.SeesArea(res.Portal.Area) {
+	if res == nil || res.Portal == nil {
+		return false, nil
+	}
+
+	return r.reaches(ctx, tx, who, res.Portal.Area, res.Module)
+}
+
+// reaches is ofContact for an area and a module.
+func (r *Registry) reaches(ctx context.Context, tx *sql.Tx, who Who, area, module string) (is bool, err error) {
+	if !who.Principal.SeesArea(area) {
 		return false, nil
 	}
 	err = rls.AsSystem(ctx, tx, func() error {
 		on, err := r.enabled(ctx, tx, who.Principal.TenantID)
-		is = slices.Contains(on, res.Module)
+		is = slices.Contains(on, module)
 
 		return err
 	})
@@ -177,11 +192,11 @@ func (r *Registry) PortalAt(path string) *Resource {
 	return r.which(func(res *Resource) bool { return res.Portal != nil && res.Portal.Path == path })
 }
 
-// AsContact runs fn in a transaction of a contact, with the policies that show them only what the agency showed to their
+// AsContact runs fn in a transaction of a contact, who has an account in the portal or came by a link, with the policies that show them only what the agency showed to their
 // client. Whatever they may not reach is sdk.ErrNotFound.
 func (r *Registry) AsContact(ctx context.Context, db *sql.DB, who Who, readOnly bool, fn func(ctx context.Context, tx *sql.Tx) error) error {
 	p := who.Principal
-	if p.ActorType != sdk.ActorClientUser || p.PartyID == "" {
+	if p.ActorType != sdk.ActorClientUser && p.ActorType != sdk.ActorGuestToken || p.PartyID == "" {
 		return sdk.ErrNotFound
 	}
 

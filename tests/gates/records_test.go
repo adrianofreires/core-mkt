@@ -214,6 +214,11 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 	if res.Review != nil {
 		all = append(all, attempt{"Review.Of", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Review.Of(ctx, tx, []string{id}) }},
 			attempt{"Review.Waiting", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Review.Waiting(ctx, tx) }})
+		if res.Review.Client != nil {
+			all = append(all, attempt{"Review.Client.Read", func(ctx context.Context, tx sdk.Tx) (any, error) {
+				return res.Review.Client.Read(ctx, tx, []string{id})
+			}})
+		}
 	}
 	if res.Day != nil {
 		all = append(all, attempt{"Day", func(ctx context.Context, tx sdk.Tx) (any, error) {
@@ -506,7 +511,7 @@ func tabsOf(list string) (names []string) {
 	return names
 }
 
-var tones = []string{string(sdk.ToneNeutral), string(sdk.TonePositive), string(sdk.ToneWarning), string(sdk.ToneDanger)}
+var tones = []string{string(sdk.ToneNeutral), string(sdk.TonePositive), string(sdk.ToneWarning), string(sdk.ToneDanger), string(sdk.TonePortal)}
 
 // checkScreen looks at what a page receives: each label is a key that exists, and each icon and tone is one that
 // the Core draws.
