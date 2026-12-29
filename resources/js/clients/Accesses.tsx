@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
-  Button,
   Drawer,
   IconButton,
   IconCopy,
@@ -74,7 +73,7 @@ export function Accesses({ accesses, editing, path, keeps, attempt }: AccessesPr
       work().catch((error: unknown) => {
         const errors = error instanceof Refused ? error.errors : {};
         if (errors.identity) onError(errors);
-        else setSaid({ tone: 'danger', text: errors.form ? String(errors.form) : t('core.access.failed') });
+        else setSaid({ tone: 'danger', text: typeof errors.form === 'string' ? errors.form : t('core.access.failed') });
       });
     });
   };

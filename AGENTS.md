@@ -154,6 +154,7 @@ make test-feature                                          # Application tests a
 make certify                                               # Every module through the 7 gates of ADR-03
 go test -race -v -count=1 ./tests/arch/...                 # Full EM-37 suite (run `make test-arch` when Postgres 16 is up)
 npm run types:check                                        # TypeScript
+npm run lint                                               # Mistakes in TypeScript and React, where a warning fails too
 npm run i18n:check                                         # No fixed text on the screens
 npm test                                                   # Frontend unit tests
 npm run build                                              # Frontend bundle & /vendor/ externalization check

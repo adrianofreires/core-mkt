@@ -50,7 +50,7 @@ export default function SettingsBrand({ color, brandStyle, maxMegabytes }: Setti
     setBroken(!['image/png', 'image/jpeg'].includes(file.type) || file.size > maxMegabytes << 20);
     if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > maxMegabytes << 20) return;
     const reader = new FileReader();
-    reader.onload = () => setLogo({ file, preview: String(reader.result) });
+    reader.onload = () => setLogo({ file, preview: reader.result as string });
     reader.readAsDataURL(file);
   };
   const save = () =>

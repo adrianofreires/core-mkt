@@ -18,4 +18,4 @@
   - `make lint`
   - `go test -race -v -count=1 ./sdk/... ./internal/core/... ./tests/arch/...` (or `make test-arch` when PostgreSQL 16 is running)
   - `make certify` after a change in `modules/` or `sdk/`
-  - `npm run types:check`, `npm run i18n:check`, `npm test` and `npm run build`
+  - `npm run types:check`, `npm run lint`, `npm run i18n:check`, `npm test` and `npm run build`

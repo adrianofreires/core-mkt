@@ -46,8 +46,6 @@ export interface Cell {
     | 'hours'
     | 'tags'
     | 'progress'
-    | 'amounts'
-    | 'moment'
     | 'clock'
     | 'spent'
     | 'money'
