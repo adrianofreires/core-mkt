@@ -3,6 +3,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import {
   IconBell,
   IconBlocks,
+  IconBriefcase,
   IconBuilding,
   IconCalendar,
   IconEye,
@@ -45,6 +46,7 @@ export const ACCOUNT = '/app/account';
 const ICONS: Record<string, typeof IconUser> = {
   bell: IconBell,
   blocks: IconBlocks,
+  briefcase: IconBriefcase,
   building: IconBuilding,
   calendar: IconCalendar,
   eye: IconEye,

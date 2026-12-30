@@ -69,6 +69,9 @@ func (r *Registry) addPack(m module) error {
 	if code := added.PostalCode; code != nil && code.Lookup != nil {
 		needed = append(needed, code.Label+"_filled", code.Label+"_partial")
 	}
+	if card := added.IdentityCard; card != "" {
+		needed = append(needed, card, card+"_issuer", card+"_issuer_help")
+	}
 	holidays, err := added.checkHolidays()
 	if err != nil {
 		return fail("%w", err)

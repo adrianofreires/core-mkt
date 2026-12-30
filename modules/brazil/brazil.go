@@ -70,6 +70,7 @@ func (module) Country() sdk.Country {
 			Label: "brazil.format.cep", Mask: "00000-000", Example: "80000-000",
 			Lookup: &sdk.Lookup{Service: service, URL: addressURL, Read: readAddress},
 		},
+		IdentityCard: "brazil.identity.rg",
 		Regions: []string{
 			"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN",
 			"RS", "RO", "RR", "SC", "SP", "SE", "TO",

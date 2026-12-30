@@ -31,29 +31,32 @@ var (
 	perAgency = rate.PerMinute(60)
 )
 
-// pack is what the browser needs of a Country Pack.
-type pack struct {
+// Pack is what the browser needs of a Country Pack.
+type Pack struct {
 	Code       string              `json:"code"`
 	Documents  []sdk.LegalDocument `json:"documents"`
 	PostalCode *sdk.Format         `json:"postalCode"`
 	Regions    []string            `json:"regions"`
+	// IdentityCard is the key of the name of another number of a person, or empty.
+	IdentityCard string `json:"identityCard"`
 	// Lookups are the kinds of number that people may look up.
 	Lookups []string `json:"lookups"`
 }
 
-func packsOf(r *web.Request) ([]pack, error) {
+// PacksOf returns the Country Packs that the agency uses, for a form.
+func PacksOf(r *web.Request) ([]Pack, error) {
 	who, err := whoOf(r)
 	if err != nil {
 		return nil, err
 	}
-	registry, all := services.From(r.Context()).Modules, []pack{}
+	registry, all := services.From(r.Context()).Modules, []Pack{}
 	err = registry.Within(r.Context(), db.From(r).Pool(), who, func(ctx context.Context, tx sdk.Tx) error {
 		for _, one := range registry.Packs(who.Principal) {
 			lookups, err := one.Lookups(ctx, tx)
 			if err != nil {
 				return err
 			}
-			all = append(all, pack{one.Code, one.Documents, one.PostalCode, one.Regions, lookups})
+			all = append(all, Pack{one.Code, one.Documents, one.PostalCode, one.Regions, one.IdentityCard, lookups})
 		}
 
 		return nil

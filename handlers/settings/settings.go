@@ -13,6 +13,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
+	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
@@ -195,6 +196,25 @@ func DestroyTag(r *web.Request) *web.Response {
 
 // change runs fn and goes back to the page with the message done.
 func change(r *web.Request, path, done string, invalid func() *web.Response, fn func(*auth.Principal) error) *web.Response {
+	refused := false
+	failed := try(r, func(p *auth.Principal) error {
+		err := fn(p)
+		refused = errors.Is(err, picture.ErrInvalid)
+
+		return err
+	})
+	switch {
+	case refused:
+		return invalid()
+	case failed != nil:
+		return failed
+	}
+
+	return form.Done(r, path, done, nil)
+}
+
+// try runs fn, and returns what to answer when it fails, or nil.
+func try(r *web.Request, fn func(*auth.Principal) error) *web.Response {
 	principal, err := auth.MustPrincipalFromContext(r.Context())
 	if err != nil {
 		return web.Fail(err)
@@ -204,17 +224,15 @@ func change(r *web.Request, path, done string, invalid func() *web.Response, fn 
 	switch {
 	case wrong:
 		return form.RefuseField(r, field.Field, field.Key, field.Values)
-	case errors.Is(err, picture.ErrInvalid):
-		return invalid()
 	case errors.Is(err, auth.ErrNotFound):
 		return web.Abort(http.StatusNotFound)
 	case errors.Is(err, auth.ErrForbidden):
 		return web.Abort(http.StatusForbidden)
 	case err != nil:
-		return web.Fail(err)
+		return records.Failure(r, err)
 	}
 
-	return form.Done(r, path, done, nil)
+	return nil
 }
 
 func store(r *web.Request) *settings.Store { return settings.NewStore(db.From(r).Pool()) }

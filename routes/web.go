@@ -170,6 +170,11 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Get(brand.FontsPath+"/{family}/{weight}", brand.SampleFont)
 		route.Get(brand.FontsPath+"/{family}/download", brand.DownloadFont)
 
+		// The form of a client looks numbers up, and so does that of a company of the agency.
+		route.Middleware(middleware.Allow{If: func(p *auth.Principal) bool { return p.CanEditClients() || p.CanManageAgency() }}).Group(func(route *routing.Router) {
+			route.Post(clients.LookupPath, clients.Lookup)
+		})
+
 		// Which clients each person sees is up to the database (EM-41). The others answer 404.
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanSeeClients}).Group(func(route *routing.Router) {
 			route.Get(clients.Path+"/{client}", clients.Show)
@@ -203,7 +208,6 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Middleware(middleware.Allow{If: (*auth.Principal).CanEditClients}).Group(func(route *routing.Router) {
 				route.Get(clients.Path+"/new", clients.Create)
 				route.Post(clients.Path, clients.Store)
-				route.Post(clients.LookupPath, clients.Lookup)
 				route.Get(clients.Path+"/{client}/edit", clients.Edit)
 				route.Put(clients.Path+"/{client}", clients.Update)
 				route.Post(clients.Path+"/{client}/archive", clients.Archive)
@@ -292,6 +296,17 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageAgency}).Group(func(route *routing.Router) {
 			route.Get(page.AgencyPath, settings.Agency)
 			route.Put(page.AgencyPath, settings.SaveAgency)
+			route.Get(page.CompaniesPath, settings.Companies)
+			route.Post(page.CompaniesPath, settings.StoreCompany)
+			route.Get(page.CompaniesPath+"/new", settings.CreateCompany)
+			route.Get(page.CompaniesPath+"/{company}", settings.Company)
+			route.Put(page.CompaniesPath+"/{company}", settings.UpdateCompany)
+			route.Post(page.CompaniesPath+"/{company}/default", settings.ChooseCompany)
+			route.Post(page.CompaniesPath+"/{company}/archive", settings.ArchiveCompany)
+			route.Delete(page.CompaniesPath+"/{company}/archive", settings.RestoreCompany)
+			route.Post(page.CompaniesPath+"/{company}/signers", settings.StoreSigner)
+			route.Put(page.CompaniesPath+"/{company}/signers/{signer}", settings.UpdateSigner)
+			route.Delete(page.CompaniesPath+"/{company}/signers/{signer}", settings.DestroySigner)
 			route.Get(page.BrandPath, settings.Brand)
 			route.Post(page.BrandPath, settings.SaveBrand)
 			route.Get(page.TagsPath, settings.Tags)

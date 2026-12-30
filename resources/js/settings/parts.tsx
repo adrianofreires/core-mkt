@@ -36,25 +36,29 @@ interface SaveBarProps {
   /** False while something is missing. */
   ready?: boolean;
   busy: boolean;
+  /** The button of something new, which also exists before anything changed. */
+  create?: string;
   onSave: () => void;
   onCancel: () => void;
 }
 
 /** Save and Cancel exist only while something changed. */
-export function SaveBar({ dirty, ready = true, busy, onSave, onCancel }: SaveBarProps) {
+export function SaveBar({ dirty, ready = true, busy, create, onSave, onCancel }: SaveBarProps) {
   if (!dirty) return null;
 
   return (
     <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-4 py-3 md:mx-0 md:px-0">
       <Button variant="primary" disabled={!ready || busy} onClick={onSave}>
-        {t('core.records.save')}
+        {create ?? t('core.records.save')}
       </Button>
       <Button variant="ghost" disabled={busy} onClick={onCancel}>
         {t('core.form.cancel')}
       </Button>
-      <span role="status" className={`text-xs ${MUTED}`}>
-        {t('core.settings.unsaved')}
-      </span>
+      {!create && (
+        <span role="status" className={`text-xs ${MUTED}`}>
+          {t('core.settings.unsaved')}
+        </span>
+      )}
     </div>
   );
 }
