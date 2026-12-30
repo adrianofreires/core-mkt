@@ -1,6 +1,9 @@
 package custom
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestANumberKeepsEveryDigit(t *testing.T) {
 	for _, test := range []struct {
@@ -43,7 +46,33 @@ func TestAFilterThatSaysNothingIsNone(t *testing.T) {
 		}
 	}
 	asked := (Field{Kind: Money, Currency: "BRL"}).Ask([]string{"100..500.50", None})
-	if asked == nil || asked.From != "10000" || asked.To != "50050" || !asked.Without || asked.Range() != "100..500.5" {
+	if asked == nil || asked.From != "10000" || asked.To != "50050" || !asked.Without || asked.Range() != "100..500.5 BRL" {
 		t.Errorf("a range of money is %+v", asked)
+	}
+}
+
+func TestAnAmountKeepsItsCurrency(t *testing.T) {
+	field := Field{Kind: Money, Currency: "BRL"}
+	for sent, want := range map[string][2]string{
+		"1500.50 BRL": {"150050", "1500.5 BRL"},
+		"1500.50":     {"150050", "1500.5 BRL"},
+		"1500.50 EUR": {"150050 EUR", "1500.5 EUR"},
+		"-5000 JPY":   {"-5000 JPY", "-5000 JPY"},
+		"1.5 JPY":     {"", ""}, // Yen have no cents.
+		"BRL":         {"", ""},
+	} {
+		kept, ok := field.KeepMoney(sent)
+		if strings.Join(kept, " ") != want[0] || ok != (want[0] != "") {
+			t.Errorf("%q becomes %v, %v", sent, kept, ok)
+
+			continue
+		}
+		if ok && field.ShowMoney(kept) != want[1] {
+			t.Errorf("%q shows as %q", sent, field.ShowMoney(kept))
+		}
+	}
+	asked := field.Ask([]string{"100..500 JPY"})
+	if asked == nil || asked.From != "100" || asked.To != "500" || asked.Currency != "JPY" || asked.base != "BRL" {
+		t.Errorf("a range of yen is %+v", asked)
 	}
 }

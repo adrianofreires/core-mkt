@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/currencies"
 	"github.com/adrianofreires/core-mkt/internal/core/custom"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -67,7 +68,7 @@ func FieldUses(ctx context.Context, tx sdk.Tx, res *Resource) ([]FieldUse, error
 
 // Samples are the inputs of each kind of field, for the default value of one that does not exist yet. That of a choice
 // has no options, and another record has no default.
-func Samples(ctx context.Context, tx sdk.Tx, res *Resource, currency string) (map[custom.Kind]sdk.Field, error) {
+func Samples(ctx context.Context, tx sdk.Tx, res *Resource) (map[custom.Kind]sdk.Field, error) {
 	c, err := tx.(*request).customs(ctx, res)
 	if err != nil {
 		return nil, err
@@ -81,7 +82,7 @@ func Samples(ctx context.Context, tx sdk.Tx, res *Resource, currency string) (ma
 		if kind == custom.Record {
 			continue
 		}
-		in, err := c.input(ctx, custom.Field{Kind: kind, Currency: currency}, nil)
+		in, err := c.input(ctx, custom.Field{Kind: kind}, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -133,7 +134,7 @@ func SaveField(ctx context.Context, tx sdk.Tx, res *Resource, field custom.Field
 	return custom.Save(ctx, r.tx, r.who.Principal, field, after, names, r.who.IP)
 }
 
-// currencyOf is the one that the field has, or that of the agency.
+// currencyOf is that of the values that do not say one: the main one of the agency when the field came, for good.
 func (r *request) currencyOf(ctx context.Context, field custom.Field) (string, error) {
 	all, err := custom.Fields(ctx, r.tx, r.tenant(), field.Key)
 	if err != nil {
@@ -143,7 +144,12 @@ func (r *request) currencyOf(ctx context.Context, field custom.Field) (string, e
 		return before.Currency, nil
 	}
 
-	return custom.AgencyCurrency(ctx, r.tx, r.tenant())
+	agency, err := currencies.Of(ctx, r.tx, r.tenant())
+	if err != nil {
+		return "", err
+	}
+
+	return agency[0], nil
 }
 
 // usual checks the default value as a form would.

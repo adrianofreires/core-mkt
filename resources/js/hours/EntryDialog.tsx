@@ -298,18 +298,16 @@ function About({ of: { place, whole } }: { of: Subject }) {
 
 /** What the time is worth, for whoever sees values. */
 function Worth({ rate, minutes, part, name }: { rate: Rate; minutes: number; part: boolean; name: string }) {
-  const { currency } = usePage<SharedProps>().props.agency;
-
   return (
     <p role="status" className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-sm break-words tabular-nums">
-      {rate.minor === 0 ? (
+      {rate.amount === 0 ? (
         t('core.hours.rate_missing')
       ) : (
         <>
           {minutes > 0 && (
-            <span className="font-medium">{`${formatMoney(Math.round((minutes * rate.minor) / 60), currency)} · `}</span>
+            <span className="font-medium">{`${formatMoney(Math.round((minutes * rate.amount) / 60), rate.currency)} · `}</span>
           )}
-          {rateText(rate.from, formatMoney(rate.minor, currency), part, name)}
+          {rateText(rate.from, formatMoney(rate.amount, rate.currency), part, name)}
         </>
       )}
     </p>

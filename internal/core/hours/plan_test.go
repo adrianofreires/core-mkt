@@ -102,18 +102,6 @@ func TestDays(t *testing.T) {
 	}
 }
 
-func TestDecimal(t *testing.T) {
-	for _, c := range []struct {
-		minor int64
-		unit  string
-		want  string
-	}{{15005, "BRL", "150.05"}, {7, "USD", "0.07"}, {1500, "JPY", "1500"}, {0, "EUR", "0.00"}, {1234567, "KWD", "1234.567"}} {
-		if got := decimal(c.minor, c.unit); got != c.want {
-			t.Errorf("got %s for %d %s, want %s", got, c.minor, c.unit, c.want)
-		}
-	}
-}
-
 func TestPlain(t *testing.T) {
 	if got := sdk.Plain("Reunião de PAUTA às 9h"); got != "reuniao de pauta as 9h" {
 		t.Errorf("got %q", got)

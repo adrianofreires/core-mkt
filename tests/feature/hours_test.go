@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/internal/core/hours"
+	"github.com/adrianofreires/core-mkt/sdk"
 )
 
 const (
@@ -64,9 +66,11 @@ func (a *agencyTeam) stop(browser *laraveltest.Client, body map[string]any) *web
 	return a.send(browser, http.MethodPost, tasksPath, timerPath+"/stop", body)
 }
 
-func (a *agencyTeam) value(browser *laraveltest.Client, page, key string, rate int, more map[string]any) *webtest.Response {
+func dollars(amount int64) sdk.Money { return sdk.Money{AmountMinor: amount, Currency: "USD"} }
+
+func (a *agencyTeam) value(browser *laraveltest.Client, page, key string, rate int64, more map[string]any) *webtest.Response {
 	a.t.Helper()
-	body := map[string]any{"key": key, "id": idIn(page), "billable": true, "rate": rate, "past": false}
+	body := map[string]any{"key": key, "id": idIn(page), "billable": true, "rate": dollars(rate), "past": false}
 	for name, value := range more {
 		body[name] = value
 	}
@@ -74,10 +78,10 @@ func (a *agencyTeam) value(browser *laraveltest.Client, page, key string, rate i
 	return a.send(browser, http.MethodPut, page, hoursPath+"/values", body)
 }
 
-func (a *agencyTeam) profile(browser *laraveltest.Client, member string, week int, rate any, past bool) *webtest.Response {
+func (a *agencyTeam) profile(browser *laraveltest.Client, member string, week int, rate int64, past bool) *webtest.Response {
 	a.t.Helper()
 
-	return a.send(browser, http.MethodPut, teamPath+"/"+member, teamPath+"/"+member+"/profile", map[string]any{"week": week, "rate": rate, "past": past})
+	return a.send(browser, http.MethodPut, teamPath+"/"+member, teamPath+"/"+member+"/profile", map[string]any{"week": week, "rate": dollars(rate), "past": past})
 }
 
 // card is what the page of a task shows of its hours.
@@ -340,7 +344,7 @@ func TestWhoSeesTheHours(t *testing.T) {
 	project := a.forClient(url.Values{"team": {a.member("bia"), a.member("caio")}})
 	task := a.newTask(a.owner, "Escrever", url.Values{"relation": {"project:" + idIn(project)}})
 	hidden := a.newTask(a.owner, "Segredo", nil)
-	a.profile(a.owner, a.member("bia"), 1800, 10000, false).AssertProp("profile.rate", 10000).AssertProp("profile.week", 1800)
+	a.profile(a.owner, a.member("bia"), 1800, 10000, false).AssertProp("profile.rate.amount", 10000).AssertProp("profile.week", 1800)
 
 	a.spend(bia, task, 30, nil)
 	a.spend(caio, task, 60, nil)
@@ -396,7 +400,7 @@ func TestWhatAnHourIsWorth(t *testing.T) {
 	worth := func(want int64) hours.Card {
 		t.Helper()
 		got := a.card(a.owner, task)
-		if got.Money == nil || got.Money.Worth != want {
+		if got.Money == nil || sdk.In(got.Money.Worth, "USD") != want {
 			t.Errorf("the hours are worth %+v, want %d", got.Money, want)
 		}
 
@@ -424,7 +428,7 @@ func TestWhatAnHourIsWorth(t *testing.T) {
 	a.value(a.owner, project, "projects.project", 30000, map[string]any{"past": true})
 	worth(45000)
 	a.value(a.owner, task, taskKey, 40000, map[string]any{"past": true})
-	if got := worth(60000); got.From != "record" || got.Money.Above != 30000 {
+	if got := worth(60000); got.From != "record" || got.Money.Above != dollars(30000) {
 		t.Errorf("got the value of %q, want that of the task", got.From)
 	}
 	a.value(a.owner, project, "projects.project", 1000, map[string]any{"past": true}) // Not of a task with its own.
@@ -442,78 +446,62 @@ func TestWhatAnHourIsWorth(t *testing.T) {
 	assertAudited(t, a.domain, "core.hours.terms_changed")
 }
 
-// An agency that changes its currency does not see the old values, so nothing that it saves later may erase them.
-func TestAnotherCurrencyErasesNoValue(t *testing.T) {
-	const settings = "/app/settings/agency"
+// Time keeps the currency in which somebody logged it, whatever the agency does later (EM-109).
+func TestHoursInManyCurrencies(t *testing.T) {
 	a := newProjectTeam(t)
 	ana := a.member("owner")
+	reais := func(amount int64) sdk.Money { return sdk.Money{AmountMinor: amount, Currency: "BRL"} }
+	charge := func(page, key string, rate sdk.Money, more map[string]any) *webtest.Response {
+		body := map[string]any{"rate": rate}
+		for name, value := range more {
+			body[name] = value
+		}
+
+		return a.value(a.owner, page, key, 0, body)
+	}
 	project := a.forClient(nil)
 	relation := url.Values{"relation": {"project:" + idIn(project)}}
-	task, other, unpaid := a.newTask(a.owner, "Escrever", relation), a.newTask(a.owner, "Revisar", relation), a.newTask(a.owner, "Publicar", relation)
-	in := func(currency string) {
-		t.Helper()
-		details := a.open(a.owner, settings).AssertInertia("SettingsAgency").Prop[map[string]any]("details")
-		details["currency"] = currency
-		a.send(a.owner, http.MethodPut, settings, settings, details)
-		if got := a.open(a.owner, settings).Prop[map[string]any]("details")["currency"]; got != currency {
-			t.Fatalf("the currency is %v, want %s", got, currency)
-		}
-	}
-	worth := func(page string, want int64) hours.Card {
+	task, other := a.newTask(a.owner, "Escrever", relation), a.newTask(a.owner, "Revisar", relation)
+	worth := func(page string, want ...sdk.Money) hours.Card {
 		t.Helper()
 		got := a.card(a.owner, page)
-		if got.Money == nil || got.Money.Worth != want {
-			t.Errorf("the hours of %s are worth %+v, want %d", page, got.Money, want)
+		if got.Money == nil || !slices.Equal(got.Money.Worth, want) {
+			t.Errorf("the hours of %s are worth %+v, want %+v", page, got.Money, want)
 		}
 
 		return got
 	}
-	change := func(entry, page string, minutes int, more map[string]any) {
-		t.Helper()
-		a.send(a.owner, http.MethodPut, page, entriesPath+"/"+entry, draft(page, minutes, more))
-	}
 
-	in("USD")
+	// A currency that the agency does not have is refused.
+	charge(other, taskKey, reais(30000), nil).AssertProp("errors.rate", "Choose one of the options.")
+	a.charges("USD", "BRL")
 	a.profile(a.owner, ana, 2400, 10000, false)
-	a.value(a.owner, other, taskKey, 30000, nil)
-	a.value(a.owner, unpaid, taskKey, 50000, nil)
+	charge(other, taskKey, reais(30000), nil)
 	a.spend(a.owner, task, 60, nil)
 	a.spend(a.owner, other, 60, nil)
-	entry, second := worth(task, 10000).Entries[0].ID, worth(other, 30000).Entries[0].ID
+	entry := worth(task, dollars(10000)).Entries[0].ID
+	worth(other, reais(30000))
 
-	in("EUR")
-	worth(task, 0)
-	change(entry, task, 120, map[string]any{"note": "Rascunho"})
-	a.profile(a.owner, ana, 1800, 0, true) // Only the week: the form has no value to show.
-	a.value(a.owner, other, taskKey, 0, map[string]any{"billable": false, "past": true})
-	a.value(a.owner, other, taskKey, 0, map[string]any{"past": true})
-	a.value(a.owner, unpaid, taskKey, 0, map[string]any{"billable": false})
+	// Each currency has its own total, and nothing adds up the two.
+	list := hoursPath + "/team"
+	a.open(a.owner, list).AssertPropCount("summary.worth", 2).AssertProp("summary.worth.0.amount", 10000).AssertProp("summary.worth.0.currency", "USD").
+		AssertProp("summary.worth.1.amount", 30000).AssertProp("summary.worth.1.currency", "BRL")
+	file := a.owner.Post(a.url(list+"/bulk-export"), url.Values{"ids": {strings.Join(a.ids(a.owner, list+"/ids"), ",")}, "format": {"csv"}}).AssertOK().Body
+	if !strings.Contains(file, "100.00") || !strings.Contains(file, "300.00") || !strings.Contains(file, "BRL") || !strings.Contains(file, "USD") {
+		t.Errorf("the file has %q", file)
+	}
 
-	in("USD")
-	if got := worth(task, 20000); got.Entries[0].Note != "Rascunho" {
-		t.Errorf("the note is %q", got.Entries[0].Note)
-	}
-	if got := worth(other, 30000); got.Money.Rate != 30000 {
-		t.Errorf("the task has the value %d, want 30000", got.Money.Rate)
-	}
-	a.value(a.owner, unpaid, taskKey, 0, nil) // Here it was seen, so it goes.
-	if got := worth(unpaid, 0); got.Money.Rate != 0 {
-		t.Errorf("the task has the value %d, want none", got.Money.Rate)
-	}
-	a.open(a.owner, teamPath+"/"+ana).AssertInertia("Member").AssertProp("profile.rate", 10000).AssertProp("profile.week", 1800)
-
-	// A new value takes the place of the old one, and so does another record without any.
-	in("EUR")
-	a.profile(a.owner, ana, 1800, 5000, true)
-	worth(task, 10000)
-	in("USD")
-	worth(task, 0)
-	a.value(a.owner, other, taskKey, 0, nil)
-	in("EUR")
-	a.profile(a.owner, ana, 1800, 0, true)
-	change(second, task, 60, nil)
-	in("USD")
-	worth(task, 0)
+	// Another main currency, without the first one: what exists stays as it is, and so does whatever is saved again.
+	a.charges("EUR")
+	worth(task, dollars(10000))
+	a.send(a.owner, http.MethodPut, task, entriesPath+"/"+entry, draft(task, 120, map[string]any{"note": "Rascunho"}))
+	worth(task, dollars(20000))
+	a.profile(a.owner, ana, 1800, 10000, false).AssertProp("profile.week", 1800).AssertProp("profile.rate.currency", "USD")
+	charge(other, taskKey, reais(40000), map[string]any{"past": true})
+	worth(other, reais(40000))
+	charge(task, taskKey, reais(1), nil).AssertProp("errors.rate", "Choose one of the options.")
+	charge(task, taskKey, sdk.Money{AmountMinor: 9000, Currency: "EUR"}, map[string]any{"past": true})
+	worth(task, sdk.Money{AmountMinor: 18000, Currency: "EUR"})
 }
 
 func TestTheLoadOfTheTeam(t *testing.T) {
@@ -567,7 +555,7 @@ func TestTheReportOfHours(t *testing.T) {
 	a.spend(a.owner, inside, 30, nil)
 	list := hoursPath + "/team"
 
-	a.open(a.owner, list).AssertPropCount("list.rows", 2).AssertProp("summary.minutes", 120).AssertProp("summary.billable", 90).AssertProp("summary.worth", 18000)
+	a.open(a.owner, list).AssertPropCount("list.rows", 2).AssertProp("summary.minutes", 120).AssertProp("summary.billable", 90).AssertProp("summary.worth.0.amount", 18000)
 	a.open(a.owner, list+"?search=REUNIAO").AssertPropCount("list.rows", 1)
 	a.open(a.owner, list+"?client=none").AssertPropCount("list.rows", 1).AssertProp("list.rows.0.title", "Limpeza")
 	a.open(a.owner, list+"?project="+idIn(project)).AssertPropCount("list.rows", 1)
@@ -596,7 +584,7 @@ func TestTheReportOfHours(t *testing.T) {
 	// Nobody pays for the work inside the agency.
 	assertChanged(t, a.change(a.owner, list, "billable", pages, url.Values{"mode": {"yes"}}), 0, "Already like that: Reunião de pauta; The task is not billable: Limpeza")
 	assertChanged(t, a.change(a.owner, list, "billable", pages, url.Values{"mode": {"no"}}), 1, "Already like that: Limpeza")
-	a.open(a.owner, list).AssertProp("summary.worth", 0)
+	a.open(a.owner, list).AssertPropCount("summary.worth", 0)
 	assertChanged(t, answerOf(t, a.bulk(a.owner, list, "delete", pages, nil, map[string]any{"confirm": 2})), 2, "")
 	a.open(a.owner, list).AssertPropCount("list.rows", 0)
 }
@@ -613,7 +601,7 @@ func TestACopyKeepsTheValue(t *testing.T) {
 	if len(pages) != 1 {
 		t.Fatalf("got the copies %q", pages)
 	}
-	if got := a.card(a.owner, pages[0]); got.Spent != 0 || got.Money.Rate != 5000 {
+	if got := a.card(a.owner, pages[0]); got.Spent != 0 || got.Money.Rate != dollars(5000) {
 		t.Errorf("got %+v, want the value of the original and no hours", got)
 	}
 }

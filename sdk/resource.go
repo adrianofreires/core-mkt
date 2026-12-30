@@ -118,6 +118,9 @@ type Resource struct {
 	// ServicesUsed counts the records that have each service of the catalog, in the whole agency, for a kind that takes
 	// services from it, or is nil. The text services_used says the number, with {count}.
 	ServicesUsed func(ctx context.Context, tx Tx) (map[string]int64, error)
+	// CurrenciesUsed counts the records with an amount in each currency, in the whole agency, or is nil. The text
+	// currencies_used says the number, with {count}.
+	CurrenciesUsed func(ctx context.Context, tx Tx) (map[string]int64, error)
 	// Works lets other modules start these records for what the agency sold, or is nil.
 	Works *Works
 	// Tells puts something of these records on the page of those of another module, or is nil.
@@ -265,8 +268,8 @@ type Option struct {
 	// Without any, it offers all.
 	Members []string `json:"members,omitempty"`
 	// Icon, with its Tone, Image, and Color show the choice in a filter and in a FieldChoices. As says that
-	// it is a "person", a "client", or a "tag". Use the functions below. A "country" has a code, which the
-	// browser names.
+	// it is a "person", a "client", or a "tag". Use the functions below. A "country" and a "currency" have
+	// a code, which the browser names.
 	Icon  Icon     `json:"icon,omitempty"`
 	Tone  Tone     `json:"tone,omitempty"`
 	As    CellKind `json:"as,omitempty"`
@@ -312,6 +315,8 @@ type Client struct {
 	Logo string
 	// Href opens the client. It is empty for whoever may not.
 	Href string
+	// Currency is the one that this client pays in, or empty for the main one of the agency. Only for whoever sees the client.
+	Currency string
 	// Lead is somebody who is not a client yet: see [Tx.AddLead].
 	Lead bool
 }
@@ -502,6 +507,8 @@ type Filter struct {
 	Text    string   `json:"text,omitempty"`
 	Kind    string   `json:"kind,omitempty"`
 	Options []Option `json:"options"`
+	// Currencies are those of a filter of amounts, whose range ends with one, such as 100..500 EUR.
+	Currencies []string `json:"currencies,omitempty"`
 	// Dates makes it a filter of a civil date, without Options: see [DayChoice].
 	Dates bool `json:"dates,omitzero"`
 	// Late offers what is overdue in a filter of dates, and None is the key of "without a date".
@@ -869,8 +876,13 @@ const (
 	FieldEmail FieldKind = "email"
 	FieldPhone FieldKind = "phone"
 	FieldLink  FieldKind = "link"
-	// FieldDecimal accepts a number such as 1500.5, with up to Decimals places. Unit is a currency, "%", or empty.
+	// FieldDecimal accepts a number such as 1500.5, with up to Decimals places. Unit is
+	// "%", or the currency that the record already has, or empty.
 	FieldDecimal FieldKind = "decimal"
+	// FieldMoney accepts an amount with its currency, such as "1500.50 EUR": see [MoneyText] and [ReadMoney]. Currencies are
+	// those that it offers, with the main one first, and the person chooses one only when there are two or more. Use it
+	// for any amount, unless the record already has a currency.
+	FieldMoney FieldKind = "money"
 	// FieldPeriod accepts two civil dates, such as 2026-03-01..2026-03-31, or one side of them: see [Period].
 	FieldPeriod FieldKind = "period"
 	// FieldFormat accepts a number of its Format, or the one that it already has.
@@ -898,6 +910,8 @@ type Field struct {
 	Decimals int    `json:"decimals,omitzero"`
 	Unit     string `json:"unit,omitempty"`
 	Source   string `json:"source,omitempty"`
+	// Currencies are those of a FieldMoney.
+	Currencies []string `json:"currencies,omitempty"`
 	// Format is that of a FieldFormat.
 	Format *Format `json:"format,omitempty"`
 	// Max is the greatest number of characters of a text.
@@ -1324,6 +1338,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.ServicesUsed != nil {
 		names = append(names, "services_used")
+	}
+	if r.CurrenciesUsed != nil {
+		names = append(names, "currencies_used")
 	}
 	if r.Portal != nil {
 		names = append(names, portalTexts...)

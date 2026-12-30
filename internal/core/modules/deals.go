@@ -10,8 +10,7 @@ import (
 	"golang.org/x/text/message"
 
 	services "github.com/adrianofreires/core-mkt/internal/core/catalog"
-	"github.com/adrianofreires/core-mkt/internal/core/clients"
-	"github.com/adrianofreires/core-mkt/internal/core/custom"
+	"github.com/adrianofreires/core-mkt/internal/core/currencies"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -67,10 +66,10 @@ func (r *request) KeepServices(ctx context.Context, list []sdk.Service) ([]strin
 }
 
 func (r *request) Terms(ctx context.Context) (terms sdk.Terms, err error) {
-	terms.Currencies = clients.Currencies
-	if terms.Currency, err = custom.AgencyCurrency(ctx, r.tx, r.tenant()); err != nil {
+	if terms.Currencies, err = currencies.Of(ctx, r.tx, r.tenant()); err != nil {
 		return terms, err
 	}
+	terms.Currency = terms.Currencies[0]
 	country, err := r.country(ctx)
 	if err != nil {
 		return terms, err
@@ -136,17 +135,45 @@ type ServicesUse struct {
 }
 
 // ServicesUsed counts, in the whole agency, the records with each service, of every kind that the person may read.
-func (r *Registry) ServicesUsed(ctx context.Context, db *sql.DB, who Who) ([]ServicesUse, error) {
-	all := []ServicesUse{}
-	err := rls.WithTenantTx(sdk.WithTenantContext(ctx, who.Principal.ToTenantContext()), db, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
+func (r *Registry) ServicesUsed(ctx context.Context, db *sql.DB, who Who) (all []ServicesUse, err error) {
+	all = []ServicesUse{}
+	err = r.used(ctx, db, who, func(res *Resource) func(context.Context, sdk.Tx) (map[string]int64, error) { return res.ServicesUsed },
+		func(res *Resource, counts map[string]int64) {
+			all = append(all, ServicesUse{Text: res.Key(res.Module, "services_used"), Counts: counts})
+		})
+
+	return all, err
+}
+
+// CurrenciesUsed counts, in the whole agency, what has an amount in each currency, as far as the person may know.
+func (r *Registry) CurrenciesUsed(ctx context.Context, db *sql.DB, who Who, rates bool) (all []currencies.Use, err error) {
+	if err := rls.WithTenantTx(sdk.WithTenantContext(ctx, who.Principal.ToTenantContext()), db, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
+		all, err = currencies.Used(ctx, tx, who.Principal.TenantID, rates)
+
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	err = r.used(ctx, db, who, func(res *Resource) func(context.Context, sdk.Tx) (map[string]int64, error) { return res.CurrenciesUsed },
+		func(res *Resource, counts map[string]int64) {
+			all = append(all, currencies.Use{Text: res.Key(res.Module, "currencies_used"), Counts: counts})
+		})
+
+	return all, err
+}
+
+// used asks each kind of record that the person may read for a count, in the whole agency.
+func (r *Registry) used(ctx context.Context, db *sql.DB, who Who, of func(*Resource) func(context.Context, sdk.Tx) (map[string]int64, error), add func(*Resource, map[string]int64)) error {
+	return rls.WithTenantTx(sdk.WithTenantContext(ctx, who.Principal.ToTenantContext()), db, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
 		for _, res := range r.Resources() {
-			if res.ServicesUsed == nil || !res.Allows(who.Principal) {
+			count := of(res)
+			if count == nil || !res.Allows(who.Principal) {
 				continue
 			}
 			inside := r.inside(tx, who, res.Module)
 			if err := inside.WholeAgency(ctx, func() error {
-				counts, err := res.ServicesUsed(ctx, inside)
-				all = append(all, ServicesUse{Text: res.Key(res.Module, "services_used"), Counts: counts})
+				counts, err := count(ctx, inside)
+				add(res, counts)
 
 				return err
 			}); err != nil {
@@ -156,6 +183,4 @@ func (r *Registry) ServicesUsed(ctx context.Context, db *sql.DB, who Who) ([]Ser
 
 		return nil
 	})
-
-	return all, err
 }

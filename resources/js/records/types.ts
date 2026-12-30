@@ -1,4 +1,4 @@
-import { countryName, moduleText, type Format, type ModuleIconName, type MessageValues } from '../../../web/ui-kit';
+import { countryName, currencyText, moduleText, type Format, type ModuleIconName, type MessageValues } from '../../../web/ui-kit';
 import type { Checklist } from './checklists';
 import type { AskOf } from './asks/AskDrawer';
 import type { AskForm, Banner, Outlook, Shift, Turn } from './asks/asks';
@@ -98,7 +98,7 @@ export interface Option {
   /** How the choice looks in a filter and in a list of choices. */
   icon?: ModuleIconName;
   tone?: Tone;
-  as?: 'person' | 'client' | 'tag' | 'country';
+  as?: 'person' | 'client' | 'tag' | 'country' | 'currency';
   image?: string;
   color?: string;
 }
@@ -312,6 +312,8 @@ export interface Filter {
   text?: string;
   /** How one without options and without dates looks. */
   kind?: 'number' | 'time' | 'text';
+  /** Those of a filter of amounts, whose range ends with one, such as 100..500 EUR. */
+  currencies?: string[];
   late?: boolean;
   none?: string;
   value: string[] | null;
@@ -398,6 +400,7 @@ export interface Field {
     | 'color'
     | 'record'
     | 'format'
+    | 'money'
     | 'deal'
     | 'paper'
     | 'hidden'
@@ -412,7 +415,9 @@ export interface Field {
   /** How a number of a country is written. */
   format?: Format;
   decimals?: number;
-  /** A currency, "%", or "h". */
+  /** Those of an amount, with the main one first. */
+  currencies?: string[];
+  /** "%", "h", or the currency that the record already has. */
   unit?: string;
   /** Where the records are that the field offers. */
   source?: string;
@@ -632,7 +637,11 @@ export interface Stages {
 
 /** The name of a choice or of a status. */
 export const optionText = (option: Pick<Option, 'text' | 'label' | 'as'>) =>
-  option.as === 'country' ? countryName(option.text ?? '') : (option.text ?? moduleText(option.label ?? ''));
+  option.as === 'country'
+    ? countryName(option.text ?? '')
+    : option.as === 'currency'
+      ? currencyText(option.text ?? '')
+      : (option.text ?? moduleText(option.label ?? ''));
 
 /** The name of a field, a filter, or a column. That of a custom one is data. */
 export const nameOf = ({ text, label }: { text?: string; label: string }) => text ?? moduleText(label);

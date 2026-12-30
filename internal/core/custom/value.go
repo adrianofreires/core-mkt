@@ -18,6 +18,47 @@ const (
 // Scale is how many decimal places a currency has.
 func Scale(code string) int { return sdk.CurrencyPlaces(code) }
 
+// In is the field with another currency. Each value of a field of money has its own (EM-109).
+func (f Field) In(currency string) Field {
+	if f.Kind == Money && currency != "" {
+		f.Currency = currency
+	}
+
+	return f
+}
+
+// Of is the field with the currency of a value: its second part, which only one that is not in f.Currency has. That one
+// never changes, or the values without a second part would.
+func (f Field) Of(value []string) Field {
+	if len(value) < 2 {
+		return f
+	}
+
+	return f.In(value[1])
+}
+
+// KeepMoney returns an amount as the field keeps it, from a text such as 1500.50 EUR. One without a currency is in that
+// of the field.
+func (f Field) KeepMoney(text string) ([]string, bool) {
+	number, code, _ := strings.Cut(text, " ")
+	minor, ok := f.In(code).Keep(number)
+	switch {
+	case !ok:
+		return nil, false
+	case code == "" || code == f.Currency:
+		return []string{minor}, true
+	}
+
+	return []string{minor, code}, true
+}
+
+// ShowMoney is the opposite of [Field.KeepMoney].
+func (f Field) ShowMoney(kept []string) string {
+	of := f.Of(kept)
+
+	return of.Show(kept[0]) + " " + of.Currency
+}
+
 // Decimals is how many places a person may write.
 func (f Field) Decimals() int {
 	if f.Kind == Money {

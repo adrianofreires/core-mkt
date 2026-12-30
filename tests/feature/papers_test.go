@@ -62,7 +62,7 @@ func (a *agencyTeam) assertPaper(contract string, want map[string]string) {
 }
 
 func TestTheTextOfAContract(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	company := a.newCompany("Aurora Media Ltd", map[string]any{"name": "Aurora"})
 	a.settle(a.owner, http.MethodPost, company+"/signers", signerOf("Ana Prado", map[string]any{"position": "Partner"}))
 	client := a.newClient(a.owner, "Boreal")
@@ -115,7 +115,7 @@ func TestTheTextOfAContract(t *testing.T) {
 }
 
 func TestWhoSignsAContract(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	company := a.newCompany("Aurora Ltd", nil)
 	a.settle(a.owner, http.MethodPost, company+"/signers", signerOf("Ana Prado", map[string]any{"position": "Partner"}))
 	a.settle(a.owner, http.MethodPost, company+"/signers", signerOf("Rui Teles", map[string]any{"signs": false}))
@@ -162,7 +162,7 @@ func TestWhoSignsAContract(t *testing.T) {
 }
 
 func TestWhatATextMissesGoesToTheClient(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	a.allowMembers("core.parties.read", "contracts.read", "contracts.values", "contracts.write")
 	client := a.newClient(a.owner, "Boreal")
 	contract := a.newContract(client, "Social media 2027", nil)
@@ -184,7 +184,7 @@ func TestWhatATextMissesGoesToTheClient(t *testing.T) {
 }
 
 func TestAContractForWhoIsNotAClientYet(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	lead := func(more url.Values) url.Values {
 		fields := contractOf("/x/new", "Site", url.Values{"client": {"new"}, "lead_name": {"Maré Studio"}, "lead_email": {"mare@example.com"}})
 		for name, value := range more {
@@ -238,7 +238,7 @@ func (a *agencyTeam) contractTemplates() []sdk.Template {
 }
 
 func TestTheTemplatesOfContracts(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	a.saveServiceTo(a.owner, http.MethodPost, servicesPath, map[string]any{"includes": "Texts"})
 	service := a.open(a.owner, servicesPath).Prop[[]catalog.Item]("services")[0].ID
 	form := a.open(a.owner, contractTemplatesPath+"/contracts/new").AssertInertia("Template")
@@ -254,7 +254,7 @@ func TestTheTemplatesOfContracts(t *testing.T) {
 	template := a.contractTemplates()[0]
 
 	// The form of a new contract takes what the template has, with the price of today.
-	a.saveServiceTo(a.owner, http.MethodPut, servicesPath+"/"+service, map[string]any{"price": 2222_00})
+	a.saveServiceTo(a.owner, http.MethodPut, servicesPath+"/"+service, map[string]any{"prices": []sdk.Money{{AmountMinor: 2222_00, Currency: "USD"}}})
 	fields := a.open(a.owner, contractsPath+"/new?template="+template.ID).Prop[[]sdk.Field]("fields")
 	deal := fields[slices.IndexFunc(fields, func(field sdk.Field) bool { return field.Name == "deal" })].Value[0]
 	if !strings.Contains(deal, "222200") || !strings.Contains(deal, "SEO") {
@@ -296,7 +296,7 @@ func TestTheTemplatesOfContracts(t *testing.T) {
 }
 
 func TestThePaperOfTheDocuments(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	save := func(browser *laraveltest.Client, fields url.Values, files ...webtest.File) *webtest.Response {
 		sent := url.Values{"place": {"center"}, "numbers": {"plain"}, "everyPage": {"1"}, "justified": {"0"}, "footer": {"aurora.example"}, "removeLogo": {"0"}}
 		for name, value := range fields {
@@ -338,7 +338,7 @@ func TestThePaperOfTheDocuments(t *testing.T) {
 
 // With the module Brazil, the documents have their names, and an amount has its words.
 func TestTheTextOfAContractInBrazil(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	activation(a.owner, a.domain, "brazil", true)
 	a.run(`UPDATE core.tenants SET default_locale = 'pt-BR', country_code = 'BR' WHERE id = $1`, a.tenant())
 	client := a.newClient(a.owner, "Boreal")

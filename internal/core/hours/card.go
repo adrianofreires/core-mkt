@@ -68,38 +68,57 @@ func (d *desk) present(ctx context.Context, entries []entry) ([]Entry, error) {
 
 // Money is what the hours of a record are worth, for whoever sees values.
 type Money struct {
-	Worth int64 `json:"worth"`
+	// Worth has one total for each currency, with the main one of the agency first.
+	Worth []sdk.Money `json:"worth"`
 	// Blank are the billable minutes without a value.
 	Blank int64 `json:"blank"`
-	// Rate is the one that the record itself charges, or 0, and Above that of the next one up, which is 0 when
+	// Rate is the one that the record itself charges, or empty, and Above that of the next one up, which is empty when
 	// each person has their own.
-	Rate  int64 `json:"rate"`
-	Above int64 `json:"above"`
+	Rate  sdk.Money `json:"rate"`
+	Above sdk.Money `json:"above"`
+	// Start is the currency of a first value: that of the client, when the agency charges in it.
+	Start string `json:"start"`
 	// Logged are the minutes that a new value may also change, by what they are worth now.
 	Logged []Logged `json:"logged"`
 }
 
 // Logged is time with the same value.
 type Logged struct {
-	Minutes  int64 `json:"minutes"`
-	Billable bool  `json:"billable"`
-	Rate     int64 `json:"rate"`
+	Minutes  int64     `json:"minutes"`
+	Billable bool      `json:"billable"`
+	Rate     sdk.Money `json:"rate"`
 	// Person is the rate of whoever worked, which counts while nobody chose another one.
-	Person int64 `json:"person"`
+	Person sdk.Money `json:"person"`
 }
 
-func (d *desk) money(ctx context.Context, own timesheet.Value, above int64, all []timesheet.Entry, reach func(timesheet.Entry) bool) (*Money, error) {
+func (d *desk) money(ctx context.Context, own timesheet.Value, above sdk.Money, client string, all []timesheet.Entry, reach func(timesheet.Entry) bool) (*Money, error) {
 	money := &Money{Rate: own.Rate, Above: above, Logged: []Logged{}}
-	members := []string{}
+	order, err := d.currencies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	money.Start = cmp.Or(above.Currency, order[0])
+	if client != "" && above.Currency == "" {
+		var theirs string
+		if err := d.tx.QueryRowContext(ctx, `
+			SELECT COALESCE(default_currency, '') FROM core.parties WHERE tenant_id = $1 AND id = $2`, d.tenant(), client).Scan(&theirs); err != nil {
+			return nil, err
+		}
+		if slices.Contains(order, theirs) {
+			money.Start = theirs
+		}
+	}
+	members, worth := []string{}, []sdk.Money{}
 	for _, e := range all {
-		money.Worth += e.Worth()
-		if e.Billable && e.Rate == 0 {
+		worth = append(worth, e.Worth())
+		if e.Billable && e.Rate == (sdk.Money{}) {
 			money.Blank += e.Minutes
 		}
 		if !slices.Contains(members, e.Member) {
 			members = append(members, e.Member)
 		}
 	}
+	money.Worth = sdk.AddUp(worth, order...)
 	terms, err := timesheet.TermsOf(ctx, d.tx, d.tenant(), members...)
 	if err != nil {
 		return nil, err
@@ -114,7 +133,9 @@ func (d *desk) money(ctx context.Context, own timesheet.Value, above int64, all 
 		group.Minutes = minutes
 		money.Logged = append(money.Logged, group)
 	}
-	slices.SortFunc(money.Logged, func(a, b Logged) int { return cmp.Or(cmp.Compare(b.Minutes, a.Minutes), cmp.Compare(a.Rate, b.Rate)) })
+	slices.SortFunc(money.Logged, func(a, b Logged) int {
+		return cmp.Or(cmp.Compare(b.Minutes, a.Minutes), cmp.Compare(a.Rate.AmountMinor, b.Rate.AmountMinor), cmp.Compare(a.Rate.Currency, b.Rate.Currency))
+	})
 
 	return money, nil
 }
@@ -171,7 +192,7 @@ func (s *Store) Of(ctx context.Context, who modules.Who, key, id string) (card *
 			own, rate := book.Own(place), book.Of(place, "")
 			card.Billable, card.From = rate.Billable, rate.From
 			if seesValues(who.Principal) {
-				card.Money, err = d.money(ctx, own, book.Above(place, "").Minor, all, func(timesheet.Entry) bool { return true })
+				card.Money, err = d.money(ctx, own, book.Above(place, "").Money, record.ClientID, all, func(timesheet.Entry) bool { return true })
 			}
 
 			return err
@@ -206,11 +227,16 @@ type Total struct {
 	Name    string `json:"name"`
 	Href    string `json:"href,omitempty"`
 	Minutes int64  `json:"minutes"`
-	Worth   *int64 `json:"worth,omitempty"`
+	// Worth has one total for each currency, and is nil for whoever does not see values.
+	Worth []sdk.Money `json:"worth,omitzero"`
 }
 
 // totals adds up entries by a key, the longest first.
-func (d *desk) totals(entries []entry, by func(entry) (id, name, href string)) []Total {
+func (d *desk) totals(ctx context.Context, entries []entry, by func(entry) (id, name, href string)) ([]Total, error) {
+	order, err := d.currencies(ctx)
+	if err != nil {
+		return nil, err
+	}
 	at, all := map[string]int{}, []Total{}
 	for _, e := range entries {
 		id, name, href := by(e)
@@ -218,20 +244,22 @@ func (d *desk) totals(entries []entry, by func(entry) (id, name, href string)) [
 		if !ok {
 			i = len(all)
 			at[id], all = i, append(all, Total{ID: id, Name: name, Href: href})
-			if seesValues(d.who.Principal) {
-				all[i].Worth = new(int64)
-			}
 		}
 		all[i].Minutes += e.Minutes
+		if seesValues(d.who.Principal) {
+			all[i].Worth = append(all[i].Worth, e.Worth())
+		}
+	}
+	for i := range all {
 		if all[i].Worth != nil {
-			*all[i].Worth += e.Worth()
+			all[i].Worth = sdk.AddUp(all[i].Worth, order...)
 		}
 	}
 	slices.SortStableFunc(all, func(a, b Total) int {
 		return cmp.Or(cmp.Compare(b.Minutes, a.Minutes), strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
 	})
 
-	return all
+	return all, nil
 }
 
 // Group is what the page of a group shows of its hours, such as a project with its tasks.
@@ -289,7 +317,7 @@ func (s *Store) Group(ctx context.Context, who modules.Who, key, id string) (gro
 			if err != nil {
 				return err
 			}
-			group.Money, err = d.money(ctx, own, 0, all, reach)
+			group.Money, err = d.money(ctx, own, sdk.Money{}, within.ClientID, all, reach)
 
 			return err
 		}); err != nil {
@@ -316,11 +344,13 @@ func (s *Store) Group(ctx context.Context, who modules.Who, key, id string) (gro
 			}
 		}
 		slices.SortStableFunc(group.Over, func(a, b Over) int { return cmp.Compare(b.Spent-b.Planned, a.Spent-a.Planned) })
-		group.Records = d.totals(mine, func(e entry) (string, string, string) {
+		if group.Records, err = d.totals(ctx, mine, func(e entry) (string, string, string) {
 			id := main(e.Record)
 
 			return id, records[id].Title, pathOf(res, id)
-		})
+		}); err != nil {
+			return err
+		}
 		group.Hidden = len(mine) < len(all)
 		if !seesTeam(who.Principal) {
 			return nil
@@ -339,8 +369,11 @@ func (d *desk) byPerson(ctx context.Context, entries []entry) ([]Total, error) {
 		people = append(people, e.Member)
 	}
 	names, err := notices.NamesOf(ctx, d.tx, d.tenant(), people)
+	if err != nil {
+		return nil, err
+	}
 
-	return d.totals(entries, func(e entry) (string, string, string) { return e.Member, names[e.Member], "" }), err
+	return d.totals(ctx, entries, func(e entry) (string, string, string) { return e.Member, names[e.Member], "" })
 }
 
 // Marks says how much of its estimate each of these records took, with the hours of its parts. The person sees

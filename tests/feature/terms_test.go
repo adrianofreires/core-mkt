@@ -116,7 +116,7 @@ func (a *agencyTeam) signedContract(client, title string, more url.Values) (cont
 }
 
 func TestAContractThatWasSignedOutside(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	contract := a.newContract(client, "Social media", nil)
 	for _, name := range []string{"adjust", "renew", "stop", "resume", "close", "reopen", "undo", "void", "worth"} {
@@ -169,7 +169,7 @@ func TestAContractThatWasSignedOutside(t *testing.T) {
 }
 
 func TestSigningMakesAClientOfALead(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	fields := contractOf(client, "Website", url.Values{"client": {"new"}, "lead_name": {"Boreal"}, "lead_email": {"oi@boreal.example.com"}})
 	contract := contractsPath + "/" + a.sendContract(a.owner, http.MethodPost, contractsPath, fields).AssertInertia("Record").Prop[string]("id")
@@ -179,7 +179,7 @@ func TestSigningMakesAClientOfALead(t *testing.T) {
 }
 
 func TestAnAdjustmentAndARenewal(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	contract, first, today := a.signedContract(client, "Social media", nil)
 	month, end := today[:8]+"01", sdk.DealEnd(first, "12", "")
@@ -248,7 +248,7 @@ func TestAnAdjustmentAndARenewal(t *testing.T) {
 }
 
 func TestAnAddendum(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	contract, first, today := a.signedContract(client, "Social media", nil)
 	month, end := today[:8]+"01", sdk.DealEnd(first, "12", "")
@@ -322,7 +322,7 @@ func TestAnAddendum(t *testing.T) {
 }
 
 func TestAContractThatDoesNotRenewNeedsAnAddendum(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	contract, _, today := a.signedContract(a.newClient(a.owner, "Aurora"), "Social media", url.Values{"at_end": {"warn"}})
 	a.open(a.owner, contract).AssertProp("record.facts.0.cell.label", "contracts.situation.ending").AssertProp("record.banners.0.key", "contracts.banner.ends")
 	page := a.resolve(a.owner, contract, "renew", url.Values{"lasts": {"12"}}).AssertInertia("Record").AssertProp("record.title", "Addendum 1")
@@ -334,7 +334,7 @@ func TestAContractThatDoesNotRenewNeedsAnAddendum(t *testing.T) {
 }
 
 func TestTheEndOfAContract(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	contract, first, today := a.signedContract(a.newClient(a.owner, "Aurora"), "Social media", url.Values{"lasts": {"24"}})
 	answers := url.Values{"asked_on": {today}, "last": {sdk.AddDays(first, -1)}, "why": {"client"}}
 	a.resolve(a.owner, contract, "close", answers).AssertProp("errors.last", "The last day comes before the first one.")
@@ -360,7 +360,7 @@ func TestTheEndOfAContract(t *testing.T) {
 
 // The list and the page choose the situation in two ways, which have to agree.
 func TestTheSituationsOfTheList(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	today := time.Now().UTC().Format(time.DateOnly)
 	a.newContract(client, "draft", nil)
@@ -384,7 +384,7 @@ func TestTheSituationsOfTheList(t *testing.T) {
 
 // Whoever does not see the values learns what is in force and until when, and no amount, in any answer.
 func TestTheValuesOfASignedContractAreNowhereElse(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	a.allow("Team member", "core.parties.read", "contracts.read")
 	bia := a.limited("bia", "all")
 	contract, first, today := a.signedContract(a.newClient(a.owner, "Aurora"), "Social media", url.Values{"deal": {dealOf(nil, monthlyLine("Social media", 3219_87))}})
@@ -460,7 +460,7 @@ func (a *agencyTeam) assertHasTerm(browser *laraveltest.Client, contract, first 
 }
 
 func TestAnEarlyAdjustmentInBrazil(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	contract, _, today := a.signedContract(a.newClient(a.owner, "Aurora"), "Social media", nil)
 	answers := url.Values{"percent": {"5"}, "start": {today[:8] + "01"}, "lines": {"0"}}
 	warns := func() bool {

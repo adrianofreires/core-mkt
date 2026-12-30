@@ -17,6 +17,8 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/currencies"
+	"github.com/adrianofreires/core-mkt/internal/core/hours"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/picture"
 	"github.com/adrianofreires/core-mkt/internal/core/settings"
@@ -53,9 +55,14 @@ func Agency(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	uses, err := services.From(r.Context()).Modules.CurrenciesUsed(r.Context(), db.From(r).Pool(), whoIn(r, principal), principal.HasPermission(hours.Values))
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	return page.Settings(r, "SettingsAgency", "core.settings.agency", inertia.Props{
 		"details": agency, "countries": clients.Countries, "currencies": settings.Currencies, "locales": i18n.Core().Locales(), "maxNameLength": maxAgencyName,
-		"longDays": []int{settings.ShortestLongDay, settings.LongestLongDay},
+		"longDays": []int{settings.ShortestLongDay, settings.LongestLongDay}, "uses": uses, "maxCurrencies": currencies.MaxOthers,
 	})
 }
 

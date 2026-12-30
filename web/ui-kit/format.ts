@@ -79,6 +79,11 @@ export function currencyPlaces(currency: string): number {
   return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
 }
 
+/** A currency in a list of choices, such as "Euro (EUR)". */
+export function currencyText(currency: string, locale = currentLocale()): string {
+  return `${currencyName(currency, locale)} (${currency})`;
+}
+
 export function currencyName(currency: string, locale = currentLocale()): string {
   return new Intl.DisplayNames(locale, { type: 'currency' }).of(currency) ?? currency;
 }

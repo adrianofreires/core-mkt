@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/currencies"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -212,16 +213,23 @@ func (s *Store) Lacking(ctx context.Context, p *auth.Principal) (map[string]int,
 	return found, err
 }
 
-// check refuses what no form offers.
-func (params Params) check(ctx context.Context, tx *sql.Tx, p *auth.Principal) error {
+// check refuses what no form offers. A client may keep a currency that the agency no longer uses, which comes in had.
+func (params Params) check(ctx context.Context, tx *sql.Tx, p *auth.Principal, had ...string) error {
 	refuse := func(field string) error { return &sdk.FieldError{Field: field, Key: "core.form.choose"} }
 	switch {
 	case params.Locale != "" && !slices.Contains(i18n.Core().Locales(), params.Locale):
 		return refuse("locale")
-	case params.Currency != "" && !slices.Contains(Currencies, params.Currency):
-		return refuse("currency")
 	case params.Website != "" && !IsWebsite(params.Website):
 		return &sdk.FieldError{Field: "website", Key: "core.form.link"}
+	}
+	if params.Currency != "" {
+		all, err := currencies.Of(ctx, tx, p.TenantID)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(currencies.With(all, had...), params.Currency) {
+			return refuse("currency")
+		}
 	}
 	if len(params.Groups) > 0 {
 		if _, err := namesOfGroups(ctx, tx, p, params.Groups); err != nil {

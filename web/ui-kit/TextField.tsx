@@ -4,14 +4,16 @@ export interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
   error?: string;
   hint?: string;
+  /** Something above it already says the label, so only screen readers get it. */
+  hideLabel?: boolean;
 }
 
-export function TextField({ label, error, hint, className = '', ...props }: TextFieldProps) {
+export function TextField({ label, error, hint, hideLabel, className = '', ...props }: TextFieldProps) {
   const id = useId();
 
   return (
     <div className="space-y-1.5 text-start">
-      <label htmlFor={id} className="block text-sm font-medium">
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'block text-sm font-medium'}>
         {label}
       </label>
       <input

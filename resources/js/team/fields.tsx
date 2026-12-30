@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { usePage } from '@inertiajs/react';
-import { Button, IconButton, IconX, TextAreaField, TextField, t } from '../../../web/ui-kit';
+import { Button, IconButton, IconX, TextAreaField, TextField, t, type Money } from '../../../web/ui-kit';
 import { PhotoField } from '../components/PhotoField';
-import { clock, currencyWords, readMoney, writeMoney } from '../hours/time';
+import { WRONG } from '../deal/deal';
+import { clock } from '../hours/time';
 import { MAX_RATE, PastQuestion } from '../hours/ValueDialog';
+import { MoneyField } from '../money/MoneyField';
+import { sameMoney } from '../money/money';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { INPUT } from '../records/look';
 import type { Limits, StaffProfile, Terms } from './types';
@@ -133,17 +136,16 @@ export function useTerms(terms: Terms, name: string) {
   const { agency, errors } = usePage<SharedProps & { errors: Record<string, string> }>().props;
   const { rate, logged } = terms;
   const [typedWeek, setWeek] = useState(String(terms.week / 60));
-  const [typedRate, setRate] = useState(writeMoney(rate ?? 0, agency.currency));
+  const [typed, setRate] = useState<Money>(rate?.amount ? rate : { amount: 0, currency: agency.currency });
   // Time that never had a value takes the first one. After that, the past stays as it is.
   const [chosen, setChosen] = useState<boolean>();
-  const past = chosen ?? !rate;
+  const past = chosen ?? !rate?.amount;
 
   const week = Number(typedWeek.replace(',', '.'));
   const weekFits = typedWeek.trim() !== '' && week >= 0 && week <= MAX_WEEK;
-  const typed = readMoney(typedRate, agency.currency);
-  const rateFits = typed !== undefined && typed <= MAX_RATE;
-  const asks = rate !== undefined && rateFits && typed !== rate && logged > 0;
-  const sent = { week: Math.round(week * 60), ...(rate !== undefined && { rate: typed ?? 0 }), past: asks && past };
+  const rateFits = typed.amount !== WRONG && typed.amount <= MAX_RATE;
+  const asks = rate !== undefined && rateFits && !sameMoney(typed, rate) && logged > 0;
+  const sent = { week: Math.round(week * 60), ...(rate !== undefined && { rate: { ...typed } }), past: asks && past };
 
   return {
     sent: weekFits && rateFits ? sent : null,
@@ -160,15 +162,13 @@ export function useTerms(terms: Terms, name: string) {
             onChange={(event) => setWeek(event.target.value)}
           />
           {rate !== undefined && (
-            <TextField
-              label={t('core.hours.rate_in', { currency: currencyWords(agency.currency) })}
+            <MoneyField
+              label={t('core.hours.rate')}
               hint={t('core.team.rate_help')}
-              inputMode="decimal"
-              dir="ltr"
-              autoComplete="off"
-              value={typedRate}
+              currencies={agency.currencies}
+              value={typed}
               error={rateFits ? errors.rate : t('core.hours.rate_invalid')}
-              onChange={(event) => setRate(event.target.value)}
+              onChange={setRate}
             />
           )}
         </div>
@@ -178,7 +178,7 @@ export function useTerms(terms: Terms, name: string) {
             person={name}
             value={past}
             onChange={setChosen}
-            change={rate ? t('core.hours.past_change') : t('core.hours.past_first')}
+            change={rate?.amount ? t('core.hours.past_change') : t('core.hours.past_first')}
           />
         )}
       </>

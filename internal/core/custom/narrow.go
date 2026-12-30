@@ -34,11 +34,13 @@ type Asked struct {
 	// Day is one of sdk.DayChoice, and From and To are the ends of a range of numbers or hours, each one maybe empty.
 	Day      string
 	From, To string
+	// base is the currency of the values that do not say one, and Field.Currency that of the range.
+	base string
 }
 
 // Ask reads the values of a filter as the address has them. It is nil when they choose nothing, or are wrong.
 func (f Field) Ask(chosen []string) *Asked {
-	asked := &Asked{Field: f, Without: slices.Contains(chosen, None)}
+	asked := &Asked{Field: f, Without: slices.Contains(chosen, None), base: f.Currency}
 	rest := slices.DeleteFunc(slices.Clone(chosen), func(one string) bool { return one == None })
 	switch {
 	case slices.Contains([]Kind{Date, Moment, Period}, f.Kind):
@@ -47,7 +49,10 @@ func (f Field) Ask(chosen []string) *Asked {
 		}
 	case slices.Contains([]Kind{Number, Money, Percent, Duration, Time}, f.Kind):
 		if len(rest) > 0 {
-			asked.From, asked.To = f.rangeOf(rest[0])
+			// The same number is another amount in another currency: 100..500 EUR finds only euros.
+			text, code, _ := strings.Cut(rest[0], " ")
+			asked.Field = f.In(code)
+			asked.From, asked.To = asked.rangeOf(text)
 		}
 	case f.Kind.Local(), slices.Contains([]Kind{Text, Long, Rich, Email, Phone, Link}, f.Kind):
 		if len(rest) > 0 {
@@ -91,8 +96,15 @@ func (f Field) rangeOf(text string) (from, to string) {
 	return from, to
 }
 
-// Range returns a range as a person wrote it.
-func (a *Asked) Range() string { return a.Show(a.From) + ".." + a.Show(a.To) }
+// Range returns a range as a person wrote it, and always with the currency of an amount.
+func (a *Asked) Range() string {
+	text := a.Show(a.From) + ".." + a.Show(a.To)
+	if a.Kind == Money {
+		text += " " + a.Currency
+	}
+
+	return text
+}
 
 // condition is what a value has to be, on the column v.value.
 func (a *Asked) condition(where *sdk.Where, today string) {
@@ -118,6 +130,9 @@ func (a *Asked) condition(where *sdk.Where, today string) {
 	case a.From+a.To != "" && a.Kind == Time:
 		where.And(`v.value[1] BETWEEN ? AND COALESCE(NULLIF(?, ''), '24:00')`, a.From, a.To)
 	case a.From+a.To != "":
+		if a.Kind == Money {
+			where.And(`COALESCE(v.value[2], ?) = ?`, a.base, a.Currency)
+		}
 		where.And(`v.value[1]::numeric BETWEEN COALESCE(NULLIF(?, '')::numeric, '-Infinity') AND COALESCE(NULLIF(?, '')::numeric, 'Infinity')`, a.From, a.To)
 	case a.Kind == Period:
 		// The two overlap.
@@ -235,6 +250,22 @@ func set(ids []string) map[string]bool {
 	}
 
 	return has
+}
+
+// CurrenciesOf returns those of the values of a field of money. It says nothing about any record.
+func CurrenciesOf(ctx context.Context, tx *sql.Tx, tenant string, f Field) (codes []string, err error) {
+	err = rls.AsSystem(ctx, tx, func() error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT DISTINCT COALESCE(value[2], $4) FROM core.custom_values WHERE tenant_id = $1 AND record_key = $2 AND field_id = $3 ORDER BY 1`, tenant, f.Key, f.ID, f.Currency)
+		codes, err = sdk.Collect(rows, err, func(row sdk.Scanner, code *string) error { return row.Scan(code) })
+
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("custom: read the currencies: %w", err)
+	}
+
+	return codes, nil
 }
 
 // Linked returns the record that each record points to with a field, by the ID of the one that points.

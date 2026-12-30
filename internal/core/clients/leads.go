@@ -95,7 +95,7 @@ func UpdateLead(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, p
 			return &sdk.FieldError{Field: "name", Key: "core.form.required"}
 		}
 		params.Groups, params.Tags = nil, nil
-		if err := params.check(ctx, tx, p); err != nil {
+		if err := params.check(ctx, tx, p, before.Currency); err != nil {
 			return err
 		}
 		changed := before.changes(params)

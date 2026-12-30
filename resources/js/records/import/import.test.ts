@@ -4,6 +4,7 @@ import type { Format } from '../../../../web/ui-kit';
 import texts from '../../../../lang/core/en.json';
 import { setCatalog } from '../../../../web/ui-kit/i18n';
 import {
+  CURRENCY,
   date,
   drafts,
   guessKind,
@@ -490,4 +491,21 @@ test('an item of a checklist whose name is not a text stays as it is in the file
 
   expect(names({ List: [{ name: 'Brief', resolved: true }, { name: 7 }, { name: null }] })).toEqual(['Brief', '7']);
   expect(names([{ name: { text: 'Brief' } }])).toEqual(['{"text":"Brief"}']);
+});
+
+test('every amount of the file gets the currency that the person says once', () => {
+  const kind: Kind = {
+    ...tasks,
+    fields: [
+      field('name', 'text', ['name'], { required: true, max: 160 }),
+      field('budget', 'money', ['budget'], { text: 'Budget', currencies: ['BRL', 'EUR'] }),
+    ],
+  };
+  const table = { headers: ['Name', 'Budget'], lines: [2, 3], rows: [['A', '1,500.50'], ['B', 'x']] };
+  const read = (picked = {}) =>
+    drafts({ table: table as never, kind, map: ['name', 'budget'], order: 'dmy', zone: 'UTC', fixes: {}, picked });
+
+  expect(read()[0].values.budget).toEqual(['1500.5 BRL']); // The main one, until somebody chooses.
+  expect(read({ [CURRENCY]: 'EUR' })[0].values.budget).toEqual(['1500.5 EUR']);
+  expect(read()[1].wrong).toHaveLength(1);
 });

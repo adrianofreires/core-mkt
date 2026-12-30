@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { router, usePage } from '@inertiajs/react';
-import { Button, CheckboxField, Dialog, TextField, formatMoney, t } from '../../../web/ui-kit';
-import type { SharedProps } from '../layouts/AgencyLayout';
+import { router } from '@inertiajs/react';
+import { Button, CheckboxField, Dialog, formatMoney, t, type Money } from '../../../web/ui-kit';
+import { WRONG } from '../deal/deal';
+import { MoneyField } from '../money/MoneyField';
+import { sameMoney, useCurrencies } from '../money/money';
 import { MUTED } from '../records/look';
 import { inTurn } from '../records/queue';
 import { Radios } from './Radios';
-import { clock, currencyWords, readMoney, writeMoney } from './time';
+import { clock } from './time';
 import type { GroupHoursOf, HoursOf } from './types';
 
 /** The highest value of an hour, in minor units: timesheet.MaxRate. */
@@ -13,26 +15,29 @@ export const MAX_RATE = 100_000_000;
 
 /** What an hour of a record or of a group is worth. The time that is there keeps its value, unless the person says so. */
 export function ValueDialog({ card, group, onClose }: { card?: HoursOf; group?: GroupHoursOf; onClose: () => void }) {
-  const { currency } = usePage<SharedProps>().props.agency;
+  const currencies = useCurrencies();
   const of = card ?? group;
   const money = of?.money;
   const [charge, setCharge] = useState(card?.billable ?? true);
-  const [own, setOwn] = useState(!!money?.rate);
-  const [text, setText] = useState(writeMoney(money?.rate ?? 0, currency));
+  const [own, setOwn] = useState(!!money?.rate.amount);
+  const [typed, setTyped] = useState<Money>(
+    money?.rate.amount ? money.rate : { amount: 0, currency: money?.start ?? currencies[0] },
+  );
   const [past, setPast] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   if (!of || !money) return null;
 
-  const typed = readMoney(text, currency);
-  const bad = charge && own && !(typed && typed <= MAX_RATE);
-  const rate = charge && own ? (typed ?? 0) : 0;
+  const bad = charge && own && !(typed.amount > 0 && typed.amount <= MAX_RATE);
+  const rate = charge && own ? typed : { amount: 0, currency: '' };
   const was = card?.billable ?? true;
-  const changed = !bad && (charge !== was || (charge && rate !== money.rate));
+  const changed = !bad && (charge !== was || (charge && !sameMoney(rate, money.rate)));
   const logged = money.logged
     .filter((one) =>
       charge
-        ? (one.billable || !was) && (!one.billable || one.rate !== (rate || money.above || one.person))
+        ? (one.billable || !was) &&
+          (!one.billable ||
+            !sameMoney(one.rate, [rate, money.above, one.person].find(({ amount }) => amount) ?? one.person))
         : one.billable,
     )
     .reduce((sum, { minutes }) => sum + minutes, 0);
@@ -49,7 +54,7 @@ export function ValueDialog({ card, group, onClose }: { card?: HoursOf; group?: 
           inTurn((done) =>
             router.put(
               '/app/hours/values',
-              { key: of.key, id: of.id, billable: charge, rate, past: past && logged > 0 },
+              { key: of.key, id: of.id, billable: charge, rate: { ...rate }, past: past && logged > 0 },
               {
                 preserveScroll: true,
                 preserveState: true,
@@ -79,8 +84,8 @@ export function ValueDialog({ card, group, onClose }: { card?: HoursOf; group?: 
               options={[
                 {
                   id: 'above',
-                  name: money.above
-                    ? t('core.hours.value_above', { rate: formatMoney(money.above, currency) })
+                  name: money.above.amount
+                    ? t('core.hours.value_above', { rate: formatMoney(money.above.amount, money.above.currency) })
                     : t('core.hours.value_person'),
                 },
                 { id: 'own', name: t('core.hours.value_own') },
@@ -89,16 +94,13 @@ export function ValueDialog({ card, group, onClose }: { card?: HoursOf; group?: 
               onChange={(value) => setOwn(value === 'own')}
             />
             {own && (
-              <TextField
-                label={t('core.hours.rate_in', { currency: currencyWords(currency) })}
-                inputMode="decimal"
-                dir="ltr"
-                autoFocus
-                autoComplete="off"
-                value={text}
-                error={error ?? (text && bad ? t('core.hours.rate_invalid') : undefined)}
-                onChange={(event) => {
-                  setText(event.target.value);
+              <MoneyField
+                label={t('core.hours.rate')}
+                currencies={currencies}
+                value={typed}
+                error={error ?? (typed.amount !== WRONG && typed.amount > MAX_RATE ? t('core.hours.rate_invalid') : undefined)}
+                onChange={(next) => {
+                  setTyped(next);
                   setError(undefined);
                 }}
               />

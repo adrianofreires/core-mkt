@@ -23,7 +23,7 @@ func Services(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	all, currency, err := catalogStore(r).List(r, principal)
+	all, err := catalogStore(r).List(r, principal)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -37,7 +37,7 @@ func Services(r *web.Request) *web.Response {
 	}
 
 	return page.Settings(r, "SettingsServices", "core.settings.services", inertia.Props{
-		"services": append([]catalog.Item{}, all...), "currency": currency, "uses": uses, "max": catalog.MaxServices, "templates": templates,
+		"services": append([]catalog.Item{}, all...), "uses": uses, "max": catalog.MaxServices, "templates": templates,
 	})
 }
 
@@ -94,7 +94,7 @@ func ImportServices(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	for i := range sent.Services {
-		sent.Services[i].ID, sent.Services[i].Currency = "", "" // The one of the agency.
+		sent.Services[i].ID = ""
 	}
 	var added, had int
 	if failed := try(r, func(p *auth.Principal) (err error) {

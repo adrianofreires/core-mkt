@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
-import { Button, Drawer, Notice, SelectField, formatList, formatMoney, t, type Bill } from '../../../web/ui-kit';
+import { Button, Drawer, Notice, SelectField, currencyText, formatList, t, type Bill } from '../../../web/ui-kit';
 import { MAX_BYTES, Unreadable, read, type Table } from '../records/import/read';
+import { formatAmounts, useCurrencies } from '../money/money';
 import { MUTED } from '../records/look';
 import { SERVICES } from './ServiceDrawer';
 import { COLUMNS, guess, knownColumns, linesOf, type Column } from './services';
@@ -9,7 +10,9 @@ import { COLUMNS, guess, knownColumns, linesOf, type Column } from './services';
 const SHOWN = 8;
 
 /** Brings services from a spreadsheet, such as the items of Perfex. The file stays in the browser. */
-export function ServicesImport({ currency, max, onClose }: { currency: string; max: number; onClose: () => void }) {
+export function ServicesImport({ max, onClose }: { max: number; onClose: () => void }) {
+  const currencies = useCurrencies();
+  const [currency, setCurrency] = useState(currencies[0]);
   const input = useRef<HTMLInputElement>(null);
   const [table, setTable] = useState<Table | null>(null);
   const [map, setMap] = useState<Record<Column, number> | null>(null);
@@ -33,7 +36,10 @@ export function ServicesImport({ currency, max, onClose }: { currency: string; m
   const send = () =>
     router.post(
       `${SERVICES}/import`,
-      { services: found!.lines.map(({ service: { id: _, currency: _currency, ...service } }) => ({ ...service })) },
+      { services: found!.lines.map(({ service: { id: _, prices, ...service } }) => ({
+          ...service,
+          prices: prices.map((one) => ({ ...one })),
+        })) },
       {
         preserveScroll: true,
         onStart: () => setBusy(true),
@@ -108,6 +114,20 @@ export function ServicesImport({ currency, max, onClose }: { currency: string; m
                   ))}
                 </SelectField>
               ))}
+              {currencies.length > 1 && map.price >= 0 && (
+                <SelectField
+                  label={t('core.services.import_currency')}
+                  hint={t('core.services.import_currency_help')}
+                  value={currency}
+                  onChange={(event) => setCurrency(event.target.value)}
+                >
+                  {currencies.map((one) => (
+                    <option key={one} value={one}>
+                      {currencyText(one)}
+                    </option>
+                  ))}
+                </SelectField>
+              )}
               <SelectField
                 label={t('core.services.import_usual')}
                 value={usual}
@@ -128,7 +148,7 @@ export function ServicesImport({ currency, max, onClose }: { currency: string; m
                         <span className={`text-xs ${MUTED}`}>{t(`core.deal.bill_${service.bill}`)}</span>
                       </span>
                       <span className={`shrink-0 tabular-nums ${wrong ? 'text-[var(--status-warning)]' : ''}`}>
-                        {service.price ? formatMoney(service.price, currency) : t('core.deal.no_price')}
+                        {formatAmounts(service.prices) || t('core.deal.no_price')}
                       </span>
                     </li>
                   ))}

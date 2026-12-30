@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react';
-import { Avatar, Button, SelectField, TextField, moduleText, t } from '../../../../web/ui-kit';
+import { Avatar, Button, SelectField, TextField, currencyText, moduleText, t } from '../../../../web/ui-kit';
 import { INPUT, MUTED } from '../look';
 import { StatusIcon } from '../RecordCell';
 import { nameOf, optionText } from '../types';
 import { byName } from '../Options';
 import {
+  CURRENCY,
   MAX_NAME,
   byKind,
   byRole,
+  currencyOf,
   optionKey,
   statusFor,
   unique,
@@ -75,6 +77,7 @@ export function ColumnsStep(props: ColumnsStepProps) {
   };
   const missing = place.mode === NEW && !!into && !fromFile && !place.name.trim();
   const customs = kind.fields.filter((field) => field.text);
+  const money = customs.find((field) => field.kind === 'money' && map.includes(field.name));
   const odd = customs
     .map((field) => ({
       field,
@@ -196,6 +199,25 @@ export function ColumnsStep(props: ColumnsStepProps) {
             >
               <option value="dmy">{t('core.import.day_first')}</option>
               <option value="mdy">{t('core.import.month_first')}</option>
+            </SelectField>
+          </div>
+        </Section>
+      )}
+
+      {money && (money.currencies?.length ?? 0) > 1 && (
+        <Section title={t('core.import.currency')}>
+          <div className="p-4 sm:max-w-md">
+            <SelectField
+              label={t('core.money.currency')}
+              hint={t('core.import.currency_help')}
+              value={currencyOf(money, picked)}
+              onChange={(event) => onPick(CURRENCY, event.target.value)}
+            >
+              {money.currencies?.map((one) => (
+                <option key={one} value={one}>
+                  {currencyText(one)}
+                </option>
+              ))}
             </SelectField>
           </div>
         </Section>

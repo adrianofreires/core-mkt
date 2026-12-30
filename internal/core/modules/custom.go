@@ -15,6 +15,7 @@ import (
 	"golang.org/x/text/number"
 
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/currencies"
 	"github.com/adrianofreires/core-mkt/internal/core/custom"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -163,6 +164,8 @@ type customs struct {
 	// people and records name whom the values mention. A record that the person does not see has no name.
 	people  map[string]sdk.Person
 	records map[string]map[string]sdk.Brief
+	// currencies are those of charges, once somebody asks.
+	currencies []string
 }
 
 func (r *request) customs(ctx context.Context, res *Resource) (*customs, error) {
@@ -273,7 +276,7 @@ func (c *customs) cell(field custom.Field, value []string) sdk.Cell {
 	case custom.Percent:
 		return sdk.Cell{Kind: "decimal", Text: first, Label: "core.fields.percent"}
 	case custom.Money:
-		return sdk.MoneyCell(whole(first), field.Currency)
+		return sdk.MoneyCell(whole(first), field.Of(value).Currency)
 	case custom.Duration:
 		return sdk.ClockCell(whole(first))
 	case custom.Rating:
@@ -353,6 +356,7 @@ func (c *customs) text(field custom.Field, value []string, paper bool) (string, 
 	case custom.Rich:
 		return sdk.PlainText(first), nil
 	case custom.Number, custom.Percent, custom.Money, custom.Duration:
+		field = field.Of(value)
 		plain := field.Show(first)
 		if !paper {
 			return plain, nil
@@ -458,7 +462,13 @@ func kept(field custom.Field, sent []string) []string {
 		return []string{}
 	}
 	switch field.Kind {
-	case custom.Money, custom.Duration, custom.Number, custom.Percent:
+	case custom.Money:
+		if value, ok := field.KeepMoney(sent[0]); ok {
+			return value
+		}
+
+		return []string{}
+	case custom.Duration, custom.Number, custom.Percent:
 		if value, ok := field.Keep(sent[0]); ok {
 			return []string{value}
 		}
@@ -479,7 +489,9 @@ func shown(field custom.Field, value []string) []string {
 		return []string{}
 	}
 	switch field.Kind {
-	case custom.Money, custom.Duration, custom.Number, custom.Percent:
+	case custom.Money:
+		return []string{field.ShowMoney(value)}
+	case custom.Duration, custom.Number, custom.Percent:
 		return []string{field.Show(value[0])}
 	case custom.Period:
 		return []string{strings.Join(value, "..")}
@@ -512,7 +524,14 @@ func (c *customs) input(ctx context.Context, field custom.Field, value []string)
 	case custom.Percent:
 		in.Kind, in.Decimals, in.Unit = sdk.FieldDecimal, field.Decimals(), "%"
 	case custom.Money:
-		in.Kind, in.Decimals, in.Unit = sdk.FieldDecimal, field.Decimals(), field.Currency
+		agency, err := c.charges(ctx)
+		if err != nil {
+			return in, err
+		}
+		in.Kind, in.Currencies = sdk.FieldMoney, agency
+		if len(value) > 0 {
+			in.Currencies = currencies.With(agency, field.Of(value).Currency)
+		}
 	case custom.Duration:
 		in.Kind, in.Decimals, in.Unit = sdk.FieldDecimal, field.Decimals(), "h"
 	case custom.Date:
@@ -556,6 +575,22 @@ func (c *customs) input(ctx context.Context, field custom.Field, value []string)
 	}
 
 	return in, nil
+}
+
+// charges are the currencies of the agency, with the main one first.
+func (c *customs) charges(ctx context.Context) ([]string, error) {
+	if c.currencies == nil {
+		// A client fills in some fields too.
+		if err := rls.AsSystem(ctx, c.tx, func() (err error) {
+			c.currencies, err = currencies.Of(ctx, c.tx, c.tenant())
+
+			return err
+		}); err != nil {
+			return nil, err
+		}
+	}
+
+	return c.currencies, nil
 }
 
 // options are the choices of a field: those in use, and the ones that the record already has.
@@ -1100,7 +1135,25 @@ func (c *customs) filter(ctx context.Context, field custom.Field, q sdk.ListQuer
 	switch field.Kind {
 	case custom.Date, custom.Moment, custom.Period:
 		filter.Dates = true
-	case custom.Number, custom.Money, custom.Percent, custom.Duration:
+	case custom.Money:
+		filter.Kind = "number"
+		if filter.Currencies, err = c.charges(ctx); err != nil {
+			return filter, err
+		}
+		used, err := custom.CurrenciesOf(ctx, c.tx, c.tenant(), field)
+		if err != nil {
+			return filter, err
+		}
+		filter.Currencies = currencies.With(filter.Currencies, used...)
+		for i, one := range filter.Value {
+			if one != custom.None { // One that somebody kept before there were many has no currency.
+				filter.Value = slices.Clone(filter.Value)
+				filter.Value[i] = field.Ask(filter.Value).Range()
+
+				break
+			}
+		}
+	case custom.Number, custom.Percent, custom.Duration:
 		filter.Kind = "number"
 	case custom.Time:
 		filter.Kind = "time"
@@ -1311,12 +1364,26 @@ func (r *request) customTexts(ctx context.Context, res *Resource, ids []string, 
 	}
 	for _, field := range c.seen {
 		names = append(names, field.Name)
+		if field.Kind == custom.Money && !paper { // A program does not read a number with letters.
+			name, err := r.Text("core.fields.currency_of", map[string]any{"field": field.Name})
+			if err != nil {
+				return nil, nil, err
+			}
+			names = append(names, name)
+		}
 		for i, id := range ids {
 			text, err := c.text(field, values[id][field.ID], paper)
 			if err != nil {
 				return nil, nil, err
 			}
 			rows[i] = append(rows[i], text)
+			if value := values[id][field.ID]; field.Kind == custom.Money && !paper {
+				code := ""
+				if len(value) > 0 {
+					code = field.Of(value).Currency
+				}
+				rows[i] = append(rows[i], code)
+			}
 		}
 	}
 

@@ -343,11 +343,11 @@ func Offer(r *web.Request) *web.Response {
 func Value(r *web.Request) *web.Response {
 	return with(r, func(who modules.Who) (*web.Response, error) {
 		var fields struct {
-			Key      string `json:"key"`
-			ID       string `json:"id"`
-			Billable bool   `json:"billable"`
-			Rate     int64  `json:"rate"`
-			Past     bool   `json:"past"`
+			Key      string    `json:"key"`
+			ID       string    `json:"id"`
+			Billable bool      `json:"billable"`
+			Rate     sdk.Money `json:"rate"`
+			Past     bool      `json:"past"`
 		}
 		if err := r.BindInto(&fields); err != nil {
 			return nil, err

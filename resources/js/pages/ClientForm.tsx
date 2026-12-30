@@ -6,6 +6,7 @@ import {
   TextField,
   countryName,
   currencyName,
+  currencyText,
   currentLocale,
   languageName,
   numberKey,
@@ -18,6 +19,7 @@ import type { Pack } from '../clients/country';
 import { ANCHOR } from '../clients/parts';
 import type { Address, Client, Ways } from '../clients/types';
 import { useNumbers, type Numbered } from '../clients/useNumbers';
+import { useCurrencies } from '../money/money';
 import { AgencyLayout } from '../layouts/AgencyLayout';
 import { Choices } from '../records/Choices';
 import { FieldsLink, Group } from '../records/CustomInputs';
@@ -41,6 +43,7 @@ interface ClientFormProps {
   required: string[] | null;
   agencyWays: Ways;
   countries: string[];
+  /** Those of the agency, with the main one first, and the one that this client already has. */
   currencies: string[];
   locales: string[];
   groups: { id: string; name: string }[];
@@ -138,7 +141,7 @@ export default function ClientForm(props: ClientFormProps) {
     });
   };
   const sortedCountries = useMemo(() => named(countries, countryName), [countries]);
-  const sortedCurrencies = useMemo(() => named(currencies, currencyName), [currencies]);
+  const offered = useCurrencies();
   const same = (value: string) => t('core.clients.same_as_agency', { value });
   const plain = { autoComplete: 'off', maxLength: 160 };
 
@@ -316,14 +319,26 @@ export default function ClientForm(props: ClientFormProps) {
                   </option>
                 ))}
               </SelectField>
-              <SelectField label={t('core.clients.currency')} {...field('currency')}>
-                <option value="">{same(currencyName(agency.currency))}</option>
-                {sortedCurrencies.map(({ code, name }) => (
-                  <option key={code} value={code}>
-                    {`${name} (${code})`}
-                  </option>
-                ))}
-              </SelectField>
+              {currencies.length > 1 && (
+                <SelectField
+                  label={t('core.clients.currency')}
+                  {...field(
+                    'currency',
+                    offered.includes(data.currency || agency.currency)
+                      ? t('core.clients.currency_help')
+                      : t('core.clients.currency_out'),
+                  )}
+                >
+                  <option value="">{same(currencyName(agency.currency))}</option>
+                  {currencies
+                    .filter((code) => code !== agency.currency || data.currency === code)
+                    .map((code) => (
+                      <option key={code} value={code}>
+                        {currencyText(code)}
+                      </option>
+                    ))}
+                </SelectField>
+              )}
               <SelectField label={t('core.clients.time_zone')} {...field('timeZone')}>
                 <option value="">{same(zoneOf(agency.timeZone).city)}</option>
                 <ZoneOptions value={form.data.timeZone} />

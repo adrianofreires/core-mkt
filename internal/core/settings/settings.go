@@ -16,6 +16,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/currencies"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/picture"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
@@ -32,8 +33,10 @@ type Agency struct {
 	Country  string `json:"country"`
 	TimeZone string `json:"timeZone"`
 	// Locale is the language of whoever has not chosen one.
-	Locale   string `json:"locale"`
-	Currency string `json:"currency"`
+	Locale string `json:"locale"`
+	// Currency is the main one, and Currencies are the others in which the agency charges.
+	Currency   string   `json:"currency"`
+	Currencies []string `json:"currencies"`
 	// WorkDays are the days of the week with work, from 0 on Monday to 6 on Sunday.
 	WorkDays []int `json:"workDays"`
 	// LongDay is after how many hours in one day the screen asks whether they are right, or 0 to never ask.
@@ -48,7 +51,7 @@ const (
 
 func (a Agency) same(b Agency) bool {
 	return a.Name == b.Name && a.Country == b.Country && a.TimeZone == b.TimeZone && a.Locale == b.Locale && a.Currency == b.Currency &&
-		slices.Equal(a.WorkDays, b.WorkDays) && a.LongDay == b.LongDay
+		slices.Equal(a.WorkDays, b.WorkDays) && a.LongDay == b.LongDay && slices.Equal(a.Currencies, b.Currencies)
 }
 
 // Store reads and changes the settings of an agency. The caller checks CanManageAgency.
@@ -69,12 +72,14 @@ func (s *Store) Agency(ctx context.Context, p *auth.Principal) (a Agency, err er
 }
 
 func (a *Agency) read(ctx context.Context, tx *sql.Tx, p *auth.Principal) error {
-	var week string
+	var week, others string
 	if err := tx.QueryRowContext(ctx, `
-		SELECT display_name, COALESCE(country_code, ''), default_timezone, default_locale, default_currency, to_json(work_days)::text, long_day_hours
-		FROM core.tenants WHERE id = $1`, p.TenantID).Scan(&a.Name, &a.Country, &a.TimeZone, &a.Locale, &a.Currency, &week, &a.LongDay); err != nil {
+		SELECT display_name, COALESCE(country_code, ''), default_timezone, default_locale, default_currency, to_json(work_days)::text, long_day_hours,
+			ARRAY_TO_STRING(other_currencies, ' ')
+		FROM core.tenants WHERE id = $1`, p.TenantID).Scan(&a.Name, &a.Country, &a.TimeZone, &a.Locale, &a.Currency, &week, &a.LongDay, &others); err != nil {
 		return err
 	}
+	a.Currencies = strings.Fields(others)
 
 	return json.Unmarshal([]byte(week), &a.WorkDays)
 }
@@ -91,6 +96,12 @@ func (a *Agency) check(ctx context.Context, tx *sql.Tx, before Agency) error {
 	// An operator may have created the agency with another one.
 	case a.Currency != before.Currency && (err != nil || !slices.Contains(Currencies, a.Currency)):
 		return refuse("currency", "core.form.choose")
+	case len(a.Currencies) > currencies.MaxOthers:
+		return &sdk.FieldError{Field: "currencies", Key: "core.agency.too_many_currencies", Values: map[string]any{"max": currencies.MaxOthers}}
+	case slices.ContainsFunc(a.Currencies, func(one string) bool {
+		return !slices.Contains(Currencies, one) && !slices.Contains(append(before.Currencies, before.Currency), one)
+	}):
+		return refuse("currencies", "core.form.choose")
 	case len(a.WorkDays) == 0:
 		return refuse("workDays", "core.settings.work_days_missing")
 	case a.WorkDays[0] < 0 || a.WorkDays[len(a.WorkDays)-1] > 6:
@@ -110,6 +121,14 @@ func (s *Store) SaveAgency(ctx context.Context, p *auth.Principal, a Agency, ip 
 	a.Name = strings.TrimSpace(a.Name)
 	a.WorkDays = slices.Compact(slices.Sorted(slices.Values(a.WorkDays)))
 
+	others := []string{}
+	for _, one := range a.Currencies { // In the order of the person, each one once, and the main one is not another.
+		if one != a.Currency && !slices.Contains(others, one) {
+			others = append(others, one)
+		}
+	}
+	a.Currencies = others
+
 	return s.asMember(ctx, p, func(ctx context.Context, tx *sql.Tx) error {
 		if err := auth.LockSettings(ctx, tx, p); err != nil {
 			return err
@@ -127,8 +146,9 @@ func (s *Store) SaveAgency(ctx context.Context, p *auth.Principal, a Agency, ip 
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE core.tenants SET display_name = $2, country_code = NULLIF($3, ''), default_timezone = $4, default_locale = $5,
-				default_currency = $6, work_days = ARRAY(SELECT jsonb_array_elements_text($7::jsonb)::smallint), long_day_hours = $8, updated_at = NOW()
-			WHERE id = $1`, p.TenantID, a.Name, a.Country, a.TimeZone, a.Locale, a.Currency, string(week), a.LongDay); err != nil {
+				default_currency = $6, work_days = ARRAY(SELECT jsonb_array_elements_text($7::jsonb)::smallint), long_day_hours = $8,
+				other_currencies = $9::text[], updated_at = NOW()
+			WHERE id = $1`, p.TenantID, a.Name, a.Country, a.TimeZone, a.Locale, a.Currency, string(week), a.LongDay, a.Currencies); err != nil {
 			return err
 		}
 		changes := map[string]any{}
@@ -142,6 +162,9 @@ func (s *Store) SaveAgency(ctx context.Context, p *auth.Principal, a Agency, ip 
 		}
 		if !slices.Equal(before.WorkDays, a.WorkDays) {
 			changes["work_days"] = map[string]any{"from": before.WorkDays, "to": a.WorkDays}
+		}
+		if !slices.Equal(before.Currencies, a.Currencies) {
+			changes["other_currencies"] = map[string]any{"from": before.Currencies, "to": a.Currencies}
 		}
 		if before.LongDay != a.LongDay {
 			changes["long_day_hours"] = map[string]any{"from": before.LongDay, "to": a.LongDay}

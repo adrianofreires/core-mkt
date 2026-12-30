@@ -3,13 +3,9 @@ package hours
 import (
 	"cmp"
 	"context"
-	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
-
-	"golang.org/x/text/currency"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
@@ -158,7 +154,7 @@ type Summary struct {
 	Count    int              `json:"count"`
 	Minutes  int64            `json:"minutes"`
 	Billable int64            `json:"billable"`
-	Worth    *int64           `json:"worth,omitempty"`
+	Worth    []sdk.Money      `json:"worth,omitzero"` // One total for each currency.
 	Blank    int64            `json:"blank"`
 	People   []Total          `json:"people,omitempty"`
 	Clients  []Total          `json:"clients,omitempty"`
@@ -220,10 +216,6 @@ func (r report) list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List
 	if err != nil {
 		return nil, nil, err
 	}
-	unit, err := d.currency(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
 	for i, e := range rows {
 		summary.Entries[e.ID] = shown[i]
 		row := sdk.Row{ID: e.ID, Title: e.record.Title, Own: shown[i].Can, Within: cmp.Or(e.record.WholeTitle, e.record.GroupTitle)}
@@ -252,10 +244,10 @@ func (r report) list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List
 		}
 		row.Cells = append(row.Cells, sdk.ClockCell(e.Minutes))
 		if rich {
-			worth := sdk.MoneyCell(e.Worth(), unit)
+			worth := sdk.MoneyCell(e.Worth().AmountMinor, e.Rate.Currency)
 			if !e.Billable {
 				worth = sdk.NoValue("core.hours.not_charged")
-			} else if e.Rate == 0 {
+			} else if e.Rate == (sdk.Money{}) {
 				worth = sdk.NoValue("core.hours.no_rate")
 			}
 			row.Cells = append(row.Cells, worth)
@@ -269,7 +261,7 @@ func (r report) list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List
 		if e.Billable {
 			summary.Billable += e.Minutes
 		}
-		if e.Billable && e.Rate == 0 {
+		if e.Billable && e.Rate == (sdk.Money{}) {
 			summary.Blank += e.Minutes
 		}
 	}
@@ -315,12 +307,8 @@ func (r report) list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List
 }
 
 func (d *desk) sum(ctx context.Context, tx sdk.Tx, f found, summary *Summary) (err error) {
-	if tx.Can(Values) {
-		var worth int64
-		for _, e := range f.entries {
-			worth += e.Worth()
-		}
-		summary.Worth = &worth
+	if summary.Worth, err = d.worth(ctx, f.entries); err != nil {
+		return err
 	}
 	if summary.People, err = d.byPerson(ctx, f.entries); err != nil {
 		return err
@@ -337,14 +325,16 @@ func (d *desk) sum(ctx context.Context, tx sdk.Tx, f found, summary *Summary) (e
 	if err != nil {
 		return err
 	}
-	summary.Clients = d.totals(f.entries, func(e entry) (string, string, string) {
+	if summary.Clients, err = d.totals(ctx, f.entries, func(e entry) (string, string, string) {
 		if !e.seen {
 			return "unseen", unseen, ""
 		}
 
 		return clientOf(e), cmp.Or(e.record.ClientTitle, inside), ""
-	})
-	summary.Projects = d.totals(f.entries, func(e entry) (string, string, string) {
+	}); err != nil {
+		return err
+	}
+	summary.Projects, err = d.totals(ctx, f.entries, func(e entry) (string, string, string) {
 		if !e.seen || e.record.GroupID != "" && e.record.GroupTitle == "" {
 			return "unseen", unseen, ""
 		}
@@ -352,7 +342,7 @@ func (d *desk) sum(ctx context.Context, tx sdk.Tx, f found, summary *Summary) (e
 		return e.record.GroupID, cmp.Or(e.record.GroupTitle, loose), ""
 	})
 
-	return nil
+	return err
 }
 
 func (r report) filters(q sdk.ListQuery, f found, clients map[string]sdk.Client) []sdk.Filter {
@@ -477,7 +467,11 @@ func (r report) export(ctx context.Context, tx sdk.Tx, ids []string, paper bool)
 	if err != nil {
 		return nil, err
 	}
-	unit, err := d.currency(ctx)
+	worth, err := d.worth(ctx, entries)
+	if err != nil {
+		return nil, err
+	}
+	order, err := d.currencies(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -492,13 +486,13 @@ func (r report) export(ctx context.Context, tx sdk.Tx, ids []string, paper bool)
 	if rich {
 		table.Columns = append(table.Columns, "rate", "value", "currency")
 	}
-	var minutes, worth int64
+	var minutes int64
 	doc := &sdk.Document{Title: say("core.hours_team.title", nil)}
 	if !r.team {
 		doc.Title = say("core.hours_mine.title", nil)
 	}
 	people := map[string]*sdk.DocumentPart{}
-	order := []string{}
+	members := []string{}
 	for _, e := range entries {
 		title := e.record.Title
 		if !e.seen {
@@ -513,17 +507,18 @@ func (r report) export(ctx context.Context, tx sdk.Tx, ids []string, paper bool)
 			strconv.FormatFloat(float64(e.Minutes)/60, 'f', 2, 64), e.Note, billable,
 		}
 		if rich {
-			line = append(line, decimal(e.Rate, unit), decimal(e.Worth(), unit), unit)
+			unit := cmp.Or(e.Rate.Currency, order[0])
+			line = append(line, sdk.AmountText(e.Rate.AmountMinor, unit), sdk.AmountText(e.Worth().AmountMinor, unit), unit)
 		}
 		table.Rows = append(table.Rows, line)
-		minutes, worth = minutes+e.Minutes, worth+e.Worth()
+		minutes += e.Minutes
 		if !paper {
 			continue
 		}
 		part := people[e.Member]
 		if part == nil {
 			part = &sdk.DocumentPart{Title: names[e.Member]}
-			people[e.Member], order = part, append(order, e.Member)
+			people[e.Member], members = part, append(members, e.Member)
 		}
 		day, err := tx.Date(e.Day)
 		if err != nil {
@@ -537,33 +532,33 @@ func (r report) export(ctx context.Context, tx sdk.Tx, ids []string, paper bool)
 	}
 	sum := sdk.DocumentPart{Facts: []sdk.DocumentFact{{Name: say("core.hours.logged", nil), Value: sdk.Clock(minutes)}}}
 	if rich {
-		sum.Facts = append(sum.Facts, sdk.DocumentFact{Name: say("core.hours.value", nil), Value: unit + " " + decimal(worth, unit)})
+		sums := []string{}
+		for _, one := range worth {
+			sums = append(sums, one.Currency+" "+sdk.AmountText(one.AmountMinor, one.Currency))
+		}
+		if len(sums) == 0 {
+			sums = append(sums, order[0]+" "+sdk.AmountText(0, order[0]))
+		}
+		sum.Facts = append(sum.Facts, sdk.DocumentFact{Name: say("core.hours.value", nil), Value: strings.Join(sums, "  ")})
 	}
 	doc.Parts = append(doc.Parts, sum)
-	for _, member := range order {
+	for _, member := range members {
 		doc.Parts = append(doc.Parts, *people[member])
 	}
 
 	return &sdk.Exported{Document: doc}, failed
 }
 
-// currency is the one that the agency uses now.
-func (d *desk) currency(ctx context.Context) (unit string, err error) {
-	err = d.tx.QueryRowContext(ctx, `SELECT default_currency FROM core.tenants WHERE id = $1`, d.tenant()).Scan(&unit)
-
-	return unit, err
-}
-
-// decimal writes an amount for a spreadsheet, with a point and the digits that the currency has.
-func decimal(minor int64, unit string) string {
-	digits := 2
-	if known, err := currency.ParseISO(unit); err == nil {
-		digits, _ = currency.Standard.Rounding(known)
+// worth adds up entries, with one total for each currency. It is nil for whoever does not see values.
+func (d *desk) worth(ctx context.Context, entries []entry) ([]sdk.Money, error) {
+	if !seesValues(d.who.Principal) {
+		return nil, nil
 	}
-	if digits == 0 {
-		return strconv.FormatInt(minor, 10)
+	order, err := d.currencies(ctx)
+	all := []sdk.Money{}
+	for _, e := range entries {
+		all = append(all, e.Worth())
 	}
-	whole := int64(math.Pow10(digits))
 
-	return fmt.Sprintf("%d.%0*d", minor/whole, digits, minor%whole)
+	return sdk.AddUp(all, order...), err
 }

@@ -82,13 +82,8 @@ func Fields(r *web.Request) *web.Response {
 				props["fields"] = fields
 			}
 		}
-		raw, _ := modules.Core(tx)
-		currency, err := custom.AgencyCurrency(ctx, raw, principal.TenantID)
-		if err != nil {
-			return err
-		}
-		props["currency"] = currency
-		props["samples"], err = modules.Samples(ctx, tx, chosen, currency)
+		var err error
+		props["samples"], err = modules.Samples(ctx, tx, chosen)
 
 		return err
 	}); err != nil {

@@ -391,14 +391,14 @@ const isClient = `
 		WHERE r.tenant_id = p.tenant_id AND r.party_id = p.id AND r.role_type IN ('client', 'lead') ORDER BY r.role_type LIMIT 1) pr ON true`
 
 const selectClients = `
-	SELECT p.id::text, p.display_name, COALESCE(l.checksum, ''), pr.lead
+	SELECT p.id::text, p.display_name, COALESCE(l.checksum, ''), pr.lead, COALESCE(p.default_currency, '')
 	FROM core.parties p` + isClient + `
 	LEFT JOIN core.party_logos l ON l.tenant_id = p.tenant_id AND l.party_id = p.id
 	WHERE p.tenant_id = $1 AND p.deleted_at IS NULL`
 
 func scanClient(row sdk.Scanner, c *sdk.Client) error {
 	var checksum string
-	err := row.Scan(&c.ID, &c.Name, &checksum, &c.Lead)
+	err := row.Scan(&c.ID, &c.Name, &checksum, &c.Lead, &c.Currency)
 	c.Logo = clients.LogoPath(c.ID, checksum)
 
 	return err
@@ -433,6 +433,9 @@ func (r *request) ClientsByID(ctx context.Context, ids ...string) (map[string]sd
 		for _, client := range all {
 			if seen[client.ID] && !client.Lead {
 				client.Href = clients.Path + "/" + client.ID
+			}
+			if !seen[client.ID] {
+				client.Currency = ""
 			}
 			found[client.ID] = client
 		}

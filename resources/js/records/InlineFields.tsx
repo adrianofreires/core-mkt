@@ -31,6 +31,7 @@ const WRITTEN: Field['kind'][] = [
   'phone',
   'link',
   'decimal',
+  'money',
   'period',
   'color',
   'format',

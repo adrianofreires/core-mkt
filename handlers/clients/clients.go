@@ -19,6 +19,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/records"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/currencies"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
@@ -154,11 +155,16 @@ func edit(r *web.Request, p *auth.Principal, c *client) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	// One that the agency no longer uses stays only for the client that has it.
+	offered := append([]string{agency.Currency}, agency.Currencies...)
+	if c != nil {
+		offered = currencies.With(offered, c.Currency)
+	}
 
 	return page.Render(r, "ClientForm", "core.nav.clients", inertia.Props{
 		"client": c, "countries": clients.Countries, "tags": tags, "custom": custom, "groups": groups,
 		"start":    map[string]string{"kind": cmp.Or(rules.Kind, string(clients.Organization)), "country": cmp.Or(rules.Country, services.From(r.Context()).Modules.Home(p, agency.Country))},
-		"required": rules.Required, "agencyWays": agency, "currencies": clients.Currencies, "locales": i18n.Core().Locales(),
+		"required": rules.Required, "agencyWays": agency, "currencies": offered, "locales": i18n.Core().Locales(),
 		"mayManage": p.CanManageAgency(), "packs": packs,
 	})
 }

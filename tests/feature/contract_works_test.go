@@ -78,7 +78,7 @@ func (a *agencyTeam) projectOf(contract string, row int) string {
 }
 
 func TestTheServicesOfAContractStartAProject(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	stage := func(name string, from, to int) sdk.PlanStage {
 		return sdk.PlanStage{ID: sdk.NewID(), Name: name, Color: "#0F6B5C", From: from, To: to}
 	}

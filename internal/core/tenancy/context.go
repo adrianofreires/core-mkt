@@ -23,6 +23,8 @@ type ResolvedTenant struct {
 	DefaultLocale   string
 	DefaultTimezone string
 	DefaultCurrency string
+	// OtherCurrencies are those in which the agency also charges.
+	OtherCurrencies []string
 	BrandingJSON    []byte
 	// MailsOff are the e-mails that the agency turned off: see internal/core/messages.
 	MailsOff              []string
