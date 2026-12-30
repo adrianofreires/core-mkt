@@ -35,7 +35,10 @@ type Bulk struct {
 	// Warn returns what the person should know before they change these records, or an empty Notice. It may
 	// be nil.
 	Warn func(ctx context.Context, tx Tx, ids []string, values Values) (Notice, error)
-	// Done says what happened, and also receives {records}. It may be nil.
+	// Look shows what these records would have after the change, before the person decides, or is nil. ids has only those that
+	// change, still as they are. The dialog shows the Shifts and the Notes.
+	Look func(ctx context.Context, tx Tx, ids []string, values Values) (*Outlook, error)
+	// Done says what happened, and also receives {records} and {count}. It may be nil.
 	Done func(ctx context.Context, tx Tx, values Values) (Notice, error)
 }
 

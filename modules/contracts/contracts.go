@@ -88,6 +88,7 @@ func (module) Resources() []sdk.Resource {
 		ServicesUsed: servicesUsed,
 		Paper:        text(), Library: templates(), Refills: []string{sdk.TemplateField},
 		Actions: []sdk.Action{{Name: sdk.TemplateKeep, Permission: configure, Run: keepTemplate}},
+		Bulk:    bulk(),
 		Rules:   rules(), Day: day,
 		Asks: asks(), Tells: telling(),
 	}, addenda()}

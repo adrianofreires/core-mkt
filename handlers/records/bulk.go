@@ -154,7 +154,7 @@ func (p pages) many(r *web.Request) *web.Response {
 		return failure(r, err)
 	}
 
-	answer := map[string]any{"fields": result.Fields, "count": result.Count}
+	answer := map[string]any{"fields": result.Fields, "count": result.Count, "seen": result.Seen}
 	errors := map[string]string{}
 	for _, invalid := range result.Invalid {
 		if errors[invalid.Field], err = form.Text(r, invalid.Key, invalid.Values); err != nil {
@@ -170,7 +170,7 @@ func (p pages) many(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		said := map[string]any{"records": records}
+		said := map[string]any{"records": records, "count": result.Count}
 		maps.Copy(said, result.Notice.Values)
 		if answer["notice"], err = form.Text(r, result.Notice.Key, said); err != nil {
 			return web.Fail(err)

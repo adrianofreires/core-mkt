@@ -402,12 +402,18 @@ func adjust(ctx context.Context, tx sdk.Tx, c *contract, sent sdk.Values) (*sdk.
 	if err != nil {
 		return nil, err
 	}
+
+	return &sdk.Goes{ID: c.ID, Tab: tabTerm}, c.rise(ctx, tx, today, t)
+}
+
+// rise puts an adjustment at the end of a contract, and in its history.
+func (c *contract) rise(ctx context.Context, tx sdk.Tx, today string, t term) error {
 	from := c.on(max(today, t.Start))
 	if err := c.add(ctx, tx, t); err != nil {
-		return nil, err
+		return err
 	}
 
-	return &sdk.Goes{ID: c.ID, Tab: tabTerm}, changes{{"adjusted", from.money(sdk.BillMonthly), c.on(t.Start).money(sdk.BillMonthly)}}.log(ctx, tx, c.ID)
+	return changes{{"adjusted", from.money(sdk.BillMonthly), c.on(t.Start).money(sdk.BillMonthly)}}.log(ctx, tx, c.ID)
 }
 
 // Renewal.

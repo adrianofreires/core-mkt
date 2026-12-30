@@ -19,6 +19,7 @@ export interface Outlook {
 export interface Shift {
   label?: string;
   text?: string;
+  about?: string;
   from?: Cell;
   to?: Cell;
   strong?: boolean;

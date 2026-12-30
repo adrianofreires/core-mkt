@@ -56,6 +56,8 @@ const Confirmed = "confirmed"
 type Shift struct {
 	Label string `json:"label,omitempty"`
 	Text  string `json:"text,omitempty"`
+	// About is a line below the name, in the language of the person.
+	About string `json:"about,omitempty"`
 	From  *Cell  `json:"from,omitempty"`
 	To    *Cell  `json:"to,omitempty"`
 	// Strong is for the one that sums up the others.

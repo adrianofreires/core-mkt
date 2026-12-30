@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button, CheckboxField, Dialog, SelectField, TextField, moduleText, t } from '../../../web/ui-kit';
 import { FormFields } from './FieldInput';
 import { shown, valuesOf, type Values } from './fields';
-import { MUTED } from './look';
+import { GROUP, MUTED } from './look';
+import type { Outlook } from './asks/asks';
+import { OutlookView } from './asks/OutlookView';
 import type { Bulk, Field } from './types';
 
 /** The records that stay out for the same reason. Only the first ones have names here. */
@@ -18,6 +20,8 @@ export interface BulkAnswer {
   count: number;
   left: Left[];
   notice?: string;
+  /** What would change. */
+  seen?: Outlook | null;
   errors: Record<string, string>;
 }
 
@@ -175,6 +179,14 @@ export function BulkDialog({ path, texts, action, ids, customs, onClose, onDone 
               onChange={(name, value) => setValues((now) => ({ ...now, [name]: value }))}
             />
           </div>
+        )}
+        {!!checked?.seen && (
+          <section className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
+            <h3 className={GROUP}>{t('core.asks.changes')}</h3>
+            <div className="max-h-64 overflow-y-auto">
+              <OutlookView seen={checked.seen} />
+            </div>
+          </section>
         )}
         {checked?.notice && <p className="text-sm">{checked.notice}</p>}
         {action.help && <p className={`text-sm ${MUTED}`}>{moduleText(action.help)}</p>}

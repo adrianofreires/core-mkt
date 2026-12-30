@@ -28,6 +28,8 @@ type BulkResult struct {
 	Left    []sdk.Left
 	// Notice is a warning before the change, and says what happened after it.
 	Notice sdk.Notice
+	// Seen is what would change, before it does.
+	Seen *sdk.Outlook
 }
 
 var errOnlyChecking = errors.New("modules: the change was only a check")
@@ -86,6 +88,12 @@ func (r *Registry) Bulk(ctx context.Context, db *sql.DB, who Who, res *Resource,
 			// Nothing changed, so the warning is about the records as they are.
 			if action.Warn != nil && len(changed) > 0 {
 				if result.Notice, err = action.Warn(ctx, run, changed, checked); err != nil {
+					return err
+				}
+			}
+
+			if action.Look != nil && len(changed) > 0 {
+				if result.Seen, err = action.Look(ctx, run, changed, checked); err != nil {
 					return err
 				}
 			}

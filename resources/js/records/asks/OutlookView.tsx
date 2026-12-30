@@ -17,6 +17,7 @@ export function Shifts({ list }: { list: Shift[] }) {
             {shift.text && shift.label && (
               <span className={`block text-xs font-normal ${MUTED}`}>{moduleText(shift.label)}</span>
             )}
+            {shift.about && <span className={`block text-xs font-normal ${MUTED}`}>{shift.about}</span>}
           </dt>
           <dd className="ms-auto flex flex-wrap items-start justify-end gap-x-2 text-end">
             {shift.from && (
