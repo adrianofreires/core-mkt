@@ -154,7 +154,7 @@ function TrendCard({ trend: { label, points, steps }, currency }: { trend: Trend
         </div>
         <div className="mt-1 flex gap-1">
           {points.map(({ day }) => (
-            <span key={day} className={`min-w-0 flex-1 truncate text-center text-xs ${MUTED}`}>
+            <span key={day} className={`min-w-0 flex-1 truncate text-center text-[10px] sm:text-xs ${MUTED}`}>
               {dayAs(day, { month: 'short' }).replace('.', '')}
             </span>
           ))}

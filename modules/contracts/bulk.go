@@ -3,8 +3,7 @@ package contracts
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -138,12 +137,8 @@ func (c contract) noRise(tx sdk.Tx, today string) (*sdk.Refusal, error) {
 // indexField names the field of an index after its name, and never after its place: another contract may enter the list
 // between the check and the change.
 func indexField(name string) string {
-	sum := sha256.Sum256([]byte(sameIndex(name)))
-
-	return "percent_" + hex.EncodeToString(sum[:8])
+	return fmt.Sprintf("percent_%x", strings.ToLower(strings.Join(strings.Fields(name), " ")))
 }
-
-func sameIndex(name string) string { return strings.ToLower(strings.Join(strings.Fields(name), " ")) }
 
 // pricedOf reads some contracts with their values, for who sees them.
 func pricedOf(ctx context.Context, tx sdk.Tx, ids []string) (all []contract, today string, err error) {
@@ -180,7 +175,7 @@ func riseFields(ctx context.Context, tx sdk.Tx, ids []string) ([]sdk.Field, erro
 		if err != nil {
 			return nil, err
 		}
-		fields = append(fields, sdk.Field{Name: field, Kind: sdk.FieldDecimal, Text: text, Hint: "contracts.bulk.percent_help", Decimals: 2, Unit: "%", Value: []string{""}, Half: true})
+		fields = append(fields, sdk.Field{Name: field, Kind: sdk.FieldDecimal, Text: text, Hint: "contracts.bulk.percent_help", Decimals: 2, Value: []string{""}, Half: true})
 	}
 	slices.SortFunc(fields, func(a, b sdk.Field) int { return strings.Compare(a.Text, b.Text) })
 	if len(fields) > 0 {

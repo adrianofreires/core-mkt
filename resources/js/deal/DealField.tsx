@@ -253,9 +253,18 @@ interface PiecesProps {
   onChange: (pieces: DealLine['pieces']) => void;
 }
 
+/** The keys of the texts of the pieces, which a field shows as those of a form of the server. */
+const KEYS = {
+  monthly: 'core.deal.pieces',
+  once: 'core.deal.pieces_once',
+  channel: 'core.deal.pieces_channel',
+  choose: 'core.deal.pieces_choose',
+  count: 'core.deal.pieces_count',
+};
+
 /** How many pieces of the service go to each channel. */
 function Pieces({ line, channels, onChange }: PiecesProps) {
-  const label = line.bill === 'once' ? 'core.deal.pieces_once' : 'core.deal.pieces';
+  const name = line.bill === 'once' ? KEYS.once : KEYS.monthly;
 
   return (
     <div className="max-w-md space-y-1.5">
@@ -263,13 +272,13 @@ function Pieces({ line, channels, onChange }: PiecesProps) {
         field={{
           name: 'pieces',
           kind: 'amounts',
-          label,
+          label: name,
           value: [],
           options: channels,
           max: MAX_PIECES,
           columns: [
-            { name: 'channel', kind: 'text', label: 'core.deal.pieces_channel', hint: 'core.deal.pieces_choose', value: [] },
-            { name: 'count', kind: 'text', label: 'core.deal.pieces_count', value: [] },
+            { name: 'channel', kind: 'text', label: KEYS.channel, hint: KEYS.choose, value: [] },
+            { name: 'count', kind: 'text', label: KEYS.count, value: [] },
           ],
         }}
         value={(line.pieces ?? []).map(({ channel, count }) => encodeRow([channel, String(count)]))}

@@ -352,6 +352,23 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 		all = append(all, attempt{"Timed.Find", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Timed.Find(ctx, tx, []string{id}) }},
 			attempt{"Timed.Search", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Timed.Search(ctx, tx, "", 100) }})
 	}
+	for _, action := range res.Bulk {
+		if action.Fields != nil {
+			all = append(all, attempt{"the fields of the change to many " + action.Name, func(ctx context.Context, tx sdk.Tx) (any, error) { return action.Fields(ctx, tx, []string{id}) }})
+		}
+		if action.Look != nil {
+			all = append(all, attempt{"what the change to many " + action.Name + " would do", func(ctx context.Context, tx sdk.Tx) (any, error) {
+				return action.Look(ctx, tx, []string{id}, sdk.Values{})
+			}})
+		}
+	}
+	if res.Overview != nil {
+		all = append(all, attempt{"Overview", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Overview.Read(ctx, tx, "") }})
+	}
+	if res.Works != nil {
+		all = append(all, attempt{"Works.OfClient", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Works.OfClient(ctx, tx, l.client) }},
+			attempt{"Works.States", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Works.States(ctx, tx, []string{id}) }})
+	}
 	if res.ExportMany != nil {
 		all = append(all, attempt{"ExportMany", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.ExportMany(ctx, tx, []string{id}, false) }})
 	}
