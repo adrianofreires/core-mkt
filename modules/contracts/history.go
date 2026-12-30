@@ -25,7 +25,8 @@ func (c *changes) add(action, from, to string) {
 var ofValues = []string{"adjusted", "monthly", "once", "shares", "billing", "late"}
 
 // ofText are the changes to what only who sees the values knows that exists.
-var ofText = []string{"text", "signers", "addendum_draft", "addendum_deleted", "addendum_text", "addendum_signers", "skipped", "unskipped"}
+var ofText = []string{"text", "signers", "addendum_draft", "addendum_deleted", "addendum_text", "addendum_signers", "skipped", "unskipped",
+	"addendum_sign_prepared", "addendum_sign_person", "addendum_sign_person_voided", "addendum_sign_refused", "addendum_sign_waiting", "addendum_sign_back", "addendum_sign_pdf"}
 
 // withDate and withNumber have it in their text.
 var (
@@ -200,6 +201,8 @@ func history(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
 		}
 		entry := sdk.Entry{ID: e.id, Person: names.people[e.person].Name, Label: "contracts.activity." + e.action, At: e.at, Mine: e.person == tx.Person().MembershipID}
 		switch {
+		case strings.Contains(e.action, "sign_"): // Who it was about, and the version or the addendum.
+			entry.Values = map[string]any{"name": e.from, "number": e.to}
 		case slices.Contains(withDate, e.action):
 			day, err := tx.Date(e.to)
 			if err != nil {

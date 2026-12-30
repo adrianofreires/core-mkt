@@ -108,6 +108,7 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			}
 			if resource.Paper != nil {
 				p.paperRoutes(route)
+				p.signingRoutes(route)
 			}
 			if resource.Export != nil {
 				route.Get(p.path()+"/{record}/export", p.export)
@@ -413,6 +414,9 @@ func (p pages) show(r *web.Request) *web.Response {
 			}
 		}
 		if err := p.paperIn(ctx, tx, id, record.Tab, props); err != nil {
+			return err
+		}
+		if err := p.signingIn(ctx, tx, r, id, record.Tab, props); err != nil {
 			return err
 		}
 		if props["beside"], err = p.besides(ctx, tx, r, id); err != nil {

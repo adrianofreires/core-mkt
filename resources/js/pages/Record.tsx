@@ -56,6 +56,8 @@ import { Workspace } from '../records/reviews/Workspace';
 import { Conversations } from '../records/showing/Conversations';
 import { PortalCard } from '../records/showing/PortalCard';
 import type { Desk } from '../records/showing/types';
+import { SigningTab } from '../records/signing/SigningTab';
+import type { SigningPage } from '../records/signing/signing';
 import { StagesTab } from '../records/stages/StagesTab';
 import {
   optionText,
@@ -110,6 +112,8 @@ interface RecordProps extends Kind {
   paper: boolean;
   /** The text that becomes a document, on the tab that has it: sdk.Paper. */
   text?: PaperPage;
+  /** Who signs it, on the tab that says so: sdk.Signing. */
+  signing?: SigningPage;
   /** The fields that the page changes, for a kind that is inline. */
   fields?: Field[];
   /** The records that belong to this one. The list comes only on its tab. */
@@ -143,6 +147,7 @@ export default function RecordPage({
   exports,
   paper,
   text,
+  signing,
   fields = [],
   children,
   stages,
@@ -176,6 +181,7 @@ export default function RecordPage({
       'stages',
       'exports',
       'text',
+      'signing',
       'about',
       'talk',
       'files',
@@ -344,8 +350,17 @@ export default function RecordPage({
       ? record.part_of?.id
       : undefined;
 
+  const already = record.turns?.find(({ ask }) => ask === 'sign');
   const main = (
     <>
+      {signing && (
+        <SigningTab
+          key={`signing-${id}`}
+          address={address}
+          page={signing}
+          onAlready={already && signing.steps.includes('prepare') ? () => turning.start(already) : undefined}
+        />
+      )}
       {record.step && !now?.final && <StepCard step={record.step} title={record.title} run={editor.run} />}
       {fields
         .filter((field) => field.kind === 'rich')

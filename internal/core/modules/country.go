@@ -80,6 +80,12 @@ func (r *Registry) addPack(m module) error {
 			needed = append(needed, deals.Foreign)
 		}
 	}
+	for _, place := range added.SignPlaces {
+		if !placeRe.MatchString(place) || place == sdk.SignSeveral || slices.Contains(signPlaces, place) {
+			return fail("%q cannot be a place to sign", place)
+		}
+		needed = append(needed, added.ID+".sign."+place)
+	}
 	holidays, err := added.checkHolidays()
 	if err != nil {
 		return fail("%w", err)

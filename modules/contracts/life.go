@@ -46,7 +46,10 @@ func (c contract) periods() []period {
 // turns are what a person may start now.
 func (c contract) turns() (all []sdk.Turn) {
 	if c.maySign() {
-		return []sdk.Turn{{Ask: "sign", Label: "contracts.contract.ask_sign", About: "contracts.sign.turn"}}
+		return []sdk.Turn{
+			{Kind: kind, ID: c.ID, Tab: tabSigning, Label: "contracts.signing.turn", About: "contracts.signing.turn_about"},
+			{Ask: "sign", Label: "contracts.contract.ask_sign", About: "contracts.sign.turn"},
+		}
 	}
 	if !c.inForce() {
 		return nil
@@ -68,7 +71,7 @@ func (c contract) turns() (all []sdk.Turn) {
 
 // banners are what waits for somebody. Only who sees the values gets them.
 func (l lookup) banners(ctx context.Context, tx sdk.Tx, c contract) (all []sdk.Banner, err error) {
-	if c.State == draft {
+	if !c.counts() {
 		return nil, nil
 	}
 	say := func(key, day string, tone sdk.Tone, turns ...sdk.Turn) {
@@ -133,7 +136,11 @@ func (l lookup) about(c contract, say func(key, day string, tone sdk.Tone, turns
 		say("contracts.banner.adjust", rise, sdk.ToneNeutral, turn(ask), turn("skip"))
 	}
 	if c.Draft != nil {
-		say("contracts.banner.draft", c.Draft.Start, sdk.ToneNeutral, sdk.Turn{Label: "contracts.addendum.open", Kind: kindAddendum, ID: c.Draft.ID})
+		key, tab := "contracts.banner.draft", ""
+		if c.Draft.State != draft {
+			key, tab = "contracts.banner."+c.Draft.State, tabSigning
+		}
+		say(key, c.Draft.Start, sdk.ToneNeutral, sdk.Turn{Label: "contracts.addendum.open", Kind: kindAddendum, ID: c.Draft.ID, Tab: tab})
 	}
 }
 
@@ -202,19 +209,8 @@ func (l lookup) life(ctx context.Context, tx sdk.Tx, c contract) ([]sdk.Panel, e
 			panel.Turns = append(panel.Turns, sdk.Turn{Ask: "reopen", Label: "contracts.contract.ask_reopen"})
 		}
 	}
-	signed, err := signaturesOf(ctx, tx, c.ID)
-	if err != nil {
-		return nil, err
-	}
-	names, err := signaturesPanel(tx, c, signed)
-	if err != nil {
-		return nil, err
-	}
-	if tx.Can(write) && c.mayVoid() {
-		names.Turns = []sdk.Turn{{Ask: "void", Label: "contracts.contract.ask_void"}}
-	}
 	panels := []sdk.Panel{}
-	if c.State != draft {
+	if c.counts() {
 		panels = append(panels, sdk.Panel{Kind: sdk.PanelAsk, Label: "contracts.contract.ask_worth", Add: "worth"})
 	}
 
@@ -227,7 +223,27 @@ func (l lookup) life(ctx context.Context, tx sdk.Tx, c contract) ([]sdk.Panel, e
 		panels = append(panels, passed)
 	}
 
-	return append(panels, names), nil
+	return panels, nil
+}
+
+// told has the signatures that the Core knows nothing about, and those of the addenda.
+func (l lookup) told(ctx context.Context, tx sdk.Tx, c contract) ([]sdk.Panel, error) {
+	if !l.sees {
+		return nil, nil
+	}
+	all, err := signaturesOf(ctx, tx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	if all = slices.DeleteFunc(all, func(s signature) bool { return s.signing > 0 && s.term == "" }); len(all) == 0 {
+		return nil, nil
+	}
+	panel, err := signaturesPanel(tx, c, all)
+	if tx.Can(write) && c.mayVoid() {
+		panel.Turns = []sdk.Turn{{Ask: "void", Label: "contracts.contract.ask_void"}}
+	}
+
+	return []sdk.Panel{panel}, err
 }
 
 // signaturesPanel lists them, also those that were a mistake.
@@ -240,7 +256,7 @@ func signaturesPanel(tx sdk.Tx, c contract, all []signature) (sdk.Panel, error) 
 		if t := c.addendum(one.term); one.term != "" && t != nil {
 			of = t.name(tx)
 		}
-		row := sdk.GridLine{Cells: []sdk.Cell{of, sdk.LabelCell("contracts.sign.place_" + one.place), sdk.DateCell(one.on)}}
+		row := sdk.GridLine{Cells: []sdk.Cell{of, sdk.LabelCell(tx.SignPlace(one.place)), sdk.DateCell(one.on)}}
 		row.Details = []sdk.Fact{{Label: "contracts.sign.who", Cell: sdk.TextCell(strings.Join(one.names, "\n"))}}
 		if one.why != "" {
 			row.Cells[0].Mark = &sdk.Mark{Label: "contracts.void.mark"}

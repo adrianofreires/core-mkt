@@ -88,18 +88,23 @@ func (d decision) ask() sdk.Ask {
 }
 
 // The conditions of each decision. The page offers what they allow.
-func (c contract) maySign() bool   { return c.State == draft }
-func (c contract) mayVoid() bool   { return c.inForce() && len(c.Terms) == 0 && c.Draft == nil }
-func (c contract) mayAdjust() bool { return c.inForce() && c.Adjust != "" }
+func (c contract) maySign() bool { return c.State == draft }
+func (c contract) mayUnsign() bool {
+	return c.inForce() && len(c.Terms) == 0 && c.Draft == nil && len(c.Refused) == 0
+}
+
+// mayVoid is for what somebody told the system. The tab of the signatures takes back the others, one by one.
+func (c contract) mayVoid() bool   { return c.mayUnsign() && c.Round.Version == 0 }
+func (c contract) mayAdjust() bool { return c.inForce() && c.Adjust != "" && !c.held() }
 func (c contract) mayRenew() bool {
-	return c.inForce() && c.End != "" && c.Stops == "" && c.AtEnd != endsOpen
+	return c.inForce() && c.End != "" && c.Stops == "" && c.AtEnd != endsOpen && !c.held()
 }
 func (c contract) mayStop() bool    { return c.inForce() && c.End != "" && c.goesOn() }
 func (c contract) mayClose() bool   { return c.inForce() }
-func (c contract) mayReopen() bool  { return c.State != draft && c.ClosedWhy != "" }
+func (c contract) mayReopen() bool  { return c.counts() && c.ClosedWhy != "" }
 func (c contract) mayAddenda() bool { return c.inForce() && c.Draft == nil }
 func (c contract) mayUndo() bool {
-	if !c.inForce() || len(c.Terms) == 0 {
+	if !c.inForce() || len(c.Terms) == 0 || c.held() {
 		return false
 	}
 	t := c.Terms[len(c.Terms)-1]
@@ -130,7 +135,7 @@ func asks() []sdk.Ask {
 		{name: "project_new", allowed: contract.inForce, form: projectForm, run: createProjects},
 		{name: "project_link", allowed: contract.inForce, form: linkForm, run: linkProject},
 		{name: "project_unlink", allowed: contract.inForce, form: unlinkForm, run: unlinkProject},
-		{name: "worth", allowed: func(c contract) bool { return c.State != draft }, form: worthForm, look: worthLook},
+		{name: "worth", allowed: contract.counts, form: worthForm, look: worthLook},
 	} {
 		all = append(all, one.ask())
 	}
@@ -174,20 +179,8 @@ func signContract(ctx context.Context, tx sdk.Tx, c *contract, sent sdk.Values) 
 	if err := sign(ctx, tx, c.ID, "", sent); err != nil {
 		return nil, err
 	}
-	c.State = outside
-	if err := c.settle(ctx, tx); err != nil {
-		return nil, err
-	}
-	for _, id := range []string{c.ClientID, c.PayerID} {
-		if id == "" {
-			continue
-		}
-		if _, err := tx.TakeLead(ctx, id); err != nil {
-			return nil, err
-		}
-	}
 
-	return nil, changes{{"signed", "", sent.Get("signed_on")}}.log(ctx, tx, c.ID)
+	return nil, c.begin(ctx, tx, sent.Get("signed_on"))
 }
 
 func voidContractForm(context.Context, sdk.Tx, contract) (*sdk.AskForm, error) {

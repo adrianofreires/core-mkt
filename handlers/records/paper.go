@@ -102,11 +102,19 @@ func (p pages) paperFile(r *web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 	var letter *paper.Letter
+	var kept []byte
+	var code string
 	return p.change(r, "", "exported", &modules.Outcome{}, func(ctx context.Context, tx sdk.Tx) (_ string, err error) {
+		if code, kept, err = modules.SignedPaper(ctx, tx, p.Resource, id, 0); err != nil || kept != nil {
+			return id, err
+		}
 		letter, err = modules.PaperLetter(ctx, tx, p.Resource, id)
 
 		return id, err
 	}, func() *web.Response {
+		if kept != nil {
+			return web.Attachment(code+".pdf", bytes.NewReader(kept))
+		}
 		file, err := paper.DrawText(*letter)
 		if err != nil {
 			return web.Fail(err)

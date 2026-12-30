@@ -92,7 +92,7 @@ func TestARuleStartsOffUnlessItsSilenceCosts(t *testing.T) {
 	for _, one := range a.open(a.owner, automationsPath).AssertInertia("SettingsAutomations").Prop[[]automations.Automation]("automations") {
 		got = append(got, fmt.Sprintf("%s %v", one.ID, one.Enabled))
 	}
-	want := []string{ruleEnding + " true", ruleNotice + " true", ruleAdjust + " true", ruleOver + " true", ruleIdle + " false", ruleNoPDF + " false",
+	want := []string{ruleEnding + " true", ruleNotice + " true", ruleAdjust + " true", ruleOver + " true", ruleIdle + " false", ruleWaiting + " true", ruleNoPDF + " false",
 		ruleDue + " false", ruleLate + " false", ruleBare + " false", ruleHours + " false", ruleEmpty + " false", ruleTimer + " true"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q", got)

@@ -167,7 +167,7 @@ func (l lookup) deliveries(ctx context.Context, tx sdk.Tx, c contract) ([]sdk.Pa
 		}
 		state, seen := states[one.Project]
 		switch {
-		case one.Project == "" && c.State == draft:
+		case one.Project == "" && !c.counts():
 			row.Cells[1] = sdk.NoValue("contracts.works.later")
 		case one.Project == "":
 			row.Cells[1] = sdk.NoValue("contracts.works.nobody")

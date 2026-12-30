@@ -11,6 +11,8 @@ interface SettingsPapersProps {
   look: PaperLook;
   places: PaperLook['place'][];
   numbers: PaperLook['numbers'][];
+  /** For how many years a signed document stays, with 0 for always. */
+  keeps: number[];
   maxFooter: number;
   maxMegabytes: number;
 }
@@ -18,7 +20,7 @@ interface SettingsPapersProps {
 const IMAGES = ['image/png', 'image/jpeg'];
 
 /** How the documents of the agency look on paper, such as contracts. */
-export default function SettingsPapers({ look, places, numbers, maxFooter, maxMegabytes }: SettingsPapersProps) {
+export default function SettingsPapers({ look, places, numbers, keeps, maxFooter, maxMegabytes }: SettingsPapersProps) {
   const { agency, errors } = usePage<SharedProps & { errors: Record<string, string> }>().props;
   const clause = t('core.paper.clause', { number: '{number}' });
   const { value, dirty, set, reset } = useDraft(look);
@@ -51,6 +53,7 @@ export default function SettingsPapers({ look, places, numbers, maxFooter, maxMe
         place: value.place,
         numbers: value.numbers,
         footer: value.footer,
+        keep: value.keep ?? 0,
         everyPage: value.everyPage ? 1 : 0,
         justified: value.justified ? 1 : 0,
         removeLogo: logo === null ? 1 : 0,
@@ -181,6 +184,22 @@ export default function SettingsPapers({ look, places, numbers, maxFooter, maxMe
             error={errors.footer}
             onChange={(event) => set({ footer: event.target.value })}
           />
+        </Row>
+        <Row title={t('core.signing.keep_title')} about={t('core.signing.keep_about')}>
+          <SelectField
+            label={t('core.signing.keep_for')}
+            hint={t('core.signing.keep_help')}
+            value={String(value.keep ?? 0)}
+            error={errors.keep}
+            onChange={(event) => set({ keep: Number(event.target.value) })}
+          >
+            {keeps.map((years) => (
+              <option key={years} value={years}>
+                {years ? t('core.signing.keep_years', { years }) : t('core.signing.keep_always')}
+              </option>
+            ))}
+          </SelectField>
+          <p className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-sm">{t('core.signing.keep_lawyer')}</p>
         </Row>
       </Rows>
       <section className="space-y-2">

@@ -93,6 +93,9 @@ type File struct {
 	Shown  bool `json:"shown"`
 	Client bool `json:"client"`
 
+	// Signed says that it is the signed PDF of a record, which nobody renames or deletes.
+	Signed bool `json:"signed"`
+
 	key, record, mime, thumbnail, shownTo string
 }
 
@@ -154,12 +157,13 @@ const (
 
 const columns = `a.id::text, a.kind, a.name, COALESCE(a.url, ''), a.size_bytes, COALESCE(a.author_id::text, ''), a.created_at, a.state,
 	COALESCE(a.refused_for, ''), a.mime_type, COALESCE(a.thumbnail_type, ''), a.record_key, a.record_id::text,
-	COALESCE(a.shown_to::text, ''), a.from_client`
+	COALESCE(a.shown_to::text, ''), a.from_client,
+	EXISTS (SELECT 1 FROM core.signed_files k WHERE k.tenant_id = a.tenant_id AND k.attachment_id = a.id)`
 
 func scan(row sdk.Scanner, f *File) error {
 	var at time.Time
 	var kind string
-	if err := row.Scan(&f.ID, &kind, &f.Name, &f.URL, &f.Size, &f.By, &at, &f.State, &f.Why, &f.mime, &f.thumbnail, &f.key, &f.record, &f.shownTo, &f.Client); err != nil {
+	if err := row.Scan(&f.ID, &kind, &f.Name, &f.URL, &f.Size, &f.By, &at, &f.State, &f.Why, &f.mime, &f.thumbnail, &f.key, &f.record, &f.shownTo, &f.Client, &f.Signed); err != nil {
 		return err
 	}
 	f.At = at.UTC().Format(time.RFC3339)
@@ -297,7 +301,7 @@ func (s *Store) folder(ctx context.Context, who modules.Who, key, id string, loo
 			}
 			for i := range found {
 				f := &found[i]
-				f.Keeps = slices.Contains(keeps[f.key], f.record)
+				f.Keeps = !f.Signed && slices.Contains(keeps[f.key], f.record)
 				f.Shown = f.shownBy(views[f.key][f.record])
 				if f.key != key || f.record != id {
 					f.From = s.origin(f, seen[f.key][f.record])
@@ -583,6 +587,9 @@ func (s *Store) Rename(ctx context.Context, who modules.Who, id, name string) er
 	name = clean(name)
 
 	return s.at(ctx, who, id, false, func(ctx context.Context, tx *sql.Tx, f *File) error {
+		if f.Signed {
+			return &Refused{Key: "core.files.signed"}
+		}
 		if name == "" {
 			return &Refused{Key: "core.form.required"}
 		}
@@ -604,6 +611,9 @@ func (s *Store) Rename(ctx context.Context, who modules.Who, id, name string) er
 // good.
 func (s *Store) Delete(ctx context.Context, who modules.Who, id string) (name string, err error) {
 	err = s.at(ctx, who, id, false, func(ctx context.Context, tx *sql.Tx, f *File) error {
+		if f.Signed {
+			return &Refused{Key: "core.files.signed"}
+		}
 		// The browser may still be sending one, with an address that works for a while.
 		wait := 2 * uploads
 		if f.State == "ready" {

@@ -222,6 +222,39 @@ try {
   await page.goto(`${address}/app/contracts-templates`);
   const template = await page.getByRole('link', { name: 'Social media' }).getAttribute('href');
 
+  // A contract that people sign: refused, back to a draft, signed by one of them, and another that everyone signed.
+  const waits = [];
+  for (const title of ['Website', 'Newsletter']) {
+    const path = await send(page, '/app/contracts', values({
+      title, client: client.split('/').at(-1), company: company.split('/').at(-1), owner: me, start: month(0), lasts: '12', at_end: 'warn', currency: 'BRL', deal: monthly(400_000),
+    }));
+    await put(page, `${path}/paper`, { text: `<p>For ${field('client.name')}, ${field('values.monthly')}.</p>${field('paper.signatures', 'div')}`, seen: 0 });
+    waits.push(path);
+  }
+  const [waiting, complete] = waits;
+  const step = async (open, run, more, seen) => {
+    await page.getByRole('button', { name: open, exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: run, exact: true }).waitFor();
+    await more?.(dialog);
+    await check(page, `light ${open}`);
+    await dialog.getByRole('button', { name: run, exact: true }).click();
+    await page.getByText(seen).first().waitFor();
+  };
+  const prepare = (more) => step('Prepare to sign', 'Make the final PDF', more, '0 of 2 signed');
+  const both = async (dialog) => { for (const box of await dialog.getByRole('checkbox').all()) await box.check(); };
+  await page.goto(`${address}${waiting}?tab=signing`);
+  await check(page, 'light a draft to sign');
+  await prepare((dialog) => dialog.getByLabel('Wait until').fill(day(5)));
+  await step('Record a refusal', 'Record a refusal', (dialog) => dialog.getByLabel('What they said').fill('Payment on day 20.'), 'did not want to sign');
+  await check(page, 'light a refused contract');
+  await step('Go back to draft and change', 'Go back to draft', (dialog) => dialog.getByLabel('Why change it').fill('Payment on day 20.'), 'It is a draft again.');
+  await prepare();
+  await step('Record a signature', 'Record', (dialog) => dialog.getByRole('checkbox').first().check(), '1 of 2 signed');
+  await page.goto(`${address}${complete}?tab=signing`);
+  await prepare();
+  await step('Record a signature', 'Record', both, 'Everyone signed');
+
   const relation = `project:${project.split('/').at(-1)}`;
   for (const [title, more] of [
     ['Draw the pages', { due: day(-2), priority: 'urgent', tags: ['Web'] }],
@@ -388,7 +421,7 @@ try {
     ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
     '/app/contracts', '/app/contracts/overview', '/app/contracts/new', contract, `${contract}/edit`, ...['charges', 'activity'].map((tab) => `${contract}?tab=${tab}`), `${client}/contracts`, services, '/app/contracts/types',
-    ...['', '?tab=term', '?tab=charges', '?tab=projects', '?tab=activity', '/edit'].map((tab) => signed + tab), change, `${change}?tab=text`, `${change}/edit`,
+    ...['', '?tab=term', '?tab=charges', '?tab=projects', '?tab=activity', '/edit'].map((tab) => signed + tab), change, `${change}?tab=text`, `${change}?tab=signing`, waiting, `${waiting}?tab=signing`, `${waiting}?tab=text`, `${complete}?tab=signing`, '/app/contracts?tab=waiting', `${change}/edit`,
     `${contract}?tab=text`, '/app/contracts-templates', template, '/app/settings/papers',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'files', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
@@ -442,10 +475,22 @@ try {
     await page.getByRole('button', { name: /^Social media/ }).click();
     await page.getByRole('dialog').getByLabel('Name').waitFor();
     await check(page, `${theme} a service`);
-    await page.goto(`${address}${contract}`);
-    await page.getByRole('button', { name: 'Register a signature made outside' }).click();
+    await page.goto(`${address}${contract}?tab=signing`);
+    await page.getByRole('button', { name: 'Record it as signed outside' }).click();
     await page.getByRole('dialog').waitFor();
     await check(page, `${theme} a signature made outside`);
+    await page.goto(`${address}${waiting}?tab=signing`);
+    await page.getByRole('button', { name: 'Record a signature' }).click();
+    await page.getByRole('dialog').waitFor();
+    await check(page, `${theme} a signature`);
+    await page.setViewportSize(PHONE);
+    await check(page, `${theme} phone a signature`);
+    await page.setViewportSize(COMPUTER);
+    await page.goto(`${address}${complete}?tab=signing`);
+    for (const more of await page.locator('summary').all()) await more.click();
+    await page.getByRole('button', { name: /^Void: / }).first().click();
+    await page.getByRole('dialog').waitFor();
+    await check(page, `${theme} a signature that was a mistake`);
     await page.goto(`${address}${signed}?tab=term`);
     for (const line of await page.locator('summary').all()) await line.click();
     await check(page, `${theme} the details of what counted`);

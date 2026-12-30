@@ -29,7 +29,7 @@ func addenda() sdk.Resource {
 			}
 
 			return changes{{action: "addendum_" + what}}.log(ctx, tx, c.ID)
-		}},
+		}, Signing: signAddenda()},
 		Asks: []sdk.Ask{
 			{Name: "sign", Permission: write, Form: signAddendumForm, Run: signAddendum},
 			{Name: "void", Permission: write, Danger: true, Form: voidAddendumForm, Run: voidAddendum},
@@ -41,8 +41,10 @@ func (c contract) addendum(id string) *term {
 	if c.Draft != nil && c.Draft.ID == id {
 		return c.Draft
 	}
-	if at := slices.IndexFunc(c.Terms, func(t term) bool { return t.ID == id && t.Kind == termAddendum }); at >= 0 {
-		return &c.Terms[at]
+	for _, all := range [][]term{c.Terms, c.Refused} {
+		if at := slices.IndexFunc(all, func(t term) bool { return t.ID == id && t.Kind == termAddendum }); at >= 0 {
+			return &all[at]
+		}
 	}
 
 	return nil
@@ -82,7 +84,7 @@ func (c contract) codeOf(t term) string { return c.Code + "-A" + strconv.Itoa(t.
 // prepare writes the draft of an addendum.
 func (c *contract) prepare(ctx context.Context, tx sdk.Tx, t *term) error {
 	t.Kind, t.State, t.ByHand, t.Follows, t.Number = termAddendum, draft, true, c.lastID(), 1
-	for _, one := range c.Terms {
+	for _, one := range slices.Concat(c.Terms, c.Refused) {
 		t.Number = max(t.Number, one.Number+1)
 	}
 	if err := t.write(ctx, tx, c.ID, true); err != nil {
@@ -241,7 +243,7 @@ func removeAddendum(ctx context.Context, tx sdk.Tx, id string) (title, code stri
 	if err != nil {
 		return "", "", err
 	}
-	if t.State != draft || was {
+	if t.State != draft || was || t.Kept {
 		return "", "", &sdk.FieldError{Field: "code", Key: "contracts.errors.signed_once"}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM mod_contracts.terms WHERE id = $1`, id); err != nil {
@@ -309,23 +311,13 @@ func signAddendum(ctx context.Context, tx sdk.Tx, id string, sent sdk.Values) (*
 	if _, err := tx.Exec(ctx, `UPDATE mod_contracts.terms SET state = 'signed', signed_at = clock_timestamp(), ended_before = NULLIF($2, '')::date, revision = revision + 1, updated_at = NOW() WHERE id = $1`, id, c.End); err != nil {
 		return nil, err
 	}
-	if c.End != t.End { // Both sides agreed on another last day, after somebody had said that it stops.
-		c.Stops, c.StopsNote = "", ""
-	}
-	t.State, t.EndedBefore = "signed", c.End
-	c.join(t)
-	from, err := tx.Date(t.Start)
-	if err != nil {
-		return nil, err
-	}
-	tx.Say("contracts.addendum.ask_sign_done", map[string]any{"date": from})
 
-	return &sdk.Goes{Kind: kind, ID: c.ID, Tab: tabTerm}, c.decided(ctx, tx, change{"addendum_signed", "", sent.Get("signed_on")})
+	return &sdk.Goes{Kind: kind, ID: c.ID, Tab: tabTerm}, c.takeAddendum(ctx, tx, t, sent.Get("signed_on"))
 }
 
 // mayVoidAddendum is only for the last change: one that came later was written over it.
 func (c contract) mayVoidAddendum(t term) bool {
-	return t.State != draft && c.inForce() && c.Draft == nil && c.lastID() == t.ID
+	return t.joined() && c.inForce() && c.Draft == nil && c.lastID() == t.ID
 }
 
 func voidAddendumForm(ctx context.Context, tx sdk.Tx, id string) (*sdk.AskForm, error) {
@@ -333,7 +325,7 @@ func voidAddendumForm(ctx context.Context, tx sdk.Tx, id string) (*sdk.AskForm, 
 	if err != nil {
 		return nil, err
 	}
-	if !c.mayVoidAddendum(t) {
+	if !c.mayVoidAddendum(t) || t.Round.Version > 0 {
 		return nil, sdk.ErrNotFound
 	}
 
@@ -345,7 +337,7 @@ func voidAddendum(ctx context.Context, tx sdk.Tx, id string, sent sdk.Values) (*
 	if err != nil {
 		return nil, err
 	}
-	if !c.mayVoidAddendum(t) {
+	if !c.mayVoidAddendum(t) || t.Round.Version > 0 {
 		return nil, sdk.ErrNotFound
 	}
 	if err := stale(sent, t.Revision); err != nil {
@@ -458,7 +450,7 @@ func shifts(from, to []sdk.DealLine, currency string) (all []sdk.Shift) {
 // brings says what an addendum changes, for its page and for who writes it.
 func (c contract) brings(ctx context.Context, tx sdk.Tx, t term) (*sdk.Outlook, error) {
 	now, was := c.before(t.ID), c.End
-	if t.State != draft && t.ID != "" {
+	if t.joined() {
 		was = t.EndedBefore
 	}
 	seen := &sdk.Outlook{Shifts: shifts(standing(now.Lines), t.Lines, c.Currency), Empty: "contracts.addendum.nothing"}
@@ -482,7 +474,7 @@ func (c contract) brings(ctx context.Context, tx sdk.Tx, t term) (*sdk.Outlook, 
 	if moves {
 		seen.Shifts = append(seen.Shifts, month)
 	}
-	if t.State != draft && t.ID != "" {
+	if t.joined() || t.over() {
 		return seen, nil
 	}
 	after := c
@@ -553,15 +545,15 @@ func showAddendum(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, 
 	}
 	record := &sdk.Record{
 		Title: title, Code: c.codeOf(t), Parent: &sdk.Parent{Kind: kind, ID: c.ID, Tab: tabTerm, Title: c.Title}, Panels: []sdk.Panel{}, Tab: "overview",
-		Tabs:   []sdk.Tab{{Name: "overview", Label: "contracts.addendum.changes"}, {Name: tabText, Label: "contracts.tabs.text"}},
+		Tabs:   []sdk.Tab{{Name: "overview", Label: "contracts.addendum.changes"}, {Name: tabText, Label: "contracts.tabs.text"}, {Name: tabSigning, Label: "contracts.tabs.signing"}},
 		Locked: t.State != draft,
-		Stays:  t.State != draft || slices.ContainsFunc(all, func(s signature) bool { return s.term == id }),
+		Stays:  t.State != draft || t.Kept || slices.ContainsFunc(all, func(s signature) bool { return s.term == id }),
 	}
-	if tab == tabText {
+	if tab == tabText || tab == tabSigning {
 		record.Tab = tab
 	}
 	record.Facts = []sdk.Fact{
-		{Label: "contracts.contract.signature", Cell: sdk.LabelCell("contracts.state." + map[bool]string{true: draft, false: outside}[t.State == draft])},
+		{Label: "contracts.contract.signature", Cell: signatureCell(t.state(), t.Round)},
 		{Label: "contracts.addendum.start", Cell: sdk.DateCell(t.Start)},
 	}
 	if t.Reason != "" {
@@ -572,9 +564,19 @@ func showAddendum(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, 
 		if t.Follows != c.lastID() {
 			record.Banners = append(record.Banners, sdk.Banner{Note: sdk.Note{Notice: sdk.Notice{Key: "contracts.errors.look_again"}, Tone: sdk.ToneWarning}})
 		}
-		record.Turns = append(record.Turns, sdk.Turn{Ask: "sign", Label: "contracts.contract.ask_sign", About: "contracts.sign.turn"})
-	case c.mayVoidAddendum(t):
+		record.Turns = append(record.Turns, sdk.Turn{Kind: kindAddendum, ID: id, Tab: tabSigning, Label: "contracts.signing.turn", About: "contracts.signing.turn_about"},
+			sdk.Turn{Ask: "sign", Label: "contracts.contract.ask_sign", About: "contracts.sign.turn"})
+	case c.mayVoidAddendum(t) && t.Round.Version == 0:
 		record.Turns = append(record.Turns, sdk.Turn{Ask: "void", Label: "contracts.contract.ask_void", About: "contracts.void.turn"})
+	}
+	if record.Tab == tabSigning {
+		if mine := slices.DeleteFunc(all, func(s signature) bool { return s.term != id || s.signing > 0 }); len(mine) > 0 {
+			panel, err := signaturesPanel(tx, c, mine)
+			if err != nil {
+				return nil, err
+			}
+			record.Panels = append(record.Panels, panel)
+		}
 	}
 	if record.Tab == "overview" {
 		seen, err := c.brings(ctx, tx, t)
@@ -582,13 +584,6 @@ func showAddendum(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, 
 			return nil, err
 		}
 		record.Panels = append(record.Panels, sdk.Panel{Kind: sdk.PanelOutlook, Label: "contracts.addendum.changes", Outlook: seen})
-		if mine := slices.DeleteFunc(all, func(s signature) bool { return s.term != id }); len(mine) > 0 {
-			panel, err := signaturesPanel(tx, c, mine)
-			if err != nil {
-				return nil, err
-			}
-			record.Panels = append(record.Panels, panel)
-		}
 	}
 
 	return record, nil
@@ -608,10 +603,10 @@ func aboutAddendum(ctx context.Context, tx sdk.Tx, id string) (*sdk.PaperAbout, 
 		return nil, err
 	}
 	whole := c
-	for len(whole.Terms) > 0 && t.State != draft && whole.Terms[len(whole.Terms)-1].ID != id {
+	for len(whole.Terms) > 0 && t.joined() && whole.Terms[len(whole.Terms)-1].ID != id {
 		whole.leave()
 	}
-	if t.State == draft {
+	if !t.joined() {
 		whole.join(t)
 	}
 	now := c
@@ -621,10 +616,8 @@ func aboutAddendum(ctx context.Context, tx sdk.Tx, id string) (*sdk.PaperAbout, 
 	w.addendum()
 	w.services()
 	w.values()
-	all := &sdk.PaperAbout{Title: title, Code: c.codeOf(t), Client: c.ClientID, Company: c.CompanyID, State: "contracts.state." + draft, Fields: w.fields}
-	if t.State != draft {
-		all.State, all.Locked = "contracts.state."+outside, "contracts.paper.locked"
-	}
+	all := &sdk.PaperAbout{Title: title, Code: c.codeOf(t), Client: c.ClientID, Company: c.CompanyID, Version: t.Round.Version, Fields: w.fields}
+	all.State, all.Locked = lockedIn(t.state())
 
 	return all, w.err
 }

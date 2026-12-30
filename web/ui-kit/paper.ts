@@ -29,6 +29,8 @@ export interface PaperLook {
   numbers: 'words' | 'plain' | 'none';
   justified: boolean;
   footer: string;
+  /** For how many years after the end the agency keeps what people signed, or zero for always. */
+  keep?: number;
 }
 
 export const paperFieldName = (field: PaperField) =>

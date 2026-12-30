@@ -261,7 +261,7 @@ func unzipped(t *testing.T, file string) string {
 }
 
 // random is what may have any digit by chance, such as an ID, a nonce, or the fraction of a second.
-var random = regexp.MustCompile(`\d{4}-\d\d-\d\dT[\d:.]+|[A-Za-z0-9+/_=-]{16,}`)
+var random = regexp.MustCompile(`\d{4}-\d\d-\d\dT[\d:.]+|"entrance":"[0-9a-f]+"|[A-Za-z0-9+/_=-]{16,}`)
 
 // Whoever sees a contract without its values finds no amount in any answer about it.
 func TestTheValuesOfAContractAreNowhereElse(t *testing.T) {
