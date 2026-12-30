@@ -9,7 +9,7 @@ import (
 )
 
 func TestAnAdjustmentThatTheAgencyLetsPass(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	contract, first, _ := a.signedContract(client, "Social media", url.Values{"lasts": {"36"}, "adjust": {"fixed"}, "adjust_rate": {"5"}})
 	day, next := sdk.AddMonths(first, 12, 0), sdk.AddMonths(first, 24, 0)
@@ -61,7 +61,7 @@ func TestAnAdjustmentThatTheAgencyLetsPass(t *testing.T) {
 }
 
 func TestThePiecesOfEachService(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	line := func(name string, pieces ...sdk.DealPieces) sdk.DealLine {
 		one := monthlyLine(name, 1000_00)

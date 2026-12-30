@@ -170,12 +170,14 @@ func share(r *web.Request) (inertia.Props, error) {
 		"version": version.Name,
 	}
 	if tenant, ok := tenancy.FromContext(r.Context()); ok {
-		props["agency"] = map[string]string{
+		props["agency"] = map[string]any{
 			"name":     tenant.DisplayName,
 			"currency": tenant.DefaultCurrency,
-			"timeZone": tenant.DefaultTimezone,
-			"domain":   tenant.Hostname,
-			"logo":     brandOf(r.Context()).LogoURL(),
+			// Each one in which it charges, with the main one first.
+			"currencies": append([]string{tenant.DefaultCurrency}, tenant.OtherCurrencies...),
+			"timeZone":   tenant.DefaultTimezone,
+			"domain":     tenant.Hostname,
+			"logo":       brandOf(r.Context()).LogoURL(),
 		}
 	}
 	principal, ok := auth.PrincipalFromContext(r.Context())
@@ -187,7 +189,7 @@ func share(r *web.Request) (inertia.Props, error) {
 		if props, err := inPortal(r, props, nil); err != nil {
 			return props, err
 		}
-		if of, ok := zone.(map[string]string); ok {
+		if of, ok := zone.(map[string]any); ok {
 			props["user"] = map[string]any{"timeZone": of["timeZone"]}
 		}
 		props["guest"] = portal.GuestShared(r)
@@ -252,7 +254,7 @@ func inPortal(r *web.Request, props inertia.Props, p *auth.Principal) (inertia.P
 		if logo != "" {
 			logo = portal.LogoPath + strings.TrimPrefix(logo, branding.LogoPath)
 		}
-		props["agency"] = map[string]string{"name": tenant.DisplayName, "logo": logo}
+		props["agency"] = map[string]any{"name": tenant.DisplayName, "logo": logo}
 	}
 	if p == nil {
 		return props, nil

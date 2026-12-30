@@ -292,7 +292,7 @@ func Update(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, param
 	if err != nil {
 		return err
 	}
-	if err := params.check(ctx, tx, p); err != nil {
+	if err := params.check(ctx, tx, p, before.Currency); err != nil {
 		return err
 	}
 	changed := before.changes(params)

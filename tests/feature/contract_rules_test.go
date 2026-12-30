@@ -46,7 +46,7 @@ func workday(t *testing.T, days int) time.Time {
 }
 
 func TestTheRulesOfContractsStartOnTheirOwn(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	a.allow("Team member", "core.parties.read", "contracts.read")
 	bia := a.limited("bia", "all")
 	client := a.newClient(a.owner, "Aurora")
@@ -112,7 +112,7 @@ func TestTheRulesOfContractsStartOnTheirOwn(t *testing.T) {
 func TestACrashInARuleOfContractsNeitherLosesNorRepeats(t *testing.T) {
 	for _, table := range []string{"core.automations", "core.notifications", "core.automation_marks", "core.automation_runs"} {
 		t.Run(table, func(t *testing.T) {
-			a := newProjectTeam(t)
+			a := newContractTeam(t)
 			client := a.newClient(a.owner, "Aurora")
 			when := workday(t, 0)
 			in := func(days int) string { return when.AddDate(0, 0, days).Format(time.DateOnly) }

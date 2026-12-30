@@ -83,7 +83,7 @@ func (a *agencyTeam) assertSigning(record, state string, count int, want ...stri
 
 func TestPeopleSignAContract(t *testing.T) {
 	disk := tests.NewDisk(t)
-	a := newProjectTeam(t, disk.Env())
+	a := newContractTeam(t, disk.Env())
 	today := time.Now().UTC().Format(time.DateOnly)
 	contract, client := a.agreed("Blog", url.Values{"start": {today}})
 
@@ -276,7 +276,7 @@ func (a *agencyTeam) companyOf(contract string) (id string) {
 }
 
 func TestALeadIsAClientOnceEveryoneSigns(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	company := a.newCompany("Aurora Ltd", nil)
 	a.settle(a.owner, http.MethodPost, company+"/signers", signerOf("Ana Prado", nil))
 	fields := contractOf("/x/new", "Site", url.Values{"client": {"new"}, "lead_name": {"Lia Souza"}, "lead_email": {"lia@example.com"}, "company": {idIn(company)}})
@@ -293,7 +293,7 @@ func TestALeadIsAClientOnceEveryoneSigns(t *testing.T) {
 
 // Whoever does not see the values learns who signed, and nothing that somebody wrote.
 func TestTheSignatureForWhoDoesNotSeeTheValues(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	a.allow("Team member", "core.parties.read", "contracts.read")
 	bia := a.limited("bia", "all")
 	contract, _ := a.agreed("Blog", nil)
@@ -323,14 +323,14 @@ func TestTheSignatureForWhoDoesNotSeeTheValues(t *testing.T) {
 	a.assertSigning(contract, "refused", 1, "wait", "void", "file")
 
 	// Another agency has nothing of it.
-	other := newProjectTeam(t)
+	other := newContractTeam(t)
 	other.open(other.owner, contract+"/signing/1/pdf").AssertNotFound()
 	other.sendFrom(other.owner, contractsPath, http.MethodPost, contract+"/signing/signatures", map[string]any{"seen": 2, "people": []int{1}}).AssertNotFound()
 }
 
 func TestPeopleSignAnAddendum(t *testing.T) {
 	disk := tests.NewDisk(t)
-	a := newProjectTeam(t, disk.Env())
+	a := newContractTeam(t, disk.Env())
 	today := time.Now().UTC().Format(time.DateOnly)
 	contract, _ := a.agreed("Blog", url.Values{"start": {sdk.AddMonths(today[:8]+"01", -3, 0)}, "at_end": {"renew"}, "adjust": {"index"}, "adjust_name": {"IPCA"}, "adjust_months": {"12"}})
 	a.step(a.owner, contract, "", nil)
@@ -395,7 +395,7 @@ func (a *agencyTeam) lastDay(contract string) string {
 // An agency keeps what people signed for as long as it says, and then only an owner lets go of one.
 func TestForHowLongAnAgencyKeepsAContract(t *testing.T) {
 	disk := tests.NewDisk(t)
-	a := newProjectTeam(t, disk.Env())
+	a := newContractTeam(t, disk.Env())
 	keep := func(years string) {
 		t.Helper()
 		sent := url.Values{"place": {"start"}, "numbers": {"words"}, "everyPage": {"1"}, "justified": {"1"}, "footer": {""}, "removeLogo": {"0"}, "keep": {years}}
@@ -438,7 +438,7 @@ func TestForHowLongAnAgencyKeepsAContract(t *testing.T) {
 }
 
 func TestARuleForSignaturesThatStopped(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	today := time.Now().UTC().Format(time.DateOnly)
 	contract, _ := a.agreed("Blog", nil)
 	short, _ := a.agreed("Short", nil)
@@ -465,7 +465,7 @@ func TestARuleForSignaturesThatStopped(t *testing.T) {
 
 // gov.br is of the module for Brazil, and what somebody recorded with it keeps its name when the module is off.
 func TestAPlaceOfACountryToSign(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	contract, _ := a.agreed("Blog", nil)
 	a.step(a.owner, contract, "", nil)
 	places := func() (all []string) {

@@ -89,8 +89,8 @@ func (module) Resources() []sdk.Resource {
 		Briefs: briefs, Talk: &sdk.Talk{Tab: "comments", Crowd: crowd},
 		// A file of a contract says how much it costs.
 		Files:        &sdk.Files{Tab: "files", Sees: sees, Keeps: keeps, OfClient: ofClient, Clients: clientsOf},
-		ServicesUsed: servicesUsed,
-		Paper:        text(), Library: templates(), Refills: []string{sdk.TemplateField},
+		ServicesUsed: servicesUsed, CurrenciesUsed: currenciesUsed,
+		Paper: text(), Library: templates(), Refills: []string{sdk.TemplateField, "client", "currency"},
 		Actions: []sdk.Action{{Name: sdk.TemplateKeep, Permission: configure, Run: keepTemplate}},
 		Bulk:    bulk(),
 		Rules:   rules(), Day: day,

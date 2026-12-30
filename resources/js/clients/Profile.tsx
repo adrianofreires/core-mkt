@@ -15,6 +15,7 @@ import {
 } from '../../../web/ui-kit';
 import type { DataScope } from '../components/DataScopeField';
 import { LogoField } from '../components/LogoField';
+import { useCurrencies } from '../money/money';
 import { CustomCard } from '../records/CustomCard';
 import { CARD, H2, MUTED } from '../records/look';
 import type { CustomValue, Option } from '../records/types';
@@ -87,6 +88,7 @@ export function Profile({ client, agency, tags, custom, workers, team, missing, 
       {value ? now : <span className={MUTED}>, {same}</span>}
     </>
   );
+  const currencies = useCurrencies();
   const zone = client.timeZone || agency.timeZone;
 
   return (
@@ -108,10 +110,18 @@ export function Profile({ client, agency, tags, custom, workers, team, missing, 
               t('core.clients.locale'),
               own(client.locale, t('core.client.same_language'), languageName(client.locale || agency.locale)),
             ],
-            [
-              t('core.clients.currency'),
-              own(client.currency, t('core.client.same_currency'), currencyName(client.currency || agency.currency)),
-            ],
+            ...(currencies.length > 1 || (client.currency && client.currency !== agency.currency)
+              ? [
+                  [
+                    t('core.clients.currency'),
+                    own(
+                      client.currency,
+                      t('core.client.same_currency'),
+                      currencyName(client.currency || agency.currency),
+                    ),
+                  ] as [string, ReactNode],
+                ]
+              : []),
             [
               t('core.clients.time_zone'),
               own(

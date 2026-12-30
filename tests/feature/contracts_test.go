@@ -123,7 +123,7 @@ func (a *agencyTeam) catalog(browser *laraveltest.Client) (names []string) {
 
 func (a *agencyTeam) saveServiceTo(browser *laraveltest.Client, method, path string, more map[string]any) *webtest.Response {
 	a.t.Helper()
-	body := map[string]any{"name": "SEO", "includes": "", "excludes": "", "term": "", "needs": "", "bill": "month", "money": "agency", "price": 2100_00, "percent": 0, "base": ""}
+	body := map[string]any{"name": "SEO", "includes": "", "excludes": "", "term": "", "needs": "", "bill": "month", "money": "agency", "prices": []sdk.Money{{AmountMinor: 2100_00, Currency: "USD"}}, "percent": 0, "base": ""}
 	for name, value := range more {
 		body[name] = value
 	}
@@ -132,7 +132,7 @@ func (a *agencyTeam) saveServiceTo(browser *laraveltest.Client, method, path str
 }
 
 func TestAContractFromStartToEnd(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	contract := a.newContract(client, "Social media 2027", nil)
 
@@ -178,7 +178,7 @@ func TestAContractFromStartToEnd(t *testing.T) {
 }
 
 func TestTheChargesOfAContractAddUp(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	charges := func(contract string) (rows []string, sum int64) {
 		for _, row := range a.open(a.owner, contract+"?tab=charges").Prop[sdk.Grid]("record.panels.0.table").Rows {
@@ -265,7 +265,7 @@ var random = regexp.MustCompile(`\d{4}-\d\d-\d\dT[\d:.]+|[A-Za-z0-9+/_=-]{16,}`)
 
 // Whoever sees a contract without its values finds no amount in any answer about it.
 func TestTheValuesOfAContractAreNowhereElse(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	a.allow("Team member", "core.parties.read", "contracts.read")
 	bia := a.limited("bia", "all")
 	client := a.newClient(a.owner, "Aurora")
@@ -371,7 +371,7 @@ func TestTheValuesOfAContractAreNowhereElse(t *testing.T) {
 }
 
 func TestAContractIsOnlyForWhoSeesTheClient(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	a.allowMembers("core.parties.read", "contracts.read", "contracts.values", "contracts.write")
 	mine, other := a.newClient(a.owner, "Aurora"), a.newClient(a.owner, "Boreal")
 	bia := a.limited("bia", "assigned_accounts")
@@ -389,16 +389,16 @@ func TestAContractIsOnlyForWhoSeesTheClient(t *testing.T) {
 }
 
 func TestTheCatalogOfServices(t *testing.T) {
-	a := newProjectTeam(t)
-	a.open(a.owner, servicesPath).AssertPropCount("services", 0).AssertProp("currency", "USD")
+	a := newContractTeam(t)
+	a.open(a.owner, servicesPath).AssertPropCount("services", 0)
 	a.saveServiceTo(a.owner, http.MethodPost, servicesPath, map[string]any{"name": " "}).AssertProp("errors.name", "Give the service a name.")
-	a.saveServiceTo(a.owner, http.MethodPost, servicesPath, map[string]any{"price": -1}).AssertProp("errors.price", "Check the amounts: one of them is not valid.")
+	a.saveServiceTo(a.owner, http.MethodPost, servicesPath, map[string]any{"prices": []sdk.Money{{AmountMinor: -1, Currency: "USD"}}}).AssertProp("errors.prices", "Check the amounts: one of them is not valid.")
 	a.saveServiceTo(a.owner, http.MethodPost, servicesPath, map[string]any{"bill": "share"}).AssertProp("errors.percent", "Write a percentage of up to 100, with up to two decimals.")
 	a.saveServiceTo(a.owner, http.MethodPost, servicesPath, map[string]any{"includes": "Site and texts", "excludes": "Ads", "term": "30 days", "needs": "Access"}).
 		AssertProp("status", "The service is in the catalog.")
 	a.saveServiceTo(a.owner, http.MethodPost, servicesPath, map[string]any{"name": " seo "}).AssertProp("errors.name", "There is already a service with this name in the catalog.")
 	service := a.open(a.owner, servicesPath).Prop[[]catalog.Item]("services")[0]
-	if service.Price != 2100_00 || service.Currency != "USD" || service.Scope != (sdk.Scope{Includes: "Site and texts", Excludes: "Ads", Term: "30 days", Needs: "Access"}) {
+	if !slices.Equal(service.Prices, []sdk.Money{{AmountMinor: 2100_00, Currency: "USD"}}) || service.Scope != (sdk.Scope{Includes: "Site and texts", Excludes: "Ads", Term: "30 days", Needs: "Access"}) {
 		t.Errorf("the service is %+v", service)
 	}
 
@@ -417,7 +417,7 @@ func TestTheCatalogOfServices(t *testing.T) {
 		t.Errorf("the catalog counts %+v", used)
 	}
 	at := servicesPath + "/" + service.ID
-	a.saveServiceTo(a.owner, http.MethodPut, at, map[string]any{"price": 9999_99, "includes": "Less"}).AssertProp("status", "The service was saved. Contracts that exist stay as they are.")
+	a.saveServiceTo(a.owner, http.MethodPut, at, map[string]any{"prices": []sdk.Money{{AmountMinor: 9999_99, Currency: "USD"}}, "includes": "Less"}).AssertProp("status", "The service was saved. Contracts that exist stay as they are.")
 	a.open(a.owner, contract).AssertProp("record.panels.0.table.rows.0.details.0.cell.text", "Site and texts").AssertProp("record.panels.0.table.rows.0.cells.3.number", 1900_00)
 	if got := auditDiff(t, a.domain, "core.services.changed"); got != `{"fields": ["includes", "excludes", "term", "needs", "price"]}` {
 		t.Errorf("the audit trail has %s", got)
@@ -433,8 +433,8 @@ func TestTheCatalogOfServices(t *testing.T) {
 	a.sendFrom(a.owner, servicesPath, http.MethodPost, at+"/restore", nil).AssertProp("errors.form", "There is already a service with this name in the catalog.")
 
 	// A file is everything or nothing, and what the catalog has stays as it is.
-	row := func(name string, price int) map[string]any {
-		return map[string]any{"name": name, "bill": "month", "money": "agency", "price": price, "currency": "USD", "id": service.ID}
+	row := func(name string, price int64) map[string]any {
+		return map[string]any{"name": name, "bill": "month", "money": "agency", "prices": []sdk.Money{{AmountMinor: price, Currency: "USD"}}, "id": service.ID}
 	}
 	bring := func(rows ...any) *webtest.Response {
 		return a.sendFrom(a.owner, servicesPath, http.MethodPost, servicesPath+"/import", map[string]any{"services": rows})
@@ -459,7 +459,7 @@ func TestTheCatalogOfServices(t *testing.T) {
 
 // A form that brings another service, or that asks for the catalog without the permission, changes nothing there.
 func TestAContractDoesNotOpenTheCatalog(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	a.allow("Team member", "core.parties.read", "contracts.read", "contracts.write")
 	bia := a.limited("bia", "all")
 	client := a.newClient(a.owner, "Aurora")

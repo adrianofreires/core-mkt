@@ -232,6 +232,11 @@ function customText(field: ImportField, values: string[]): string {
       return formatMoment(value);
     case 'period':
       return periodText(value);
+    case 'money': {
+      const [number, currency] = value.split(' ');
+
+      return `${currency} ${decimalText(number)}`;
+    }
     case 'decimal':
       return `${decimalText(value)}${field.unit === '%' ? '%' : field.unit ? ` ${field.unit}` : ''}`;
     case 'rich':

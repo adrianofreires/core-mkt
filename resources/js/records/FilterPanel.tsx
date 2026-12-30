@@ -9,7 +9,9 @@ import {
   IconStar,
   IconTrash,
   IconX,
+  SelectField,
   TextField,
+  currencyText,
   formatNumber,
   moduleText,
   t,
@@ -318,7 +320,9 @@ interface WrittenProps {
 function Written({ filter, value, onChange }: WrittenProps) {
   const none = value.includes(NO_VALUE);
   const kept = value.find((one) => one !== NO_VALUE) ?? '';
-  const ends = rangeOf(kept);
+  const [span, own] = kept.split(' ');
+  const ends = rangeOf(filter.currencies ? span : kept);
+  const [currency, setCurrency] = useState(own || filter.currencies?.[0]);
   const number = filter.kind === 'number';
   const [text, setText] = useState(kept.replace(CONTAINS, ''));
   const [from, setFrom] = useState(number ? decimalText(ends[0], false) : ends[0]);
@@ -334,10 +338,10 @@ function Written({ filter, value, onChange }: WrittenProps) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => put(now), 400);
   };
-  const range = (start: string, end: string) => {
+  const range = (start: string, end: string, code = currency) => {
     const read = (one: string) => (number && one.trim() ? decimalOf(one) : one.trim());
     const [first, last] = [read(start), read(end)];
-    if (first !== null && last !== null) later(first || last ? `${first}..${last}` : '');
+    if (first !== null && last !== null) later(first || last ? `${first}..${last}${code ? ` ${code}` : ''}` : '');
   };
   const wrong = (one: string) =>
     number && one.trim() && decimalOf(one) === null ? t('core.fields.not_a_number') : undefined;
@@ -363,6 +367,24 @@ function Written({ filter, value, onChange }: WrittenProps) {
           />
         ) : (
           <div className="grid grid-cols-2 gap-2">
+            {(filter.currencies?.length ?? 0) > 1 && (
+              <div className="col-span-2">
+                <SelectField
+                  label={t('core.money.currency')}
+                  value={currency}
+                  onChange={(event) => {
+                    setCurrency(event.target.value);
+                    range(from, to, event.target.value);
+                  }}
+                >
+                  {filter.currencies?.map((one) => (
+                    <option key={one} value={one}>
+                      {currencyText(one)}
+                    </option>
+                  ))}
+                </SelectField>
+              </div>
+            )}
             <TextField
               {...shared}
               label={t('core.filters.from')}

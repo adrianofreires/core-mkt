@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -504,17 +505,17 @@ type DealForm struct {
 	Foreign string `json:"foreign,omitempty"`
 }
 
-// Service is one that the agency sells, with its usual price. Whoever fills in a deal may change everything in it.
+// Service is one that the agency sells, with its usual prices. Whoever fills in a deal may change everything in it.
 type Service struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Scope
-	Money    string `json:"money"`
-	Bill     string `json:"bill"`
-	Price    int64  `json:"price"`
-	Currency string `json:"currency"`
-	Percent  int64  `json:"percent"`
-	Base     string `json:"base"`
+	Money string `json:"money"`
+	Bill  string `json:"bill"`
+	// Prices has one in each currency, or none: nothing converts one to another. See [In].
+	Prices  []Money `json:"prices"`
+	Percent int64   `json:"percent"`
+	Base    string  `json:"base"`
 	// Template is the ID of the one with the tasks that the service brings to a project, or empty: see [Shelf.Services].
 	Template string `json:"template"`
 }
@@ -524,7 +525,8 @@ const PermissionServices = "core.services.manage"
 
 // Terms are what a new deal starts with.
 type Terms struct {
-	// Currency is the one of the agency, and Currencies those that exist.
+	// Currency is the main one of the agency, and Currencies are all of those in which it charges, with that one first.
+	// Offer them, with the one that the record already has, and ask only when there is a choice.
 	Currency   string
 	Currencies []string
 	// Home is the currency of the country of the agency, and Foreign the key of what someone has to know before a deal
@@ -552,6 +554,32 @@ func CurrencyPlaces(code string) int {
 
 	return places
 }
+
+// MoneyText writes an amount as a [FieldMoney] has it, such as 1500.5 EUR.
+func MoneyText(m Money) string {
+	text, _ := Decimal(AmountText(m.AmountMinor, m.Currency), CurrencyPlaces(m.Currency))
+
+	return text + " " + m.Currency
+}
+
+// ReadMoney is the opposite of [MoneyText]. It reports whether the text was an amount that the currency can have.
+func ReadMoney(text string) (Money, bool) {
+	number, currency, _ := strings.Cut(strings.TrimSpace(text), " ")
+	if !currencyCode.MatchString(currency) {
+		return Money{}, false
+	}
+	places := CurrencyPlaces(currency)
+	number, ok := Decimal(number, places)
+	if !ok {
+		return Money{}, false
+	}
+	whole, part, _ := strings.Cut(number, ".")
+	minor, err := strconv.ParseInt(whole+part+strings.Repeat("0", places-len(part)), 10, 64)
+
+	return Money{AmountMinor: minor, Currency: currency}, err == nil
+}
+
+var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
 // AmountText writes an amount in minor units as a number such as 1500.50, for a table that another program reads.
 func AmountText(minor int64, code string) string { return shift(minor, CurrencyPlaces(code)) }

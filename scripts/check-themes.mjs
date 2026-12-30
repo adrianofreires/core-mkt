@@ -74,6 +74,10 @@ try {
   for (const [name, from, to] of [['Founding day', day(1), day(1)], ['Recess', day(20), day(26)], ['Carnival', day(-30), day(-30)]]) {
     await send(page, '/app/settings/holidays', { name, from, to });
   }
+  // Three currencies, so that every form with an amount asks for one.
+  await put(page, '/app/settings/agency', {
+    name: 'Demo', country: 'BR', timeZone: 'America/Sao_Paulo', locale: 'en', currency: 'BRL', currencies: ['EUR', 'USD'], workDays: [0, 1, 2, 3, 4], longDay: 12,
+  });
   // A new client opens on its contacts.
   const register = async (fields) =>
     (await send(page, '/app/clients', { kind: 'organization', country: 'BR', ...fields })).replace(/\/contacts$/, '');
@@ -98,7 +102,7 @@ try {
   const asked = await page.evaluate(() => JSON.parse(document.querySelector('script[data-page]').textContent).props.custom);
   const answers = {
     choice: '01990000-0000-7000-8000-000000000001', text: 'CT-19', long: 'Pays on the fifth day.', rich: '<p>A <strong>light</strong> tone.</p>',
-    email: 'money@studio.test', phone: '+55 11 99999-0000', link: 'https://example.com/folder', number: '12500', money: '2500.50', percent: '12.5',
+    email: 'money@studio.test', phone: '+55 11 99999-0000', link: 'https://example.com/folder', number: '12500', money: '2500.50 EUR', percent: '12.5',
     duration: '10.5', rating: '4', date: day(90), time: '09:30', moment: `${day(3)}T14:00`, period: `${day(-90)}..${day(270)}`, check: '0',
     color: '#0F6B5C', country: 'PT', record: client.split('/').at(-1),
   };
@@ -171,7 +175,10 @@ try {
   const setup = { name: 'Setup', bill: 'once', money: 'agency', price: 250_000 };
   const ads = { name: 'Money for ads', bill: 'month', money: 'others', price: 300_000 };
   const share = { name: 'Sales', bill: 'share', money: 'agency', percent: 500, base: 'sales of the online shop' };
-  for (const service of [social, setup, ads, share]) await put(page, services, service, 'POST');
+  for (const { price, ...service } of [social, setup, ads, share]) {
+    const prices = price ? [{ amount: price, currency: 'BRL' }, { amount: price / 5, currency: 'EUR' }] : [];
+    await put(page, services, { ...service, prices }, 'POST');
+  }
   const contract = await send(page, '/app/contracts', values({
     title: 'Social media 2027', client: client.split('/').at(-1), company: company.split('/').at(-1), owner: me, start: '2027-01-15', lasts: '12', at_end: 'warn', currency: 'BRL', fine: '2', interest: '1',
     deal: JSON.stringify({

@@ -145,7 +145,6 @@ export function defaultInput(field: CustomField, samples: Samples, text: string,
     ...sample,
     text,
     about,
-    unit: field.kind === 'money' && field.currency ? field.currency : sample.unit,
     options: hasOptions(field.kind) ? [...(sample.options ?? []), ...live] : sample.options,
     value: field.default,
   };

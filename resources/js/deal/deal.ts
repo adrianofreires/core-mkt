@@ -1,5 +1,4 @@
 import {
-  currencyPlaces,
   dealEnd,
   type Bill,
   type Deal,
@@ -8,6 +7,7 @@ import {
   type Span,
 } from '../../../web/ui-kit';
 import { readMoney, writeMoney } from '../hours/time';
+import { amountIn } from '../money/money';
 import type { Values } from '../records/fields';
 import type { Option } from '../records/types';
 import { decimalOf, decimalText } from '../records/numbers';
@@ -64,17 +64,49 @@ export const newLine = (): DealLine => ({
   least: 0,
 });
 
-/** A copy of a service. Its price comes along only in the currency of the deal. */
-export function lineFrom({ id, currency, template: _, ...service }: Service, now: string): DealLine {
-  return { ...newLine(), ...service, service: id, price: currency === now ? service.price : 0 };
+/** A copy of a service, with its price in the currency of the deal, or without one. */
+export function lineFrom({ id, prices, template: _, ...service }: Service, currency: string): DealLine {
+  return { ...newLine(), ...service, service: id, price: amountIn(prices, currency) };
 }
 
-/** The usual price, when the line has another one in the same currency. */
-export function usualPrice(line: DealLine, services: Service[], currency: string): number | null {
-  const service = services.find(({ id }) => id && id === line.service);
-  if (!service || service.bill !== line.bill || service.currency !== currency || !service.price) return null;
+/** The service of the catalog that a line came from, while both are charged the same way. */
+const sourceOf = (line: DealLine, services: Service[]) =>
+  services.find(({ id, bill }) => id && id === line.service && bill === line.bill);
 
-  return service.price === line.price ? null : service.price;
+/** The usual price, when the line has another one. */
+export function usualPrice(line: DealLine, services: Service[], currency: string): number | null {
+  const usual = amountIn(sourceOf(line, services)?.prices, currency);
+
+  return usual && usual !== line.price ? usual : null;
+}
+
+/** The currencies of the usual prices, when none is in that of the deal. */
+export function onlyIn(line: DealLine, services: Service[], currency: string): string[] {
+  const prices = sourceOf(line, services)?.prices ?? [];
+
+  return amountIn(prices, currency) ? [] : prices.map((price) => price.currency);
+}
+
+/** What each line had in each currency that somebody chose, by the key of the line. */
+export type Kept = Record<number, Record<string, Pick<DealLine, 'service' | 'price' | 'least'>>>;
+
+/**
+ * The deal in another currency (EM-107). A number never goes from one to another: a line gets what it had when the deal
+ * was in this one, or its price in the catalog, or none.
+ */
+export function reprice(deal: Deal, keys: number[], kept: Kept, from: string, to: string, services: Service[]) {
+  const now: Kept = { ...kept };
+  const lines = deal.lines.map((line, at) => {
+    const { service, price, least } = line;
+    now[keys[at]] = { ...kept[keys[at]], [from]: { service, price, least } };
+    const before = now[keys[at]][to];
+    if (before?.service === service) return { ...line, price: before.price, least: before.least };
+
+    return { ...line, price: amountIn(sourceOf(line, services)?.prices, to), least: 0 };
+  });
+
+  // What is charged once is divided again.
+  return { deal: { ...deal, lines, ...(deal.parts && { parts: null }) }, kept: now };
 }
 
 /** Changes a deal keeping its rules: other amounts need other parts, and what is wrong counts as nothing. */
@@ -88,19 +120,6 @@ export const counted = (deal: Deal): Deal => ({
   })),
   parts: deal.parts?.map((part) => ({ ...part, amount: Math.max(part.amount, 0) })) ?? null,
 });
-
-/** The same amounts in a currency with more or less decimal places: 5,000.00 in dollars is 5,000 in yen. */
-export function rescale(deal: Deal, from: string, to: string): Deal {
-  const by = 10 ** (currencyPlaces(to) - currencyPlaces(from));
-  if (by === 1) return deal;
-  const move = (amount: number) => (amount < 0 ? amount : Math.round(amount * by));
-
-  return {
-    ...deal,
-    lines: deal.lines.map((line) => ({ ...line, price: move(line.price), least: move(line.least) })),
-    parts: null, // Rounded, they may no longer add up.
-  };
-}
 
 export const readAmount = (text: string, currency: string) => readMoney(text, currency) ?? WRONG;
 export const writeAmount = writeMoney;

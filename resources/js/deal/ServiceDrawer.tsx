@@ -1,27 +1,29 @@
 import { useState } from 'react';
 import { router } from '@inertiajs/react';
 import { Button, Drawer, Notice, SelectField, TextField, t, type Service } from '../../../web/ui-kit';
+import { PriceFields } from '../money/PriceFields';
+import { useCurrencies } from '../money/money';
 import { MUTED } from '../records/look';
 import { BillField, OthersField } from './DealField';
 import { WRONG } from './deal';
-import { MoneyInput, PercentInput, ScopeFields } from './inputs';
+import { PercentInput, ScopeFields } from './inputs';
 
 export const SERVICES = '/app/settings/services';
 
 interface ServiceDrawerProps {
   /** Without it, a new one. */
   service?: Service & { removed: boolean };
-  currency: string;
   /** Those with tasks that a service may bring to its project. */
   templates: { value: string; text?: string }[];
   onClose: () => void;
 }
 
 /** A service of the catalog. A change is for the next contracts, and never for those that exist. */
-export function ServiceDrawer({ service, currency, templates, onClose }: ServiceDrawerProps) {
+export function ServiceDrawer({ service, templates, onClose }: ServiceDrawerProps) {
+  const currencies = useCurrencies();
   const [now, setNow] = useState<Service>(
     () =>
-      service ?? {
+      (service && { ...service, prices: service.prices.length ? service.prices : [{ currency: currencies[0], amount: 0 }] }) ?? {
         id: '',
         name: '',
         includes: '',
@@ -30,8 +32,7 @@ export function ServiceDrawer({ service, currency, templates, onClose }: Service
         needs: '',
         money: 'agency',
         bill: 'month',
-        price: 0,
-        currency,
+        prices: [{ currency: currencies[0], amount: 0 }],
         percent: 0,
         base: '',
         template: '',
@@ -50,12 +51,11 @@ export function ServiceDrawer({ service, currency, templates, onClose }: Service
     onSuccess: onClose,
     onError: setErrors,
   };
-  // The price of a service from before the agency changed its currency.
-  const other = !!service?.price && service.currency !== currency;
   const save = () => {
     if (!now.name.trim()) return setErrors({ name: t('core.form.required') });
-    if (now.bill === 'share' ? now.percent === WRONG : now.price === WRONG) return;
-    const { id: _, currency: _currency, ...fields } = now;
+    if (now.bill === 'share' ? now.percent === WRONG : now.prices.some((one) => one.amount === WRONG)) return;
+    const { id: _, ...all } = now;
+    const fields = { ...all, prices: now.prices.filter(({ amount }) => amount > 0).map((one) => ({ ...one })) };
     if (service) router.put(`${SERVICES}/${service.id}`, fields, visit);
     else router.post(SERVICES, fields, visit);
   };
@@ -113,13 +113,11 @@ export function ServiceDrawer({ service, currency, templates, onClose }: Service
               onChange={(percent) => set({ percent })}
             />
           ) : (
-            <MoneyInput
-              label={t('core.services.price', { currency })}
-              hint={other ? t('core.services.other_currency', { currency }) : t('core.services.price_help')}
-              currency={currency}
-              value={now.price}
-              error={errors.price}
-              onChange={(price) => set({ price })}
+            <PriceFields
+              currencies={currencies}
+              value={now.prices}
+              error={errors.prices}
+              onChange={(prices) => set({ prices })}
             />
           )}
         </div>

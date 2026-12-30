@@ -286,6 +286,11 @@ interface Choosing {
 }
 
 /** The name of what the person says that a choice of the file is, in "picked". */
+/** The currency of every amount of the file, which the person says once. */
+export const CURRENCY = 'currency';
+export const currencyOf = (field: ImportField, picked: Record<string, string>) =>
+  picked[CURRENCY] ?? field.currencies?.[0] ?? '';
+
 export const optionKey = (field: string, name: string) => `option:${field}:${plain(name)}`;
 
 /** The choice of a custom field that a text of the file means, or nothing when the person has to say it. */
@@ -463,6 +468,11 @@ export function drafts({ table, kind, map, order, zone, fixes, emails = {}, pick
         return of(periodOf(text, order, zone), t('core.import.not_a_date', { value: text }));
       case 'time':
         return of(timeOf(text, table.exact), t('core.import.not_a_time', { value: text }));
+      case 'money': {
+        const number = decimalOf(text, { exact: table.exact });
+
+        return of(number && `${number} ${currencyOf(field, picked)}`, t('core.fields.not_a_number'));
+      }
       case 'decimal': {
         const number = decimalOf(text, { exact: table.exact });
         if (field.unit === 'h' && number === null) {

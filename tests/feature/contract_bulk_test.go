@@ -12,7 +12,7 @@ import (
 
 // What this delivery promises: many contracts rise at once only by what each one says, and whatever needs a decision stays.
 func TestAdjustingManyContracts(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	long := func(title string, more url.Values) string {
 		fields := url.Values{"lasts": {"24"}}
@@ -123,7 +123,7 @@ func TestAdjustingManyContracts(t *testing.T) {
 }
 
 func TestChangingManyContracts(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	signed, _, today := a.signedContract(client, "Signed", nil)
 	draft := a.newContract(client, "Draft", nil)

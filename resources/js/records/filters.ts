@@ -90,7 +90,12 @@ export const CONTAINS = '~';
 function writtenText(filter: Filter, value: string): string {
   if (value === NO_VALUE) return moduleText(filter.none ?? '');
   if (filter.kind === 'text') return t('core.fields.contains_text', { text: value.replace(CONTAINS, '') });
-  const [from, to] = rangeOf(value).map((end) => (filter.kind === 'number' ? decimalText(end) : end));
+  const [range, currency] = value.split(' ');
+  const [from, to] = rangeOf(range).map((end) => {
+    const text = filter.kind === 'number' ? decimalText(end) : end;
+
+    return text && currency ? `${currency} ${text}` : text;
+  });
   if (from && to) return t('core.filters.range', { from, to });
 
   return from ? t('core.filters.since', { from }) : t('core.filters.until', { to });

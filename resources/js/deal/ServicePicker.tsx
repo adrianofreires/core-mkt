@@ -13,14 +13,16 @@ import { MUTED } from '../records/look';
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-/** What a service usually costs, and how it is charged. */
-export function usual({ bill, price, percent, currency }: Service): string {
-  if (bill === 'share')
-    return percent ? t('core.deal.percent', { percent: formatNumber(percent / 100) }) : t('core.deal.no_price');
-  if (!price) return t('core.deal.no_price');
-  const amount = formatMoney(price, currency);
+/** What a service usually costs, and how it is charged, with one text for each currency. */
+export function usual({ bill, prices, percent }: Service): string[] {
+  if (bill === 'share' && percent) return [t('core.deal.percent', { percent: formatNumber(percent / 100) })];
+  if (bill === 'share' || !prices.length) return [t('core.deal.no_price')];
 
-  return bill === 'month' ? t('core.deal.per_month', { amount }) : amount;
+  return prices.map(({ amount, currency }) => {
+    const text = formatMoney(amount, currency);
+
+    return bill === 'month' ? t('core.deal.per_month', { amount: text }) : text;
+  });
 }
 
 interface ServicePickerProps {
@@ -77,7 +79,8 @@ export function ServicePicker({ services, lines, currency, room, onPick, onClose
         {found.length ? (
           <ul className="divide-y divide-[var(--border-subtle)]">
             {found.map((one) => {
-              const other = one.price > 0 && one.currency !== currency;
+              const here = one.prices.filter((price) => price.currency === currency);
+              const other = one.bill !== 'share' && one.prices.length > 0 && !here.length;
 
               return (
                 <li key={one.id}>
@@ -98,7 +101,11 @@ export function ServicePicker({ services, lines, currency, room, onPick, onClose
                       )}
                       {other && <span className={`block text-xs ${MUTED}`}>{t('core.deal.other_currency')}</span>}
                     </span>
-                    <span className="shrink-0 text-end text-sm tabular-nums">{usual(one)}</span>
+                    <span className="shrink-0 text-end text-sm tabular-nums">{usual(here.length ? { ...one, prices: here } : one).map((text) => (
+                        <span key={text} className="block">
+                          {text}
+                        </span>
+                      ))}</span>
                   </label>
                 </li>
               );

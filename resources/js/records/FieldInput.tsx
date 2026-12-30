@@ -19,7 +19,7 @@ import { DealField } from '../deal/DealField';
 import { AmountsField } from './AmountsField';
 import { Checklists } from './Checklists';
 import { Choices } from './Choices';
-import { CUSTOM, ColorInput, DecimalInput, Group, PeriodInput, RecordInput } from './CustomInputs';
+import { CUSTOM, AmountInput, ColorInput, DecimalInput, Group, PeriodInput, RecordInput } from './CustomInputs';
 import { apply, linesOf, type Checklist } from './checklists';
 import { choicesOf, encodeRow, rowOf, shown, split, type Values } from './fields';
 import { FlowHead } from './flow/FlowField';
@@ -180,6 +180,8 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
       return <FormatField {...shared} format={field.format!} onChange={(text) => onChange(text ? [text] : [])} />;
     case 'decimal':
       return <DecimalInput {...custom} />;
+    case 'money':
+      return <AmountInput {...custom} />;
     case 'period':
       return <PeriodInput {...custom} />;
     case 'color':

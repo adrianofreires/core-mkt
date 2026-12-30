@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
+import { amountIn } from '../money/money';
 import { csv, table } from '../records/import/read';
 import { guess, knownColumns, linesOf } from './services';
 
@@ -11,7 +12,7 @@ describe('a file of services', () => {
     );
     const { lines, out } = linesOf(file, guess(file), 'BRL', 'once', 'pt-BR');
     expect(out).toEqual([]);
-    expect(lines.map(({ service }) => [service.name, service.includes, service.price, service.bill])).toEqual([
+    expect(lines.map(({ service }) => [service.name, service.includes, amountIn(service.prices, 'BRL'), service.bill])).toEqual([
       ['Social media', '12 posts\nand a report', 320000, 'once'],
       ['Logo', '', 150050, 'once'],
     ]);
@@ -23,7 +24,7 @@ describe('a file of services', () => {
     expect(lines[0].service).toMatchObject({
       name: 'SEO',
       includes: 'Ajustes no site',
-      price: 210000,
+      prices: [{ amount: 210000, currency: 'BRL' }],
       bill: 'month',
       term: '30 dias',
     });
@@ -33,7 +34,7 @@ describe('a file of services', () => {
     const file = read('Nome;Valor\nSEO;1\n;5\nseo;2\nLogo;abc\nSite;1,999\n');
     const { lines, out } = linesOf(file, guess(file), 'BRL', 'month', 'pt-BR');
     expect(out).toEqual([3, 4]);
-    expect(lines.map(({ service, unpriced }) => [service.name, service.price, unpriced])).toEqual([
+    expect(lines.map(({ service, unpriced }) => [service.name, amountIn(service.prices, 'BRL'), unpriced])).toEqual([
       ['SEO', 100, false],
       ['Logo', 0, true],
       ['Site', 0, true],

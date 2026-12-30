@@ -302,7 +302,7 @@ func (l library) startWith(chosen string) *sdk.Field {
 	return field
 }
 
-// lines are the services of a template as the catalog has them now. A price in another currency stays for the person.
+// lines are the services of a template as the catalog has them now. Without a price in the currency, the person writes it.
 func (t template) lines(services []sdk.Service, currency string) []sdk.DealLine {
 	lines := []sdk.DealLine{}
 	for _, id := range t.Services {
@@ -311,10 +311,7 @@ func (t template) lines(services []sdk.Service, currency string) []sdk.DealLine 
 			continue
 		}
 		from := services[at]
-		line := sdk.DealLine{Service: from.ID, Name: from.Name, Scope: from.Scope, Money: from.Money, Bill: from.Bill, Quantity: 1, Percent: from.Percent, Base: from.Base}
-		if from.Currency == currency || from.Bill == sdk.BillShare {
-			line.Price = from.Price
-		}
+		line := sdk.DealLine{Service: from.ID, Name: from.Name, Scope: from.Scope, Money: from.Money, Bill: from.Bill, Quantity: 1, Price: sdk.In(from.Prices, currency), Percent: from.Percent, Base: from.Base}
 		lines = append(lines, line)
 	}
 

@@ -1,7 +1,6 @@
 package custom
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -377,11 +376,4 @@ func Delete(ctx context.Context, tx *sql.Tx, p *auth.Principal, key, id, ip stri
 	}
 
 	return *f, auth.AuditChange(ctx, tx, p, "core.fields.deleted", "custom_field", id, ip, map[string]any{"record": key, "name": f.Name, "kind": f.Kind, "values": uses.Records[id]})
-}
-
-// AgencyCurrency is the one of a new field of money.
-func AgencyCurrency(ctx context.Context, tx *sql.Tx, tenant string) (code string, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT default_currency FROM core.tenants WHERE id = $1`, tenant).Scan(&code)
-
-	return cmp.Or(code, "USD"), err
 }

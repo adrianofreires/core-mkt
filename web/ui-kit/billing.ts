@@ -3,6 +3,12 @@
 export type Bill = 'month' | 'once' | 'share';
 export type MoneyOf = 'agency' | 'others';
 
+/** An amount in minor units: sdk.Money. */
+export interface Money {
+  amount: number;
+  currency: string;
+}
+
 /** What somebody gets for the price: sdk.Scope. */
 export interface Scope {
   includes: string;
@@ -77,8 +83,8 @@ export interface Service extends Scope {
   name: string;
   money: MoneyOf;
   bill: Bill;
-  price: number;
-  currency: string;
+  /** One in each currency, or none: nothing converts one to another. */
+  prices: Money[];
   percent: number;
   base: string;
   /** The template with the tasks that it brings to a project, or empty. */

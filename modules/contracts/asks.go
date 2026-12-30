@@ -306,7 +306,7 @@ func checkRise(t term) error {
 	case t.Percent < -100_00 || t.Percent > 1000_00:
 		return &sdk.FieldError{Field: "percent", Key: "contracts.errors.percent"}
 	case !fits(t.Lines):
-		return &sdk.FieldError{Field: "percent", Key: "core.deal.too_much"}
+		return &sdk.FieldError{Field: "percent", Key: "core.deal.too_much", Values: map[string]any{"line": 0}}
 	}
 
 	return nil
@@ -623,7 +623,7 @@ func (c contract) closed(today string, sent sdk.Values) (contract, error) {
 	}
 	penalty, ok := minor(sent.Get("penalty"), sdk.CurrencyPlaces(c.Currency))
 	if !ok {
-		return c, &sdk.FieldError{Field: "penalty", Key: "core.deal.too_much"}
+		return c, &sdk.FieldError{Field: "penalty", Key: "core.deal.too_much", Values: map[string]any{"line": 0}}
 	}
 	c.EndedBefore, c.End, c.ClosedWhy, c.ClosedNote, c.AskedOn, c.Penalty = c.End, last, sent.Get("why"), sent.Get("note"), sent.Get("asked_on"), penalty
 

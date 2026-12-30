@@ -60,6 +60,16 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		}
 		c.Title = string([]rune(c.Title)[:min(len([]rune(c.Title)), maxTitle)])
 	}
+	mine, err := tx.Clients(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if target.Operation == sdk.Create {
+		if !slices.ContainsFunc(mine, func(one sdk.Client) bool { return one.ID == c.ClientID }) {
+			c.ClientID = "" // The browser sent it, and the name of a client that the person does not see stays unknown.
+		}
+		c.Currency = currencyFor(terms, mine, c.ClientID, target.With["currency"])
+	}
 	services, err := tx.Services(ctx)
 	if err != nil {
 		return nil, err
@@ -83,10 +93,6 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		c.TypeID = ""
 	}
 
-	mine, err := tx.Clients(ctx)
-	if err != nil {
-		return nil, err
-	}
 	// Only the clients that the person sees, and those that the contract already has.
 	clients := func(now string) (options []sdk.Option) {
 		for _, one := range mine {
@@ -148,16 +154,12 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	for _, one := range []string{endsWithWarning, endsInRenewal, endsOpen} {
 		atEnd = append(atEnd, sdk.Option{Value: one, Label: "contracts.at_end." + one})
 	}
-	currencies := []sdk.Option{}
-	for _, one := range terms.Currencies {
-		currencies = append(currencies, sdk.Option{Value: one, Text: one})
-	}
 	fields = append(fields,
 		sdk.Field{Name: "start", Kind: sdk.FieldDate, Label: "contracts.contract.start", Required: true, Value: []string{c.Start}, Group: groupTerm, Half: true},
 		sdk.Field{Name: "lasts", Kind: sdk.FieldSelect, Label: "contracts.contract.lasts", Required: true, Options: lasts, Value: []string{chosen}, Group: groupTerm, Half: true},
 		sdk.Field{Name: "end", Kind: sdk.FieldDate, Label: "contracts.contract.last_day", Required: true, Value: []string{end}, Group: groupTerm, Half: true, When: "lasts", Is: []string{sdk.LastsDate}},
 		sdk.Field{Name: "at_end", Kind: sdk.FieldSelect, Label: "contracts.contract.at_end", Required: true, Options: atEnd, Value: []string{c.AtEnd}, Group: groupTerm, Half: true, When: "lasts", Is: dated},
-		sdk.Field{Name: "currency", Kind: sdk.FieldSelect, Label: "contracts.contract.currency", Required: true, Options: currencies, Value: []string{c.Currency}, Group: groupMoney, Half: true},
+		currencyField(terms, mine, c),
 		sdk.Field{Name: "deal", Kind: sdk.FieldDeal, Label: "contracts.contract.services", Required: true, Value: []string{c.Value()}, Group: groupMoney, Deal: &sdk.DealForm{
 			Start: "start", Lasts: "lasts", End: "end", Currency: "currency", Services: services, Channels: channels, Keeps: tx.Can(sdk.PermissionServices), Home: terms.Home, Foreign: terms.Foreign,
 		}},
@@ -167,6 +169,43 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	)
 
 	return append(fields, exitFields(c)...), nil
+}
+
+// currencyFor is what a new contract starts with: the one that the person chose, that of the client, or the main one.
+func currencyFor(terms sdk.Terms, clients []sdk.Client, client, chosen string) string {
+	if slices.Contains(terms.Currencies, chosen) {
+		return chosen
+	}
+	for _, one := range clients {
+		if one.ID == client && slices.Contains(terms.Currencies, one.Currency) {
+			return one.Currency
+		}
+	}
+
+	return terms.Currency
+}
+
+// currencyField asks for the one of the whole contract, only when there is a choice. Another client starts it again.
+func currencyField(terms sdk.Terms, clients []sdk.Client, c contract) sdk.Field {
+	field := sdk.Field{Name: "currency", Kind: sdk.FieldHidden, Value: []string{c.Currency}, Group: groupMoney, Follows: "client"}
+	for _, one := range terms.Currencies {
+		field.Options = append(field.Options, sdk.Option{Value: one, Text: one, As: "currency"})
+	}
+	if !slices.Contains(terms.Currencies, c.Currency) { // The agency stopped offering it, and the contract stays in it.
+		field.Options = append(field.Options, sdk.Option{Value: c.Currency, Text: c.Currency, As: "currency"})
+	}
+	if len(field.Options) == 1 {
+		return field
+	}
+	field.Kind, field.Label, field.Required, field.Half = sdk.FieldSelect, "contracts.contract.currency", true, true
+	switch {
+	case slices.ContainsFunc(clients, func(one sdk.Client) bool { return one.ID == c.ClientID && one.Currency == c.Currency }):
+		field.Hint = "contracts.contract.currency_client"
+	case c.Currency == terms.Currency:
+		field.Hint = "contracts.contract.currency_main"
+	}
+
+	return field
 }
 
 // signedForm has what a signed contract may still change: how the agency finds it, and nothing of what both sides agreed.
@@ -470,7 +509,7 @@ func keepServices(ctx context.Context, tx sdk.Tx, c *sdk.Deal, currency string) 
 	var at []int
 	for i, line := range c.Lines {
 		if line.Keep {
-			list = append(list, sdk.Service{Name: line.Name, Scope: line.Scope, Money: line.Money, Bill: line.Bill, Price: line.Price, Currency: currency, Percent: line.Percent, Base: line.Base})
+			list = append(list, sdk.Service{Name: line.Name, Scope: line.Scope, Money: line.Money, Bill: line.Bill, Prices: []sdk.Money{{AmountMinor: line.Price, Currency: currency}}, Percent: line.Percent, Base: line.Base})
 			at = append(at, i)
 		}
 	}
