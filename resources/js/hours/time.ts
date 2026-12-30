@@ -1,4 +1,4 @@
-import { currentLocale } from '../../../web/ui-kit';
+import { currencyPlaces as placesOf, currentLocale } from '../../../web/ui-kit';
 
 /** Minutes as people write them, the same as sdk.Clock: 1h05. */
 export const clock = (minutes: number) => `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`;
@@ -30,9 +30,6 @@ export function readTime(text: string): number {
 
 /** The time is more than a day has. */
 export const isTooLong = (minutes: number) => minutes > DAY;
-
-const placesOf = (currency: string) =>
-  new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
 
 /**
  * Reads an amount in minor units, with a comma or a point before the cents: 1.234,50 or 1,234.50. Nothing

@@ -169,6 +169,14 @@ func (p *Principal) CanAnnounceToClients() bool {
 	return p.CanManageAnnouncements() && p.CanSeeClients() && p.DataScope == DataScopeAll
 }
 
+// PermissionServices lets somebody change the services that the agency sells, and their prices.
+const PermissionServices = "core.services.manage"
+
+// CanManageServices reports whether the principal keeps the catalog of services (EM-103).
+func (p *Principal) CanManageServices() bool {
+	return p.isMember() && p.HasPermission(PermissionServices)
+}
+
 func (p *Principal) isMember() bool {
 	return p != nil && p.ActorType == sdk.ActorAgencyMember && !p.IsPreview
 }

@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import { Button, moduleText, t } from '../../../web/ui-kit';
 import { AgencyLayout } from '../layouts/AgencyLayout';
+import { DealSummary } from '../deal/DealSummary';
+import { readDeal, spanOf } from '../deal/deal';
 import { FieldsLink } from '../records/CustomInputs';
 import { FormFields } from '../records/FieldInput';
 import { settle, split, valuesOf } from '../records/fields';
@@ -25,6 +27,7 @@ export default function RecordForm({ path, texts, refills, operation, id, title,
   const sections = split(fields, 'section');
   const [section, setSection] = useState(0);
   const address = id ? `${path}/${id}` : path;
+  const deal = fields.find((field) => field.deal);
   const wrong = (at: number, errors: object) => sections[at].fields.some((field) => field.name in errors);
 
   const submit = (event: FormEvent) => {
@@ -43,60 +46,69 @@ export default function RecordForm({ path, texts, refills, operation, id, title,
 
   return (
     <AgencyLayout title={moduleText(`${texts}${operation}`)} subtitle={title || undefined}>
-      <div className="max-w-3xl space-y-4">
-        <Link href={address} className={`inline-block text-sm underline ${MUTED}`}>
-          {id ? moduleText(`${texts}back_to_one`, { name: title }) : moduleText(`${texts}back`)}
-        </Link>
-        <form noValidate onSubmit={submit} className={CARD}>
-          {sections.length > 1 && (
-            <div
-              role="group"
-              aria-label={t('core.form.sections')}
-              className="flex gap-1 overflow-x-auto border-b border-[var(--border-subtle)] px-3"
-            >
-              {sections.map((one, at) => (
-                <button
-                  key={one.name}
-                  type="button"
-                  aria-pressed={at === section}
-                  onClick={() => setSection(at)}
-                  className={`inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm -outline-offset-2 ${
-                    at === section
-                      ? 'border-[var(--accent-solid)] font-medium'
-                      : `border-transparent hover:text-[var(--text-primary)] ${MUTED}`
-                  }`}
-                >
-                  {moduleText(one.name)}
-                  {wrong(at, form.errors) && (
-                    <span className="text-xs text-[var(--status-danger)]">{t('core.form.check_section')}</span>
-                  )}
-                </button>
-              ))}
+      <div className={deal ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,48rem)_20rem]' : ''}>
+        <div className="max-w-3xl min-w-0 space-y-4">
+          <Link href={address} className={`inline-block text-sm underline ${MUTED}`}>
+            {id ? moduleText(`${texts}back_to_one`, { name: title }) : moduleText(`${texts}back`)}
+          </Link>
+          <form noValidate onSubmit={submit} className={CARD}>
+            {sections.length > 1 && (
+              <div
+                role="group"
+                aria-label={t('core.form.sections')}
+                className="flex gap-1 overflow-x-auto border-b border-[var(--border-subtle)] px-3"
+              >
+                {sections.map((one, at) => (
+                  <button
+                    key={one.name}
+                    type="button"
+                    aria-pressed={at === section}
+                    onClick={() => setSection(at)}
+                    className={`inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm -outline-offset-2 ${
+                      at === section
+                        ? 'border-[var(--accent-solid)] font-medium'
+                        : `border-transparent hover:text-[var(--text-primary)] ${MUTED}`
+                    }`}
+                  >
+                    {moduleText(one.name)}
+                    {wrong(at, form.errors) && (
+                      <span className="text-xs text-[var(--status-danger)]">{t('core.form.check_section')}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+            {/* Every section stays in the page, so that nothing that someone wrote is lost. */}
+            {sections.map((one, at) => (
+              <div key={one.name} className={at === section ? 'grid gap-5 p-5 sm:grid-cols-2' : 'hidden'}>
+                <FormFields form={fields} fields={one.fields} values={values} errors={form.errors} onChange={change} />
+                {at === 0 && (
+                  <div className="sm:col-span-2">
+                    <FieldsLink kind={texts.slice(0, -1)} fields={fields} />
+                  </div>
+                )}
+              </div>
+            ))}
+            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-5 py-4">
+              <Button type="submit" variant="primary" disabled={form.processing}>
+                {moduleText(`${texts}${operation === 'edit' ? 'save' : 'create_action'}`)}
+              </Button>
+              <Link
+                href={address}
+                className={`rounded-md px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] ${MUTED}`}
+              >
+                {t('core.form.cancel')}
+              </Link>
             </div>
-          )}
-          {/* Every section stays in the page, so that nothing that someone wrote is lost. */}
-          {sections.map((one, at) => (
-            <div key={one.name} className={at === section ? 'grid gap-5 p-5 sm:grid-cols-2' : 'hidden'}>
-              <FormFields form={fields} fields={one.fields} values={values} errors={form.errors} onChange={change} />
-              {at === 0 && (
-                <div className="sm:col-span-2">
-                  <FieldsLink kind={texts.slice(0, -1)} fields={fields} />
-                </div>
-              )}
-            </div>
-          ))}
-          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-5 py-4">
-            <Button type="submit" variant="primary" disabled={form.processing}>
-              {moduleText(`${texts}${operation === 'edit' ? 'save' : 'create_action'}`)}
-            </Button>
-            <Link
-              href={address}
-              className={`rounded-md px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] ${MUTED}`}
-            >
-              {t('core.form.cancel')}
-            </Link>
-          </div>
-        </form>
+          </form>
+        </div>
+        {deal && (
+          <DealSummary
+            deal={readDeal(values[deal.name]?.[0])}
+            span={spanOf(deal.deal!, values)}
+            currency={values[deal.deal!.currency]?.[0] ?? ''}
+          />
+        )}
       </div>
     </AgencyLayout>
   );

@@ -107,7 +107,7 @@ func TestTheProjectsOfTheAgency(t *testing.T) {
 	client := a.newClient(a.owner, "Padaria São João")
 	year := time.Now().UTC().Year()
 
-	a.open(a.owner, "/app").AssertProp("menu.0.path", projectsPath).AssertProp("menu.0.label", "projects.project.title")
+	a.open(a.owner, "/app").AssertProp("menu.1.path", projectsPath).AssertProp("menu.1.label", "projects.project.title")
 	a.open(a.owner, projectsPath).AssertPropCount("list.rows", 0).AssertProp("list.empty", "projects.project.empty")
 
 	launch := a.newProject(a.owner, "Site novo", url.Values{

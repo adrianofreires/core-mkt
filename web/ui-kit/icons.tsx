@@ -495,6 +495,7 @@ export const MODULE_ICONS = {
   image: IconImage,
   eye: IconEye,
   'eye-off': IconEyeOff,
+  contract: IconFileText,
 } satisfies Record<string, ComponentType<IconProps>>;
 
 export type ModuleIconName = keyof typeof MODULE_ICONS;

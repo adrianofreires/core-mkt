@@ -2,6 +2,7 @@ package records
 
 import (
 	"context"
+	"slices"
 
 	"go.laravel.com/web"
 
@@ -14,12 +15,13 @@ func (p pages) countFiles(ctx context.Context, r *web.Request, tx sdk.Tx, id str
 	if p.Files == nil || p.Files.Tab == "" {
 		return nil
 	}
-	count, err := files.CountIn(ctx, r, tx, p.ListKey(), id)
-	for i := range record.Tabs {
-		if tab := &record.Tabs[i]; tab.Name == p.Files.Tab {
-			tab.Count = &count
-		}
+	// Without the tab, the person does not know of the files, so there is nothing to count.
+	at := slices.IndexFunc(record.Tabs, func(t sdk.Tab) bool { return t.Name == p.Files.Tab })
+	if at < 0 {
+		return nil
 	}
+	count, err := files.CountIn(ctx, r, tx, p.ListKey(), id)
+	record.Tabs[at].Count = &count
 
 	return err
 }

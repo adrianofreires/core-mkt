@@ -162,6 +162,24 @@ try {
     name: 'New website', status: 'active', lead: me, client: client.split('/').at(-1), start: day(-10), due: day(5),
     tab_tasks: '1', tab_checklist: '1', tab_notes: '1', tab_activity: '1', tags: ['Web', 'Urgent'], description: '<p>What the client asked for.</p>',
   }));
+
+  // The catalog, and a contract with everything that one may charge.
+  const services = '/app/settings/services';
+  await page.goto(address + services);
+  await check(page, 'light the first service');
+  const social = { name: 'Social media', bill: 'month', money: 'agency', price: 500_000, includes: '12 posts a month\nA monthly report', excludes: 'The money for ads', term: '10 working days', needs: 'Photos of the products' };
+  const setup = { name: 'Setup', bill: 'once', money: 'agency', price: 250_000 };
+  const ads = { name: 'Money for ads', bill: 'month', money: 'others', price: 300_000 };
+  const share = { name: 'Sales', bill: 'share', money: 'agency', percent: 500, base: 'sales of the online shop' };
+  for (const service of [social, setup, ads, share]) await put(page, services, service, 'POST');
+  const contract = await send(page, '/app/contracts', values({
+    title: 'Social media 2027', client: client.split('/').at(-1), company: company.split('/').at(-1), owner: me, start: '2027-01-15', lasts: '12', at_end: 'warn', currency: 'BRL', fine: '2', interest: '1',
+    deal: JSON.stringify({
+      lines: [social, setup, ads, share].map((one) => ({ service: '', quantity: one.percent ? 0 : 1, price: 0, percent: 0, base: '', least: 0, includes: '', excludes: '', term: '', needs: '', ...one })),
+      every: 1, day: 10, when: 'before', part: 'start', split: 1, first: '', parts: [],
+    }),
+  }));
+
   const relation = `project:${project.split('/').at(-1)}`;
   for (const [title, more] of [
     ['Draw the pages', { due: day(-2), priority: 'urgent', tags: ['Web'] }],
@@ -327,6 +345,7 @@ try {
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
     ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
+    '/app/contracts', '/app/contracts/new', contract, `${contract}/edit`, ...['charges', 'activity'].map((tab) => `${contract}?tab=${tab}`), `${client}/contracts`, services, '/app/contracts/types',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'files', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
     '/app/projects-tasks', '/app/projects-tasks?tab=all&status=', '/app/projects-tasks?tab=all&status=&view=board',
@@ -375,6 +394,20 @@ try {
     await page.getByRole('button', { name: 'The choice', exact: true }).click();
     await page.getByRole('dialog', { name: 'Edit the field' }).waitFor();
     await check(page, `${theme} a custom field`);
+    await page.goto(address + services);
+    await page.getByRole('button', { name: /^Social media/ }).click();
+    await page.getByRole('dialog').getByLabel('Name').waitFor();
+    await check(page, `${theme} a service`);
+    await page.goto(`${address}/app/contracts/new`);
+    await page.getByRole('button', { name: 'Choose from the catalog' }).click();
+    for (const name of ['Social media', 'Setup']) await page.getByRole('dialog').getByRole('checkbox', { name }).check();
+    await check(page, `${theme} the catalog in a contract`);
+    await page.getByRole('dialog').getByRole('button', { name: /^Add/ }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await check(page, `${theme} a contract in writing`);
+    await page.setViewportSize(PHONE);
+    await check(page, `${theme} phone a contract in writing`);
+    await page.setViewportSize(COMPUTER);
     await page.goto(`${address}${client}/accesses`);
     await page.getByText('example-Wheat').waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'See the password of Hosting' }).click();

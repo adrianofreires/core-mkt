@@ -409,19 +409,25 @@ func (c *customs) text(field custom.Field, value []string, paper bool) (string, 
 	return first, nil
 }
 
-func (c *customs) numberOnPaper(field custom.Field, plain string) string {
-	tag, err := language.Parse(strings.ReplaceAll(c.who.Locale, "_", "-"))
+// onPaper writes a number such as 1500.5 as people of a language read it.
+func onPaper(locale, plain string, places int) string {
+	tag, err := language.Parse(strings.ReplaceAll(locale, "_", "-"))
 	if err != nil {
 		tag = language.English
 	}
+	var value float64
+	_, _ = fmt.Sscan(plain, &value) // At most 15 digits before the point, and only to read.
+
+	return message.NewPrinter(tag).Sprint(number.Decimal(value, number.Scale(places)))
+}
+
+func (c *customs) numberOnPaper(field custom.Field, plain string) string {
 	_, part, _ := strings.Cut(plain, ".")
 	places := len(part)
 	if field.Kind == custom.Money {
 		places = field.Decimals()
 	}
-	var value float64
-	_, _ = fmt.Sscan(plain, &value) // At most 15 digits before the point, and only to read.
-	text := message.NewPrinter(tag).Sprint(number.Decimal(value, number.Scale(places)))
+	text := onPaper(c.who.Locale, plain, places)
 	switch field.Kind {
 	case custom.Money:
 		return field.Currency + " " + text

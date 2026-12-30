@@ -1,0 +1,138 @@
+package modules
+
+import (
+	"context"
+	"database/sql"
+
+	services "github.com/adrianofreires/core-mkt/internal/core/catalog"
+	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/custom"
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+// What a module needs of the Core for a contract, a proposal, or an estimate (EM-103).
+
+func (r *request) Services(ctx context.Context) ([]sdk.Service, error) {
+	return services.Offered(ctx, r.tx, r.tenant())
+}
+
+// checkDeal keeps in a line only a service that the form offers, or that the record already had.
+func checkDeal(field sdk.Field, values []string) (clean []string, problem string, details map[string]any) {
+	value := ""
+	if len(values) > 0 {
+		value = values[0]
+	}
+	deal, problem, line, err := sdk.ReadDeal(value)
+	switch {
+	case err != nil:
+		return nil, "core.form.choose", nil
+	case problem != "":
+		return nil, problem, map[string]any{"line": line}
+	case field.Required && len(deal.Lines) == 0:
+		return nil, "core.deal.no_lines", nil
+	}
+	known := map[string]bool{}
+	if len(field.Value) > 0 {
+		before, _, _, _ := sdk.ReadDeal(field.Value[0]) // Of the module.
+		for _, one := range before.Lines {
+			known[one.Service] = true
+		}
+	}
+	keeps := false
+	if field.Deal != nil {
+		keeps = field.Deal.Keeps
+		for _, one := range field.Deal.Services {
+			known[one.ID] = true
+		}
+	}
+	for i := range deal.Lines {
+		one := &deal.Lines[i]
+		if !known[one.Service] {
+			one.Service = ""
+		}
+		one.Keep = one.Keep && keeps && one.Service == ""
+	}
+
+	return []string{deal.Value()}, "", nil
+}
+
+func (r *request) KeepServices(ctx context.Context, list []sdk.Service) ([]string, error) {
+	return services.Keep(ctx, r.tx, r.who.Principal, list, r.who.IP)
+}
+
+func (r *request) Terms(ctx context.Context) (terms sdk.Terms, err error) {
+	terms.Currencies = clients.Currencies
+	if terms.Currency, err = custom.AgencyCurrency(ctx, r.tx, r.tenant()); err != nil {
+		return terms, err
+	}
+	country, err := r.country(ctx)
+	if err != nil {
+		return terms, err
+	}
+	pack := r.reg.PackFor(r.who.Principal, country)
+	if pack == nil || pack.Deals == nil {
+		return terms, nil
+	}
+	terms.Home, terms.Foreign, terms.Fine, terms.Interest = pack.Deals.Currency, pack.Deals.Foreign, pack.Deals.Fine, pack.Deals.Interest
+
+	return terms, nil
+}
+
+func (r *request) Amount(minor int64, currency string) string {
+	return currency + " " + onPaper(r.who.Locale, sdk.AmountText(minor, currency), sdk.CurrencyPlaces(currency))
+}
+
+// Companies leaves out everything about them that is personal, so no permission is needed.
+func (r *request) Companies(ctx context.Context) (all []sdk.Company, err error) {
+	err = rls.AsSystem(ctx, r.tx, func() error {
+		rows, err := r.tx.QueryContext(ctx, `
+			SELECT id::text, name, is_default, archived_at IS NOT NULL FROM core.companies WHERE tenant_id = $1
+			ORDER BY NOT is_default, archived_at IS NOT NULL, LOWER(name), id`, r.tenant())
+		all, err = sdk.Collect(rows, err, func(row sdk.Scanner, c *sdk.Company) error { return row.Scan(&c.ID, &c.Name, &c.Default, &c.Archived) })
+
+		return err
+	})
+
+	return all, err
+}
+
+func (r *request) Names(ctx context.Context, key string) ([]sdk.ListItem, error) {
+	res := r.reg.byKey(key)
+	if res == nil || res.ListEditor == nil || !r.reg.inUse(r.who.Principal, res.Module) {
+		return nil, nil
+	}
+
+	return res.ListEditor.Items(ctx, r.reg.inside(r.tx, r.who, res.Module))
+}
+
+// ServicesUse says how many records of one kind have each service of the catalog. Text is a key that takes {count}.
+type ServicesUse struct {
+	Text   string           `json:"text"`
+	Counts map[string]int64 `json:"counts"`
+}
+
+// ServicesUsed counts, in the whole agency, the records with each service, of every kind that the person may read.
+func (r *Registry) ServicesUsed(ctx context.Context, db *sql.DB, who Who) ([]ServicesUse, error) {
+	all := []ServicesUse{}
+	err := rls.WithTenantTx(sdk.WithTenantContext(ctx, who.Principal.ToTenantContext()), db, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
+		for _, res := range r.Resources() {
+			if res.ServicesUsed == nil || !res.Allows(who.Principal) {
+				continue
+			}
+			inside := r.inside(tx, who, res.Module)
+			if err := inside.WholeAgency(ctx, func() error {
+				counts, err := res.ServicesUsed(ctx, inside)
+				all = append(all, ServicesUse{Text: res.Key(res.Module, "services_used"), Counts: counts})
+
+				return err
+			}); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+
+	return all, err
+}

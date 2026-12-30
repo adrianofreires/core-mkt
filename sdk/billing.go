@@ -1,0 +1,558 @@
+package sdk
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/text/currency"
+)
+
+// How a service is charged: [Service.Bill] and [DealLine.Bill].
+const (
+	BillMonthly = "month"
+	BillOnce    = "once"
+	// BillShare is a commission: a percentage of something that nobody knows yet.
+	BillShare = "share"
+)
+
+// Whose money the amount of a line is. That of others, such as what goes to an advertising platform, never counts as
+// revenue of the agency.
+const (
+	MoneyAgency = "agency"
+	MoneyOthers = "others"
+)
+
+// What happens to a month of which the service covers only a part.
+const (
+	// PartStart counts whole months from the first day of the contract, so no month is a part.
+	PartStart = "start"
+	// PartDays counts the months of the calendar, and charges the first and the last one by their days.
+	PartDays = "days"
+	// PartSkip is as PartDays, but does not charge the first month when it is not whole.
+	PartSkip = "skip"
+)
+
+// When a monthly amount is due: before the service of its period, or after it.
+const (
+	DueBefore = "before"
+	DueAfter  = "after"
+)
+
+// The limits of a deal. The browser calculates with the same numbers, and every total stays exact there.
+const (
+	MaxDealLines    = 50
+	MaxInstallments = 60
+	MaxQuantity     = 9999
+	MaxDealAmount   = 1_000_000_000_000
+	MaxDealYears    = 30
+	maxDealName     = 160
+	maxDealAbout    = 2000
+)
+
+// DealEvery are the numbers of months between two charges.
+var DealEvery = []int{1, 3, 6, 12}
+
+// Scope says what somebody gets for the price, so that nobody has to remember it later. Every part may be empty.
+type Scope struct {
+	Includes string `json:"includes"`
+	Excludes string `json:"excludes"`
+	// Term is how long it takes, in words, such as "10 working days".
+	Term string `json:"term"`
+	// Needs is what the client has to give before the work starts.
+	Needs string `json:"needs"`
+}
+
+// Clean trims the texts, and says whether they fit.
+func (s *Scope) Clean() (fits bool) {
+	for _, text := range []*string{&s.Includes, &s.Excludes, &s.Term, &s.Needs} {
+		*text = strings.TrimSpace(*text)
+	}
+
+	return len([]rune(s.Term)) <= maxDealName &&
+		max(len([]rune(s.Includes)), len([]rune(s.Excludes)), len([]rune(s.Needs))) <= maxDealAbout
+}
+
+// DealLine is one service of a contract, a proposal, or an estimate. Amounts are in minor units.
+type DealLine struct {
+	// Service is the ID of the one of the catalog that it came from, or empty. The line is a copy: a change to the
+	// catalog never reaches it.
+	Service string `json:"service"`
+	Name    string `json:"name"`
+	Scope
+	Money string `json:"money"`
+	Bill  string `json:"bill"`
+	// Quantity and Price are those of a line that is not a commission.
+	Quantity int64 `json:"quantity"`
+	Price    int64 `json:"price"`
+	// Percent is in hundredths, so 1500 is 15%. Base says of what it is, and Least is the smallest amount per month.
+	Percent int64  `json:"percent"`
+	Base    string `json:"base"`
+	Least   int64  `json:"least"`
+	// Keep also saves a new line in the catalog.
+	Keep bool `json:"keep,omitzero"`
+}
+
+// Amount is what the line costs each time.
+func (l DealLine) Amount() int64 { return l.Quantity * l.Price }
+
+// Installment is a part of what is charged once.
+type Installment struct {
+	Due    string `json:"due"`
+	Amount int64  `json:"amount"`
+}
+
+// Deal is what someone pays, and when: the value of a [FieldDeal]. web/ui-kit/billing.ts calculates the same, and both
+// follow the cases of web/ui-kit/testdata/billing.json.
+type Deal struct {
+	Lines []DealLine `json:"lines"`
+
+	// Every is how many months each charge covers, and Day that of the month in which it is due: a month without it
+	// uses its last day.
+	Every int    `json:"every"`
+	Day   int    `json:"day"`
+	When  string `json:"when"`
+	Part  string `json:"part"`
+
+	// Split divides what is charged once into that many equal parts, a month from each other, from First on. Parts
+	// has them when someone wrote them by hand. Without First, they start with the deal.
+	Split int           `json:"split"`
+	First string        `json:"first"`
+	Parts []Installment `json:"parts"`
+
+	// Start and End are the first and the last day. Without End, it goes on. They come from other fields of the form.
+	Start string `json:"start,omitempty"`
+	End   string `json:"end,omitempty"`
+}
+
+// NewDeal has the usual answers.
+func NewDeal() Deal {
+	return Deal{Lines: []DealLine{}, Every: 1, Day: 10, When: DueBefore, Part: PartStart, Split: 1}
+}
+
+// Charge is an amount with a date on which it is due.
+type Charge struct {
+	Due    string `json:"due"`
+	Amount int64  `json:"amount"`
+	// From and To are the days of the service that a monthly one pays for.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+	// Partial says that the period is not whole, so the amount is in proportion to its days.
+	Partial bool `json:"partial,omitzero"`
+	// Number and Of are those of a part of what is charged once.
+	Number int `json:"number,omitzero"`
+	Of     int `json:"of,omitzero"`
+}
+
+// Sum adds up what the lines of a kind cost each time. A commission has no amount.
+func (d Deal) Sum(bill, money string) (sum int64) {
+	for _, line := range d.Lines {
+		if line.Bill == bill && line.Money == money && bill != BillShare {
+			sum += line.Amount()
+		}
+	}
+
+	return sum
+}
+
+// Shares are the commissions of the agency.
+func (d Deal) Shares() (all []DealLine) {
+	for _, line := range d.Lines {
+		if line.Bill == BillShare {
+			all = append(all, line)
+		}
+	}
+
+	return all
+}
+
+// AddMonths moves a civil date by whole months. A month without the day uses its last one. With day it goes to that
+// one, whatever that of the date is.
+func AddMonths(day string, months, to int) string {
+	at, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return day
+	}
+	if to == 0 {
+		to = at.Day()
+	}
+	first := time.Date(at.Year(), at.Month()+time.Month(months), 1, 0, 0, 0, 0, time.UTC)
+
+	return first.AddDate(0, 0, min(to, first.AddDate(0, 1, -1).Day())-1).Format(time.DateOnly)
+}
+
+func addDays(day string, days int) string {
+	at, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return day
+	}
+
+	return at.AddDate(0, 0, days).Format(time.DateOnly)
+}
+
+// daysOf counts the days of a period, with both ends.
+func daysOf(from, to string) int64 {
+	first, _ := time.Parse(time.DateOnly, from)
+	last, _ := time.Parse(time.DateOnly, to)
+
+	return int64(last.Sub(first)/(24*time.Hour)) + 1
+}
+
+// The day of the month of a charge, on a date or after it.
+func dueFrom(date string, day int) string {
+	month := date[:8] + "01"
+	if due := AddMonths(month, 0, day); due >= date {
+		return due
+	}
+
+	return AddMonths(month, 1, day)
+}
+
+// Monthly are the charges of what repeats. A deal without an end has those that start until a date.
+func (d Deal) Monthly(until string) (all []Charge) {
+	sum := d.Sum(BillMonthly, MoneyAgency)
+	end := d.End
+	if end == "" {
+		end = until
+	}
+	if sum == 0 || d.Start == "" || end < d.Start || d.Every < 1 {
+		return nil
+	}
+	add := func(from, to string, amount, days, whole int64) {
+		charge := Charge{From: from, To: to, Amount: amount, Partial: days < whole}
+		if charge.Partial {
+			charge.Amount, _ = Prorate(amount, days, whole)
+		}
+		charge.Due = dueFrom(from, d.Day)
+		if d.When == DueAfter {
+			charge.Due = dueFrom(addDays(to, 1), d.Day)
+		}
+		all = append(all, charge)
+	}
+
+	if d.Every > 1 || d.Part == PartStart || d.Start[8:] == "01" {
+		for i := 0; ; i++ {
+			from := AddMonths(d.Start, i*d.Every, 0)
+			if from > end {
+				return all
+			}
+			to := addDays(AddMonths(d.Start, (i+1)*d.Every, 0), -1)
+			whole, last := daysOf(from, to), to
+			// Without an end the last period is whole, because nothing cuts it.
+			if d.End != "" {
+				last = min(to, end)
+			}
+			add(from, last, sum*int64(d.Every), daysOf(from, last), whole)
+		}
+	}
+	for from := d.Start; from <= end; {
+		month := from[:8] + "01"
+		to := addDays(AddMonths(month, 1, 0), -1)
+		whole, last := daysOf(month, to), to
+		if d.End != "" {
+			last = min(to, end)
+		}
+		if days := daysOf(from, last); from != d.Start || days == whole || d.Part != PartSkip {
+			add(from, last, sum, days, whole)
+		}
+		from = addDays(to, 1)
+	}
+
+	return all
+}
+
+// Once are the parts of what is charged only one time.
+func (d Deal) Once() (all []Charge) {
+	sum := d.Sum(BillOnce, MoneyAgency)
+	if sum == 0 {
+		return nil
+	}
+	parts := d.Parts
+	if len(parts) == 0 {
+		first := d.First
+		if first == "" {
+			first = d.Start
+		}
+		weights := slices.Repeat([]int64{1}, max(1, min(d.Split, MaxInstallments)))
+		amounts, _ := Allocate(sum, weights)
+		for i, amount := range amounts {
+			parts = append(parts, Installment{Due: AddMonths(first, i, 0), Amount: amount})
+		}
+	}
+	for i, part := range parts {
+		all = append(all, Charge{Due: part.Due, Amount: part.Amount, Number: i + 1, Of: len(parts)})
+	}
+
+	return all
+}
+
+// Total is what the agency receives from the first day to the last one, without commissions. A deal without an end has
+// none.
+func (d Deal) Total() (total int64, ends bool) {
+	if d.End == "" {
+		return 0, false
+	}
+	for _, charge := range d.Monthly("") {
+		total += charge.Amount
+	}
+
+	return total + d.Sum(BillOnce, MoneyAgency), true
+}
+
+// Charges are all of them, in the order in which they are due.
+func (d Deal) Charges(until string) []Charge {
+	all := append(d.Once(), d.Monthly(until)...)
+	slices.SortStableFunc(all, func(a, b Charge) int {
+		if a.Due != b.Due {
+			if a.Due < b.Due {
+				return -1
+			}
+
+			return 1
+		}
+
+		return 0
+	})
+
+	return all
+}
+
+// How long a deal lasts, as a person chooses it: a number of months, a date, or none.
+const (
+	LastsDate = "date"
+	LastsOpen = "open"
+)
+
+// DealMonths are the numbers of months that a form offers.
+var DealMonths = []int{6, 12, 24}
+
+// DealEnd is the last day of a deal that lasts that long.
+func DealEnd(start, lasts, end string) string {
+	switch lasts {
+	case LastsOpen:
+		return ""
+	case LastsDate:
+		return end
+	}
+	var months int
+	if _, err := fmt.Sscan(lasts, &months); err != nil || start == "" {
+		return ""
+	}
+
+	return addDays(AddMonths(start, months, 0), -1)
+}
+
+// DealLasts is the choice that gives a last day.
+func DealLasts(start, end string) string {
+	if end == "" {
+		return LastsOpen
+	}
+	for _, months := range DealMonths {
+		if lasts := fmt.Sprint(months); DealEnd(start, lasts, "") == end {
+			return lasts
+		}
+	}
+
+	return LastsDate
+}
+
+// DealForm is what a [FieldDeal] needs besides its value.
+type DealForm struct {
+	// Start, Lasts, End, and Currency name other fields of the form. Lasts is a FieldSelect with the values of
+	// [DealLasts], and End a FieldDate for LastsDate.
+	Start    string `json:"start"`
+	Lasts    string `json:"lasts"`
+	End      string `json:"end"`
+	Currency string `json:"currency"`
+	// Services are those of the catalog, and Keeps lets the person add a line to it.
+	Services []Service `json:"services"`
+	Keeps    bool      `json:"keeps,omitzero"`
+	// Home and Foreign are those of [Terms].
+	Home    string `json:"home,omitempty"`
+	Foreign string `json:"foreign,omitempty"`
+}
+
+// Service is one that the agency sells, with its usual price. Whoever fills in a deal may change everything in it.
+type Service struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Scope
+	Money    string `json:"money"`
+	Bill     string `json:"bill"`
+	Price    int64  `json:"price"`
+	Currency string `json:"currency"`
+	Percent  int64  `json:"percent"`
+	Base     string `json:"base"`
+}
+
+// PermissionServices lets a person change the catalog of services.
+const PermissionServices = "core.services.manage"
+
+// Terms are what a new deal starts with.
+type Terms struct {
+	// Currency is the one of the agency, and Currencies those that exist.
+	Currency   string
+	Currencies []string
+	// Home is the currency of the country of the agency, and Foreign the key of what someone has to know before a deal
+	// in another one. Both are empty without a Country Pack that says it.
+	Home, Foreign string
+	// Fine and Interest are the usual ones of the country, in hundredths of a percent, or 0.
+	Fine, Interest int64
+}
+
+// Company is one with which the agency signs contracts. [Tx.Companies] has them.
+type Company struct {
+	ID       string
+	Name     string
+	Default  bool
+	Archived bool
+}
+
+// CurrencyPlaces is how many decimal places a currency has.
+func CurrencyPlaces(code string) int {
+	unit, err := currency.ParseISO(code)
+	if err != nil {
+		return 2
+	}
+	places, _ := currency.Standard.Rounding(unit)
+
+	return places
+}
+
+// AmountText writes an amount in minor units as a number such as 1500.50, for a table that another program reads.
+func AmountText(minor int64, code string) string { return shift(minor, CurrencyPlaces(code)) }
+
+// PercentText writes hundredths of a percent as a number such as 1.5.
+func PercentText(hundredths int64) string {
+	text, _ := Decimal(shift(hundredths, 2), 2)
+
+	return text
+}
+
+func shift(number int64, places int) string {
+	if places == 0 {
+		return strconv.FormatInt(number, 10)
+	}
+	sign := ""
+	if number < 0 {
+		sign, number = "-", -number
+	}
+	text := fmt.Sprintf("%0*d", places+1, number)
+
+	return sign + text[:len(text)-places] + "." + text[len(text)-places:]
+}
+
+// ReadPercent reads a number such as 1.5 as hundredths.
+func ReadPercent(text string) int64 {
+	whole, part, _ := strings.Cut(text, ".")
+	number, err := strconv.ParseInt(whole+(part + "00")[:2], 10, 64)
+	if err != nil {
+		return 0
+	}
+
+	return number
+}
+
+// ErrDeal is a deal that no form sends.
+var ErrDeal = errors.New("sdk: not a deal")
+
+// ReadDeal reads the value of a [FieldDeal]. A problem is the key of what the person has to change, with the number of
+// the line that has it, or 0.
+func ReadDeal(value string) (deal Deal, problem string, line int, err error) {
+	deal = NewDeal()
+	if value == "" {
+		return deal, "", 0, nil
+	}
+	if err := json.Unmarshal([]byte(value), &deal); err != nil {
+		return deal, "", 0, errors.Join(ErrDeal, err)
+	}
+	// They belong to other fields.
+	deal.Start, deal.End = "", ""
+	if len(deal.Lines) > MaxDealLines || len(deal.Parts) > MaxInstallments || !slices.Contains(DealEvery, deal.Every) ||
+		deal.Day < 1 || deal.Day > 31 || deal.Split < 1 || deal.Split > MaxInstallments ||
+		!slices.Contains([]string{DueBefore, DueAfter}, deal.When) ||
+		!slices.Contains([]string{PartStart, PartDays, PartSkip}, deal.Part) ||
+		!isDay(deal.First) {
+		return deal, "", 0, ErrDeal
+	}
+	for i := range deal.Lines {
+		if problem, err = deal.Lines[i].clean(); err != nil || problem != "" {
+			return deal, problem, i + 1, err
+		}
+	}
+	if deal.Sum(BillMonthly, MoneyAgency) > MaxDealAmount || deal.Sum(BillOnce, MoneyAgency) > MaxDealAmount {
+		return deal, "core.deal.too_much", 0, nil
+	}
+	once := deal.Sum(BillOnce, MoneyAgency)
+	if once == 0 {
+		deal.Split, deal.First, deal.Parts = 1, "", nil
+	}
+	var sum int64
+	for _, part := range deal.Parts {
+		if part.Due == "" || !isDay(part.Due) || part.Amount < 0 || part.Amount > MaxDealAmount {
+			return deal, "core.deal.part_wrong", 0, nil
+		}
+		sum += part.Amount
+	}
+	if len(deal.Parts) > 0 {
+		if sum != once {
+			return deal, "core.deal.parts_differ", 0, nil
+		}
+		deal.Split = len(deal.Parts)
+	}
+
+	return deal, "", 0, nil
+}
+
+// clean leaves out what the way of charging does not have, so a hidden number never stays behind.
+func (l *DealLine) clean() (problem string, err error) {
+	l.Name, l.Base = strings.TrimSpace(l.Name), strings.TrimSpace(l.Base)
+	fits := l.Scope.Clean()
+	if strings.ContainsRune(l.Name+l.Base+l.Includes+l.Excludes+l.Term+l.Needs, 0) || !slices.Contains([]string{BillMonthly, BillOnce, BillShare}, l.Bill) || !slices.Contains([]string{MoneyAgency, MoneyOthers}, l.Money) {
+		return "", ErrDeal
+	}
+	switch {
+	case l.Name == "":
+		return "core.deal.name_missing", nil
+	case !fits || len([]rune(l.Name)) > maxDealName || len([]rune(l.Base)) > maxDealName:
+		return "core.deal.too_long", nil
+	}
+	if l.Bill == BillShare {
+		l.Money, l.Quantity, l.Price = MoneyAgency, 1, 0
+		if l.Percent < 1 || l.Percent > 100_00 {
+			return "core.deal.percent_wrong", nil
+		}
+		if l.Least < 0 || l.Least > MaxDealAmount {
+			return "core.deal.too_much", nil
+		}
+
+		return "", nil
+	}
+	l.Percent, l.Base, l.Least = 0, "", 0
+	if l.Quantity < 1 || l.Quantity > MaxQuantity {
+		return "core.deal.quantity_wrong", nil
+	}
+	if l.Price < 0 || l.Price > MaxDealAmount || l.Amount() > MaxDealAmount {
+		return "core.deal.too_much", nil
+	}
+
+	return "", nil
+}
+
+// Value writes the deal for a [FieldDeal].
+func (d Deal) Value() string {
+	d.Start, d.End = "", ""
+	if d.Lines == nil {
+		d.Lines = []DealLine{}
+	}
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return ""
+	}
+
+	return string(raw)
+}

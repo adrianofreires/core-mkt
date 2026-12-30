@@ -311,7 +311,7 @@ func TestWhatEachPersonMayCreate(t *testing.T) {
 
 		return strings.Join(all, " ")
 	}
-	if got := labels(a.owner); got != "projects.task.one projects.project.one" {
+	if got := labels(a.owner); got != "contracts.contract.one projects.task.one projects.project.one" {
 		t.Errorf("the owner creates %q", got)
 	}
 	a.open(a.owner, "/app").AssertProp("user.editsClients", true).AssertProp("user.announces", true)

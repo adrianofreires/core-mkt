@@ -358,6 +358,15 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			})
 		})
 
+		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageServices}).Group(func(route *routing.Router) {
+			route.Get(page.ServicesPath, settings.Services)
+			route.Post(page.ServicesPath, settings.StoreService)
+			route.Post(page.ServicesPath+"/import", settings.ImportServices)
+			route.Put(page.ServicesPath+"/{service}", settings.UpdateService)
+			route.Delete(page.ServicesPath+"/{service}", settings.RemoveService)
+			route.Post(page.ServicesPath+"/{service}/restore", settings.RestoreService)
+		})
+
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageRoles}).Group(func(route *routing.Router) {
 			route.Get(roles.Path, roles.Index)
 			route.Get(roles.Path+"/new", roles.Create)
