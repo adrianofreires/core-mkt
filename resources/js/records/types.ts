@@ -554,6 +554,7 @@ export interface Grid {
   columns: { label: string; wide?: boolean }[];
   rows: { cells: Cell[]; details?: { label: string; cell: Cell }[]; shifts?: Shift[] }[];
   foot?: { label: string; cell: Cell }[];
+  open?: boolean;
 }
 
 export interface Panel {

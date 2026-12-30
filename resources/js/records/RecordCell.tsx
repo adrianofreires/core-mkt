@@ -161,7 +161,16 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
     case 'rich':
       return <RichText html={cell.text ?? ''} />;
     case 'link':
-      return <Address cell={cell} />;
+      return (
+        <>
+          <Address cell={cell} />
+          {cell.mark && (
+            <span className="text-[var(--text-secondary)]">
+              <CellMark mark={cell.mark} />
+            </span>
+          )}
+        </>
+      );
     case 'decimal': {
       const number = decimalText(cell.text ?? '');
 

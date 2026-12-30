@@ -33,6 +33,9 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			record.Tabs = append(record.Tabs, sdk.Tab{Name: tabTerm, Label: "contracts.tabs.term"})
 		}
 	}
+	if hasWorks(tx) {
+		record.Tabs = append(record.Tabs, sdk.Tab{Name: tabWorks, Label: "contracts.tabs.projects"})
+	}
 	record.Tabs = append(record.Tabs, sdk.Tab{Name: "comments", Label: "contracts.tabs.comments"}, sdk.Tab{Name: "activity", Label: "contracts.tabs.activity"})
 	if l.sees && tx.Can(write) {
 		record.Turns = c.turns()
@@ -57,6 +60,12 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 		}
 	case tabTerm:
 		panels, err := l.life(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
+		record.Panels = append(record.Panels, panels...)
+	case tabWorks:
+		panels, err := l.deliveries(ctx, tx, c)
 		if err != nil {
 			return nil, err
 		}
@@ -145,19 +154,9 @@ func (l lookup) services(c contract) sdk.Panel {
 		detail := func(label string, cell sdk.Cell) {
 			row.Details = append(row.Details, sdk.Fact{Label: "contracts.scope." + label, Cell: cell})
 		}
-		for _, part := range []struct{ label, text string }{
-			{"includes", line.Includes}, {"excludes", line.Excludes}, {"term", line.Term}, {"needs", line.Needs}, {"base", line.Base},
-		} {
-			if part.text != "" {
-				detail(part.label, sdk.TextCell(part.text))
-			}
-		}
-		if len(line.Pieces) > 0 {
-			name := "pieces"
-			if line.Bill == sdk.BillOnce {
-				name = "pieces_once"
-			}
-			detail(name, piecesCell(line.Pieces, l.channels))
+		row.Details = scopeOf(line, l.channels)
+		if line.Base != "" {
+			detail("base", sdk.TextCell(line.Base))
 		}
 		if l.sees && line.Quantity > 1 {
 			detail("price", sdk.MoneyCell(line.Price, c.Currency))

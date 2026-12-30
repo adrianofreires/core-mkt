@@ -381,6 +381,13 @@ func (p pages) show(r *web.Request) *web.Response {
 		if err := p.turnsIn(ctx, tx, r, id, record); err != nil {
 			return err
 		}
+		if len(record.Tabs) == 0 || record.Tab == record.Tabs[0].Name {
+			told, err := services.From(r.Context()).Modules.ToldOn(ctx, tx, p.Resource, id)
+			if err != nil {
+				return err
+			}
+			record.Panels = slices.Insert(record.Panels, min(1, len(record.Panels)), told...)
+		}
 		props["record"] = record
 		props["exports"] = slices.DeleteFunc(slices.Clone(p.Exports), func(part sdk.Option) bool {
 			return slices.Contains(record.Withheld, part.Value)

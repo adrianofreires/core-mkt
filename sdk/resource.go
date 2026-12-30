@@ -344,7 +344,7 @@ func TextCell(text string) Cell   { return Cell{Kind: "text", Text: text} }
 func LabelCell(label string) Cell { return Cell{Kind: "text", Label: label} }
 
 // RecordCell shows the name of another record, which opens it.
-func RecordCell(title, href string) Cell { return Cell{Kind: "record", Text: title, Href: href} }
+func RecordCell(title, href string) Cell { return Cell{Kind: "link", Text: title, Href: href} }
 
 // PersonCell shows someone of the team.
 func PersonCell(p Person) Cell { return Cell{Kind: "person", Text: p.Name} }

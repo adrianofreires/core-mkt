@@ -127,6 +127,9 @@ func asks() []sdk.Ask {
 		{name: "close", danger: true, allowed: contract.mayClose, form: closeForm, look: closeLook, run: closeContract},
 		{name: "reopen", allowed: contract.mayReopen, form: reopenForm, run: reopen},
 		{name: "undo", danger: true, allowed: contract.mayUndo, form: undoForm, run: undo},
+		{name: "project_new", allowed: contract.inForce, form: projectForm, run: createProjects},
+		{name: "project_link", allowed: contract.inForce, form: linkForm, run: linkProject},
+		{name: "project_unlink", allowed: contract.inForce, form: unlinkForm, run: unlinkProject},
 		{name: "worth", allowed: func(c contract) bool { return c.State != draft }, form: worthForm, look: worthLook},
 	} {
 		all = append(all, one.ask())
@@ -681,9 +684,10 @@ func closeLook(ctx context.Context, tx sdk.Tx, c contract, sent sdk.Values) (*sd
 	if owed > 0 {
 		seen.Notes = append(seen.Notes, sdk.Note{Notice: sdk.Notice{Key: "contracts.close.owed", Values: map[string]any{"amount": tx.Amount(owed, c.Currency)}}, Tone: sdk.ToneWarning})
 	}
-	seen.Notes = append(seen.Notes, sdk.Note{Notice: sdk.Notice{Key: "contracts.close.rest"}})
+	left, err := c.leftOpen(ctx, tx, today)
+	seen.Notes = append(append(seen.Notes, left...), sdk.Note{Notice: sdk.Notice{Key: "contracts.close.rest"}})
 
-	return seen, nil
+	return seen, err
 }
 
 func closeContract(ctx context.Context, tx sdk.Tx, c *contract, sent sdk.Values) (*sdk.Goes, error) {

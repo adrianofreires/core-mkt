@@ -104,14 +104,8 @@ func (r *Registry) ServiceTemplates(ctx context.Context, db *sql.DB, who Who) ([
 	return all, err
 }
 
-// Aside has the panels of a kind of record about the page of another one.
-type Aside struct {
-	Of     *Resource
-	Panels []sdk.Panel
-}
-
-// ToldOn returns what other modules say on the page of a record that the person sees. tx is that of the page.
-func (r *Registry) ToldOn(ctx context.Context, tx sdk.Tx, res *Resource, id string) (all []Aside, err error) {
+// ToldOn returns the panels that other modules have for the page of a record that the person sees. tx is that of the page.
+func (r *Registry) ToldOn(ctx context.Context, tx sdk.Tx, res *Resource, id string) (all []sdk.Panel, err error) {
 	run := tx.(*request)
 	for _, other := range r.resources {
 		if other.Tells == nil || other.Tells.Of != res.ListKey() || !r.inUse(run.who.Principal, other.Module) {
@@ -121,9 +115,7 @@ func (r *Registry) ToldOn(ctx context.Context, tx sdk.Tx, res *Resource, id stri
 		if err != nil {
 			return nil, err
 		}
-		if len(panels) > 0 {
-			all = append(all, Aside{other, panels})
-		}
+		all = append(all, panels...)
 	}
 
 	return all, nil

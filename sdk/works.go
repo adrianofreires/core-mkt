@@ -43,6 +43,6 @@ type WorkState struct {
 // that page reads it, also without the permission to read these records, so it never has an amount.
 type Telling struct {
 	Of string
-	// Read returns the panels for a record that the person sees. A [Turn] in one of them opens these records.
+	// Read returns the panels for a record that the person sees, or none.
 	Read func(ctx context.Context, tx Tx, id string) ([]Panel, error)
 }
