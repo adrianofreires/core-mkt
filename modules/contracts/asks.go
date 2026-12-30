@@ -282,6 +282,9 @@ func adjustForm(ctx context.Context, tx sdk.Tx, c contract) (*sdk.AskForm, error
 	} else {
 		source = c.AdjustName
 	}
+	if err := c.search(ctx, tx, asked); err != nil {
+		return nil, err
+	}
 	asked.Fields = append(asked.Fields,
 		sdk.Field{Name: "percent", Kind: sdk.FieldDecimal, Label: "contracts.adjust.percent", Required: true, Decimals: 2, Unit: "%", Value: []string{percent}, Half: true},
 		sdk.Field{Name: "start", Kind: sdk.FieldSelect, Label: "contracts.adjust.start", Required: true, Options: starts, Value: []string{opening(days, cmp.Or(c.nextRise(), today))}, Half: true},
@@ -391,6 +394,9 @@ func adjust(ctx context.Context, tx sdk.Tx, c *contract, sent sdk.Values) (*sdk.
 	if t.Percent < 0 && sent.Get(sdk.Confirmed) != "1" {
 		return nil, &sdk.FieldError{Field: "percent", Key: "contracts.errors.lower"}
 	}
+	if err := c.found(ctx, tx, &t, sent.Get("found")); err != nil {
+		return nil, err
+	}
 	today, err := tx.Today(ctx)
 	if err != nil {
 		return nil, err
@@ -411,7 +417,7 @@ func (c *contract) rise(ctx context.Context, tx sdk.Tx, today string, t term) er
 
 // Renewal.
 
-func renewForm(_ context.Context, tx sdk.Tx, c contract) (*sdk.AskForm, error) {
+func renewForm(ctx context.Context, tx sdk.Tx, c contract) (*sdk.AskForm, error) {
 	lasts, chosen := []sdk.Option{}, "12"
 	for _, months := range sdk.DealMonths {
 		value := strconv.Itoa(months)
@@ -424,15 +430,21 @@ func renewForm(_ context.Context, tx sdk.Tx, c contract) (*sdk.AskForm, error) {
 	if c.AtEnd == endsInRenewal {
 		about = "contracts.renew.agreed"
 	}
-	percent := ""
-	if start := sdk.AddDays(c.End, 1); c.Adjust == "fixed" && c.nextRise() != "" && c.nextRise() <= start {
-		percent = sdk.PercentText(c.AdjustRate)
+	percent, asked := "", &sdk.AskForm{About: []sdk.Notice{{Key: about}}}
+	if rise := c.nextRise(); rise != "" && rise <= sdk.AddDays(c.End, 1) {
+		if c.Adjust == "fixed" {
+			percent = sdk.PercentText(c.AdjustRate)
+		}
+		if err := c.search(ctx, tx, asked); err != nil {
+			return nil, err
+		}
 	}
-	asked := &sdk.AskForm{About: []sdk.Notice{{Key: about}}, Fields: []sdk.Field{
+	asked.Fields = append([]sdk.Field{
 		{Name: "lasts", Kind: sdk.FieldSelect, Label: "contracts.renew.lasts", Required: true, Options: lasts, Value: []string{chosen}, Half: true},
+	}, append(asked.Fields, []sdk.Field{
 		{Name: "percent", Kind: sdk.FieldDecimal, Label: "contracts.renew.percent", Hint: "contracts.renew.percent_help", Decimals: 2, Unit: "%", Value: []string{percent}, Half: true},
 		{Name: "source", Kind: sdk.FieldText, Label: "contracts.adjust.source", Max: maxTitle, Value: []string{""}},
-	}}
+	}...)...)
 	if c.AtEnd != endsInRenewal && c.Draft != nil {
 		notice, err := dated(tx, "contracts.renew.has_draft", c.Draft.Start)
 		if err != nil {
@@ -485,6 +497,9 @@ func renew(ctx context.Context, tx sdk.Tx, c *contract, sent sdk.Values) (*sdk.G
 	}
 	if t.Percent < 0 && sent.Get(sdk.Confirmed) != "1" {
 		return nil, &sdk.FieldError{Field: "percent", Key: "contracts.errors.lower"}
+	}
+	if err := c.found(ctx, tx, &t, sent.Get("found")); err != nil {
+		return nil, err
 	}
 	if c.AtEnd != endsInRenewal {
 		if c.Draft != nil {

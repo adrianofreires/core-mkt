@@ -60,6 +60,7 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.Matching != nil {
 				route.Get(p.path()+"/ids", p.ids)
 				route.Post(p.path()+"/bulk", p.many) // Checks the permission of each change.
+				route.Post(p.path()+"/bulk/find", p.bulkFind)
 			}
 			if resource.ExportMany != nil {
 				route.Post(p.path()+"/bulk-export", p.exportMany)

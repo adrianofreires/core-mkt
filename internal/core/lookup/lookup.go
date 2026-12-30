@@ -45,18 +45,56 @@ func New() *Client {
 // Ask returns what the service of l knows about a number that the caller has checked. Nothing else leaves: no
 // parameter, no cookie, and nothing about who asks. An error never has the number, because it goes to the log.
 func (c *Client) Ask(ctx context.Context, l *sdk.Lookup, number string) (found sdk.Finding, err error) {
+	body, err := c.get(ctx, l.Service, l.URL(sdk.NumberKey(number)))
+	if err != nil {
+		return found, err
+	}
+	if found, err = l.Read(body); err != nil {
+		return found, fmt.Errorf("lookup: %s answered something else", l.Service)
+	}
+
+	return tidy(found), nil
+}
+
+// Index returns the months of a price index, from one to another, that are already out (EM-110). Only the index and the months
+// leave.
+func (c *Client) Index(ctx context.Context, service string, index sdk.PriceIndex, from, to string) ([]sdk.IndexMonth, error) {
+	body, err := c.get(ctx, service, index.URL(from, to))
+	if errors.Is(err, ErrMissing) {
+		return nil, nil // None of them is out.
+	}
+	if err != nil {
+		return nil, err
+	}
+	months, err := index.Read(body)
+	if err != nil {
+		return nil, fmt.Errorf("lookup: %s answered something else about %s", service, index.Name)
+	}
+	seen := map[string]bool{}
+	for _, one := range months {
+		// Prices never lose everything in a month, nor double: that is another series, or a mistake.
+		if one.Month < from || one.Month > to || sdk.AddToMonth(one.Month, 0) != one.Month || seen[one.Month] || one.Rate <= -100_00 || one.Rate >= 100_00 {
+			return nil, fmt.Errorf("lookup: %s answered about other months of %s", service, index.Name)
+		}
+		seen[one.Month] = true
+	}
+
+	return months, nil
+}
+
+func (c *Client) get(ctx context.Context, service, address string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, Wait)
 	defer cancel()
 	select {
 	case c.slots <- struct{}{}:
 		defer func() { <-c.slots }()
 	case <-ctx.Done():
-		return found, fmt.Errorf("lookup: %s: too many requests wait: %w", l.Service, ctx.Err())
+		return nil, fmt.Errorf("lookup: %s: too many requests wait: %w", service, ctx.Err())
 	}
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, l.URL(sdk.NumberKey(number)), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil || request.URL.Scheme != "https" {
-		return found, fmt.Errorf("lookup: %s: the address is not one", l.Service)
+		return nil, fmt.Errorf("lookup: %s: the address is not one", service)
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", "core-mkt")
@@ -68,24 +106,21 @@ func (c *Client) Ask(ctx context.Context, l *sdk.Lookup, number string) (found s
 			err = wrapped.Err // The others say the whole address, with the number.
 		}
 
-		return found, fmt.Errorf("lookup: %s did not answer: %w", l.Service, err)
+		return nil, fmt.Errorf("lookup: %s did not answer: %w", service, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	switch {
 	case response.StatusCode == http.StatusNotFound:
-		return found, ErrMissing
+		return nil, ErrMissing
 	case response.StatusCode < 200 || response.StatusCode > 299:
-		return found, fmt.Errorf("lookup: %s answered %d", l.Service, response.StatusCode)
+		return nil, fmt.Errorf("lookup: %s answered %d", service, response.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBody))
 	if err != nil {
-		return found, fmt.Errorf("lookup: %s stopped in the middle: %w", l.Service, err)
-	}
-	if found, err = l.Read(body); err != nil {
-		return found, fmt.Errorf("lookup: %s answered something else", l.Service)
+		return nil, fmt.Errorf("lookup: %s stopped in the middle: %w", service, err)
 	}
 
-	return tidy(found), nil
+	return body, nil
 }
 
 // tidy leaves only what a form takes: one line, and not too long.

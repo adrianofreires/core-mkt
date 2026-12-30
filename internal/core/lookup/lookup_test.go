@@ -70,3 +70,40 @@ func TestWhatAServiceMayAnswer(t *testing.T) {
 		t.Error("an address without encryption was asked")
 	}
 }
+
+func TestWhatAnIndexMayAnswer(t *testing.T) {
+	index := sdk.PriceIndex{
+		Name: "X", Publisher: "Y", URL: func(from, to string) string { return "https://example.com/" + from + ".." + to },
+		Read: func(body []byte) (months []sdk.IndexMonth, err error) {
+			if len(body) == 0 {
+				return nil, errors.New("nothing")
+			}
+			for _, month := range strings.Fields(string(body)) {
+				months = append(months, sdk.IndexMonth{Month: month, Rate: 33})
+			}
+
+			return months, nil
+		},
+	}
+	for name, one := range map[string]struct {
+		service service
+		count   int
+		fails   bool
+	}{
+		"two months":      {answers(http.StatusOK, nil, "2026-01 2026-03"), 2, false},
+		"none of them":    {answers(http.StatusNotFound, nil, "x"), 0, false},
+		"another month":   {answers(http.StatusOK, nil, "2026-01 2026-04"), 0, true},
+		"the same one":    {answers(http.StatusOK, nil, "2026-01 2026-01"), 0, true},
+		"no month":        {answers(http.StatusOK, nil, "2026-1"), 0, true},
+		"something else":  {answers(http.StatusOK, nil, ""), 0, true},
+		"a refusal":       {answers(http.StatusBadGateway, nil, "x"), 0, true},
+		"another address": {answers(http.StatusFound, http.Header{"Location": {"https://elsewhere.example"}}, ""), 0, true},
+	} {
+		client := New()
+		client.Transport = one.service
+		months, err := client.Index(t.Context(), "Example", index, "2026-01", "2026-03")
+		if (err != nil) != one.fails || len(months) != one.count {
+			t.Errorf("%s: %v, %v", name, months, err)
+		}
+	}
+}

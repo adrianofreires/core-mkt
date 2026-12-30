@@ -26,6 +26,8 @@ type Page struct {
 	// People are who will sign a text that nobody closed yet, and Missing what stops it.
 	People  []Person `json:"people"`
 	Missing *Missing `json:"missing,omitempty"`
+	// Unsaid are the keys of what a Country Pack does not find in that text. It only warns.
+	Unsaid []string `json:"unsaid,omitempty"`
 	// Sides are what it takes to change who signs.
 	Sides  *Sides       `json:"sides,omitempty"`
 	Now    *Version     `json:"now"`
@@ -182,6 +184,9 @@ func (page *Page) before(ctx context.Context, tx sdk.Tx, res *modules.Resource, 
 		return err
 	}
 	lacks := missing(text, people)
+	if !lacks.Text {
+		page.Unsaid = modules.Unsaid(tx, text.Body)
+	}
 	page.Missing, page.Sides = &lacks, &Sides{text.Signers, text.Client, text.Manages}
 	page.Stamp, err = stamp(text, people)
 

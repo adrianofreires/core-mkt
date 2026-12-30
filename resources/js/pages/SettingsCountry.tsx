@@ -7,17 +7,19 @@ import { SaveBar } from '../settings/parts';
 
 interface SettingsCountryProps {
   module: string;
-  /** The numbers that people may look up, when the agency lets them. */
-  switches: { kind: string; label: string }[];
-  /** The kinds of number that it lets. */
+  /** What people may search outside, when the agency lets them. */
+  switches: { kind: string; label: string; hint?: string }[];
+  /** Those that it lets. */
   on: string[];
+  /** The start of the keys of the warnings that the module gives about the law. */
+  laws: string[];
   /** The first clients whose document does not check, of a total. */
   wrong: { id: string; name: string; document: string }[];
   total: number;
 }
 
 /** The settings of a Country Pack. */
-export default function SettingsCountry({ module, switches, on, wrong, total }: SettingsCountryProps) {
+export default function SettingsCountry({ module, switches, on, laws, wrong, total }: SettingsCountryProps) {
   const { value, dirty, set, reset } = useDraft({ on });
   const [busy, setBusy] = useState(false);
   const save = () =>
@@ -40,10 +42,11 @@ export default function SettingsCountry({ module, switches, on, wrong, total }: 
             <h3 className={H2}>{t('core.country.lookups')}</h3>
             <p className={`text-[13px] ${MUTED}`}>{moduleText(`${module}.module.lookups_about`)}</p>
           </div>
-          {switches.map(({ kind, label }) => (
+          {switches.map(({ kind, label, hint }) => (
             <CheckboxField
               key={kind}
               label={moduleText(label)}
+              hint={hint && moduleText(hint)}
               checked={value.on.includes(kind)}
               onChange={(event) =>
                 set({
@@ -55,6 +58,22 @@ export default function SettingsCountry({ module, switches, on, wrong, total }: 
             />
           ))}
           <p className={`text-xs ${MUTED}`}>{moduleText(`${module}.module.lookups_note`)}</p>
+        </section>
+      )}
+      {laws.length > 0 && (
+        <section className={`${CARD} space-y-3 p-5 text-start`}>
+          <div>
+            <h3 className={H2}>{t('core.country.laws')}</h3>
+            <p className={`text-[13px] ${MUTED}`}>{t('core.country.laws_about')}</p>
+          </div>
+          <ul className="divide-y divide-[var(--border-subtle)] text-sm">
+            {laws.map((law) => (
+              <li key={law} className="py-2">
+                <span className="font-medium">{moduleText(law)}</span>
+                <span className={`block text-xs ${MUTED}`}>{moduleText(`${law}_about`)}</span>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       <section className={`${CARD} space-y-3 p-5 text-start`}>

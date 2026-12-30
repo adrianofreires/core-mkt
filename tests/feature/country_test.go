@@ -117,7 +117,7 @@ func TestBrazilStartsOff(t *testing.T) {
 	// The agency never said its country, and this is the only one that it uses.
 	a.open(a.owner, clientsPath+"/new").AssertProp("start.country", "BR").AssertProp("packs.0.code", "BR")
 	a.open(a.owner, brazilPath).AssertInertia("SettingsCountry").AssertProp("total", 1).AssertProp("wrong.0.name", "Old").
-		AssertProp("on", []any{"cnpj", "cep"})
+		AssertProp("on", []any{"cnpj", "cep", "indices"})
 	activation(a.owner, a.domain, "brazil", false).AssertProp("status", "Brazil is off. Its data is kept.")
 	a.open(a.owner, brazilPath).AssertNotFound()
 }

@@ -1,6 +1,6 @@
 // Package brazil is the Country Pack of Brazil (EM-84): it knows how a CPF, a CNPJ, and a CEP are written and checked,
-// how to ask a service for the company of a CNPJ and for the address of a CEP, and the national holidays. It has no table: the numbers are of
-// the clients, which are of the Core.
+// how to ask a service for the company of a CNPJ and for the address of a CEP, the national holidays, the price indices of the
+// Banco Central, and what the law says about a contract. It has no table: the numbers are of the clients, which are of the Core.
 package brazil
 
 import (
@@ -79,6 +79,9 @@ func (module) Country() sdk.Country {
 		// The signature of the federal government, which is free, and which everyone may have.
 		SignPlaces: []string{"govbr"},
 		// The usual ones. The consumer code limits the fine to 2%, and 1% a month is what the tax code has.
-		Deals: &sdk.CountryDeals{Currency: "BRL", Foreign: "brazil.deal.foreign", Fine: 200, Interest: 100, InWords: inWords, Early: earlyAdjustment},
+		Deals:   &sdk.CountryDeals{Currency: "BRL", Foreign: "brazil.deal.foreign", Fine: 200, Interest: 100, InWords: inWords, Early: earlyAdjustment},
+		Indices: indices(),
+		Unsaid:  unsaid,
+		Laws:    []string{"early", "foreign", "signature"},
 	}
 }

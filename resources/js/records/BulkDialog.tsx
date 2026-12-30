@@ -4,6 +4,7 @@ import { FormFields } from './FieldInput';
 import { shown, valuesOf, type Values } from './fields';
 import { GROUP, MUTED } from './look';
 import type { Outlook } from './asks/asks';
+import { searchIndices } from './asks/IndexField';
 import { OutlookView } from './asks/OutlookView';
 import type { Bulk, Field } from './types';
 
@@ -177,6 +178,7 @@ export function BulkDialog({ path, texts, action, ids, customs, onClose, onDone 
               values={values}
               errors={checked?.errors ?? {}}
               onChange={(name, value) => setValues((now) => ({ ...now, [name]: value }))}
+              search={() => searchIndices(`${path}/bulk/find`, { action: action.name, ids })}
             />
           </div>
         )}

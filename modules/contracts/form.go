@@ -168,7 +168,9 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		rate("fine", c.Fine), rate("interest", c.Interest), rate("discount", c.Discount),
 	)
 
-	return append(fields, exitFields(c)...), nil
+	exit, err := exitFields(ctx, tx, c)
+
+	return append(fields, exit...), err
 }
 
 // currencyFor is what a new contract starts with: the one that the person chose, that of the client, or the main one.
@@ -241,7 +243,8 @@ func saveSigned(ctx context.Context, tx sdk.Tx, before contract, sent sdk.Values
 }
 
 // exitFields ask what the text says about how the price rises, and how somebody leaves.
-func exitFields(c contract) []sdk.Field {
+func exitFields(ctx context.Context, tx sdk.Tx, c contract) ([]sdk.Field, error) {
+	suggested, searches, err := suggestions(ctx, tx)
 	rises, months := []string{"index", "fixed"}, []sdk.Option{}
 	kinds := []sdk.Option{{Label: "contracts.adjust.kind_none"}}
 	for _, one := range rises {
@@ -253,11 +256,11 @@ func exitFields(c contract) []sdk.Field {
 
 	return []sdk.Field{
 		{Name: "adjust", Kind: sdk.FieldSelect, Label: "contracts.contract.adjust", Hint: "contracts.contract.adjust_help", Options: kinds, Value: []string{c.Adjust}, Group: groupExit, Half: true},
-		{Name: "adjust_name", Kind: sdk.FieldText, Label: "contracts.contract.adjust_name", Hint: "contracts.contract.adjust_name_help", Required: true, Max: 80, Value: []string{c.AdjustName}, Group: groupExit, Half: true, When: "adjust", Is: rises[:1]},
+		{Name: "adjust_name", Kind: sdk.FieldText, Label: "contracts.contract.adjust_name", Hint: "contracts.contract.adjust_name_help", Required: true, Max: 80, Value: []string{c.AdjustName}, Options: suggested, About: searches, Group: groupExit, Half: true, When: "adjust", Is: rises[:1]},
 		{Name: "adjust_rate", Kind: sdk.FieldDecimal, Label: "contracts.contract.adjust_rate", Required: true, Unit: "%", Decimals: 2, Value: []string{plain(c.AdjustRate, sdk.PercentText(c.AdjustRate))}, Group: groupExit, Half: true, When: "adjust", Is: rises[1:]},
 		{Name: "adjust_months", Kind: sdk.FieldSelect, Label: "contracts.contract.adjust_months", Required: true, Options: months, Value: []string{strconv.Itoa(c.AdjustMonths)}, Group: groupExit, Half: true, When: "adjust", Is: rises},
 		{Name: "notice_days", Kind: sdk.FieldNumber, Label: "contracts.contract.notice", Hint: "contracts.contract.notice_help", Max: maxNotice, Value: []string{plain(int64(c.Notice), strconv.Itoa(c.Notice))}, Group: groupExit, Half: true},
-	}
+	}, err
 }
 
 // plain leaves a zero empty, because it means that there is none.

@@ -121,6 +121,9 @@ func Lookup(r *web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 	format := pack.Format(sent.Kind)
+	if format == nil {
+		return web.Abort(http.StatusNotFound) // The indices are no number of a client.
+	}
 	number, right := format.Check(sent.Number)
 	if !right {
 		return web.Abort(http.StatusUnprocessableEntity)

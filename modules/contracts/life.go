@@ -184,7 +184,7 @@ func (l lookup) life(ctx context.Context, tx sdk.Tx, c contract) ([]sdk.Panel, e
 				month = sdk.MoneyCell(sum, c.Currency)
 			}
 			row.Cells = append(row.Cells, month)
-			for _, fact := range []struct{ label, text string }{{"contracts.adjust.source", one.Source}, {"contracts.addendum.reason", one.Reason}} {
+			for _, fact := range []struct{ label, text string }{{"contracts.adjust.source", one.Source}, {"contracts.adjust.months", one.months(tx)}, {"contracts.addendum.reason", one.Reason}} {
 				if fact.text != "" {
 					row.Details = append(row.Details, sdk.Fact{Label: fact.label, Cell: sdk.TextCell(fact.text)})
 				}

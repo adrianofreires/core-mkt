@@ -44,6 +44,9 @@ type request struct {
 	custom map[string][]custom.Field
 	team   []sdk.Person
 	parts  map[string]bool
+	// indices and known are the answers of Indices and IndexRun, which many records of one change ask for.
+	indices []sdk.IndexAbout
+	known   map[indexKey]*knownMonths
 	*Outcome
 }
 

@@ -1,5 +1,13 @@
 import { expect, test } from 'vite-plus/test';
-import { formatDate, formatDateTime, formatMoney, formatNumber, formatSize } from './format';
+import {
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatMonth,
+  formatNumber,
+  formatPercent,
+  formatSize,
+} from './format';
 
 const plain = (text: string) => text.replace(/\s/g, ' ');
 
@@ -30,4 +38,11 @@ test('a size has the unit that people read', () => {
   expect(
     [0, 1, 50 * 1024, 1024 ** 2 - 1, 2.44 * 1024 ** 2, 1024 ** 3].map((size) => plain(formatSize(size, 'en'))),
   ).toEqual(['0 kB', '1 kB', '50 kB', '1 MB', '2.4 MB', '1 GB']);
+});
+
+test('writes months and percentages', () => {
+  expect(formatMonth('2026-12', 'pt-BR')).toBe('dezembro de 2026');
+  expect(plain(formatPercent(365, 'pt-BR'))).toBe('3,65%');
+  expect(formatPercent(-8, 'en')).toBe('-0.08%');
+  expect(formatPercent(0, 'en')).toBe('0.00%');
 });
