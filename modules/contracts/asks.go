@@ -119,12 +119,17 @@ func asks() []sdk.Ask {
 		{name: "sign", allowed: contract.maySign, form: signContractForm, run: signContract},
 		{name: "void", danger: true, allowed: contract.mayVoid, form: voidContractForm, run: voidContract},
 		{name: "adjust", allowed: contract.mayAdjust, form: adjustForm, look: adjustLook, run: adjust},
+		{name: "skip", allowed: contract.maySkip, form: skipForm, run: skipRise},
+		{name: "unskip", allowed: contract.mayUnskip, form: unskipForm, run: unskip},
 		{name: "renew", allowed: contract.mayRenew, form: renewForm, look: renewLook, run: renew},
 		{name: "stop", allowed: contract.mayStop, form: stopForm, run: stop},
 		{name: "resume", allowed: resume, form: resumeForm, run: resumeRenewal},
 		{name: "close", danger: true, allowed: contract.mayClose, form: closeForm, look: closeLook, run: closeContract},
 		{name: "reopen", allowed: contract.mayReopen, form: reopenForm, run: reopen},
 		{name: "undo", danger: true, allowed: contract.mayUndo, form: undoForm, run: undo},
+		{name: "project_new", allowed: contract.inForce, form: projectForm, run: createProjects},
+		{name: "project_link", allowed: contract.inForce, form: linkForm, run: linkProject},
+		{name: "project_unlink", allowed: contract.inForce, form: unlinkForm, run: unlinkProject},
 		{name: "worth", allowed: func(c contract) bool { return c.State != draft }, form: worthForm, look: worthLook},
 	} {
 		all = append(all, one.ask())
@@ -397,12 +402,18 @@ func adjust(ctx context.Context, tx sdk.Tx, c *contract, sent sdk.Values) (*sdk.
 	if err != nil {
 		return nil, err
 	}
+
+	return &sdk.Goes{ID: c.ID, Tab: tabTerm}, c.rise(ctx, tx, today, t)
+}
+
+// rise puts an adjustment at the end of a contract, and in its history.
+func (c *contract) rise(ctx context.Context, tx sdk.Tx, today string, t term) error {
 	from := c.on(max(today, t.Start))
 	if err := c.add(ctx, tx, t); err != nil {
-		return nil, err
+		return err
 	}
 
-	return &sdk.Goes{ID: c.ID, Tab: tabTerm}, changes{{"adjusted", from.money(sdk.BillMonthly), c.on(t.Start).money(sdk.BillMonthly)}}.log(ctx, tx, c.ID)
+	return changes{{"adjusted", from.money(sdk.BillMonthly), c.on(t.Start).money(sdk.BillMonthly)}}.log(ctx, tx, c.ID)
 }
 
 // Renewal.
@@ -679,9 +690,10 @@ func closeLook(ctx context.Context, tx sdk.Tx, c contract, sent sdk.Values) (*sd
 	if owed > 0 {
 		seen.Notes = append(seen.Notes, sdk.Note{Notice: sdk.Notice{Key: "contracts.close.owed", Values: map[string]any{"amount": tx.Amount(owed, c.Currency)}}, Tone: sdk.ToneWarning})
 	}
-	seen.Notes = append(seen.Notes, sdk.Note{Notice: sdk.Notice{Key: "contracts.close.rest"}})
+	left, err := c.leftOpen(ctx, tx, today)
+	seen.Notes = append(append(seen.Notes, left...), sdk.Note{Notice: sdk.Notice{Key: "contracts.close.rest"}})
 
-	return seen, nil
+	return seen, err
 }
 
 func closeContract(ctx context.Context, tx sdk.Tx, c *contract, sent sdk.Values) (*sdk.Goes, error) {

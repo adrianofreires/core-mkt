@@ -50,7 +50,9 @@ const (
 	MaxQuantity     = 9999
 	MaxDealAmount   = 1_000_000_000_000
 	MaxDealYears    = 30
+	MaxPieces       = 999
 	maxDealName     = 160
+	maxDealPieces   = 30
 	maxDealAbout    = 2000
 )
 
@@ -79,6 +81,9 @@ func (s *Scope) Clean() (fits bool) {
 
 // DealLine is one service of a contract, a proposal, or an estimate. Amounts are in minor units.
 type DealLine struct {
+	// ID stays the same while the service goes from one version of the deal to the next, so that a project knows what it
+	// works on. The module gives one to a new line: see [Deal.Identify].
+	ID string `json:"id,omitempty"`
 	// Service is the ID of the one of the catalog that it came from, or empty. The line is a copy: a change to the
 	// catalog never reaches it.
 	Service string `json:"service"`
@@ -93,8 +98,18 @@ type DealLine struct {
 	Percent int64  `json:"percent"`
 	Base    string `json:"base"`
 	Least   int64  `json:"least"`
+	// Pieces are how many the service has in each channel: per month, or in all when it is charged once.
+	Pieces []DealPieces `json:"pieces,omitempty"`
 	// Keep also saves a new line in the catalog.
 	Keep bool `json:"keep,omitzero"`
+}
+
+// DealPieces is how many pieces go to a channel, such as 8 to a social network. Name is that of the day when somebody wrote
+// it, because the channel may be gone later.
+type DealPieces struct {
+	Channel string `json:"channel"`
+	Name    string `json:"name"`
+	Count   int    `json:"count"`
 }
 
 // Amount is what the line costs each time.
@@ -177,6 +192,32 @@ func (d Deal) On(day string) Deal {
 	now.Every, now.When, now.Part, now.End, now.Later = d.Every, d.When, d.Part, d.End, nil
 
 	return now
+}
+
+// Identify gives an ID to each line that has none, or that has the one of a line before it.
+func (d *Deal) Identify() {
+	seen := map[string]bool{}
+	for i := range d.Lines {
+		if line := &d.Lines[i]; !IsID(line.ID) || seen[line.ID] {
+			line.ID = NewID()
+		}
+		seen[d.Lines[i].ID] = true
+	}
+}
+
+// PiecesOf adds up the pieces of some lines, by channel, in the order in which they come.
+func PiecesOf(lines []DealLine) (all []DealPieces) {
+	for _, line := range lines {
+		for _, one := range line.Pieces {
+			if at := slices.IndexFunc(all, func(p DealPieces) bool { return p.Channel == one.Channel }); at >= 0 {
+				all[at].Count += one.Count
+			} else {
+				all = append(all, one)
+			}
+		}
+	}
+
+	return all
 }
 
 // Whole is what the deal charges once, with that of the changes that came into force.
@@ -453,6 +494,8 @@ type DealForm struct {
 	// Services are those of the catalog, and Keeps lets the person add a line to it.
 	Services []Service `json:"services"`
 	Keeps    bool      `json:"keeps,omitzero"`
+	// Channels are those that the pieces of a service may go to, or none.
+	Channels []Option `json:"channels,omitempty"`
 	// Changes is for one that changes a deal in force, whose Every, When, and Part stay: only the Day is there. The page then
 	// asks [Resource.Look] what changes, in place of adding up a deal.
 	Changes bool `json:"changes,omitzero"`
@@ -472,6 +515,8 @@ type Service struct {
 	Currency string `json:"currency"`
 	Percent  int64  `json:"percent"`
 	Base     string `json:"base"`
+	// Template is the ID of the one with the tasks that the service brings to a project, or empty: see [Shelf.Services].
+	Template string `json:"template"`
 }
 
 // PermissionServices lets a person change the catalog of services.
@@ -605,6 +650,21 @@ func (l *DealLine) clean() (problem string, err error) {
 		return "core.deal.name_missing", nil
 	case !fits || len([]rune(l.Name)) > maxDealName || len([]rune(l.Base)) > maxDealName:
 		return "core.deal.too_long", nil
+	}
+	if l.ID != "" && !IsID(l.ID) || len(l.Pieces) > maxDealPieces {
+		return "", ErrDeal
+	}
+	for i, one := range l.Pieces {
+		if one.Channel == "" || len(one.Channel) > 64 || len([]rune(one.Name)) > maxDealName || strings.ContainsRune(one.Channel+one.Name, 0) ||
+			slices.ContainsFunc(l.Pieces[:i], func(p DealPieces) bool { return p.Channel == one.Channel }) {
+			return "", ErrDeal
+		}
+		if one.Count < 1 || one.Count > MaxPieces {
+			return "core.deal.pieces_wrong", nil
+		}
+	}
+	if l.Money == MoneyOthers {
+		l.Pieces = nil // The agency makes nothing for them.
 	}
 	if l.Bill == BillShare {
 		l.Money, l.Quantity, l.Price = MoneyAgency, 1, 0

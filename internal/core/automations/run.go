@@ -98,17 +98,27 @@ func (s saved) due(settings Settings, a agency, now time.Time) bool {
 func byClock(ctx context.Context, db *sql.DB, reg *modules.Registry, a agency, now time.Time) error {
 	waiting := []rule{}
 	if err := rls.WithSystemTx(ctx, db, a.id, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, selectSaved+` AND a.enabled AND a.done_on IS DISTINCT FROM $2::date ORDER BY a.rule`, a.id, a.today)
+		rows, err := tx.QueryContext(ctx, selectSaved+` ORDER BY a.rule`, a.id, a.today)
 		all, err := sdk.Collect(rows, err, scanSaved)
-		if err != nil || len(all) == 0 {
-			return err
-		}
-		calendar, err := reg.Calendar(ctx, tx, a.id, "", a.today)
-		if err != nil || !calendar.Works(a.today) {
+		if err != nil {
 			return err
 		}
 		rules, err := rulesOf(ctx, tx, reg, a.id)
 		if err != nil {
+			return err
+		}
+		had := all
+		all = slices.DeleteFunc(slices.Clone(all), func(one saved) bool { return !one.enabled || one.done == a.today })
+		for _, r := range rules { // One that starts on has no row until it runs for the first time.
+			if r.startsOn() && r.kind != Timer && !slices.ContainsFunc(had, func(one saved) bool { return one.rule == r.id }) {
+				all = append(all, saved{rule: r.id, enabled: true, raw: []byte(`{}`)})
+			}
+		}
+		if len(all) == 0 {
+			return nil
+		}
+		calendar, err := reg.Calendar(ctx, tx, a.id, "", a.today)
+		if err != nil || !calendar.Works(a.today) {
 			return err
 		}
 		for _, one := range all {
@@ -155,6 +165,8 @@ func run(ctx context.Context, db *sql.DB, reg *modules.Registry, a agency, r rul
 		if by != nil {
 			// It also waits for one that is running, or it would tell the same again.
 			wait = ` FOR UPDATE OF a`
+		}
+		if by != nil || r.startsOn() {
 			if err := keep(ctx, tx, a.id, r); err != nil {
 				return err
 			}
@@ -306,10 +318,22 @@ func look(ctx context.Context, tx *sql.Tx, reg *modules.Registry, a agency, r ru
 		}
 	} else {
 		q := sdk.RuleQuery{Today: a.today, Day: a.today, Checks: s.Checks}
-		if days := r.of.Rule.Days; days != nil && days.Back {
+		switch days := r.of.Rule.Days; {
+		case days == nil:
+		case days.Calendar && days.Back:
+			q.Day = sdk.AddDays(a.today, -s.Days)
+		case days.Calendar:
+			q.Day = sdk.AddDays(a.today, s.Days)
+		case days.Back:
 			q.Day = calendar.Earlier(a.today, s.Days)
-		} else if days != nil {
+		default:
 			q.Day = calendar.Later(a.today, s.Days)
+		}
+		owners := []string{}
+		for id, p := range people {
+			if p.IsOwner() {
+				owners = append(owners, id)
+			}
 		}
 		matches, err := reg.FindMatches(ctx, tx, modules.Who{Principal: &auth.Principal{TenantID: a.id}, Locale: a.locale}, *r.of, q)
 		if err != nil {
@@ -319,6 +343,9 @@ func look(ctx context.Context, tx *sql.Tx, reg *modules.Registry, a agency, r ru
 			f.records = append(f.records, match.ID)
 			to := slices.Clone(s.People)
 			for _, role := range s.To {
+				if role == sdk.RuleOwners {
+					to = append(to, owners...)
+				}
 				to = append(to, match.To[role]...)
 			}
 			for _, member := range unique(to) {

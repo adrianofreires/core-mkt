@@ -25,11 +25,11 @@ func (c *changes) add(action, from, to string) {
 var ofValues = []string{"adjusted", "monthly", "once", "shares", "billing", "late"}
 
 // ofText are the changes to what only who sees the values knows that exists.
-var ofText = []string{"text", "signers", "addendum_draft", "addendum_deleted", "addendum_text", "addendum_signers"}
+var ofText = []string{"text", "signers", "addendum_draft", "addendum_deleted", "addendum_text", "addendum_signers", "skipped", "unskipped"}
 
 // withDate and withNumber have it in their text.
 var (
-	withDate   = []string{"signed", "renewed", "stopped", "closed", "addendum_signed"}
+	withDate   = []string{"signed", "renewed", "stopped", "closed", "addendum_signed", "skipped", "unskipped"}
 	withNumber = []string{"addendum_draft", "addendum_deleted", "addendum_voided"}
 )
 
@@ -64,7 +64,7 @@ func changesOf(from, to contract) (all changes) {
 	if fmt.Sprint(from.Fine, from.Interest, from.Discount, from.Grace) != fmt.Sprint(to.Fine, to.Interest, to.Discount, to.Grace) {
 		all = append(all, change{action: "late"})
 	}
-	if fmt.Sprint(from.Pieces) != fmt.Sprint(to.Pieces) {
+	if from.pieces() != to.pieces() {
 		all = append(all, change{action: "pieces"})
 	}
 
@@ -92,6 +92,18 @@ func (c contract) scopes() string {
 	}
 
 	return fmt.Sprintf("%q", all)
+}
+
+// pieces are those of each service, to compare.
+func (c contract) pieces() string {
+	text := ""
+	for _, line := range c.Lines {
+		for _, one := range line.Pieces {
+			text += fmt.Sprintf("%q %s %d ", line.Name, one.Channel, one.Count)
+		}
+	}
+
+	return text
 }
 
 // money is a sum with its currency, as in "250000 BRL".

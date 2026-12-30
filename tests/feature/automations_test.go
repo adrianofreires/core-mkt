@@ -86,13 +86,14 @@ func (a *agencyTeam) assertRuled(browser *laraveltest.Client, want ...string) {
 	}
 }
 
-func TestEveryRuleStartsOffExceptTheOneThatExisted(t *testing.T) {
+func TestARuleStartsOffUnlessItsSilenceCosts(t *testing.T) {
 	a := newProjectTeam(t)
 	got := []string{}
 	for _, one := range a.open(a.owner, automationsPath).AssertInertia("SettingsAutomations").Prop[[]automations.Automation]("automations") {
 		got = append(got, fmt.Sprintf("%s %v", one.ID, one.Enabled))
 	}
-	want := []string{ruleDue + " false", ruleLate + " false", ruleBare + " false", ruleHours + " false", ruleEmpty + " false", ruleTimer + " true"}
+	want := []string{ruleEnding + " true", ruleNotice + " true", ruleAdjust + " true", ruleOver + " true", ruleIdle + " false", ruleNoPDF + " false",
+		ruleDue + " false", ruleLate + " false", ruleBare + " false", ruleHours + " false", ruleEmpty + " false", ruleTimer + " true"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}

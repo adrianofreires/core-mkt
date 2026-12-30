@@ -403,7 +403,7 @@ func insert(ctx context.Context, tx sdk.Tx, p project, target sdk.Target, values
 	tellTeam(tx, p.ID, nil, p.Team)
 
 	if id := values.Get(sdk.TemplateField); id != "" && target.Operation == sdk.Create {
-		return plantProject(ctx, tx, p, id, values.Rows("tasks"))
+		return plantProject(ctx, tx, p, id, values.Rows("tasks"), sdk.OrderPart{})
 	}
 
 	return createFirstTasks(ctx, tx, p, target.ID, values.Rows("tasks"), days, stages)

@@ -143,7 +143,11 @@ func (w *writer) addendum() {
 	table := &sdk.PaperTable{Head: []string{w.text("contracts.contract.service", nil), w.text("contracts.addendum.before", nil), w.text("contracts.addendum.after", nil)}}
 	if !w.blank {
 		for _, one := range shifts(standing(w.was.Lines), t.Lines, w.c.Currency) {
-			table.Rows = append(table.Rows, []string{one.Text, w.said(one.From), w.said(one.To)})
+			name := one.Text
+			if one.Label != "" {
+				name += ", " + w.text(one.Label, nil)
+			}
+			table.Rows = append(table.Rows, []string{name, w.said(one.From), w.said(one.To)})
 		}
 	}
 	w.table("changes", table, "contracts.paper.without_changes")
@@ -158,6 +162,14 @@ func (w *writer) said(cell *sdk.Cell) string {
 	}
 	if cell.Label != "" {
 		return w.text(cell.Label, nil)
+	}
+	if len(cell.Amounts) > 0 {
+		all := []sdk.DealPieces{}
+		for _, one := range cell.Amounts {
+			all = append(all, sdk.DealPieces{Name: one.Text, Count: one.Count})
+		}
+
+		return w.pieces(all)
 	}
 	parts := []string{}
 	for _, one := range cell.Worth {
@@ -221,6 +233,13 @@ func (w *writer) services() {
 				said = append(said, w.text("contracts.scope."+part.label, nil)+": "+part.text)
 			}
 		}
+		if len(line.Pieces) > 0 {
+			label := "contracts.scope.pieces"
+			if line.Bill == sdk.BillOnce {
+				label = "contracts.scope.pieces_once"
+			}
+			said = append(said, w.text(label, nil)+": "+w.pieces(line.Pieces))
+		}
 		if len(said) > 0 {
 			scope.Rows = append(scope.Rows, []string{line.Name, strings.Join(said, "\n")})
 		}
@@ -234,11 +253,16 @@ func (w *writer) services() {
 	}
 	w.table("table", table, noSuch)
 	w.table("scope", scope, "contracts.paper.without_scope")
-	pieces := []string{}
-	for _, one := range c.Pieces {
-		pieces = append(pieces, w.text("contracts.paper.piece", map[string]any{"channel": one.name, "count": one.count}))
+	w.add("pieces", w.pieces(sdk.PiecesOf(standing(c.Lines))), noSuch)
+}
+
+func (w *writer) pieces(all []sdk.DealPieces) string {
+	said := []string{}
+	for _, one := range all {
+		said = append(said, w.text("contracts.paper.piece", map[string]any{"channel": one.Name, "count": one.Count}))
 	}
-	w.add("pieces", strings.Join(pieces, ", "), noSuch)
+
+	return strings.Join(said, ", ")
 }
 
 func (w *writer) values() {

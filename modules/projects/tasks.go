@@ -95,6 +95,8 @@ type task struct {
 	// Pieces and AirsAt, such as 2026-03-01T09:00, say where the work is published and when. A subtask has none.
 	Pieces []piece
 	AirsAt string
+	// ServiceID and Service are what the agency sold and this task delivers, with the name that it had.
+	ServiceID, Service string
 	// Of the main task, for a subtask. Whoever does not see it knows only its title.
 	ParentID, ParentTitle string
 	ParentPeople          []string
@@ -121,7 +123,7 @@ const taskColumns = `t.id::text, t.title, t.description, COALESCE(t.project_id::
 		COALESCE(t.parent_id::text, ''), COALESCE(t.parent_title, ''),
 		COALESCE(t.flow_id::text, ''), COALESCE(t.flow_name, ''), t.flow_dated, COALESCE(t.slip_step::text, ''), COALESCE(t.slip_day::text, ''),
 		COALESCE(t.waits_on::text, ''), t.freed, COALESCE(t.back_by::text, ''), COALESCE(t.back_why, ''),
-		COALESCE(t.stage_id::text, ''), t.pieces::text, COALESCE(to_char(t.airs_at, 'YYYY-MM-DD"T"HH24:MI'), ''),
+		COALESCE(t.stage_id::text, ''), t.pieces::text, COALESCE(to_char(t.airs_at, 'YYYY-MM-DD"T"HH24:MI'), ''), COALESCE(t.service_id::text, ''), COALESCE(t.service_name, ''),
 		(SELECT ARRAY_TO_STRING(m.people, ',') || '|' || COALESCE(m.stage_id::text, '') FROM mod_projects.tasks m WHERE m.id = t.parent_id)`
 
 const selectTasks = `SELECT ` + taskColumns + ` FROM mod_projects.tasks t`
@@ -131,7 +133,7 @@ func scanTask(row sdk.Scanner, t *task) error {
 	var above sql.NullString // Without a main task that the person sees, it is NULL.
 	err := row.Scan(&t.ID, &t.Title, &t.Description, &t.ProjectID, &t.ClientID, &t.Status, &t.Priority,
 		&t.StartsOn, &t.DueOn, &t.Minutes, &people, &followers, &t.Everyone, &t.AuthorID, &t.ParentID, &t.ParentTitle,
-		&t.FlowID, &t.Flow, &t.Dated, &t.SlipStep, &t.SlipDay, &t.WaitsOn, &t.Freed, &t.BackBy, &t.BackWhy, &t.StageID, &pieces, &t.AirsAt, &above)
+		&t.FlowID, &t.Flow, &t.Dated, &t.SlipStep, &t.SlipDay, &t.WaitsOn, &t.Freed, &t.BackBy, &t.BackWhy, &t.StageID, &pieces, &t.AirsAt, &t.ServiceID, &t.Service, &above)
 	if err != nil {
 		return err
 	}
@@ -287,21 +289,22 @@ func putTasks(ctx context.Context, tx sdk.Tx, tasks []*task) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO mod_projects.tasks (id, tenant_id, project_id, client_id, title, description, status, priority, starts_on, due_on,
 			estimated_minutes, people, followers, everyone, done_at, author_id, created_by, updated_by, parent_id, parent_title, stage_id, pieces, airs_at,
-			flow_id, flow_name, flow_dated, waits_on, place)
+			flow_id, flow_name, flow_dated, waits_on, service_id, service_name, place)
 		SELECT n."ID", $1, NULLIF(n."ProjectID", '')::uuid, NULLIF(n."ClientID", '')::uuid, n."Title", n."Description", n."Status", n."Priority",
 			NULLIF(n."StartsOn", '')::date, NULLIF(n."DueOn", '')::date, n."Minutes", n."People", n."Followers", n."Everyone",
 			CASE WHEN n."Status" = 'done' THEN LEAST(NOW(), (NULLIF(n."DoneOn", '')::date + TIME '12:00') AT TIME ZONE 'UTC') END, n."AuthorID",
 			($4::jsonb ->> n."AuthorID"::text)::uuid, $2,
 			NULLIF(n."ParentID", '')::uuid, CASE WHEN n."ParentID" <> '' THEN n."ParentTitle" END, NULLIF(n."StageID", '')::uuid, n."Pieces", NULLIF(n."AirsAt", '')::timestamp,
 			NULLIF(n."FlowID", '')::uuid, NULLIF(n."Flow", ''), n."Dated", NULLIF(n."WaitsOn", '')::uuid,
+			NULLIF(n."ServiceID", '')::uuid, CASE WHEN n."ServiceID" <> '' THEN n."Service" END,
 			CASE WHEN n."ParentID" = '' THEN 0 ELSE ROW_NUMBER() OVER (PARTITION BY n."ParentID" ORDER BY n.at)
 				+ COALESCE((SELECT MAX(p.place) FROM mod_projects.tasks p WHERE p.parent_id = NULLIF(n."ParentID", '')::uuid), 0) END
 		FROM ROWS FROM (jsonb_to_recordset($3::jsonb) AS ("ID" uuid, "ProjectID" text, "ClientID" text, "Title" text, "Description" text,
 			"Status" text, "Priority" text, "StartsOn" text, "DueOn" text, "Minutes" bigint, "People" uuid[], "Followers" uuid[],
 			"Everyone" boolean, "ParentID" text, "ParentTitle" text, "DoneOn" text, "AuthorID" uuid, "StageID" text, "Pieces" jsonb, "AirsAt" text,
-			"FlowID" text, "Flow" text, "Dated" boolean, "WaitsOn" text)) WITH ORDINALITY
+			"FlowID" text, "Flow" text, "Dated" boolean, "WaitsOn" text, "ServiceID" text, "Service" text)) WITH ORDINALITY
 			n ("ID", "ProjectID", "ClientID", "Title", "Description", "Status", "Priority", "StartsOn", "DueOn", "Minutes", "People", "Followers",
-			"Everyone", "ParentID", "ParentTitle", "DoneOn", "AuthorID", "StageID", "Pieces", "AirsAt", "FlowID", "Flow", "Dated", "WaitsOn", at)`,
+			"Everyone", "ParentID", "ParentTitle", "DoneOn", "AuthorID", "StageID", "Pieces", "AirsAt", "FlowID", "Flow", "Dated", "WaitsOn", "ServiceID", "Service", at)`,
 		who.TenantID, who.UserID, string(rows), authors); err != nil {
 		return err
 	}

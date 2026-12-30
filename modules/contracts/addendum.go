@@ -140,6 +140,10 @@ func addendumForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Fiel
 	if err != nil {
 		return nil, err
 	}
+	channels, err := channelOptions(ctx, tx, append(slices.Clone(c.Lines), t.Lines...))
+	if err != nil {
+		return nil, err
+	}
 	lasts := sdk.LastsOpen
 	if t.End != "" {
 		lasts = sdk.LastsDate
@@ -154,7 +158,7 @@ func addendumForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Fiel
 		{Name: "lasts", Kind: sdk.FieldSelect, Label: "contracts.addendum.lasts", Required: true, Options: []sdk.Option{{Value: sdk.LastsDate, Label: "contracts.lasts.date"}, {Value: sdk.LastsOpen, Label: "contracts.lasts.open"}}, Value: []string{lasts}, Group: "contracts.addendum.when", Half: true},
 		{Name: "end", Kind: sdk.FieldDate, Label: "contracts.contract.last_day", Required: true, Value: []string{t.End}, Group: "contracts.addendum.when", Half: true, When: "lasts", Is: []string{sdk.LastsDate}},
 		{Name: "deal", Kind: sdk.FieldDeal, Label: "contracts.contract.services", Hint: "contracts.addendum.services_help", Required: true, Value: []string{t.Value()}, Group: "contracts.contract.services", Deal: &sdk.DealForm{
-			Start: "start", Lasts: "lasts", End: "end", Currency: "currency", Services: services, Keeps: tx.Can(sdk.PermissionServices), Changes: true, Home: terms.Home, Foreign: terms.Foreign,
+			Start: "start", Lasts: "lasts", End: "end", Currency: "currency", Services: services, Channels: channels, Keeps: tx.Can(sdk.PermissionServices), Changes: true, Home: terms.Home, Foreign: terms.Foreign,
 		}},
 	}, nil
 }
@@ -215,7 +219,7 @@ func saveAddendum(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Va
 	if err != nil {
 		return "", err
 	}
-	if err := keepServices(ctx, tx, &t.Deal, c.Currency); err != nil {
+	if err := takeLines(ctx, tx, &t.Deal, append(slices.Clone(c.Lines), before.Lines...), c.Currency); err != nil {
 		return "", err
 	}
 	if target.Operation == sdk.Create {
@@ -395,11 +399,30 @@ func shiftOf(from, to *sdk.DealLine, currency string) (shift sdk.Shift, changed 
 	return shift, changed
 }
 
-// shifts lists every service that differs. Two with the same name are compared in their order.
+// piecesShift compares the pieces of a service.
+func piecesShift(from, to sdk.DealLine) (sdk.Shift, bool) {
+	cell := func(all []sdk.DealPieces) *sdk.Cell {
+		one := sdk.NoValue("contracts.contract.no_pieces")
+		if len(all) > 0 {
+			one = piecesCell(all, nil)
+		}
+
+		return &one
+	}
+	same := func(a, b sdk.DealPieces) bool { return a.Channel == b.Channel && a.Count == b.Count }
+
+	return sdk.Shift{Text: to.Name, Label: "contracts.contract.pieces", From: cell(from.Pieces), To: cell(to.Pieces)}, !slices.EqualFunc(from.Pieces, to.Pieces, same)
+}
+
+// shifts lists every service that differs. A service that lost its ID, as in a change from before they had one, is the next
+// one with its name.
 func shifts(from, to []sdk.DealLine, currency string) (all []sdk.Shift) {
 	left := slices.Clone(to)
-	take := func(name string) *sdk.DealLine {
-		at := slices.IndexFunc(left, func(line sdk.DealLine) bool { return line.Name == name })
+	take := func(from sdk.DealLine) *sdk.DealLine {
+		at := slices.IndexFunc(left, func(line sdk.DealLine) bool { return line.ID == from.ID })
+		if at < 0 {
+			at = slices.IndexFunc(left, func(line sdk.DealLine) bool { return line.Name == from.Name })
+		}
 		if at < 0 {
 			return nil
 		}
@@ -409,7 +432,14 @@ func shifts(from, to []sdk.DealLine, currency string) (all []sdk.Shift) {
 		return &line
 	}
 	for _, line := range from {
-		if shift, changed := shiftOf(&line, take(line.Name), currency); changed {
+		now := take(line)
+		if shift, changed := shiftOf(&line, now, currency); changed {
+			all = append(all, shift)
+		}
+		if now == nil {
+			continue
+		}
+		if shift, changed := piecesShift(line, *now); changed {
 			all = append(all, shift)
 		}
 	}

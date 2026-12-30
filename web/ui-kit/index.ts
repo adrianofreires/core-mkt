@@ -70,6 +70,7 @@ export {
   EVERY,
   MAX_INSTALLMENTS,
   MAX_LINES,
+  MAX_PIECES,
   MAX_QUANTITY,
   addMonths,
   charges,
@@ -80,7 +81,7 @@ export {
   sumOf,
   totalOf,
 } from './billing';
-export type { Bill, Charge, Deal, DealLine, Installment, MoneyOf, Scope, Service, Span } from './billing';
+export type { Bill, Charge, Deal, DealLine, DealPieces, Installment, MoneyOf, Scope, Service, Span } from './billing';
 
 export { AppVersion } from './AppVersion';
 

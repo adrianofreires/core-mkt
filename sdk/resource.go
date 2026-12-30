@@ -118,6 +118,12 @@ type Resource struct {
 	// ServicesUsed counts the records that have each service of the catalog, in the whole agency, for a kind that takes
 	// services from it, or is nil. The text services_used says the number, with {count}.
 	ServicesUsed func(ctx context.Context, tx Tx) (map[string]int64, error)
+	// Works lets other modules start these records for what the agency sold, or is nil.
+	Works *Works
+	// Tells puts something of these records on the page of those of another module, or is nil.
+	Tells *Telling
+	// Overview is a page with the sums of these records, or is nil.
+	Overview *Overview
 	// Portal shows these records to the clients that they are for, or is nil. It needs Briefs.
 	Portal *Portal
 	// Review lets the team approve these records in versions, or is nil. It needs Briefs, Talk, and Files.
@@ -338,6 +344,9 @@ func NoValue(label string) Cell { return Cell{Kind: "none", Label: label} }
 // TextCell shows a text that is data, and LabelCell the text of a key.
 func TextCell(text string) Cell   { return Cell{Kind: "text", Text: text} }
 func LabelCell(label string) Cell { return Cell{Kind: "text", Label: label} }
+
+// RecordCell shows the name of another record, which opens it.
+func RecordCell(title, href string) Cell { return Cell{Kind: "link", Text: title, Href: href} }
 
 // PersonCell shows someone of the team.
 func PersonCell(p Person) Cell { return Cell{Kind: "person", Text: p.Name} }
@@ -709,6 +718,8 @@ type Grid struct {
 	Columns []Column   `json:"columns"`
 	Rows    []GridLine `json:"rows"`
 	Foot    []Fact     `json:"foot,omitempty"`
+	// Open shows the details of every line from the start.
+	Open bool `json:"open,omitzero"`
 }
 
 // GridLine is a line of a [Grid], with a cell for each column. Details stay closed below it until somebody opens them.
@@ -1112,6 +1123,11 @@ type Tx interface {
 	// projects.task. There are none of a module that is off.
 	Names(ctx context.Context, key string) ([]ListItem, error)
 
+	// Works starts and follows the records of another kind that deliver what the agency sold, such as those of
+	// projects.project. It is nil for a module that is off. Place is nil for who may not create one, and whoever reads none
+	// gets nothing from OfClient and States.
+	Works(key string) *Works
+
 	// Services are those of the catalog of the agency, by name, with their prices: offer them only to who may see the
 	// prices of the record. KeepServices adds what someone wrote in a record, for who has [PermissionServices], and
 	// returns the ID of each one. One whose name is there already stays as it is.
@@ -1133,9 +1149,9 @@ type Tx interface {
 	Write(ctx context.Context, kind, id, text string) error
 	// Signers are who signs the text of a record that has a [Paper].
 	Signers(ctx context.Context, kind, id string) ([]Signatory, error)
-	// CountFiles counts the files of a type, such as application/pdf, that the team keeps with a record. The person sees the
-	// record: the module has checked it.
-	CountFiles(ctx context.Context, kind, id, mime string) (int, error)
+	// CountFiles counts the files of a type, such as application/pdf, that the team keeps with some records. The person sees
+	// the records: the module has checked it.
+	CountFiles(ctx context.Context, kind, mime string, ids ...string) (map[string]int, error)
 	// EarlyAdjustment returns the key of what a Country Pack says about an amount that rises again on a day, when it began or
 	// last rose on since, or an empty text. It only warns.
 	EarlyAdjustment(since, on string) string

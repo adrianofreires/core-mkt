@@ -261,3 +261,6 @@ func MustPrincipalFromContext(ctx context.Context) (*Principal, error) {
 	}
 	return p, nil
 }
+
+// IsOwner reports whether the role of the person is the one of the owners of the agency.
+func (p *Principal) IsOwner() bool { return p.RoleSlug == "owner" }

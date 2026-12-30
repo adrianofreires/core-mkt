@@ -31,9 +31,13 @@ func Services(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	templates, err := services.From(r.Context()).Modules.ServiceTemplates(r.Context(), db.From(r).Pool(), whoIn(r, principal))
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	return page.Settings(r, "SettingsServices", "core.settings.services", inertia.Props{
-		"services": append([]catalog.Item{}, all...), "currency": currency, "uses": uses, "max": catalog.MaxServices,
+		"services": append([]catalog.Item{}, all...), "currency": currency, "uses": uses, "max": catalog.MaxServices, "templates": templates,
 	})
 }
 

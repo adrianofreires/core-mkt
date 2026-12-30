@@ -52,10 +52,12 @@ type Outlook struct {
 const Confirmed = "confirmed"
 
 // Shift is something that has one value now and another after a change. Without From it is only a value. Label is the key of
-// its name, and Text a name that is data.
+// its name, and Text a name that is data. With both, Label says which part of Text changes.
 type Shift struct {
 	Label string `json:"label,omitempty"`
 	Text  string `json:"text,omitempty"`
+	// About is a line below the name, in the language of the person.
+	About string `json:"about,omitempty"`
 	From  *Cell  `json:"from,omitempty"`
 	To    *Cell  `json:"to,omitempty"`
 	// Strong is for the one that sums up the others.

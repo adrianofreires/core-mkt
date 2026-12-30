@@ -9,6 +9,7 @@ import {
 } from '../../../web/ui-kit';
 import { readMoney, writeMoney } from '../hours/time';
 import type { Values } from '../records/fields';
+import type { Option } from '../records/types';
 import { decimalOf, decimalText } from '../records/numbers';
 
 /** What the server says about the field: sdk.DealForm. The first four name other fields of the form. */
@@ -18,6 +19,8 @@ export interface DealForm {
   end: string;
   currency: string;
   services: Service[] | null;
+  /** Where the pieces of a service may go. */
+  channels?: Option[];
   /** The person may add a line to the catalog. */
   keeps?: boolean;
   /** The currency of the country, and what to know about any other one. */
@@ -40,6 +43,12 @@ export const spanOf = (form: DealForm, values: Values): Span => {
   return { start, end: dealEnd(start, values[form.lasts]?.[0] ?? '', values[form.end]?.[0] ?? '') };
 };
 
+/** How many pieces per month the services have in all. */
+export const piecesOf = (deal: Deal) =>
+  deal.lines
+    .filter((line) => line.bill !== 'once')
+    .reduce((sum, line) => sum + (line.pieces ?? []).reduce((all, { count }) => all + count, 0), 0);
+
 const EMPTY = { includes: '', excludes: '', term: '', needs: '' };
 
 export const newLine = (): DealLine => ({
@@ -56,7 +65,7 @@ export const newLine = (): DealLine => ({
 });
 
 /** A copy of a service. Its price comes along only in the currency of the deal. */
-export function lineFrom({ id, currency, ...service }: Service, now: string): DealLine {
+export function lineFrom({ id, currency, template: _, ...service }: Service, now: string): DealLine {
   return { ...newLine(), ...service, service: id, price: currency === now ? service.price : 0 };
 }
 

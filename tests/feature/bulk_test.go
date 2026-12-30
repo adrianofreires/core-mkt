@@ -27,6 +27,8 @@ type changed struct {
 		Names []string `json:"names"`
 		IDs   []string `json:"ids"`
 	} `json:"left"`
+	Fields []sdk.Field       `json:"fields"`
+	Seen   *sdk.Outlook      `json:"seen"`
 	Notice string            `json:"notice"`
 	Errors map[string]string `json:"errors"`
 }

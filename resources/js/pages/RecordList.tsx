@@ -21,10 +21,12 @@ interface RecordListProps extends Listing {
   heading?: string;
   /** What the hours add up to, for the lists of entries. */
   summary?: SummaryOf;
+  /** The page with the sums of the records, for whoever may see it. */
+  overview?: string;
 }
 
 /** The records of a module, one per line. */
-export default function RecordList({ pages, heading, summary, ...props }: RecordListProps) {
+export default function RecordList({ pages, heading, summary, overview, ...props }: RecordListProps) {
   const { path, texts, creates, imports, inline, list } = props;
   const { notice, bar } = useSaid();
   useFresh(['list', 'board', 'statuses', 'summary'], props.module);
@@ -35,9 +37,14 @@ export default function RecordList({ pages, heading, summary, ...props }: Record
       title={moduleText(heading ?? `${texts}title`)}
       subtitle={moduleText(list.description ?? `${texts}description`)}
       actions={
-        (creates || imports || summary) && (
+        (creates || imports || summary || overview) && (
           <>
             {summary && <LogButton />}
+            {overview && (
+              <Link href={overview} className={LINK}>
+                {moduleText(`${texts}overview`)}
+              </Link>
+            )}
             {imports && (
               <Link href={imports} className={LINK}>
                 {t('core.import.open')}

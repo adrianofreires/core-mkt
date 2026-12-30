@@ -201,7 +201,7 @@ func (c contract) nextRise() string {
 	if c.Adjust == "" || !c.inForce() {
 		return ""
 	}
-	day := sdk.AddMonths(c.lastRise(), c.AdjustMonths, 0)
+	day := sdk.AddMonths(c.riseBase(), c.AdjustMonths, 0)
 	if c.End != "" && day > c.End && !c.goesOn() {
 		return ""
 	}

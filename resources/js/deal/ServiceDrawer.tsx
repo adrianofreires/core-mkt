@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { router } from '@inertiajs/react';
-import { Button, Drawer, Notice, TextField, t, type Service } from '../../../web/ui-kit';
+import { Button, Drawer, Notice, SelectField, TextField, t, type Service } from '../../../web/ui-kit';
 import { MUTED } from '../records/look';
 import { BillField, OthersField } from './DealField';
 import { WRONG } from './deal';
@@ -12,11 +12,13 @@ interface ServiceDrawerProps {
   /** Without it, a new one. */
   service?: Service & { removed: boolean };
   currency: string;
+  /** Those with tasks that a service may bring to its project. */
+  templates: { value: string; text?: string }[];
   onClose: () => void;
 }
 
 /** A service of the catalog. A change is for the next contracts, and never for those that exist. */
-export function ServiceDrawer({ service, currency, onClose }: ServiceDrawerProps) {
+export function ServiceDrawer({ service, currency, templates, onClose }: ServiceDrawerProps) {
   const [now, setNow] = useState<Service>(
     () =>
       service ?? {
@@ -32,6 +34,7 @@ export function ServiceDrawer({ service, currency, onClose }: ServiceDrawerProps
         currency,
         percent: 0,
         base: '',
+        template: '',
       },
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -131,6 +134,21 @@ export function ServiceDrawer({ service, currency, onClose }: ServiceDrawerProps
           />
         ) : (
           <OthersField value={now.money === 'others'} onChange={(on) => set({ money: on ? 'others' : 'agency' })} />
+        )}
+        {templates.length > 0 && now.money === 'agency' && (
+          <SelectField
+            label={t('core.services.template')}
+            hint={t('core.services.template_help')}
+            value={templates.some((one) => one.value === now.template) ? now.template : ''}
+            onChange={(event) => set({ template: event.target.value })}
+          >
+            <option value="">{t('core.services.template_none')}</option>
+            {templates.map((one) => (
+              <option key={one.value} value={one.value}>
+                {one.text}
+              </option>
+            ))}
+          </SelectField>
         )}
         <div className="space-y-5 border-t border-[var(--border-subtle)] pt-5">
           <p className={`text-xs ${MUTED}`}>{t('core.services.scope_help')}</p>

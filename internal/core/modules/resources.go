@@ -208,7 +208,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
 		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
-	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkPortal(), r.checkReview(), r.checkTimed(), r.checkAutomation(), r.checkPaper(), r.checkAsks()); err != nil {
+	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkPortal(), r.checkReview(), r.checkTimed(), r.checkAutomation(), r.checkPaper(), r.checkAsks(), r.checkWorks(), r.checkOverview()); err != nil {
 		return err
 	}
 	icons := []sdk.Icon{r.Icon}
@@ -353,6 +353,14 @@ func (r *Resource) checkReview() error {
 		if module, kind, ok := strings.Cut(key, "."); !ok || !kindRe.MatchString(module) || !kindRe.MatchString(kind) {
 			return fmt.Errorf("Beside needs keys such as projects.task, and not %q", key)
 		}
+	}
+
+	return nil
+}
+
+func (r *Resource) checkOverview() error {
+	if r.Overview != nil && (r.Overview.Sees == nil || r.Overview.Read == nil || r.Inside != "") {
+		return errors.New("Overview needs Sees, Read, and a list that leads to it")
 	}
 
 	return nil

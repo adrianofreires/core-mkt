@@ -53,6 +53,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.Inside == "" {
 				route.Get(p.path(), p.index)
 			}
+			if resource.Overview != nil {
+				route.Get(p.path()+"/overview", p.overview) // Says by itself for whom it is.
+			}
 			p.askRoutes(route)
 			if resource.Matching != nil {
 				route.Get(p.path()+"/ids", p.ids)
@@ -329,7 +332,9 @@ func (p pages) index(r *web.Request) *web.Response {
 				return err
 			}
 		}
-		props, err = p.listing(ctx, tx, r, nil, true)
+		if props, err = p.listing(ctx, tx, r, nil, true); err == nil && p.Overview != nil && p.Overview.Sees(tx) {
+			props["overview"] = p.path() + "/overview"
+		}
 
 		return err
 	}, func(who modules.Who) *web.Response {
@@ -380,6 +385,13 @@ func (p pages) show(r *web.Request) *web.Response {
 		}
 		if err := p.turnsIn(ctx, tx, r, id, record); err != nil {
 			return err
+		}
+		if len(record.Tabs) == 0 || record.Tab == record.Tabs[0].Name {
+			told, err := services.From(r.Context()).Modules.ToldOn(ctx, tx, p.Resource, id)
+			if err != nil {
+				return err
+			}
+			record.Panels = slices.Insert(record.Panels, min(1, len(record.Panels)), told...)
 		}
 		props["record"] = record
 		props["exports"] = slices.DeleteFunc(slices.Clone(p.Exports), func(part sdk.Option) bool {

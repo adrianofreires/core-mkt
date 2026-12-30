@@ -149,13 +149,13 @@ func (l lookup) words(tx sdk.Tx, c contract) (words map[string]string, err error
 }
 
 func (l lookup) lines(all ...contract) sdk.Table {
-	table := sdk.Table{Name: "services", Columns: []string{"contract", "service", "charged", "quantity", "includes", "excludes", "deadline", "needs"}, Rows: [][]string{}}
+	table := sdk.Table{Name: "services", Columns: []string{"contract", "service", "charged", "quantity", "includes", "excludes", "deadline", "needs", "pieces"}, Rows: [][]string{}}
 	if l.sees {
 		table.Columns = append(table.Columns, "price", "amount", "currency", "whose_money", "percent", "percent_of", "least_per_month")
 	}
 	for _, c := range all {
 		for _, line := range c.on(l.today).Lines {
-			row := []string{c.Code, line.Name, line.Bill, strconv.FormatInt(line.Quantity, 10), line.Includes, line.Excludes, line.Term, line.Needs}
+			row := []string{c.Code, line.Name, line.Bill, strconv.FormatInt(line.Quantity, 10), line.Includes, line.Excludes, line.Term, line.Needs, l.said(line.Pieces)}
 			if l.sees {
 				row = append(row, sdk.AmountText(line.Price, c.Currency), sdk.AmountText(line.Amount(), c.Currency), c.Currency, line.Money, sdk.PercentText(line.Percent), line.Base, sdk.AmountText(line.Least, c.Currency))
 			}

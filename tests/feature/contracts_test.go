@@ -298,7 +298,7 @@ func TestTheValuesOfAContractAreNowhereElse(t *testing.T) {
 
 		return page.AssertPropMissing("files").Body
 	}
-	for _, tab := range []string{"overview", "comments", "activity"} {
+	for _, tab := range []string{"overview", "projects", "comments", "activity"} {
 		hides("the tab "+tab, record(tab))
 	}
 	for _, tab := range []string{"charges", "files", "text"} {
@@ -306,7 +306,7 @@ func TestTheValuesOfAContractAreNowhereElse(t *testing.T) {
 		a.open(bia, contract+"?tab="+tab).AssertPropMissing("text").AssertDontSee("secret text")
 		a.open(bia, contract+"?tab="+tab).AssertProp("record.tab", "overview").AssertPropMissing("files")
 	}
-	page := a.open(bia, contract).AssertProp("record.note", "contracts.contract.hidden_values").AssertProp("record.tabs.1.name", "comments").AssertPropCount("record.tabs", 3)
+	page := a.open(bia, contract).AssertProp("record.note", "contracts.contract.hidden_values").AssertProp("record.tabs.1.name", "projects").AssertPropCount("record.tabs", 4)
 	rows, foot := grid(page)
 	if want := []string{"Social media bill.month 1", "Setup bill.once 1", "Sales bill.share "}; !slices.Equal(rows, want) || len(foot) > 0 {
 		t.Errorf("the services are %q, with %q", rows, foot)

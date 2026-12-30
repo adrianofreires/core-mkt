@@ -67,6 +67,9 @@ var openToClients string
 //go:embed migrations/0013_cancelled.sql
 var closeWithoutDoing string
 
+//go:embed migrations/0014_works.sql
+var addWorks string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -96,6 +99,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "projects", Version: "0011", Name: "texts", UpSQL: searchInTexts},
 		{ModuleID: "projects", Version: "0012", Name: "portal", UpSQL: openToClients},
 		{ModuleID: "projects", Version: "0013", Name: "cancelled", UpSQL: closeWithoutDoing},
+		{ModuleID: "projects", Version: "0014", Name: "works", UpSQL: addWorks},
 	}
 }
 
@@ -116,7 +120,7 @@ var statuses = []sdk.Status{
 func (module) Resources() []sdk.Resource {
 	return []sdk.Resource{{
 		Kind: kind, Path: "projects", Icon: sdk.IconFolder, Read: read, Write: write, OfClient: true, OfPerson: true,
-		Statuses: statuses, Library: templates(), Refills: []string{sdk.TemplateField, "start", "lead"},
+		Statuses: statuses, Library: templates(), Works: works(), Refills: []string{sdk.TemplateField, "start", "lead"},
 		Exports: []sdk.Option{
 			{Value: "project", Label: "projects.export.project"},
 			{Value: "description", Label: "projects.project.about"},

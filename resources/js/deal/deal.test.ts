@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vite-plus/test';
 import type { Deal, Service } from '../../../web/ui-kit';
-import { WRONG, counted, lineFrom, newLine, readAmount, readPercent, rescale, usualPrice, writePercent } from './deal';
+import {
+  WRONG,
+  counted,
+  lineFrom,
+  newLine,
+  piecesOf,
+  readAmount,
+  readPercent,
+  rescale,
+  usualPrice,
+  writePercent,
+} from './deal';
 
 const service: Service = {
+  template: '',
   id: 's1',
   name: 'Social media',
   includes: '12 posts',
@@ -74,5 +86,14 @@ describe('numbers', () => {
     expect(rescale(before, 'BRL', 'USD')).toBe(before);
     expect(rescale(before, 'BRL', 'JPY').lines[0].price).toBe(5000);
     expect(rescale(rescale(before, 'BRL', 'JPY'), 'JPY', 'BRL').lines[0].price).toBe(500000);
+  });
+});
+
+describe('the pieces of a deal', () => {
+  it('adds up what the services deliver each month', () => {
+    const monthly = { ...newLine(), bill: 'month' as const, pieces: [{ channel: 'a', count: 8, name: '' }] };
+    const once = { ...monthly, bill: 'once' as const };
+    expect(piecesOf(deal([monthly, monthly, once]))).toBe(16);
+    expect(piecesOf(deal([]))).toBe(0);
   });
 });

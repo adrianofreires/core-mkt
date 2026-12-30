@@ -10,7 +10,7 @@ const AMOUNTS = ['money', 'number', 'decimal'];
 
 /** A table that nobody changes, such as the services and the charges of a contract: sdk.PanelTable. */
 export function TablePanel({ panel, start }: PanelProps) {
-  const { columns, rows, foot = [] } = panel.table ?? { columns: [], rows: [] };
+  const { columns, rows, foot = [], open } = panel.table ?? { columns: [], rows: [] };
   // A column of amounts goes to the end, with its title.
   const side = (at: number) =>
     rows.some(({ cells }) => AMOUNTS.includes(cells[at]?.kind)) ? 'text-end' : 'text-start';
@@ -52,7 +52,7 @@ export function TablePanel({ panel, start }: PanelProps) {
                 {row.cells.map((cell, at) => (
                   <td key={at} className={`px-3 py-3 first:ps-5 last:pe-5 ${side(at)} ${phone(at)}`}>
                     <RecordCell cell={cell} statuses={[]} />
-                    {at === 0 && (row.details || row.shifts) && <Details row={row} />}
+                    {at === 0 && (row.details || row.shifts) && <Details row={row} open={open} />}
                   </td>
                 ))}
               </tr>
@@ -84,9 +84,9 @@ export function TablePanel({ panel, start }: PanelProps) {
   );
 }
 
-function Details({ row: { details = [], shifts } }: { row: Grid['rows'][number] }) {
+function Details({ row: { details = [], shifts }, open }: { row: Grid['rows'][number]; open?: boolean }) {
   return (
-    <details className="mt-1">
+    <details className="mt-1" open={open}>
       <summary className={`cursor-pointer text-xs underline underline-offset-4 ${MUTED}`}>
         {t('core.deal.details')}
       </summary>

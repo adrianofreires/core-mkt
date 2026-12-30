@@ -225,3 +225,33 @@ func TestThePeriodsOfADeal(t *testing.T) {
 		t.Errorf("only the change repeats: %+v", got)
 	}
 }
+
+func TestThePiecesOfADeal(t *testing.T) {
+	line := func(id string, pieces ...DealPieces) DealLine { return DealLine{ID: id, Pieces: pieces} }
+	same := NewID()
+	deal := Deal{Lines: []DealLine{
+		line(same, DealPieces{Channel: "a", Count: 8}, DealPieces{Channel: "b", Count: 4}), line("", DealPieces{Channel: "a", Count: 2}), line(same),
+	}}
+	if got := PiecesOf(deal.Lines); !slices.Equal(got, []DealPieces{{Channel: "a", Count: 10}, {Channel: "b", Count: 4}}) {
+		t.Errorf("the pieces are %v", got)
+	}
+	// A line keeps its ID, and a copy of it gets another one.
+	deal.Identify()
+	if deal.Lines[0].ID != same || !IsID(deal.Lines[1].ID) || !IsID(deal.Lines[2].ID) || deal.Lines[2].ID == same {
+		t.Errorf("the lines are %v", deal.Lines)
+	}
+}
+
+func TestPortionsOf(t *testing.T) {
+	parts := []Portion{}
+	for i := range 11 {
+		parts = append(parts, Portion{Text: string(rune('a' + i)), Amount: 100})
+	}
+	got := PortionsOf(parts, 8)
+	if len(got) != 9 || got[8].Label != "core.overview.others" || got[8].Amount != 300 || got[8].Percent != 27 || got[0].Percent != 9 {
+		t.Errorf("the parts are %+v", got)
+	}
+	if len(PortionsOf(parts[:9], 8)) != 9 || len(PortionsOf([]Portion{{Amount: 0}}, 8)) != 0 {
+		t.Error("one more has a line of its own, and nothing has none")
+	}
+}
