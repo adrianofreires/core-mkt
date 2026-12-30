@@ -65,7 +65,26 @@ func TestARealService(t *testing.T) {
 	if ok, err := b.AllowsOrigin(ctx, "https://agency.example"); !ok || err != nil {
 		t.Errorf("origin: %v, %v", ok, err)
 	}
-	for _, key := range []string{"test/a", "test/b", "test/none"} {
+	// One full part and a piece, and then nothing at all.
+	long := bytes.Repeat([]byte("0123456789"), partSize/10+7)
+	for _, body := range [][]byte{long, {}} {
+		if size, err := b.Send(ctx, "test/parts", bytes.NewReader(body)); size != int64(len(body)) || err != nil {
+			t.Fatalf("in parts: %d of %d, %v", size, len(body), err)
+		}
+		file, _, err := b.Open(ctx, "test/parts")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(file)
+		_ = file.Close()
+		if err != nil || !bytes.Equal(got, body) {
+			t.Errorf("in parts: %d bytes came back, %v", len(got), err)
+		}
+	}
+	if list, err := b.List(ctx, "test/p"); err != nil || len(list) != 1 || list[0].Key != "test/parts" || time.Since(list[0].At) > time.Hour {
+		t.Errorf("list: %v, %v", list, err)
+	}
+	for _, key := range []string{"test/a", "test/b", "test/parts", "test/none"} {
 		if err := b.Delete(ctx, key); err != nil {
 			t.Error(err)
 		}

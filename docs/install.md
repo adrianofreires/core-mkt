@@ -89,13 +89,57 @@ echo '0 3 * * * root /opt/core-mkt/deploy/core-mkt backup >>/var/log/core-mkt-ba
 
 Make the first one now with `./core-mkt backup`. The files go to `/opt/core-mkt/deploy/backups`.
 
-**A backup that stays only on the server is lost together with it.** Copy the files to another place, for example from your computer:
+### Sending the backups to another place
+
+**A backup that stays only on the server is lost together with it.** The system can encrypt each one and send it to any storage that speaks S3. This example uses Backblaze B2, where [the first 10 GB cost nothing](https://www.backblaze.com/cloud-storage/pricing). Choose a company other than the one of the server, and other than the one of the files.
+
+1. Make the pair of keys:
+
+```bash
+./core-mkt run backup:key
+```
+
+   **Keep the private key in the password manager, and never on the server.** Without it nobody opens the backups, not even you. The server only has the public one, so whoever invades it cannot read the backups that already left.
+
+2. In Backblaze, create a bucket only for the backups: private, with **Object Lock** on. Then, in its settings, choose the mode Governance and a retention of 14 days: [without a period it protects nothing](https://www.backblaze.com/docs/cloud-storage-enable-and-manage-lock-features). In those days, deleting a backup takes a special permission. The mode Compliance is stronger, but nobody can change it later.
+3. In the lifecycle settings of the bucket, hide the files after 30 days and delete them 1 day after that. The system never deletes a backup there: without this rule they stay, and cost, forever.
+4. Create an application key with read and write access, only to this bucket. [The master key does not work with S3](https://www.backblaze.com/apidocs/introduction-to-the-s3-compatible-api).
+5. Fill in the variables in `deploy/.env` and run `./core-mkt start`:
+
+```bash
+BACKUP_PUBLIC_KEY='age1...'
+BACKUP_ENDPOINT='https://s3.us-west-004.backblazeb2.com'
+BACKUP_BUCKET='the name of the bucket'
+BACKUP_REGION=us-west-004
+BACKUP_ACCESS_KEY='the keyID'
+BACKUP_SECRET_KEY='the applicationKey'
+BACKUP_ALERT_TO='you@example.com'
+BACKUP_ALERT_LOCALE=en
+```
+
+   The region is the one in the address that Backblaze shows for the bucket.
+
+6. Test it, and send the first one:
+
+```bash
+./core-mkt run backup:check
+./core-mkt backup
+./core-mkt run backup:list
+```
+
+`BACKUP_ALERT_TO` receives an e-mail when a backup fails or does not leave the server, at most once a day. **If the whole server stops, nobody sends this e-mail**, so look at the list from time to time. The files of the clients are not in these backups: they have [their own copy](#7-files).
+
+**Never use the settings of a server in another installation**, such as one for tests: the backups of both would mix.
+
+### Copying the backups by hand
+
+For example, from your computer:
 
 ```bash
 scp -r root@erp.example.com:/opt/core-mkt/deploy/backups ./core-mkt-backups
 ```
 
-The files hold the data of your clients and are not encrypted, so choose a place that encrypts them. Nobody warns you when a backup fails: look at the date of the latest file from time to time, and try a restore on another server before you need it.
+These files hold the data of your clients and are not encrypted, so choose a place that encrypts them. Try a restore on another server before you need it.
 
 ## 7. Files
 
@@ -187,7 +231,7 @@ On a new server:
 
 1. Follow step 2 of this guide.
 2. In `deploy/.env`, replace the line `VAULT_KEYS` with the one that you kept, and fill in the data of the e-mail and of the storage again.
-3. Copy the backup to the server and run `./core-mkt restore <file>`.
+3. Copy the backup to the server and run `./core-mkt restore <file>`. If it is in the storage of the backups, fill in the `BACKUP_*` lines and bring it with `./core-mkt run backup:list` and `./core-mkt fetch <name>`, which asks for the private key.
 4. Point the DNS of the domain to the new server.
 
 The restore first checks the file and the master key, and changes nothing if something is wrong. It saves what was there before, and everyone has to sign in again. Use the same version of Core MKT that made the backup, or a newer one.

@@ -1,4 +1,4 @@
-// Package currencies says in which ones an agency charges (EM-107). Nothing in the system converts an amount from one to
+// Package currencies says in which ones an agency charges (EM-109). Nothing in the system converts an amount from one to
 // another, and nothing adds up two of them.
 package currencies
 

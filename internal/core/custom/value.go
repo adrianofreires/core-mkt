@@ -18,7 +18,7 @@ const (
 // Scale is how many decimal places a currency has.
 func Scale(code string) int { return sdk.CurrencyPlaces(code) }
 
-// In is the field with another currency. Each value of a field of money has its own (EM-107).
+// In is the field with another currency. Each value of a field of money has its own (EM-109).
 func (f Field) In(currency string) Field {
 	if f.Kind == Money && currency != "" {
 		f.Currency = currency

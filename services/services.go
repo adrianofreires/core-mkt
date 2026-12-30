@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/config"
 
 	"github.com/adrianofreires/core-mkt/internal/core/announcements"
+	"github.com/adrianofreires/core-mkt/internal/core/backup"
 	"github.com/adrianofreires/core-mkt/internal/core/files"
 	"github.com/adrianofreires/core-mkt/internal/core/fonts"
 	"github.com/adrianofreires/core-mkt/internal/core/heard"
@@ -48,15 +49,29 @@ type Services struct {
 	Portal portal.Door
 	// Disk has the files that the team sends, and who checks them (EM-86).
 	Disk *files.Disk
+	// Backups is where the backups of the database go, or nil. Only the operator has its settings, and a mistake in them
+	// stops the backup but never the application (EM-107).
+	Backups func() (*backup.Store, error)
+	// BackupAlert is who hears of a backup that failed.
+	BackupAlert BackupAlert
+}
+
+// BackupAlert says who receives an e-mail when a backup fails: addresses with commas, the language, and the name of the
+// server in the e-mail.
+type BackupAlert struct{ To, Locale, Server string }
+
+// bucketOf reads one place with files.
+func bucketOf(env *config.Env, prefix string) storage.Config {
+	return storage.Config{
+		Endpoint: env.String(prefix+"ENDPOINT", ""), Bucket: env.String(prefix+"BUCKET", ""), Region: env.String(prefix+"REGION", ""),
+		AccessKey: env.String(prefix+"ACCESS_KEY", ""), SecretKey: env.String(prefix+"SECRET_KEY", ""),
+	}
 }
 
 // diskOf reads where the files are. Without any of it, people only keep links.
 func diskOf(env *config.Env) (*files.Disk, error) {
 	bucket := func(prefix string) (*storage.Bucket, error) {
-		found, err := storage.New(storage.Config{
-			Endpoint: env.String(prefix+"ENDPOINT", ""), Bucket: env.String(prefix+"BUCKET", ""), Region: env.String(prefix+"REGION", ""),
-			AccessKey: env.String(prefix+"ACCESS_KEY", ""), SecretKey: env.String(prefix+"SECRET_KEY", ""),
-		})
+		found, err := storage.New(bucketOf(env, prefix))
 		if err != nil {
 			return nil, fmt.Errorf("%s*: %w", prefix, err)
 		}
@@ -119,6 +134,12 @@ func New(env *config.Env, registry *modules.Registry) Services {
 		ClientVault:  VaultOn(env),
 		Portal:       door,
 		Disk:         disk,
+		Backups: func() (*backup.Store, error) {
+			return backup.New(bucketOf(env, "BACKUP_"), env.String("BACKUP_PUBLIC_KEY", ""))
+		},
+		BackupAlert: BackupAlert{
+			To: env.String("BACKUP_ALERT_TO", ""), Locale: env.String("BACKUP_ALERT_LOCALE", "en"), Server: env.String("BACKUP_ALERT_SERVER", ""),
+		},
 	}
 }
 

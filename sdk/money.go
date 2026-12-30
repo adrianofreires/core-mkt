@@ -14,7 +14,7 @@ type Money struct {
 	Currency    string `json:"currency"`
 }
 
-// In returns the amount that a list has in a currency, or 0. Nothing calculates it from another one (EM-107).
+// In returns the amount that a list has in a currency, or 0. Nothing calculates it from another one (EM-109).
 func In(all []Money, currency string) int64 {
 	for _, one := range all {
 		if one.Currency == currency {

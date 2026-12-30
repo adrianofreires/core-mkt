@@ -346,6 +346,8 @@ func TestEveryEmailExistsInEveryLanguage(t *testing.T) {
 	for _, locale := range i18n.Core().Locales() {
 		for _, mailable := range []mail.Mailable{
 			mails.Test{Locale: locale},
+			mails.BackupFailed{What: mails.BackupNotSaved, Locale: locale, Server: "<b>erp</b>"},
+			mails.BackupFailed{What: mails.BackupNotSent, Locale: locale, Server: "<b>erp</b>"},
 			mails.PasswordReset{URL: "https://erp.test", Reset: &auth.PasswordReset{Token: "tok", Name: "<b>Ana</b>", Agency: "Acme", Locale: locale}},
 			mails.Invitation{URL: "https://erp.test", Invitation: &auth.IssuedInvitation{Token: "tok", InvitedBy: "Ana", Agency: "Acme", Locale: locale}},
 			mails.Reminder{URL: "https://erp.test", Mail: notices.Mail{Text: "<b>Ana</b>", Agency: "Acme", Locale: locale}},
