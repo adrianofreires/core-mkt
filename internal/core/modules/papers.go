@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +40,8 @@ type PaperPage struct {
 	// Client is the other side, or nil for a record without one.
 	Client *PaperParty `json:"client"`
 	Edits  bool        `json:"edits"`
+	// Locked is the key of why nobody changes the text, or is empty.
+	Locked string `json:"locked,omitempty"`
 	// Manages says that the person changes the companies of the agency.
 	Manages bool `json:"manages"`
 	// Agency is the name for the top of a page without a logo, and Clause how the heading of a clause starts, with
@@ -120,6 +123,19 @@ func (r *request) InWords(minor int64, currency string) string {
 		if pack.Deals != nil && pack.Deals.InWords != nil {
 			if words := pack.Deals.InWords(minor, currency, r.who.Locale); words != "" {
 				return words
+			}
+		}
+	}
+
+	return ""
+}
+
+// EarlyAdjustment asks each Country Pack of the agency.
+func (r *request) EarlyAdjustment(since, on string) string {
+	for _, pack := range r.reg.Packs(r.who.Principal) {
+		if pack.Deals != nil && pack.Deals.Early != nil {
+			if key := pack.Deals.Early(since, on); key != "" {
+				return key
 			}
 		}
 	}
@@ -449,7 +465,7 @@ func PaperOf(ctx context.Context, tx sdk.Tx, res *Resource, id string) (*PaperPa
 		return nil, err
 	}
 	of := r.paperOf(res.Kind, id)
-	page := &PaperPage{Title: s.about.Title, Code: s.about.Code, State: s.about.State, Edits: r.Can(res.Write), Manages: r.who.Principal.CanManageAgency()}
+	page := &PaperPage{Title: s.about.Title, Code: s.about.Code, State: s.about.State, Edits: r.Can(res.Write) && s.about.Locked == "", Locked: s.about.Locked, Manages: r.who.Principal.CanManageAgency()}
 	if id != "" {
 		if page.Text, err = of.Read(ctx, r.tx); err != nil {
 			return nil, err
@@ -501,7 +517,12 @@ func (r *request) changing(ctx context.Context, res *Resource, id string) (sides
 		return sides{}, sdk.ErrNotFound
 	}
 
-	return r.sidesOf(ctx, res, id)
+	s, err := r.sidesOf(ctx, res, id)
+	if err == nil && s.about.Locked != "" {
+		err = &sdk.FieldError{Field: "text", Key: s.about.Locked}
+	}
+
+	return s, err
 }
 
 // SavePaper gives a record the text that somebody wrote after reading that of seen, or below zero to write over any. It answers
@@ -732,6 +753,35 @@ func SaveParty(ctx context.Context, tx sdk.Tx, res *Resource, id string, change 
 	}
 
 	return nil, clients.Update(ctx, r.tx, p, before.ID, now, r.who.IP)
+}
+
+func (r *request) Signers(ctx context.Context, kind, id string) ([]sdk.Signatory, error) {
+	res := r.reg.byKey(r.entity(kind))
+	if res == nil {
+		return nil, fmt.Errorf("modules: %s has no records %q", r.module, kind)
+	}
+	s, err := r.sidesOf(ctx, res, id)
+	if err != nil {
+		return nil, err
+	}
+	who, err := r.signers(ctx, r.paperOf(kind, id), s)
+	all := []sdk.Signatory{}
+	for _, one := range slices.Concat(who.Agency, who.Client, who.Witness) {
+		side := ""
+		switch {
+		case one.Side == papers.Agency && s.company != nil:
+			side = cmp.Or(s.company.LegalName, s.company.Name)
+		case one.Side == papers.Client && s.party != nil && one.Name != s.party.Name:
+			side = cmp.Or(s.party.LegalName, s.party.Name)
+		}
+		all = append(all, sdk.Signatory{Side: one.Side, Name: one.Name, For: side})
+	}
+
+	return all, err
+}
+
+func (r *request) TakeLead(ctx context.Context, id string) (bool, error) {
+	return clients.TakeLead(ctx, r.tx, r.who.Principal, id, r.who.IP)
 }
 
 // Leads lists who is not a client yet.

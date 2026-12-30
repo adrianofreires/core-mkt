@@ -127,6 +127,11 @@ type Deal struct {
 	// Start and End are the first and the last day. Without End, it goes on. They come from other fields of the form.
 	Start string `json:"start,omitempty"`
 	End   string `json:"end,omitempty"`
+
+	// Later are the changes to a deal that is already in force, in the order of their Start, which is the first day of each
+	// one: its lines are all that repeats from then on, and Day when it is due. What it charges once comes on top of what the
+	// deal already charged. Every, When, and Part stay those of the deal. No form sends them, so only the server knows them.
+	Later []Deal `json:"-"`
 }
 
 // NewDeal has the usual answers.
@@ -143,6 +148,8 @@ type Charge struct {
 	To   string `json:"to,omitempty"`
 	// Partial says that the period is not whole, so the amount is in proportion to its days.
 	Partial bool `json:"partial,omitzero"`
+	// Mixed says that the deal changed inside the period: the amount adds up the days of each value.
+	Mixed bool `json:"mixed,omitzero"`
 	// Number and Of are those of a part of what is charged once.
 	Number int `json:"number,omitzero"`
 	Of     int `json:"of,omitzero"`
@@ -157,6 +164,53 @@ func (d Deal) Sum(bill, money string) (sum int64) {
 	}
 
 	return sum
+}
+
+// On is what the deal says on a day: the last change that had begun, or the deal itself. Its Later is empty.
+func (d Deal) On(day string) Deal {
+	now := d
+	for _, later := range d.Later {
+		if later.Start <= day {
+			now = later
+		}
+	}
+	now.Every, now.When, now.Part, now.End, now.Later = d.Every, d.When, d.Part, d.End, nil
+
+	return now
+}
+
+// Whole is what the deal charges once, with that of the changes that came into force.
+func (d Deal) Whole(money string) int64 {
+	sum := d.Sum(BillOnce, money)
+	for _, later := range d.Later {
+		if d.End == "" || later.Start <= d.End {
+			sum += later.Sum(BillOnce, money)
+		}
+	}
+
+	return sum
+}
+
+// Periods are the first days of the periods that the deal charges, from a day until another one.
+func (d Deal) Periods(from, until string) (days []string) {
+	if d.Start == "" || d.Every < 1 {
+		return nil
+	}
+	calendar := d.Every == 1 && d.Part != PartStart
+	for i := 0; i <= 12*MaxDealYears; i++ {
+		day := AddMonths(d.Start, i*d.Every, 0)
+		if calendar && i > 0 {
+			day = AddMonths(d.Start[:8]+"01", i, 0)
+		}
+		if day > until {
+			break
+		}
+		if day >= from {
+			days = append(days, day)
+		}
+	}
+
+	return days
 }
 
 // Shares are the commissions of the agency.
@@ -185,7 +239,8 @@ func AddMonths(day string, months, to int) string {
 	return first.AddDate(0, 0, min(to, first.AddDate(0, 1, -1).Day())-1).Format(time.DateOnly)
 }
 
-func addDays(day string, days int) string {
+// AddDays moves a civil date by days.
+func AddDays(day string, days int) string {
 	at, err := time.Parse(time.DateOnly, day)
 	if err != nil {
 		return day
@@ -214,22 +269,38 @@ func dueFrom(date string, day int) string {
 
 // Monthly are the charges of what repeats. A deal without an end has those that start until a date.
 func (d Deal) Monthly(until string) (all []Charge) {
-	sum := d.Sum(BillMonthly, MoneyAgency)
+	repeats := d.Sum(BillMonthly, MoneyAgency) > 0 ||
+		slices.ContainsFunc(d.Later, func(later Deal) bool { return later.Sum(BillMonthly, MoneyAgency) > 0 })
 	end := d.End
 	if end == "" {
 		end = until
 	}
-	if sum == 0 || d.Start == "" || end < d.Start || d.Every < 1 {
+	if !repeats || d.Start == "" || end < d.Start || d.Every < 1 {
 		return nil
 	}
-	add := func(from, to string, amount, days, whole int64) {
-		charge := Charge{From: from, To: to, Amount: amount, Partial: days < whole}
-		if charge.Partial {
-			charge.Amount, _ = Prorate(amount, days, whole)
+	// A period with a change inside adds up the days of each value, and only then rounds to the cent.
+	add := func(from, to string, whole int64) {
+		charge := Charge{From: from, To: to, Partial: daysOf(from, to) < whole}
+		var weighed int64
+		for at := from; at <= to; {
+			last := to
+			for _, later := range d.Later {
+				if later.Start > at && later.Start <= to {
+					last, charge.Mixed = AddDays(later.Start, -1), true
+
+					break
+				}
+			}
+			weighed += d.On(at).Sum(BillMonthly, MoneyAgency) * int64(d.Every) * daysOf(at, last)
+			at = AddDays(last, 1)
 		}
-		charge.Due = dueFrom(from, d.Day)
+		if weighed == 0 {
+			return
+		}
+		charge.Amount, _ = Prorate(weighed, 1, whole)
+		charge.Due = dueFrom(from, d.On(from).Day)
 		if d.When == DueAfter {
-			charge.Due = dueFrom(addDays(to, 1), d.Day)
+			charge.Due = dueFrom(AddDays(to, 1), d.On(to).Day)
 		}
 		all = append(all, charge)
 	}
@@ -240,33 +311,44 @@ func (d Deal) Monthly(until string) (all []Charge) {
 			if from > end {
 				return all
 			}
-			to := addDays(AddMonths(d.Start, (i+1)*d.Every, 0), -1)
+			to := AddDays(AddMonths(d.Start, (i+1)*d.Every, 0), -1)
 			whole, last := daysOf(from, to), to
 			// Without an end the last period is whole, because nothing cuts it.
 			if d.End != "" {
 				last = min(to, end)
 			}
-			add(from, last, sum*int64(d.Every), daysOf(from, last), whole)
+			add(from, last, whole)
 		}
 	}
 	for from := d.Start; from <= end; {
 		month := from[:8] + "01"
-		to := addDays(AddMonths(month, 1, 0), -1)
+		to := AddDays(AddMonths(month, 1, 0), -1)
 		whole, last := daysOf(month, to), to
 		if d.End != "" {
 			last = min(to, end)
 		}
-		if days := daysOf(from, last); from != d.Start || days == whole || d.Part != PartSkip {
-			add(from, last, sum, days, whole)
+		if from != d.Start || daysOf(from, last) == whole || d.Part != PartSkip {
+			add(from, last, whole)
 		}
-		from = addDays(to, 1)
+		from = AddDays(to, 1)
 	}
 
 	return all
 }
 
-// Once are the parts of what is charged only one time.
+// Once are the parts of what is charged only one time. Those of a change count on their own.
 func (d Deal) Once() (all []Charge) {
+	all = d.parts()
+	for _, later := range d.Later {
+		if d.End == "" || later.Start <= d.End {
+			all = append(all, later.parts()...)
+		}
+	}
+
+	return all
+}
+
+func (d Deal) parts() (all []Charge) {
 	sum := d.Sum(BillOnce, MoneyAgency)
 	if sum == 0 {
 		return nil
@@ -300,7 +382,7 @@ func (d Deal) Total() (total int64, ends bool) {
 		total += charge.Amount
 	}
 
-	return total + d.Sum(BillOnce, MoneyAgency), true
+	return total + d.Whole(MoneyAgency), true
 }
 
 // Charges are all of them, in the order in which they are due.
@@ -328,7 +410,7 @@ const (
 )
 
 // DealMonths are the numbers of months that a form offers.
-var DealMonths = []int{6, 12, 24}
+var DealMonths = []int{6, 12, 24, 36}
 
 // DealEnd is the last day of a deal that lasts that long.
 func DealEnd(start, lasts, end string) string {
@@ -343,7 +425,7 @@ func DealEnd(start, lasts, end string) string {
 		return ""
 	}
 
-	return addDays(AddMonths(start, months, 0), -1)
+	return AddDays(AddMonths(start, months, 0), -1)
 }
 
 // DealLasts is the choice that gives a last day.
@@ -371,6 +453,9 @@ type DealForm struct {
 	// Services are those of the catalog, and Keeps lets the person add a line to it.
 	Services []Service `json:"services"`
 	Keeps    bool      `json:"keeps,omitzero"`
+	// Changes is for one that changes a deal in force, whose Every, When, and Part stay: only the Day is there. The page then
+	// asks [Resource.Look] what changes, in place of adding up a deal.
+	Changes bool `json:"changes,omitzero"`
 	// Home and Foreign are those of [Terms].
 	Home    string `json:"home,omitempty"`
 	Foreign string `json:"foreign,omitempty"`
@@ -471,7 +556,7 @@ func ReadDeal(value string) (deal Deal, problem string, line int, err error) {
 		return deal, "", 0, errors.Join(ErrDeal, err)
 	}
 	// They belong to other fields.
-	deal.Start, deal.End = "", ""
+	deal.Start, deal.End, deal.Later = "", "", nil
 	if len(deal.Lines) > MaxDealLines || len(deal.Parts) > MaxInstallments || !slices.Contains(DealEvery, deal.Every) ||
 		deal.Day < 1 || deal.Day > 31 || deal.Split < 1 || deal.Split > MaxInstallments ||
 		!slices.Contains([]string{DueBefore, DueAfter}, deal.When) ||

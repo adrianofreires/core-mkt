@@ -30,7 +30,24 @@ type contract struct {
 	Template                 string
 	Fine, Interest, Discount int64
 	Grace, Revision          int
+	// Adjust is how the text says that the price rises: with an index, whose name is AdjustName, by AdjustRate, or not at all.
+	Adjust, AdjustName   string
+	AdjustRate           int64
+	AdjustMonths, Notice int
+	// AdjustOn is when the next one may be: see nextRise.
+	AdjustOn string
+	// Kept says that it left the draft once, and SignedOn when, for one that is signed now.
+	Kept     bool
+	SignedOn string
+	// Stops is who does not want it to go on after End.
+	Stops, StopsNote string
+	// ClosedWhy is why it ended. End is then its last day, and EndedBefore the one that it had.
+	ClosedWhy, ClosedNote, AskedOn, EndedBefore string
+	Penalty                                     int64
+	// Deal is what it said on the first day, with what changed in Later. End is the last day that it has now.
 	sdk.Deal
+	Terms  []term
+	Draft  *term
 	Pieces []piece
 }
 
@@ -43,20 +60,46 @@ type piece struct {
 const selectContracts = `
 	SELECT c.id::text, c.code, c.title, c.client_id::text, COALESCE(c.payer_id::text, ''), COALESCE(c.company_id::text, ''), c.type_id, c.owner_id::text,
 		c.currency, c.starts_on::text, COALESCE(c.ends_on::text, ''), c.at_end, c.every, c.due_day, c.due_when, c.part, c.split, COALESCE(c.split_from::text, ''),
-		c.fine, c.interest, c.grace_days, c.discount, c.state, c.revision
+		c.fine, c.interest, c.grace_days, c.discount, c.state, c.revision,
+		c.adjust, c.adjust_name, c.adjust_rate, c.adjust_months, c.notice_days, COALESCE(c.adjust_on::text, ''), c.kept,
+		COALESCE((SELECT s.signed_on::text FROM mod_contracts.signatures s WHERE s.contract_id = c.id AND s.term_id IS NULL AND s.voids IS NULL
+			AND NOT EXISTS (SELECT 1 FROM mod_contracts.signatures v WHERE v.voids = s.id) ORDER BY s.id DESC LIMIT 1), ''),
+		c.stops, c.stops_note, c.closed_why, c.closed_note, COALESCE(c.asked_on::text, ''), COALESCE(c.ended_before::text, ''), c.penalty
 	FROM mod_contracts.contracts c WHERE c.tenant_id = core.rls_tenant_id()`
 
 func scan(row sdk.Scanner, c *contract) error {
 	return row.Scan(&c.ID, &c.Code, &c.Title, &c.ClientID, &c.PayerID, &c.CompanyID, &c.TypeID, &c.OwnerID,
 		&c.Currency, &c.Start, &c.End, &c.AtEnd, &c.Every, &c.Day, &c.When, &c.Part, &c.Split, &c.First,
-		&c.Fine, &c.Interest, &c.Grace, &c.Discount, &c.State, &c.Revision)
+		&c.Fine, &c.Interest, &c.Grace, &c.Discount, &c.State, &c.Revision,
+		&c.Adjust, &c.AdjustName, &c.AdjustRate, &c.AdjustMonths, &c.Notice, &c.AdjustOn, &c.Kept, &c.SignedOn,
+		&c.Stops, &c.StopsNote, &c.ClosedWhy, &c.ClosedNote, &c.AskedOn, &c.EndedBefore, &c.Penalty)
 }
 
 func scanID(row sdk.Scanner, id *string) error { return row.Scan(id) }
 
-// load reads the lines, the parts, and the pieces of some contracts. For who does not see the values, the query itself
+type lineOf struct {
+	of string
+	sdk.DealLine
+}
+
+type partOf struct {
+	of string
+	sdk.Installment
+}
+
+// lineColumns are those of a line, without the amounts when $2 is false.
+const lineColumns = `COALESCE(service_id::text, ''), name, includes, excludes, term, needs, money, bill, quantity,
+	CASE WHEN $2 THEN price ELSE 0 END, CASE WHEN $2 THEN percent ELSE 0 END, base, CASE WHEN $2 THEN least ELSE 0 END`
+
+func scanLine(row sdk.Scanner, l *lineOf) error {
+	return row.Scan(&l.of, &l.Service, &l.Name, &l.Includes, &l.Excludes, &l.Term, &l.Needs, &l.Money, &l.Bill, &l.Quantity, &l.Price, &l.Percent, &l.Base, &l.Least)
+}
+
+func scanPart(row sdk.Scanner, p *partOf) error { return row.Scan(&p.of, &p.Due, &p.Amount) }
+
+// load reads the lines, the parts, the pieces, and the changes of some contracts. For who does not see the values, the query itself
 // leaves every amount out, so nothing after it can say one.
-func load(ctx context.Context, tx sdk.Tx, found []contract) error {
+func load(ctx context.Context, tx sdk.Tx, found []contract, full bool) error {
 	at, ids := map[string]*contract{}, []string{}
 	for i := range found {
 		found[i].Lines = []sdk.DealLine{}
@@ -65,17 +108,8 @@ func load(ctx context.Context, tx sdk.Tx, found []contract) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	type line struct {
-		of string
-		sdk.DealLine
-	}
-	rows, err := tx.Query(ctx, `
-		SELECT contract_id::text, COALESCE(service_id::text, ''), name, includes, excludes, term, needs, money, bill, quantity,
-			CASE WHEN $2 THEN price ELSE 0 END, CASE WHEN $2 THEN percent ELSE 0 END, base, CASE WHEN $2 THEN least ELSE 0 END
-		FROM mod_contracts.contract_lines WHERE contract_id = ANY($1::uuid[]) ORDER BY contract_id, position`, ids, sees(tx))
-	lines, err := sdk.Collect(rows, err, func(row sdk.Scanner, l *line) error {
-		return row.Scan(&l.of, &l.Service, &l.Name, &l.Includes, &l.Excludes, &l.Term, &l.Needs, &l.Money, &l.Bill, &l.Quantity, &l.Price, &l.Percent, &l.Base, &l.Least)
-	})
+	rows, err := tx.Query(ctx, `SELECT contract_id::text, `+lineColumns+` FROM mod_contracts.contract_lines WHERE contract_id = ANY($1::uuid[]) ORDER BY contract_id, position`, ids, full)
+	lines, err := sdk.Collect(rows, err, scanLine)
 	if err != nil {
 		return err
 	}
@@ -83,14 +117,8 @@ func load(ctx context.Context, tx sdk.Tx, found []contract) error {
 		at[one.of].Lines = append(at[one.of].Lines, one.DealLine)
 	}
 
-	type part struct {
-		of string
-		sdk.Installment
-	}
-	rows, err = tx.Query(ctx, `
-		SELECT contract_id::text, due_on::text, amount FROM mod_contracts.installments
-		WHERE contract_id = ANY($1::uuid[]) AND $2 ORDER BY contract_id, position`, ids, sees(tx))
-	parts, err := sdk.Collect(rows, err, func(row sdk.Scanner, p *part) error { return row.Scan(&p.of, &p.Due, &p.Amount) })
+	rows, err = tx.Query(ctx, `SELECT contract_id::text, due_on::text, amount FROM mod_contracts.installments WHERE contract_id = ANY($1::uuid[]) AND $2 ORDER BY contract_id, position`, ids, full)
+	parts, err := sdk.Collect(rows, err, scanPart)
 	if err != nil {
 		return err
 	}
@@ -107,24 +135,29 @@ func load(ctx context.Context, tx sdk.Tx, found []contract) error {
 	for _, one := range pieces {
 		at[one.of].Pieces = append(at[one.of].Pieces, one.piece)
 	}
+	if err != nil {
+		return err
+	}
 
-	return err
+	return loadTerms(ctx, tx, at, ids, full)
 }
 
 // find returns sdk.ErrNotFound for a contract that does not exist and for one that the person does not see.
-func find(ctx context.Context, tx sdk.Tx, id string) (contract, error) { return one(ctx, tx, id, "") }
+func find(ctx context.Context, tx sdk.Tx, id string) (contract, error) {
+	return one(ctx, tx, id, "", sees(tx))
+}
 
 // lock is find for a change. Whoever changes the same contract waits.
 func lock(ctx context.Context, tx sdk.Tx, id string) (contract, error) {
-	return one(ctx, tx, id, " FOR UPDATE")
+	return one(ctx, tx, id, " FOR UPDATE", sees(tx))
 }
 
-func one(ctx context.Context, tx sdk.Tx, id, how string) (contract, error) {
+func one(ctx context.Context, tx sdk.Tx, id, how string, full bool) (contract, error) {
 	found := make([]contract, 1)
 	if err := scan(tx.QueryRow(ctx, selectContracts+` AND c.id = $1`+how, id), &found[0]); err != nil {
 		return contract{}, err
 	}
-	err := load(ctx, tx, found)
+	err := load(ctx, tx, found, full)
 
 	return found[0], err
 }
@@ -142,6 +175,7 @@ type lookup struct {
 	companies []sdk.Company
 	types     typeSet
 	sees      bool
+	today     string
 }
 
 func lookUp(ctx context.Context, tx sdk.Tx, found ...contract) (l lookup, err error) {
@@ -152,6 +186,9 @@ func lookUp(ctx context.Context, tx sdk.Tx, found ...contract) (l lookup, err er
 	missing := func(id string) bool { return id == "" }
 	clients, people = slices.DeleteFunc(clients, missing), slices.DeleteFunc(people, missing)
 	l.sees = sees(tx)
+	if l.today, err = tx.Today(ctx); err != nil {
+		return l, err
+	}
 	if l.clients, err = tx.ClientsByID(ctx, clients...); err != nil {
 		return l, err
 	}
@@ -176,8 +213,9 @@ func (l lookup) company(id string) string {
 	return ""
 }
 
-// worth is what the agency charges, by how it charges it.
-func (c contract) worth() (parts []sdk.Worth) {
+// worth is what the agency charges on a day, by how it charges it.
+func (c contract) worth(day string) (parts []sdk.Worth) {
+	c = c.on(day)
 	if sum := c.Sum(sdk.BillMonthly, sdk.MoneyAgency); sum > 0 {
 		parts = append(parts, sdk.Worth{Label: "contracts.worth.month", Amount: sum, Currency: c.Currency})
 	}
@@ -254,8 +292,10 @@ func servicesUsed(ctx context.Context, tx sdk.Tx) (map[string]int64, error) {
 		times int64
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT service_id::text, count(DISTINCT contract_id) FROM mod_contracts.contract_lines
-		WHERE tenant_id = core.rls_tenant_id() AND service_id IS NOT NULL GROUP BY 1`)
+		SELECT service_id::text, count(DISTINCT contract_id) FROM (
+			SELECT service_id, contract_id FROM mod_contracts.contract_lines WHERE tenant_id = core.rls_tenant_id()
+			UNION ALL SELECT service_id, contract_id FROM mod_contracts.term_lines WHERE tenant_id = core.rls_tenant_id()
+		) used WHERE service_id IS NOT NULL GROUP BY 1`)
 	counts, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *count) error { return row.Scan(&c.id, &c.times) })
 	used := map[string]int64{}
 	for _, one := range counts {

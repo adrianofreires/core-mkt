@@ -1,6 +1,7 @@
 package contracts
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -37,9 +38,18 @@ func about(ctx context.Context, tx sdk.Tx, id string) (*sdk.PaperAbout, error) {
 	all := &sdk.PaperAbout{Title: c.Title, Code: c.Code, Client: c.ClientID, Company: c.CompanyID}
 	if id != "" {
 		all.State = "contracts.state." + c.State
+		if c.State != draft {
+			all.Locked = "contracts.paper.locked"
+		}
 	}
-	w := writer{ctx: ctx, tx: tx, c: c, blank: id == ""}
+	// What changes after the signature is of the addenda, and never of this text.
+	c = c.signed()
+	w := writer{ctx: ctx, tx: tx, c: c, whole: c, blank: id == ""}
 	w.contract()
+	if w.blank { // A template may be for an addendum too.
+		w.changes = &term{}
+		w.addendum()
+	}
 	w.services()
 	w.values()
 	all.Fields = w.fields
@@ -49,13 +59,18 @@ func about(ctx context.Context, tx sdk.Tx, id string) (*sdk.PaperAbout, error) {
 
 // writer puts the fields together. After an error, it writes nothing else.
 type writer struct {
-	ctx    context.Context
-	tx     sdk.Tx
-	c      contract
-	blank  bool
-	group  string
-	fields []sdk.PaperField
-	err    error
+	ctx context.Context
+	tx  sdk.Tx
+	c   contract
+	// whole has the total: that of the contract, with the addendum.
+	whole contract
+	// changes is the addendum that the text is of, and was what repeated before it.
+	changes *term
+	was     sdk.Deal
+	blank   bool
+	group   string
+	fields  []sdk.PaperField
+	err     error
 }
 
 func (w *writer) text(key string, values map[string]any) (text string) {
@@ -110,7 +125,46 @@ func (w *writer) contract() {
 	if w.err == nil {
 		today, w.err = w.tx.Today(w.ctx)
 	}
-	w.add("today", w.date(today), "")
+	w.add("today", w.date(cmp.Or(w.c.SignedOn, today)), "")
+	notice := ""
+	if c.Notice > 0 {
+		notice = w.text("contracts.paper.days", map[string]any{"count": c.Notice})
+	}
+	w.add("notice", notice, noSuch)
+}
+
+// addendum has what only the text of an addendum may say.
+func (w *writer) addendum() {
+	w.group = "addendum"
+	t := w.changes
+	w.add("number", strconv.Itoa(t.Number), "")
+	w.add("signed_on", w.date(w.c.SignedOn), "")
+	w.add("start", w.date(t.Start), "")
+	table := &sdk.PaperTable{Head: []string{w.text("contracts.contract.service", nil), w.text("contracts.addendum.before", nil), w.text("contracts.addendum.after", nil)}}
+	if !w.blank {
+		for _, one := range shifts(standing(w.was.Lines), t.Lines, w.c.Currency) {
+			table.Rows = append(table.Rows, []string{one.Text, w.said(one.From), w.said(one.To)})
+		}
+	}
+	w.table("changes", table, "contracts.paper.without_changes")
+	w.add("before", w.amount(w.was.Sum(sdk.BillMonthly, sdk.MoneyAgency)), noSuch)
+	w.add("after", w.amount(t.Sum(sdk.BillMonthly, sdk.MoneyAgency)), noSuch)
+}
+
+// said writes a cell of a shift.
+func (w *writer) said(cell *sdk.Cell) string {
+	if cell == nil {
+		return ""
+	}
+	if cell.Label != "" {
+		return w.text(cell.Label, nil)
+	}
+	parts := []string{}
+	for _, one := range cell.Worth {
+		parts = append(parts, w.text(one.Label, map[string]any{"amount": w.tx.Amount(one.Amount, one.Currency), "percent": strings.TrimSuffix(w.tx.Percent(one.Percent), "%")}))
+	}
+
+	return strings.Join(parts, "\n")
 }
 
 // length is how long the contract lasts, in months when they are whole.
@@ -209,7 +263,7 @@ func (w *writer) values() {
 	w.table("installments", parts, noSuch)
 	total, ends := int64(0), false
 	if !w.blank {
-		total, ends = c.Total()
+		total, ends = w.whole.Total()
 	}
 	why := noSuch
 	if !ends {
@@ -231,6 +285,11 @@ func (w *writer) values() {
 		}
 		w.add(one.name, rate, noSuch)
 	}
+	rule := ""
+	if c.Adjust != "" && !w.blank && w.err == nil {
+		rule, w.err = c.rule(w.tx)
+	}
+	w.add("adjust", rule, noSuch)
 	grace := ""
 	if c.Grace > 0 {
 		grace = w.text("contracts.paper.days", map[string]any{"count": c.Grace})

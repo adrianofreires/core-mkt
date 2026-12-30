@@ -137,7 +137,7 @@ func TestAContractFromStartToEnd(t *testing.T) {
 	contract := a.newContract(client, "Social media 2027", nil)
 
 	page := a.open(a.owner, contract).AssertProp("record.code", fmt.Sprintf("CTR-%d-0001", time.Now().UTC().Year())).
-		AssertProp("record.facts.0.cell.label", "contracts.state.draft").AssertProp("record.facts.1.cell.worth.0.amount", 5000_00).
+		AssertProp("record.facts.0.cell.label", "contracts.situation.draft").AssertProp("record.facts.1.cell.worth.0.amount", 5000_00).
 		AssertProp("record.facts.2.label", "contracts.contract.total").AssertProp("record.facts.2.cell.number", 62500_00)
 	rows, foot := grid(page)
 	if want := []string{"Social media bill.month 1 500000", "Setup bill.once 1 250000"}; !slices.Equal(rows, want) {

@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useForm } from '@inertiajs/react';
-import { Button, moduleText, t } from '../../../web/ui-kit';
+import { Button, Notice, moduleText, t } from '../../../web/ui-kit';
 import { AgencyLayout } from '../layouts/AgencyLayout';
 import { DealSummary } from '../deal/DealSummary';
 import { readDeal, spanOf } from '../deal/deal';
+import { outOfSight, useLook } from '../records/asks/asks';
+import { OutlookView } from '../records/asks/OutlookView';
 import { FieldsLink } from '../records/CustomInputs';
 import { FormFields } from '../records/FieldInput';
 import { settle, split, valuesOf } from '../records/fields';
-import { CARD, MUTED } from '../records/look';
+import { CARD, H2, MUTED } from '../records/look';
 import type { Field, Kind } from '../records/types';
 import { useRefill } from '../records/useRefill';
 
@@ -16,11 +18,23 @@ interface RecordFormProps extends Kind {
   /** The record to change or to copy. Both are empty while creating one. */
   id: string;
   title: string;
+  /** The page of the record that the new one goes in. */
+  back?: { href: string } | null;
   fields: Field[];
 }
 
 /** The form of a record. The module chooses the fields, and the server checks them again. */
-export default function RecordForm({ path, texts, refills, operation, id, title, fields: first }: RecordFormProps) {
+export default function RecordForm({
+  path,
+  texts,
+  refills,
+  looks,
+  operation,
+  id,
+  title,
+  back,
+  fields: first,
+}: RecordFormProps) {
   const form = useForm(valuesOf(first));
   const { fields, change } = useRefill(first, operation === 'create' ? refills : null, form);
   const values = settle(fields, form.data);
@@ -28,6 +42,8 @@ export default function RecordForm({ path, texts, refills, operation, id, title,
   const [section, setSection] = useState(0);
   const address = id ? `${path}/${id}` : path;
   const deal = fields.find((field) => field.deal);
+  const { seen, failed } = useLook(looks ? `${address}/look` : undefined, values);
+  const leaves = back?.href ?? address;
   const wrong = (at: number, errors: object) => sections[at].fields.some((field) => field.name in errors);
 
   const submit = (event: FormEvent) => {
@@ -48,9 +64,18 @@ export default function RecordForm({ path, texts, refills, operation, id, title,
     <AgencyLayout title={moduleText(`${texts}${operation}`)} subtitle={title || undefined}>
       <div className={deal ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,48rem)_20rem]' : ''}>
         <div className="max-w-3xl min-w-0 space-y-4">
-          <Link href={address} className={`inline-block text-sm underline ${MUTED}`}>
-            {id ? moduleText(`${texts}back_to_one`, { name: title }) : moduleText(`${texts}back`)}
+          <Link href={leaves} className={`inline-block text-sm underline ${MUTED}`}>
+            {id
+              ? moduleText(`${texts}back_to_one`, { name: title })
+              : back
+                ? t('core.records.go_back')
+                : moduleText(`${texts}back`)}
           </Link>
+          {outOfSight(fields, values, form.errors).map((text) => (
+            <Notice key={text} tone="danger">
+              {text}
+            </Notice>
+          ))}
           <form noValidate onSubmit={submit} className={CARD}>
             {sections.length > 1 && (
               <div
@@ -94,7 +119,7 @@ export default function RecordForm({ path, texts, refills, operation, id, title,
                 {moduleText(`${texts}${operation === 'edit' ? 'save' : 'create_action'}`)}
               </Button>
               <Link
-                href={address}
+                href={leaves}
                 className={`rounded-md px-3 py-2 text-sm font-medium hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] ${MUTED}`}
               >
                 {t('core.form.cancel')}
@@ -102,7 +127,15 @@ export default function RecordForm({ path, texts, refills, operation, id, title,
             </div>
           </form>
         </div>
-        {deal && (
+        {looks && (
+          <aside aria-labelledby="outlook" className={`${CARD} space-y-4 p-5 lg:sticky lg:top-4`}>
+            <h2 id="outlook" className={H2}>
+              {t('core.asks.changes')}
+            </h2>
+            <OutlookView seen={seen} failed={failed} />
+          </aside>
+        )}
+        {deal && !deal.deal?.changes && (
           <DealSummary
             deal={readDeal(values[deal.name]?.[0])}
             span={spanOf(deal.deal!, values)}

@@ -74,6 +74,7 @@ import {
   type Tab,
   type Whole,
 } from '../records/types';
+import { Banners, TurnsMenu, useTurns } from '../records/asks/Turns';
 import { useCreate } from '../records/useCreate';
 import { useRecordActions } from '../records/useRecordActions';
 
@@ -163,6 +164,7 @@ export default function RecordPage({
   const [renaming, setRenaming] = useState(false);
   const [keeping, setKeeping] = useState(false);
   const actions = useRecordActions(kind);
+  const turning = useTurns(`${path}/${id}`, texts, kind.asks ?? []);
   const create = useCreate(children, 'children');
 
   useFresh(
@@ -222,7 +224,7 @@ export default function RecordPage({
           },
         ]
       : []),
-    ...(canWrite && !review
+    ...(canWrite && kind.copies && !review
       ? [
           {
             id: 'copy',
@@ -280,7 +282,7 @@ export default function RecordPage({
           },
         ]
       : []),
-    ...(deletion && !review?.decisions.length // What somebody decided stays.
+    ...(deletion && !record.stays && !review?.decisions.length // What somebody decided stays.
       ? [
           {
             id: 'delete',
@@ -374,6 +376,7 @@ export default function RecordPage({
           kind={kind}
           own={actions}
           whole={record.title}
+          start={turning.start}
           titled={panels.length > 1}
         />
       ))}
@@ -561,10 +564,13 @@ export default function RecordPage({
       subtitle={record.code}
       actions={
         <>
-          {canWrite && !inline && (
+          {canWrite && !inline && !record.locked && (
             <Link href={`${address}/edit`} className={LINK}>
               {t('core.records.edit')}
             </Link>
+          )}
+          {!!record.turns?.length && (
+            <TurnsMenu label={moduleText(`${texts}turns`)} turns={record.turns} start={turning.start} />
           )}
           {more.length > 0 && <Menu label={t('core.records.more')} choices={more} />}
           {children?.list && children.canWrite && create.button}
@@ -584,6 +590,7 @@ export default function RecordPage({
           {back}
           {record.part_of && <PartOf whole={record.part_of} texts={texts} path={path} />}
         </p>
+        {!!record.banners?.length && <Banners list={record.banners} start={turning.start} />}
         {record.tabs.length > 0 && (
           <TabLinks
             label={t('core.records.parts')}
@@ -612,6 +619,7 @@ export default function RecordPage({
         {bar}
       </div>
       {actions.dialog}
+      {turning.drawer}
       {moving && <IntoDialog address={address} texts={texts} onClose={() => setMoving(false)} />}
       {create.drawer}
       {keeping && record.keeping && (

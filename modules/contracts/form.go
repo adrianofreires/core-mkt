@@ -1,6 +1,7 @@
 package contracts
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -13,8 +14,12 @@ const (
 	groupTerm   = "contracts.group.term"
 	groupMoney  = "contracts.group.money"
 	groupLate   = "contracts.group.late"
+	groupExit   = "contracts.group.exit"
 	groupPieces = "contracts.group.pieces"
 )
+
+// maxNotice is a year, as in the database.
+const maxNotice = 365
 
 func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error) {
 	terms, err := tx.Terms(ctx)
@@ -25,7 +30,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	if err != nil {
 		return nil, err
 	}
-	c := contract{ClientID: target.With["client"], OwnerID: tx.Person().MembershipID, Currency: terms.Currency, AtEnd: endsWithWarning, Fine: terms.Fine, Interest: terms.Interest, Deal: sdk.NewDeal()}
+	c := contract{ClientID: target.With["client"], OwnerID: tx.Person().MembershipID, Currency: terms.Currency, AtEnd: endsWithWarning, AdjustMonths: 12, Fine: terms.Fine, Interest: terms.Interest, Deal: sdk.NewDeal()}
 	c.Start = today
 	c.End = sdk.DealEnd(today, "12", "")
 	if target.Operation != sdk.Create {
@@ -36,7 +41,17 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 			return nil, sdk.ErrNotFound
 		}
 	}
+	if target.Operation == sdk.Edit && c.State != draft {
+		return signedForm(ctx, tx, c)
+	}
 	if target.Operation == sdk.Copy {
+		// It starts at the amounts of today, and with the length that the first text had.
+		now := c.on(today)
+		c.End, c.Later = c.agreed(), nil
+		if c.Day = now.Day; len(once(now.Lines)) != len(once(c.Lines)) {
+			c.Parts, c.Split, c.First = nil, 1, ""
+		}
+		c.Lines = now.Lines
 		if c.Title, err = tx.Text("contracts.contract.copy_of", map[string]any{"name": c.Title}); err != nil {
 			return nil, err
 		}
@@ -118,6 +133,10 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	if chosen == sdk.LastsDate {
 		end = c.End
 	}
+	dated := []string{sdk.LastsDate}
+	for _, months := range sdk.DealMonths {
+		dated = append(dated, strconv.Itoa(months))
+	}
 	atEnd := []sdk.Option{}
 	for _, one := range []string{endsWithWarning, endsInRenewal, endsOpen} {
 		atEnd = append(atEnd, sdk.Option{Value: one, Label: "contracts.at_end." + one})
@@ -130,7 +149,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		sdk.Field{Name: "start", Kind: sdk.FieldDate, Label: "contracts.contract.start", Required: true, Value: []string{c.Start}, Group: groupTerm, Half: true},
 		sdk.Field{Name: "lasts", Kind: sdk.FieldSelect, Label: "contracts.contract.lasts", Required: true, Options: lasts, Value: []string{chosen}, Group: groupTerm, Half: true},
 		sdk.Field{Name: "end", Kind: sdk.FieldDate, Label: "contracts.contract.last_day", Required: true, Value: []string{end}, Group: groupTerm, Half: true, When: "lasts", Is: []string{sdk.LastsDate}},
-		sdk.Field{Name: "at_end", Kind: sdk.FieldSelect, Label: "contracts.contract.at_end", Required: true, Options: atEnd, Value: []string{c.AtEnd}, Group: groupTerm, Half: true, When: "lasts", Is: []string{"6", "12", "24", sdk.LastsDate}},
+		sdk.Field{Name: "at_end", Kind: sdk.FieldSelect, Label: "contracts.contract.at_end", Required: true, Options: atEnd, Value: []string{c.AtEnd}, Group: groupTerm, Half: true, When: "lasts", Is: dated},
 		sdk.Field{Name: "currency", Kind: sdk.FieldSelect, Label: "contracts.contract.currency", Required: true, Options: currencies, Value: []string{c.Currency}, Group: groupMoney, Half: true},
 		sdk.Field{Name: "deal", Kind: sdk.FieldDeal, Label: "contracts.contract.services", Required: true, Value: []string{c.Value()}, Group: groupMoney, Deal: &sdk.DealForm{
 			Start: "start", Lasts: "lasts", End: "end", Currency: "currency", Services: services, Keeps: tx.Can(sdk.PermissionServices), Home: terms.Home, Foreign: terms.Foreign,
@@ -139,6 +158,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		sdk.Field{Name: "grace", Kind: sdk.FieldNumber, Label: "contracts.contract.grace", Hint: "contracts.contract.grace_help", Max: maxGrace, Value: []string{plain(int64(c.Grace), strconv.FormatInt(int64(c.Grace), 10))}, Group: groupLate, Half: true},
 		rate("fine", c.Fine), rate("interest", c.Interest), rate("discount", c.Discount),
 	)
+	fields = append(fields, exitFields(c)...)
 	pieces, err := piecesField(ctx, tx, c)
 	if err != nil {
 		return nil, err
@@ -148,6 +168,58 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	}
 
 	return fields, nil
+}
+
+// signedForm has what a signed contract may still change: how the agency finds it, and nothing of what both sides agreed.
+func signedForm(ctx context.Context, tx sdk.Tx, c contract) ([]sdk.Field, error) {
+	l, err := lookUp(ctx, tx, c)
+	if err != nil {
+		return nil, err
+	}
+	owners, err := ownerOptions(ctx, tx, l, c.OwnerID)
+
+	return []sdk.Field{
+		stamp(c.Revision),
+		{Name: "title", Kind: sdk.FieldText, Label: "contracts.contract.name", Hint: "contracts.contract.signed_help", Required: true, Max: maxTitle, Value: []string{c.Title}, Group: groupAbout},
+		{Name: "type", Kind: sdk.FieldSelect, Label: "contracts.contract.type", Options: l.types.options(c.TypeID), Value: []string{c.TypeID}, Group: groupAbout, Half: true},
+		{Name: "owner", Kind: sdk.FieldSelect, Label: "contracts.contract.owner", Required: true, Options: owners, Value: []string{c.OwnerID}, Group: groupAbout, Half: true},
+	}, err
+}
+
+func saveSigned(ctx context.Context, tx sdk.Tx, before contract, sent sdk.Values) (string, error) {
+	c := before
+	c.Title, c.TypeID, c.OwnerID = sent.Get("title"), sent.Get("type"), sent.Get("owner")
+	changed := changesOf(before, c)
+	if len(changed) == 0 {
+		return c.ID, nil
+	}
+	if err := changed.log(ctx, tx, c.ID); err != nil {
+		return "", err
+	}
+	_, err := tx.Exec(ctx, `UPDATE mod_contracts.contracts SET title = $2, type_id = $3, owner_id = $4, revision = revision + 1, updated_at = NOW(), updated_by = $5 WHERE id = $1`,
+		c.ID, c.Title, c.TypeID, c.OwnerID, tx.Person().UserID)
+
+	return c.ID, err
+}
+
+// exitFields ask what the text says about how the price rises, and how somebody leaves.
+func exitFields(c contract) []sdk.Field {
+	rises, months := []string{"index", "fixed"}, []sdk.Option{}
+	kinds := []sdk.Option{{Label: "contracts.adjust.kind_none"}}
+	for _, one := range rises {
+		kinds = append(kinds, sdk.Option{Value: one, Label: "contracts.adjust.kind_" + one})
+	}
+	for _, one := range []int{6, 12, 24} {
+		months = append(months, sdk.Option{Value: strconv.Itoa(one), Label: "contracts.lasts.months_" + strconv.Itoa(one)})
+	}
+
+	return []sdk.Field{
+		{Name: "adjust", Kind: sdk.FieldSelect, Label: "contracts.contract.adjust", Hint: "contracts.contract.adjust_help", Options: kinds, Value: []string{c.Adjust}, Group: groupExit, Half: true},
+		{Name: "adjust_name", Kind: sdk.FieldText, Label: "contracts.contract.adjust_name", Hint: "contracts.contract.adjust_name_help", Required: true, Max: 80, Value: []string{c.AdjustName}, Group: groupExit, Half: true, When: "adjust", Is: rises[:1]},
+		{Name: "adjust_rate", Kind: sdk.FieldDecimal, Label: "contracts.contract.adjust_rate", Required: true, Unit: "%", Decimals: 2, Value: []string{plain(c.AdjustRate, sdk.PercentText(c.AdjustRate))}, Group: groupExit, Half: true, When: "adjust", Is: rises[1:]},
+		{Name: "adjust_months", Kind: sdk.FieldSelect, Label: "contracts.contract.adjust_months", Required: true, Options: months, Value: []string{strconv.Itoa(c.AdjustMonths)}, Group: groupExit, Half: true, When: "adjust", Is: rises},
+		{Name: "notice_days", Kind: sdk.FieldNumber, Label: "contracts.contract.notice", Hint: "contracts.contract.notice_help", Max: maxNotice, Value: []string{plain(int64(c.Notice), strconv.Itoa(c.Notice))}, Group: groupExit, Half: true},
+	}
 }
 
 // plain leaves a zero empty, because it means that there is none.
@@ -281,6 +353,15 @@ func readForm(fields []sdk.Field, sent sdk.Values, before contract) (contract, e
 		}
 	}
 	c.Grace, _ = strconv.Atoi(sent.Get("grace")) // The Core checked it.
+	c.Notice, _ = strconv.Atoi(sent.Get("notice_days"))
+	c.Adjust, c.AdjustName, c.AdjustRate, c.AdjustMonths = sent.Get("adjust"), "", 0, 12
+	if c.Adjust != "" {
+		c.AdjustName, c.AdjustRate = sent.Get("adjust_name"), sdk.ReadPercent(cmp.Or(sent.Get("adjust_rate"), "0"))
+		c.AdjustMonths, _ = strconv.Atoi(sent.Get("adjust_months"))
+	}
+	if c.Adjust == "fixed" && (c.AdjustRate <= 0 || c.AdjustRate > 100_00) {
+		return c, &sdk.FieldError{Field: "adjust_rate", Key: "contracts.errors.rate"}
+	}
 	if sent.Has("pieces") {
 		c.Pieces = nil
 		names := map[string]string{}
@@ -307,7 +388,7 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Values) (s
 	if err := lockTypes(ctx, tx, false); err != nil {
 		return "", err
 	}
-	before := contract{State: "draft"}
+	before := contract{State: draft}
 	switch target.Operation {
 	case sdk.Edit:
 		if before, err = lock(ctx, tx, target.ID); err != nil {
@@ -315,6 +396,9 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Values) (s
 		}
 		if seen := sent.Get("revision"); seen != "" && seen != strconv.Itoa(before.Revision) {
 			return "", &sdk.FieldError{Field: "title", Key: "contracts.errors.changed_meanwhile"}
+		}
+		if before.State != draft {
+			return saveSigned(ctx, tx, before, sent)
 		}
 	case sdk.Copy:
 		from, err := find(ctx, tx, target.ID)
@@ -337,7 +421,7 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Values) (s
 	if c.CompanyID = l.onlyCompany(c.CompanyID); c.TypeID != "" && l.types.find(c.TypeID) == nil {
 		return "", &sdk.FieldError{Field: "type", Key: "core.form.choose"} // Somebody deleted it meanwhile.
 	}
-	if err := keepServices(ctx, tx, &c); err != nil {
+	if err := keepServices(ctx, tx, &c.Deal, c.Currency); err != nil {
 		return "", err
 	}
 
@@ -401,12 +485,12 @@ func startingText(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Va
 }
 
 // keepServices puts in the catalog the lines that somebody asked to use again.
-func keepServices(ctx context.Context, tx sdk.Tx, c *contract) error {
+func keepServices(ctx context.Context, tx sdk.Tx, c *sdk.Deal, currency string) error {
 	var list []sdk.Service
 	var at []int
 	for i, line := range c.Lines {
 		if line.Keep {
-			list = append(list, sdk.Service{Name: line.Name, Scope: line.Scope, Money: line.Money, Bill: line.Bill, Price: line.Price, Currency: c.Currency, Percent: line.Percent, Base: line.Base})
+			list = append(list, sdk.Service{Name: line.Name, Scope: line.Scope, Money: line.Money, Bill: line.Bill, Price: line.Price, Currency: currency, Percent: line.Percent, Base: line.Base})
 			at = append(at, i)
 		}
 	}
@@ -419,6 +503,37 @@ func keepServices(ctx context.Context, tx sdk.Tx, c *contract) error {
 	}
 
 	return err
+}
+
+// insertLines writes the services and the parts of a contract, or of its change termID.
+func insertLines(ctx context.Context, tx sdk.Tx, contractID, termID string, deal sdk.Deal) error {
+	tenant, lines, parts, column, value := tx.Person().TenantID, "contract_lines", "installments", "", ""
+	args := func(more ...any) []any { return append([]any{tenant, contractID}, more...) }
+	if termID != "" {
+		lines, parts, column = "term_lines", "term_installments", ", term_id"
+	}
+	for i, line := range deal.Lines {
+		all := args(i, line.Service, line.Name, line.Includes, line.Excludes, line.Term, line.Needs, line.Money, line.Bill, line.Quantity, line.Price, line.Percent, line.Base, line.Least)
+		if termID != "" {
+			all, value = append(all, termID), ", $17"
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO mod_contracts.`+lines+` (tenant_id, contract_id, position, service_id, name, includes, excludes, term, needs, money, bill, quantity, price, percent, base, least`+column+`)
+			VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16`+value+`)`, all...); err != nil {
+			return err
+		}
+	}
+	for i, part := range deal.Parts {
+		all := args(i, part.Due, part.Amount)
+		if termID != "" {
+			all, value = append(all, termID), ", $6"
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO mod_contracts.`+parts+` (tenant_id, contract_id, position, due_on, amount`+column+`) VALUES ($1, $2, $3, $4, $5`+value+`)`, all...); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (c contract) write(ctx context.Context, tx sdk.Tx, fresh bool) error {
@@ -436,18 +551,8 @@ func (c contract) write(ctx context.Context, tx sdk.Tx, fresh bool) error {
 			}
 		}
 	}
-	for i, line := range c.Lines {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO mod_contracts.contract_lines (tenant_id, contract_id, position, service_id, name, includes, excludes, term, needs, money, bill, quantity, price, percent, base, least)
-			VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-			who.TenantID, c.ID, i, line.Service, line.Name, line.Includes, line.Excludes, line.Term, line.Needs, line.Money, line.Bill, line.Quantity, line.Price, line.Percent, line.Base, line.Least); err != nil {
-			return err
-		}
-	}
-	for i, part := range c.Parts {
-		if _, err := tx.Exec(ctx, `INSERT INTO mod_contracts.installments (tenant_id, contract_id, position, due_on, amount) VALUES ($1, $2, $3, $4, $5)`, who.TenantID, c.ID, i, part.Due, part.Amount); err != nil {
-			return err
-		}
+	if err := insertLines(ctx, tx, c.ID, "", c.Deal); err != nil {
+		return err
 	}
 	for i, one := range c.Pieces {
 		if _, err := tx.Exec(ctx, `INSERT INTO mod_contracts.contract_pieces (tenant_id, contract_id, position, channel, name, count) VALUES ($1, $2, $3, $4, $5, $6)`, who.TenantID, c.ID, i, one.channel, one.name, one.count); err != nil {
@@ -458,10 +563,11 @@ func (c contract) write(ctx context.Context, tx sdk.Tx, fresh bool) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE mod_contracts.contracts SET title = $2, client_id = $3, payer_id = NULLIF($4, '')::uuid, company_id = NULLIF($5, '')::uuid, type_id = $6, owner_id = $7, currency = $8,
 			starts_on = $9, ends_on = NULLIF($10, '')::date, at_end = $11, every = $12, due_day = $13, due_when = $14, part = $15, split = $16, split_from = NULLIF($17, '')::date,
-			fine = $18, interest = $19, grace_days = $20, discount = $21, revision = CASE WHEN $22 THEN 1 ELSE revision + 1 END, updated_at = NOW(), updated_by = $23
+			fine = $18, interest = $19, grace_days = $20, discount = $21, adjust = $24, adjust_name = $25, adjust_rate = $26, adjust_months = $27, notice_days = $28, revision = CASE WHEN $22 THEN 1 ELSE revision + 1 END, updated_at = NOW(), updated_by = $23
 		WHERE id = $1`,
 		c.ID, c.Title, c.ClientID, c.PayerID, c.CompanyID, c.TypeID, c.OwnerID, c.Currency, c.Start, c.End, c.AtEnd, c.Every, c.Day, c.When, c.Part, c.Split, c.First,
-		c.Fine, c.Interest, c.Grace, c.Discount, fresh, who.UserID)
+		c.Fine, c.Interest, c.Grace, c.Discount, fresh, who.UserID,
+		c.Adjust, c.AdjustName, c.AdjustRate, c.AdjustMonths, c.Notice)
 
 	return err
 }
@@ -470,6 +576,9 @@ func remove(ctx context.Context, tx sdk.Tx, id string) (title, code string, err 
 	c, err := lock(ctx, tx, id)
 	if err != nil {
 		return "", "", err
+	}
+	if c.Kept { // The history of what was signed stays: such a contract is closed.
+		return "", "", &sdk.FieldError{Field: "code", Key: "contracts.errors.signed_once"}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM mod_contracts.contracts WHERE id = $1`, id); err != nil {
 		return "", "", err

@@ -50,7 +50,10 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 	for _, resource := range registry.Resources() {
 		p := pages{resource}
 		route.Middleware(allowed{resource}).Group(func(route *routing.Router) {
-			route.Get(p.path(), p.index)
+			if resource.Inside == "" {
+				route.Get(p.path(), p.index)
+			}
+			p.askRoutes(route)
 			if resource.Matching != nil {
 				route.Get(p.path()+"/ids", p.ids)
 				route.Post(p.path()+"/bulk", p.many) // Checks the permission of each change.
@@ -117,7 +120,7 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 				route.Get(p.path()+"/new", p.create)
 				route.Get(p.path()+"/{record}/edit", p.edit)
 				route.Put(p.path()+"/{record}", p.update)
-				if resource.Copy == nil {
+				if p.copies() && resource.Copy == nil {
 					route.Get(p.path()+"/{record}/copy", p.copy)
 					route.Post(p.path()+"/{record}/copy", p.storeCopy)
 				}
@@ -144,14 +147,22 @@ type MenuItem struct {
 	// Label is the key of its text.
 	Label string   `json:"label"`
 	Icon  sdk.Icon `json:"icon"`
+	// Covers has the addresses of the kinds of records that are inside this one, whose pages belong to it too.
+	Covers []string `json:"covers,omitempty"`
 }
 
 // Menu lists the kinds of records that a person reads.
 func Menu(registry *modules.Registry, principal *auth.Principal) []MenuItem {
 	items := []MenuItem{}
 	for _, resource := range registry.Resources() {
-		if resource.Module != modules.CoreID && resource.Allows(principal) {
-			items = append(items, item(resource))
+		if resource.Module != modules.CoreID && resource.Inside == "" && resource.Allows(principal) {
+			one := item(resource)
+			for _, other := range registry.Resources() {
+				if other.Inside != "" && other.Module == resource.Module && other.Inside == resource.Kind {
+					one.Covers = append(one.Covers, pages{other}.path())
+				}
+			}
+			items = append(items, one)
 		}
 	}
 
@@ -172,7 +183,7 @@ type Make struct {
 func Makes(registry *modules.Registry, principal *auth.Principal) []Make {
 	small, all := map[string]int{}, []Make{}
 	for _, res := range registry.Resources() {
-		if res.Module == modules.CoreID || res.StartsElsewhere || !res.Allows(principal) || !principal.HasPermission(res.Write) {
+		if res.Module == modules.CoreID || res.StartsElsewhere || res.Inside != "" || !res.Allows(principal) || !principal.HasPermission(res.Write) {
 			continue
 		}
 		one := Make{pages{res}.path(), res.Key(res.Module, "one"), res.Icon, res.Inline, res.OfClient}
@@ -193,7 +204,7 @@ func Makes(registry *modules.Registry, principal *auth.Principal) []Make {
 }
 
 func item(resource *modules.Resource) MenuItem {
-	return MenuItem{resource.Path, pages{resource}.path(), resource.Key(resource.Module, "title"), resource.Icon}
+	return MenuItem{ID: resource.Path, Path: pages{resource}.path(), Label: resource.Key(resource.Module, "title"), Icon: resource.Icon}
 }
 
 // here is the same kind of record as this server has it: without its portal, while that is closed.
@@ -367,6 +378,9 @@ func (p pages) show(r *web.Request) *web.Response {
 		if record.Parent != nil {
 			record.Parent.Href = p.parentPath(r, record.Parent)
 		}
+		if err := p.turnsIn(ctx, tx, r, id, record); err != nil {
+			return err
+		}
 		props["record"] = record
 		props["exports"] = slices.DeleteFunc(slices.Clone(p.Exports), func(part sdk.Option) bool {
 			return slices.Contains(record.Withheld, part.Value)
@@ -526,7 +540,7 @@ func (p pages) form(r *web.Request, operation sdk.Operation) *web.Response {
 		return err
 	}, func(who modules.Who) *web.Response {
 		return p.render(r, who, "RecordForm", inertia.Props{
-			"operation": operation, "id": target.ID, "title": title, "fields": fields, "workdays": calendar,
+			"operation": operation, "id": target.ID, "title": title, "back": p.around(r, target), "fields": fields, "workdays": calendar,
 		})
 	})
 }
@@ -773,10 +787,19 @@ func (p pages) about(r *web.Request, who modules.Who) inertia.Props {
 	props := inertia.Props{
 		"refills": p.Refills, "path": p.path(), "texts": p.key(""), "statuses": p.Statuses, "canWrite": who.Principal.HasPermission(p.Write),
 		"inline": p.Inline, "copiesAtOnce": p.Copy != nil, "bulk": p.bulks(r, who), "module": p.Module,
-		"reviews": p.Review != nil, "creates": !p.StartsElsewhere && who.Principal.HasPermission(p.Write),
+		"copies": p.copies(), "looks": p.Look != nil, "reviews": p.Review != nil, "creates": !p.StartsElsewhere && who.Principal.HasPermission(p.Write),
 	}
 	if p.Board != nil {
 		props["views"] = sdk.Views
+	}
+	asks := []map[string]any{}
+	for _, ask := range p.Asks {
+		if who.Principal.HasPermission(ask.Permission) {
+			asks = append(asks, map[string]any{"name": ask.Name, "danger": ask.Danger, "looks": ask.Look != nil})
+		}
+	}
+	if len(asks) > 0 {
+		props["asks"] = asks
 	}
 	if p.Imports(who.Principal) {
 		props["imports"] = p.importPath()

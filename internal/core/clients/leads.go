@@ -110,6 +110,32 @@ func UpdateLead(ctx context.Context, tx *sql.Tx, p *auth.Principal, id string, p
 	})
 }
 
+// TakeLead makes a client of a lead, with everything that is known about them, and reports whether it did: a client stays as
+// it is. What the agency asks of a new client does not stop it, because the contract is signed. The caller checks the
+// permission. The role "lead" stays next to the new one, and says where the client came from.
+func TakeLead(ctx context.Context, tx *sql.Tx, p *auth.Principal, id, ip string) (taken bool, err error) {
+	if err := rls.AsSystem(ctx, tx, func() error {
+		result, err := tx.ExecContext(ctx, `
+			INSERT INTO core.party_roles (tenant_id, party_id, role_type, created_by)
+			SELECT r.tenant_id, r.party_id, 'client', $3 FROM core.party_roles r WHERE r.tenant_id = $1 AND r.party_id = $2 AND r.role_type = 'lead'
+			ON CONFLICT DO NOTHING`, p.TenantID, id, p.UserID)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		taken = n > 0
+
+		return err
+	}); err != nil || !taken {
+		return false, err
+	}
+	if err := publish(ctx, tx, p, id, sdk.TopicCreated, nil); err != nil {
+		return false, err
+	}
+
+	return true, auth.Audit(ctx, tx, p.TenantID, p.UserID, "core.clients.created", "party", id, ip)
+}
+
 // DropLeads forgets those of these who are only leads. The caller has checked that nothing is about them.
 func DropLeads(ctx context.Context, tx *sql.Tx, p *auth.Principal, ids ...string) error {
 	return rls.AsSystem(ctx, tx, func() error {

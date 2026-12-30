@@ -180,6 +180,32 @@ try {
     }),
   }));
 
+  // One that was signed outside, with an adjustment, an addendum that counts, and another in writing.
+  const answer = async (record, ask, more) => {
+    const form = await page.evaluate(async (path) => (await fetch(path, { headers: { Accept: 'application/json' } })).json(), `${record}/asks/${ask}`);
+    await send(page, `${record}/asks/${ask}`, values({ ...Object.fromEntries(form.fields.map(({ name, value }) => [name, value ?? ''])), ...more }));
+  };
+  const month = (back) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - back, 1)).toISOString().slice(0, 10);
+  const monthly = (price) => JSON.stringify({
+    lines: [{ service: '', quantity: 1, percent: 0, base: '', least: 0, ...social, price }],
+    every: 1, day: 10, when: 'before', part: 'start', split: 1, first: '', parts: [],
+  });
+  const signed = await send(page, '/app/contracts', values({
+    title: 'Social media 2026', client: client.split('/').at(-1), company: company.split('/').at(-1), owner: me, start: month(11), lasts: '12', at_end: 'warn', currency: 'BRL',
+    adjust: 'index', adjust_name: 'IPCA', adjust_months: '12', deal: monthly(500_000),
+  }));
+  await answer(signed, 'sign', { signed_on: month(11), names: 'Ana Prado\nMaria Bakery' });
+  await answer(signed, 'adjust', { percent: '4.55', source: 'IPCA', start: month(2) });
+  const addenda = '/app/contracts-addenda';
+  const lasts = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+  const addendum = (start, price) =>
+    send(page, addenda, values({ contract: signed.split('/').at(-1), start, revision: 0, currency: 'BRL', reason: 'Two more posts.', lasts: 'date', end: lasts, deal: monthly(price) }));
+  await answer(await addendum(month(1), 600_000), 'sign', { signed_on: month(1), names: 'Ana Prado\nMaria Bakery' });
+  await page.goto(`${address}${addenda}/new?contract=${signed.split('/').at(-1)}`);
+  await page.getByText('What changes').waitFor();
+  await check(page, 'light a new addendum');
+  const change = await addendum(month(0), 700_000);
+
   // Its text, which misses the address of the client, and a template with another one.
   const field = (name, tag = 'span') => `<${tag} data-field="${name}"></${tag}>`;
   const words = `<h2>Service agreement</h2><p>Between ${field('agency.legal_name')} and ${field('client.name')}, at ${field('client.address')}.</p><p data-clause="1">Services</p><p data-clause="2">What the agency does, for <strong>${field('values.monthly')}</strong> a month and {contact_pix_key}.</p>${field('services.table', 'div')}${field('paper.signatures', 'div')}`;
@@ -355,6 +381,7 @@ try {
     ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
     '/app/contracts', '/app/contracts/new', contract, `${contract}/edit`, ...['charges', 'activity'].map((tab) => `${contract}?tab=${tab}`), `${client}/contracts`, services, '/app/contracts/types',
+    ...['', '?tab=term', '?tab=charges', '?tab=activity', '/edit'].map((tab) => signed + tab), change, `${change}?tab=text`, `${change}/edit`,
     `${contract}?tab=text`, '/app/contracts-templates', template, '/app/settings/papers',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'files', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
@@ -408,6 +435,22 @@ try {
     await page.getByRole('button', { name: /^Social media/ }).click();
     await page.getByRole('dialog').getByLabel('Name').waitFor();
     await check(page, `${theme} a service`);
+    await page.goto(`${address}${contract}`);
+    await page.getByRole('button', { name: 'Register a signature made outside' }).click();
+    await page.getByRole('dialog').waitFor();
+    await check(page, `${theme} a signature made outside`);
+    await page.goto(`${address}${signed}?tab=term`);
+    for (const line of await page.locator('summary').all()) await line.click();
+    await check(page, `${theme} the details of what counted`);
+    await page.getByRole('button', { name: 'Change contract' }).click();
+    await page.setViewportSize(PHONE);
+    await check(page, `${theme} phone what changes a contract`);
+    await page.getByRole('button', { name: /^Adjust the values/ }).last().click();
+    await page.getByLabel('Percentage').fill('-3');
+    await page.getByRole('checkbox', { name: 'Lower the value anyway' }).waitFor();
+    await check(page, `${theme} phone an adjustment`);
+    await page.setViewportSize(COMPUTER);
+    await check(page, `${theme} an adjustment`);
     await page.goto(`${address}${contract}?tab=text`);
     for (const name of ['Complete', 'Change', 'Change to another text', 'Versions of the text']) {
       await page.getByRole('button', { name, exact: true }).click();

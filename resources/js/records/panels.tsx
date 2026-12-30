@@ -4,6 +4,7 @@ import {
   Avatar,
   Button,
   IconArrow,
+  IconClock,
   IconButton,
   IconLink,
   IconX,
@@ -27,6 +28,8 @@ import { PartsPanel } from './PartsPanel';
 import { ChecklistDialog, KeepDialog } from './Keeping';
 import { inTurn } from './queue';
 import { RecordCell, TONES } from './RecordCell';
+import { AskPanel, OutlookPanel } from './asks/AskPanel';
+import type { Turn } from './asks/asks';
 import type { Entry, Kind, Panel } from './types';
 import { TablePanel } from './TablePanel';
 import type { RecordActions } from './useRecordActions';
@@ -40,6 +43,8 @@ export interface PanelProps {
   own: RecordActions;
   /** The title of the record. */
   whole: string;
+  /** Starts one of the larger changes to the record. */
+  start: (turn: Turn) => void;
   /** It shares the page with others, so it needs a title of its own. */
   titled: boolean;
 }
@@ -61,6 +66,8 @@ const PANELS = {
   checklists: ChecklistsPanel,
   links: LinksPanel,
   table: TablePanel,
+  ask: AskPanel,
+  outlook: OutlookPanel,
   parts: ({ panel, ...props }: PanelProps) =>
     panel.parts ? <PartsPanel {...props} panel={{ ...panel, parts: panel.parts }} /> : null,
 };
@@ -459,10 +466,17 @@ function EventsPanel({ panel, kind, titled }: PanelProps) {
         <ol className="divide-y divide-[var(--border-subtle)]">
           {entries.slice(0, all ? undefined : RECENT).map((entry) => (
             <li key={entry.id} className="flex items-start gap-3 px-5 py-3 text-sm">
-              <Avatar name={entry.person ?? ''} />
+              {entry.person ? (
+                <Avatar name={entry.person} />
+              ) : (
+                <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-subtle)]">
+                  <IconClock className="size-3.5 text-[var(--text-secondary)]" />
+                </span>
+              )}
               <span className="min-w-0 flex-1 space-y-1 pt-1 break-words">
                 <span className="block">
-                  <bdi className="font-medium">{entry.person}</bdi> {moduleText(entry.label ?? '', entry.values)}
+                  <bdi className="font-medium">{entry.person || t('core.records.by_system')}</bdi>{' '}
+                  {moduleText(entry.label ?? '', entry.values)}
                   {entry.title && <bdi className={`block text-xs ${MUTED}`}>{entry.title}</bdi>}
                 </span>
                 {entry.from && entry.to && (

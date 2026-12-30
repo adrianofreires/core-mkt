@@ -49,6 +49,9 @@ type CountryDeals struct {
 	// InWords writes an amount in minor units as a contract says it, such as "mil reais", or returns an empty text for a
 	// currency or a language that it does not know. It may be nil.
 	InWords func(minor int64, currency, locale string) string
+	// Early returns the key of a warning about an amount that rises again on a day, when it began or last rose on since, or an
+	// empty text. The text receives {date}. It may be nil.
+	Early func(since, on string) string
 }
 
 // PublicHoliday is a holiday that a [CountryPack] knows, in every year. The Core puts it in the calendar of an agency that

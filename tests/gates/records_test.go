@@ -31,6 +31,8 @@ type record struct {
 	res    *modules.Resource
 	id     string
 	values sdk.Values // Those that its own form accepts.
+	// answers are those that the form of each question accepts, for the questions that the record allows now.
+	answers map[string]sdk.Values
 }
 
 // try creates one record of each kind, as a person would, and lets everyone else look for it.
@@ -42,14 +44,29 @@ func (l *lab) try(t *testing.T, found problems) {
 		if res.Module != l.manifest.ID {
 			continue
 		}
-		one, err := l.create(t, owner, res, records)
+		target := sdk.Target{Operation: sdk.Create}
+		if res.Inside != "" {
+			around, with, err := l.around(t, owner, res)
+			if err != nil {
+				found.add(contract, "%s: nothing on the page of a %s leads to a new one: %v", res.Kind, res.Inside, err)
+
+				continue
+			}
+			records, target.With = append(records, around), with
+		}
+		one, err := l.create(t, owner, res, target, records)
 		if err != nil {
 			found.add(contract, "%s: the form of a new record does not work with its own values: %v", res.Kind, err)
 
 			continue
 		}
-		l.customize(t, found, owner, &one)
+		if res.Inside == "" {
+			l.customize(t, found, owner, &one)
+		}
 		records = append(records, one)
+	}
+	for i := range records {
+		l.ask(t, found, owner, &records[i])
 	}
 
 	for _, one := range records {
@@ -68,10 +85,92 @@ func (l *lab) try(t *testing.T, found problems) {
 	}
 }
 
-func (l *lab) create(t *testing.T, who modules.Who, res *modules.Resource, before []record) (record, error) {
+// around creates the record on whose page the ones of a kind are, and does what its page asks for until it leads to a new one.
+func (l *lab) around(t *testing.T, who modules.Who, res *modules.Resource) (one record, with map[string]string, err error) {
+	t.Helper()
+	parent := l.registry.Sibling(res, res.Inside)
+	if one, err = l.create(t, who, parent, sdk.Target{Operation: sdk.Create}, nil); err != nil {
+		return one, nil, err
+	}
+	for range 5 {
+		var page *sdk.Record
+		if err := l.registry.Read(t.Context(), l.app, who, parent, func(ctx context.Context, tx sdk.Tx) (err error) {
+			page, err = parent.Show(ctx, tx, one.id, "")
+
+			return err
+		}); err != nil {
+			return one, nil, err
+		}
+		for _, turn := range page.Turns {
+			if turn.Kind == res.Kind && turn.ID == "" {
+				one.values, err = l.current(t, who, one)
+
+				return one, turn.With, err
+			}
+		}
+		if len(page.Turns) == 0 || page.Turns[0].Ask == "" {
+			break
+		}
+		at := slices.IndexFunc(parent.Asks, func(ask sdk.Ask) bool { return ask.Name == page.Turns[0].Ask })
+		if err := l.registry.Change(t.Context(), l.app, who, parent, "", "certify", &modules.Outcome{}, func(ctx context.Context, tx sdk.Tx) (string, error) {
+			answers, err := l.answers(ctx, tx, parent.Asks[at], one.id)
+			if err != nil {
+				return "", err
+			}
+			_, err = parent.Asks[at].Run(ctx, tx, one.id, answers)
+
+			return one.id, err
+		}); err != nil {
+			return one, nil, err
+		}
+	}
+
+	return one, nil, errors.New("it has no turn for that")
+}
+
+// answers fills in the form of a question.
+func (l *lab) answers(ctx context.Context, tx sdk.Tx, ask sdk.Ask, id string) (sdk.Values, error) {
+	form, err := ask.Form(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	return l.fill(form.Fields, nil)
+}
+
+// ask looks at every question that a record allows now, and keeps what somebody would answer.
+func (l *lab) ask(t *testing.T, found problems, who modules.Who, one *record) {
+	t.Helper()
+	one.answers = map[string]sdk.Values{}
+	for _, ask := range one.res.Asks {
+		where := one.res.Kind + ": the question " + ask.Name
+		page, err := l.answer(t, who, one.res, attempt{where, func(ctx context.Context, tx sdk.Tx) (any, error) { return ask.Form(ctx, tx, one.id) }})
+		if hidden(err) {
+			continue // Not now.
+		}
+		if err == nil {
+			l.checkScreen(found, where, page, "key")
+			_, err = l.answer(t, who, one.res, attempt{where, func(ctx context.Context, tx sdk.Tx) (any, error) {
+				one.answers[ask.Name], err = l.answers(ctx, tx, ask, one.id)
+
+				return nil, err
+			}})
+		}
+		if err == nil && ask.Look != nil {
+			page, err = l.answer(t, who, one.res, attempt{where, func(ctx context.Context, tx sdk.Tx) (any, error) {
+				return ask.Look(ctx, tx, one.id, maps.Clone(one.answers[ask.Name]))
+			}})
+			l.checkScreen(found, where, page, "key", "confirm")
+		}
+		if err != nil {
+			found.add(contract, "%s fails: %v", where, err)
+		}
+	}
+}
+
+func (l *lab) create(t *testing.T, who modules.Who, res *modules.Resource, target sdk.Target, before []record) (record, error) {
 	t.Helper()
 	one := record{res: res}
-	target := sdk.Target{Operation: sdk.Create}
 	err := l.registry.Change(t.Context(), l.app, who, res, res.Write, "create", &modules.Outcome{}, func(ctx context.Context, tx sdk.Tx) (string, error) {
 		fields, err := res.Form(ctx, tx, target)
 		if err != nil {
@@ -89,15 +188,25 @@ func (l *lab) create(t *testing.T, who modules.Who, res *modules.Resource, befor
 		return one, err
 	}
 
-	return one, l.registry.Read(t.Context(), l.app, who, res, func(ctx context.Context, tx sdk.Tx) error {
-		fields, err := res.Form(ctx, tx, sdk.Target{Operation: sdk.Edit, ID: one.id})
+	one.values, err = l.current(t, who, one)
+
+	return one, err
+}
+
+// current are the values that the form to change a record accepts now.
+func (l *lab) current(t *testing.T, who modules.Who, one record) (values sdk.Values, err error) {
+	t.Helper()
+	err = l.registry.Read(t.Context(), l.app, who, one.res, func(ctx context.Context, tx sdk.Tx) error {
+		fields, err := one.res.Form(ctx, tx, sdk.Target{Operation: sdk.Edit, ID: one.id})
 		if err != nil {
 			return err
 		}
-		one.values, err = l.fill(fields, nil)
+		values, err = l.fill(fields, nil)
 
 		return err
 	})
+
+	return values, err
 }
 
 // fill answers a form with the values that it starts with, and with something in each one that is required. A
@@ -148,7 +257,7 @@ func (l *lab) fill(fields []sdk.Field, before []record) (sdk.Values, error) {
 			deal := sdk.NewDeal()
 			deal.Lines = []sdk.DealLine{{Name: marker, Scope: sdk.Scope{Includes: marker}, Money: sdk.MoneyAgency, Bill: sdk.BillMonthly, Quantity: 1, Price: 100_00}}
 			value = []string{deal.Value()}
-		case sdk.FieldNumber, sdk.FieldHours:
+		case sdk.FieldNumber, sdk.FieldHours, sdk.FieldDecimal:
 			if empty && field.Required {
 				value = []string{fmt.Sprint(max(field.Min, 1))}
 			}
@@ -176,14 +285,16 @@ type attempt struct {
 func (l *lab) lists(one record, id string, tabs []string) []attempt {
 	res := one.res
 	all := []attempt{}
-	for _, tab := range append([]string{""}, tabs...) {
-		all = append(all, attempt{"the list " + tab, func(ctx context.Context, tx sdk.Tx) (any, error) {
-			return res.List(ctx, tx, sdk.ListQuery{Tab: tab, Filters: map[string][]string{"status": {}}})
+	if res.List != nil {
+		for _, tab := range append([]string{""}, tabs...) {
+			all = append(all, attempt{"the list " + tab, func(ctx context.Context, tx sdk.Tx) (any, error) {
+				return res.List(ctx, tx, sdk.ListQuery{Tab: tab, Filters: map[string][]string{"status": {}}})
+			}})
+		}
+		all = append(all, attempt{"the search", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return res.List(ctx, tx, sdk.ListQuery{Search: marker, Filters: map[string][]string{"status": {}}})
 		}})
 	}
-	all = append(all, attempt{"the search", func(ctx context.Context, tx sdk.Tx) (any, error) {
-		return res.List(ctx, tx, sdk.ListQuery{Search: marker, Filters: map[string][]string{"status": {}}})
-	}})
 	if res.Search != nil {
 		all = append(all, attempt{searchName, func(ctx context.Context, tx sdk.Tx) (any, error) {
 			return res.Search(ctx, tx, sdk.SearchQuery{Text: marker, Limit: 100})
@@ -292,7 +403,9 @@ func (l *lab) keepsFiles(t *testing.T, who modules.Who, one record) (keeps bool)
 }
 
 // copiesInForm reports that a copy starts in the form, and not at once.
-func copiesInForm(res *modules.Resource) bool { return res.Copy == nil && !res.Inline }
+func copiesInForm(res *modules.Resource) bool {
+	return res.Copy == nil && !res.Inline && res.Inside == ""
+}
 
 // partsOf are the parts of an export that the module writes itself.
 func partsOf(res *modules.Resource) (parts []string) {
@@ -334,6 +447,11 @@ func (l *lab) reads(one record, id string) []attempt {
 			return []any{name, doc}, err
 		}})
 	}
+	if res.Look != nil {
+		all = append(all, attempt{"what the form would do", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return res.Look(ctx, tx, sdk.Target{Operation: sdk.Edit, ID: id}, maps.Clone(one.values))
+		}})
+	}
 	if res.Paper != nil {
 		all = append(all, attempt{paperName, func(ctx context.Context, tx sdk.Tx) (any, error) { return modules.PaperOf(ctx, tx, res, id) }})
 	}
@@ -361,6 +479,20 @@ func (l *lab) changes(one record, id string) []attempt {
 	return all
 }
 
+// questions are what a person may ask before a change.
+func questions(one record, id string) (all []attempt) {
+	for _, ask := range one.res.Asks {
+		all = append(all, attempt{"the question " + ask.Name, func(ctx context.Context, tx sdk.Tx) (any, error) { return ask.Form(ctx, tx, id) }})
+		if ask.Look != nil {
+			all = append(all, attempt{"what the answers to " + ask.Name + " would do", func(ctx context.Context, tx sdk.Tx) (any, error) {
+				return ask.Look(ctx, tx, id, maps.Clone(one.answers[ask.Name]))
+			}})
+		}
+	}
+
+	return all
+}
+
 // others are the rest of what a person may ask for by the ID of a record.
 func (l *lab) others(one record, id string) []attempt {
 	res := one.res
@@ -376,6 +508,13 @@ func (l *lab) others(one record, id string) []attempt {
 		all = append(all, attempt{"Review.Moved", func(ctx context.Context, tx sdk.Tx) (any, error) {
 			return nil, res.Review.Moved(ctx, tx, id, sdk.ReviewState{State: sdk.ReviewApproved, Version: 1, Decided: true})
 		}})
+	}
+	for _, ask := range res.Asks {
+		if ask.Run != nil {
+			all = append(all, attempt{"the answers to " + ask.Name, func(ctx context.Context, tx sdk.Tx) (any, error) {
+				return ask.Run(ctx, tx, id, maps.Clone(one.answers[ask.Name]))
+			}})
+		}
 	}
 	if res.Delete != nil {
 		all = append(all, attempt{"Delete", func(ctx context.Context, tx sdk.Tx) (any, error) {
@@ -443,25 +582,8 @@ func (l *lab) answer(t *testing.T, who modules.Who, res *modules.Resource, one a
 // nothing, and that what the screens receive is of the catalogs and of the Core.
 func (l *lab) ownerFinds(t *testing.T, found problems, owner modules.Who, one record) {
 	t.Helper()
-	page, err := l.answer(t, owner, one.res, l.lists(one, one.id, nil)[0])
-	if err != nil {
-		found.add(contract, "%s: the list fails: %v", one.res.Kind, err)
-
+	if one.res.List != nil && !l.ownerLists(t, found, owner, one) {
 		return
-	}
-	l.checkScreen(found, one.res.Kind+": the list", page)
-	listed := strings.Contains(page, one.id)
-	for _, tab := range tabsOf(page) {
-		page, err := l.answer(t, owner, one.res, attempt{"", func(ctx context.Context, tx sdk.Tx) (any, error) {
-			return one.res.List(ctx, tx, sdk.ListQuery{Tab: tab, Filters: map[string][]string{"status": {}}})
-		}})
-		if err != nil {
-			found.add(contract, "%s: the list %s fails: %v", one.res.Kind, tab, err)
-		}
-		listed = listed || strings.Contains(page, one.id)
-	}
-	if !listed {
-		found.add(contract, "%s: no list shows a new record to who created it and sees everything", one.res.Kind)
 	}
 	// A client and a person without records, so whatever comes is of someone else.
 	var others []attempt
@@ -514,6 +636,33 @@ func (l *lab) ownerFinds(t *testing.T, found problems, owner modules.Who, one re
 	}
 }
 
+// ownerLists proves that a list has the record.
+func (l *lab) ownerLists(t *testing.T, found problems, owner modules.Who, one record) bool {
+	t.Helper()
+	page, err := l.answer(t, owner, one.res, l.lists(one, one.id, nil)[0])
+	if err != nil {
+		found.add(contract, "%s: the list fails: %v", one.res.Kind, err)
+
+		return false
+	}
+	l.checkScreen(found, one.res.Kind+": the list", page)
+	listed := strings.Contains(page, one.id)
+	for _, tab := range tabsOf(page) {
+		page, err := l.answer(t, owner, one.res, attempt{"", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			return one.res.List(ctx, tx, sdk.ListQuery{Tab: tab, Filters: map[string][]string{"status": {}}})
+		}})
+		if err != nil {
+			found.add(contract, "%s: the list %s fails: %v", one.res.Kind, tab, err)
+		}
+		listed = listed || strings.Contains(page, one.id)
+	}
+	if !listed {
+		found.add(contract, "%s: no list shows a new record to who created it and sees everything", one.res.Kind)
+	}
+
+	return true
+}
+
 // checkPaper looks at the fields that a text may use.
 func (l *lab) checkPaper(found problems, kind, page string) {
 	var paper struct {
@@ -551,8 +700,8 @@ func tabsOf(list string) (names []string) {
 var tones = []string{string(sdk.ToneNeutral), string(sdk.TonePositive), string(sdk.ToneWarning), string(sdk.ToneDanger), string(sdk.TonePortal)}
 
 // checkScreen looks at what a page receives: each label is a key that exists, and each icon and tone is one that
-// the Core draws.
-func (l *lab) checkScreen(found problems, where, page string) {
+// the Core draws. keys are more names of what is the key of a text.
+func (l *lab) checkScreen(found problems, where, page string, keys ...string) {
 	var tree any
 	_ = json.Unmarshal([]byte(page), &tree)
 	var visit func(any)
@@ -569,6 +718,9 @@ func (l *lab) checkScreen(found problems, where, page string) {
 					visit(value)
 
 					continue
+				}
+				if slices.Contains(keys, name) && !l.registry.Texts().Has(text) {
+					found.add(texts, "%s says %q as the key of a text, and there is none", where, text)
 				}
 				switch name {
 				case "label", "hint", "empty", "section":
@@ -593,8 +745,11 @@ func (l *lab) checkScreen(found problems, where, page string) {
 // strangersDoNot looks for a record as everyone who must not know that it exists.
 func (l *lab) strangersDoNot(t *testing.T, found problems, one record) {
 	t.Helper()
-	page, _ := l.answer(t, l.who(l.mine, l.owner, sdk.DataScopeAll, nil), one.res, l.lists(one, one.id, nil)[0])
-	tabs := tabsOf(page)
+	var tabs []string
+	if one.res.List != nil {
+		page, _ := l.answer(t, l.who(l.mine, l.owner, sdk.DataScopeAll, nil), one.res, l.lists(one, one.id, nil)[0])
+		tabs = tabsOf(page)
+	}
 	asClient := func(p *auth.Principal) {
 		p.ActorType, p.ActorScope, p.PartyID = sdk.ActorClientUser, "portal", l.client
 	}
@@ -631,8 +786,8 @@ func (l *lab) strangersDoNot(t *testing.T, found problems, one record) {
 		}
 
 		missing := sdk.NewID()
-		must := slices.Concat(l.reads(one, one.id), l.changes(one, one.id), l.others(one, one.id))
-		same := slices.Concat(l.reads(one, missing), l.changes(one, missing), l.others(one, missing), l.actions(one, missing))
+		must := slices.Concat(l.reads(one, one.id), l.changes(one, one.id), l.others(one, one.id), questions(one, one.id))
+		same := slices.Concat(l.reads(one, missing), l.changes(one, missing), l.others(one, missing), questions(one, missing), l.actions(one, missing))
 		for i, try := range slices.Concat(must, l.actions(one, one.id)) {
 			text, err := l.answer(t, stranger.who, one.res, try)
 			nothing, none := l.answer(t, stranger.who, one.res, same[i])

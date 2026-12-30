@@ -2,12 +2,14 @@ import { moduleText, t } from '../../../web/ui-kit';
 import { CARD, H2, MUTED } from './look';
 import type { PanelProps } from './panels';
 import { RecordCell } from './RecordCell';
-import type { Cell } from './types';
+import { Shifts } from './asks/OutlookView';
+import { TurnButtons } from './asks/Turns';
+import type { Grid } from './types';
 
 const AMOUNTS = ['money', 'number', 'decimal'];
 
 /** A table that nobody changes, such as the services and the charges of a contract: sdk.PanelTable. */
-export function TablePanel({ panel }: PanelProps) {
+export function TablePanel({ panel, start }: PanelProps) {
   const { columns, rows, foot = [] } = panel.table ?? { columns: [], rows: [] };
   // A column of amounts goes to the end, with its title.
   const side = (at: number) =>
@@ -50,7 +52,7 @@ export function TablePanel({ panel }: PanelProps) {
                 {row.cells.map((cell, at) => (
                   <td key={at} className={`px-3 py-3 first:ps-5 last:pe-5 ${side(at)} ${phone(at)}`}>
                     <RecordCell cell={cell} statuses={[]} />
-                    {at === 0 && row.details && <Details list={row.details} />}
+                    {at === 0 && (row.details || row.shifts) && <Details row={row} />}
                   </td>
                 ))}
               </tr>
@@ -73,26 +75,38 @@ export function TablePanel({ panel }: PanelProps) {
       {panel.hint && rows.length > 0 && (
         <p className={`border-t border-[var(--border-subtle)] px-5 py-3 text-xs ${MUTED}`}>{moduleText(panel.hint)}</p>
       )}
+      {!!panel.turns?.length && (
+        <div className="border-t border-[var(--border-subtle)] px-5 py-3">
+          <TurnButtons turns={panel.turns} start={start} />
+        </div>
+      )}
     </section>
   );
 }
 
-function Details({ list }: { list: { label: string; cell: Cell }[] }) {
+function Details({ row: { details = [], shifts } }: { row: Grid['rows'][number] }) {
   return (
     <details className="mt-1">
       <summary className={`cursor-pointer text-xs underline underline-offset-4 ${MUTED}`}>
         {t('core.deal.details')}
       </summary>
-      <dl className="mt-2 space-y-2">
-        {list.map(({ label, cell }) => (
-          <div key={label}>
-            <dt className={`text-xs ${MUTED}`}>{moduleText(label)}</dt>
-            <dd>
-              <RecordCell cell={cell} statuses={[]} />
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {details.length > 0 && (
+        <dl className="mt-2 space-y-2">
+          {details.map(({ label, cell }) => (
+            <div key={label}>
+              <dt className={`text-xs ${MUTED}`}>{moduleText(label)}</dt>
+              <dd>
+                <RecordCell cell={cell} statuses={[]} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {!!shifts?.length && (
+        <div className="mt-3 max-w-md">
+          <Shifts list={shifts} />
+        </div>
+      )}
     </details>
   );
 }

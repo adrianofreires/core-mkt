@@ -177,7 +177,12 @@ export function PaperTab({ address, page, keeping }: PaperTabProps) {
       )}
     </>
   );
-  const problem = errors.text && <Notice tone="danger">{errors.text}</Notice>;
+  const problem = (
+    <>
+      {page.locked && <p className={`text-start text-sm ${MUTED}`}>{moduleText(page.locked)}</p>}
+      {errors.text && <Notice tone="danger">{errors.text}</Notice>}
+    </>
+  );
   const clash = refused !== undefined && (
     <Conflict text={errors.conflict} onInsist={() => save(refused, { insist: true, another: true })} onDrop={drop} />
   );
