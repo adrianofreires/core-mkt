@@ -1,7 +1,5 @@
-import { usePage } from '@inertiajs/react';
 import { formatMoney, formatNumber, t } from '../../../web/ui-kit';
 import { ANCHOR, Facts, Mail, Phone } from '../clients/parts';
-import type { SharedProps } from '../layouts/AgencyLayout';
 import { CustomCard } from '../records/CustomCard';
 import { CARD, H2, MUTED } from '../records/look';
 import type { CustomValue } from '../records/types';
@@ -15,8 +13,6 @@ interface MemberProfileProps {
 
 /** The first tab: who the person is. */
 export function MemberProfile({ member, terms, custom }: MemberProfileProps) {
-  const { agency } = usePage<SharedProps>().props;
-
   return (
     <>
       <section className={`${CARD} space-y-4 p-5`}>
@@ -50,7 +46,7 @@ export function MemberProfile({ member, terms, custom }: MemberProfileProps) {
             [t('core.team.week'), t('core.hours.per_week', { hours: formatNumber(terms.week / 60) })],
             ...(terms.rate === undefined
               ? []
-              : ([[t('core.hours.rate'), terms.rate > 0 && formatMoney(terms.rate, agency.currency)]] as [
+              : ([[t('core.hours.rate'), terms.rate.amount > 0 && formatMoney(terms.rate.amount, terms.rate.currency)]] as [
                   string,
                   string | false,
                 ][])),

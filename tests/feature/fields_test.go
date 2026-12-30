@@ -192,7 +192,7 @@ func TestEveryKindOfField(t *testing.T) {
 		{custom.Phone, []string{"+55 (11) 99999-0000"}, "99999-0000", "~11999990000", "~123", "abc"},
 		{custom.Link, []string{"https://example.com/p"}, "https://example.com/p", "~example", "~zz", "javascript:alert(1)"},
 		{custom.Number, []string{"12500.5"}, "12500.5", "100..20000", "..5", "12,5"},
-		{custom.Money, []string{"2500.10"}, "2500.1", "2500.10..", "..2500.09", "1.234"},
+		{custom.Money, []string{"2500.10 USD"}, "2500.1", "2500.10..", "2500.10.. EUR", "1.234 USD"},
 		{custom.Percent, []string{"12.5"}, "12.5", "12.5..12.5", "13..", "x"},
 		{custom.Duration, []string{"10.5"}, "10.5", "10..11", "11..", "-1"},
 		{custom.Rating, []string{"4"}, "4", "4", "5", "6"},

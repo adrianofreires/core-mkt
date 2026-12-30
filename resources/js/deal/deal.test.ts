@@ -8,7 +8,8 @@ import {
   piecesOf,
   readAmount,
   readPercent,
-  rescale,
+  onlyIn,
+  reprice,
   usualPrice,
   writePercent,
 } from './deal';
@@ -23,8 +24,10 @@ const service: Service = {
   needs: 'Photos',
   money: 'agency',
   bill: 'month',
-  price: 320000,
-  currency: 'BRL',
+  prices: [
+    { amount: 320000, currency: 'BRL' },
+    { amount: 60000, currency: 'EUR' },
+  ],
   percent: 0,
   base: '',
 };
@@ -51,8 +54,9 @@ describe('a line from the catalog', () => {
       term: '5 days',
       needs: 'Photos',
     });
+    expect(lineFrom(service, 'EUR').price).toBe(60000);
     expect(lineFrom(service, 'USD').price).toBe(0);
-    expect(lineFrom(service, 'BRL')).not.toHaveProperty('currency');
+    expect(lineFrom(service, 'BRL')).not.toHaveProperty('prices');
   });
 
   it('says the usual price only when another one is there', () => {
@@ -80,12 +84,39 @@ describe('numbers', () => {
     expect(writePercent(1250, 'pt-BR')).toBe('12,5');
     expect(writePercent(0)).toBe('');
   });
+});
 
-  it('keeps what the person sees when the currency has other decimal places', () => {
-    const before = deal([{ ...newLine(), price: 500000 }]);
-    expect(rescale(before, 'BRL', 'USD')).toBe(before);
-    expect(rescale(before, 'BRL', 'JPY').lines[0].price).toBe(5000);
-    expect(rescale(rescale(before, 'BRL', 'JPY'), 'JPY', 'BRL').lines[0].price).toBe(500000);
+describe('another currency', () => {
+  const line = lineFrom(service, 'BRL');
+  const written = { ...newLine(), price: 500000, least: 1000 };
+  const start = { ...deal([line, written]), parts: [{ due: '2026-01-01', amount: 1 }] };
+
+  it('never carries a number from one currency to another', () => {
+    const { deal: euro } = reprice(start, [0, 1], {}, 'BRL', 'EUR', [service]);
+    expect(euro.lines.map(({ price, least }) => [price, least])).toEqual([
+      [60000, 0],
+      [0, 0],
+    ]);
+    expect(euro.parts).toBeNull();
+    expect(reprice(start, [0, 1], {}, 'BRL', 'USD', [service]).deal.lines[0].price).toBe(0);
+  });
+
+  it('brings back what each line had, also after another one leaves', () => {
+    const typed = { ...start, lines: [{ ...line, price: 300000 }, written] };
+    const there = reprice(typed, [0, 1], {}, 'BRL', 'EUR', [service]);
+    const less = { ...there.deal, lines: [there.deal.lines[1]] };
+    const back = reprice(there.deal, [0, 1], there.kept, 'EUR', 'BRL', [service]).deal;
+    expect(back.lines.map(({ price }) => price)).toEqual([300000, 500000]);
+    expect(reprice(less, [1], there.kept, 'EUR', 'BRL', [service]).deal.lines[0]).toMatchObject({
+      price: 500000,
+      least: 1000,
+    });
+  });
+
+  it('says in which ones the catalog has a price, only when it lacks this one', () => {
+    expect(onlyIn(line, [service], 'EUR')).toEqual([]);
+    expect(onlyIn(line, [service], 'USD')).toEqual(['BRL', 'EUR']);
+    expect(onlyIn(written, [service], 'USD')).toEqual([]);
   });
 });
 

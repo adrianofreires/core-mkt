@@ -380,7 +380,7 @@ func customExample(field sdk.ImportField) string {
 	}
 
 	return map[sdk.FieldKind]string{
-		sdk.FieldDecimal: "100", sdk.FieldTime: "09:00", sdk.FieldColor: "#0F6B5C", sdk.FieldEmail: "maria@example.com",
+		sdk.FieldDecimal: "100", sdk.FieldMoney: "100", sdk.FieldTime: "09:00", sdk.FieldColor: "#0F6B5C", sdk.FieldEmail: "maria@example.com",
 		sdk.FieldLink: "https://example.com", sdk.FieldPeriod: "2026-01-01/2026-12-31", sdk.FieldMoment: "2026-01-01 09:00",
 	}[field.Kind]
 }

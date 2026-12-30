@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, usePage } from '@inertiajs/react';
-import { IconChevronDown, TextField, NEUTRAL, isColor, t, typedColor, useDismiss } from '../../../web/ui-kit';
+import { IconChevronDown, TextField, NEUTRAL, currencyPlaces, isColor, t, typedColor, useDismiss } from '../../../web/ui-kit';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { CHOICE } from './Choices';
 import { INPUT, MUTED } from './look';
+import { choicesOf, symbolled } from '../money/money';
 import { decimalOf, decimalText } from './numbers';
 import { optionText, type Field, type Option } from './types';
 
@@ -55,6 +56,75 @@ export function DecimalInput({ field, label, hint, error, value, onChange, onDon
         onChange(next ? [next] : []);
       }}
     />
+  );
+}
+
+/**
+ * An amount with its currency, sent as "1500.5 EUR": sdk.FieldMoney (EM-107). It keeps every digit, and nothing is not 0.
+ * With only one currency, the question does not appear.
+ */
+export function AmountInput({ field, label, hint, error, value, onChange, onDone }: InputProps) {
+  const id = useId();
+  const now = value[0] ?? '';
+  const [number, own] = now.split(' ');
+  const offered = field.currencies ?? [];
+  const [currency, setCurrency] = useState(own || offered[0]);
+  const written = (one: string, code: string) => decimalText(one, false, undefined, currencyPlaces(code));
+  const [text, setText] = useState(() => written(number, currency));
+  const sent = (typed: string, code: string) => (typed.trim() ? `${decimalOf(typed) ?? typed.trim()} ${code}` : '');
+  useEffect(() => {
+    if (sent(text, currency) === now) return;
+    setText(written(number, own || currency)); // A template, or someone else, changed it.
+    if (own) setCurrency(own);
+  }, [now]);
+  const put = (typed: string, code: string) => {
+    setText(typed);
+    setCurrency(code);
+    const next = sent(typed, code);
+    onChange(next ? [next] : []);
+  };
+  const input = {
+    name: field.name,
+    error,
+    required: field.required,
+    inputMode: 'decimal' as const,
+    autoComplete: 'off',
+    value: text,
+    onChange: (event: { target: { value: string } }) => put(event.target.value, currency),
+  };
+  if (offered.length < 2 && (!own || own === offered[0]))
+    return <TextField {...input} label={`${label} (${currency})`} hint={hint} onBlur={onDone} />;
+
+  return (
+    <fieldset
+      className="min-w-0 text-start"
+      aria-describedby={hint ? id : undefined}
+      onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && onDone?.()}
+    >
+      <legend className="mb-1.5 text-sm font-medium">{label}</legend>
+      <div className="flex items-start gap-2">
+        <select
+          aria-label={t('core.money.currency_of', { name: label })}
+          className={`w-28 shrink-0 ${INPUT}`}
+          value={currency}
+          onChange={(event) => put(text, event.target.value)}
+        >
+          {choicesOf(offered, currency).map((one) => (
+            <option key={one} value={one}>
+              {symbolled(one)}
+            </option>
+          ))}
+        </select>
+        <div className="min-w-0 flex-1">
+          <TextField {...input} label={t('core.money.amount_of', { name: label })} hideLabel />
+        </div>
+      </div>
+      {hint && (
+        <p id={id} className={`mt-1.5 text-xs ${MUTED}`}>
+          {hint}
+        </p>
+      )}
+    </fieldset>
   );
 }
 

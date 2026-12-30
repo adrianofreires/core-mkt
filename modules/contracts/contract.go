@@ -301,3 +301,22 @@ func servicesUsed(ctx context.Context, tx sdk.Tx) (map[string]int64, error) {
 
 	return used, err
 }
+
+// currenciesUsed counts the contracts in each currency, for who may know their values.
+func currenciesUsed(ctx context.Context, tx sdk.Tx) (map[string]int64, error) {
+	used := map[string]int64{}
+	if !sees(tx) {
+		return used, nil
+	}
+	type count struct {
+		code  string
+		times int64
+	}
+	rows, err := tx.Query(ctx, `SELECT currency, count(*) FROM mod_contracts.contracts WHERE tenant_id = core.rls_tenant_id() GROUP BY 1`)
+	counts, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *count) error { return row.Scan(&c.code, &c.times) })
+	for _, one := range counts {
+		used[one.code] = one.times
+	}
+
+	return used, err
+}

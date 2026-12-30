@@ -65,9 +65,9 @@ func Update(r *web.Request) *web.Response {
 	}
 	var fields struct {
 		form.Profile
-		Week int64  `json:"week"`
-		Rate *int64 `json:"rate"`
-		Past bool   `json:"past"`
+		Week int64      `json:"week"`
+		Rate *sdk.Money `json:"rate"`
+		Past bool       `json:"past"`
 	}
 	if err := r.BindInto(&fields); err != nil {
 		return web.Fail(err)

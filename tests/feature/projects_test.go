@@ -32,6 +32,26 @@ func newProjectTeam(t *testing.T, options ...laraveltest.Option) *agencyTeam {
 	return a
 }
 
+// newContractTeam is one that charges in dollars, as every agency of these tests, and also in reais and in euros.
+func newContractTeam(t *testing.T, options ...laraveltest.Option) *agencyTeam {
+	t.Helper()
+	a := newProjectTeam(t, options...)
+	a.charges("USD", "BRL", "EUR")
+
+	return a
+}
+
+// charges changes the currencies of the agency, with the main one first.
+func (a *agencyTeam) charges(currencies ...string) {
+	a.t.Helper()
+	details := a.open(a.owner, agencyPath).AssertInertia("SettingsAgency").Prop[map[string]any]("details")
+	details["currency"], details["currencies"] = currencies[0], currencies[1:]
+	a.sendFrom(a.owner, agencyPath, http.MethodPut, agencyPath, details)
+	if got := a.open(a.owner, "/app").Prop[[]string]("agency.currencies"); !slices.Equal(got, currencies) {
+		a.t.Fatalf("the agency charges in %v, want %v", got, currencies)
+	}
+}
+
 func (a *agencyTeam) allowMembers(permissions ...string) {
 	a.t.Helper()
 	a.owner.From(a.url(rolesPath)).Put(a.url(rolesPath+"/"+a.role("Team member")), url.Values{

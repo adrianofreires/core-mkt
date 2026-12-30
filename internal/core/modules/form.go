@@ -123,6 +123,19 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 	}
 
 	switch field.Kind {
+	case sdk.FieldHidden:
+		// With options, it is a choice that has only one, or that nobody has to make now.
+		if len(field.Options) == 0 {
+			break
+		}
+		if len(values) == 0 {
+			values = field.Value
+		}
+		if len(values) != 1 || !allowed(values[0]) {
+			return nil, "core.form.choose", nil
+		}
+
+		return values, "", nil
 	case sdk.FieldTags:
 		return checkTags(values)
 	case sdk.FieldPeople:
@@ -227,6 +240,16 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 			return nil, "core.form.hours", map[string]any{"max": maxHours}
 		}
 		values = []string{number}
+	case sdk.FieldMoney:
+		_, code, _ := strings.Cut(value, " ")
+		if !slices.Contains(field.Currencies, code) {
+			return nil, "core.form.choose", nil
+		}
+		money, ok := sdk.ReadMoney(value)
+		if !ok {
+			return nil, "core.form.decimal", map[string]any{"places": sdk.CurrencyPlaces(code)}
+		}
+		values = []string{sdk.MoneyText(money)}
 	case sdk.FieldPeriod:
 		from, to, ok := sdk.Period(value)
 		if !ok {

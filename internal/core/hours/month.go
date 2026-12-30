@@ -22,10 +22,10 @@ type Month struct {
 	Next     string `json:"next"`
 	Minutes  int64  `json:"minutes"`
 	// Goal is what the person works until today, without the holidays.
-	Goal    int64   `json:"goal"`
-	Worth   *int64  `json:"worth,omitempty"`
-	Clients []Total `json:"clients"`
-	Entries []Entry `json:"entries"`
+	Goal    int64       `json:"goal"`
+	Worth   []sdk.Money `json:"worth,omitzero"` // One total for each currency.
+	Clients []Total     `json:"clients"`
+	Entries []Entry     `json:"entries"`
 	// Hidden reports that there are entries in records that whoever looks does not see.
 	Hidden bool `json:"hidden"`
 }
@@ -92,22 +92,21 @@ func (s *Store) Month(ctx context.Context, who modules.Who, member, day string) 
 		if err != nil {
 			return err
 		}
-		if seesValues(who.Principal) {
-			month.Worth = new(int64)
-		}
 		for _, e := range found {
 			month.Minutes += e.Minutes
-			if month.Worth != nil {
-				*month.Worth += e.Worth()
-			}
 		}
-		month.Clients = d.totals(found, func(e entry) (string, string, string) {
+		if month.Worth, err = d.worth(ctx, found); err != nil {
+			return err
+		}
+		if month.Clients, err = d.totals(ctx, found, func(e entry) (string, string, string) {
 			if !e.seen {
 				return "unseen", unseen, ""
 			}
 
 			return clientOf(e), cmp.Or(e.record.ClientTitle, inside), ""
-		})
+		}); err != nil {
+			return err
+		}
 		month.Entries, err = d.present(ctx, found[:min(latest, len(found))])
 
 		return err

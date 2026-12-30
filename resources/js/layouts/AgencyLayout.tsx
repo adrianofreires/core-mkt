@@ -36,7 +36,15 @@ export interface Offer {
 
 export interface SharedProps {
   /** Without a symbol, logo is empty. */
-  agency: { name: string; domain: string; currency: string; timeZone: string; logo: string };
+  agency: {
+    name: string;
+    domain: string;
+    currency: string;
+    /** Each one in which the agency charges, with the main one first. */
+    currencies: string[];
+    timeZone: string;
+    logo: string;
+  };
   user: {
     name: string;
     email: string;

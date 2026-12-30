@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { Link, usePage } from '@inertiajs/react';
+import { useState, type ReactNode } from 'react';
+import { Link } from '@inertiajs/react';
 import { Button, formatMoney, t } from '../../../web/ui-kit';
-import type { SharedProps } from '../layouts/AgencyLayout';
+import { Amounts, apartText } from '../money/Amounts';
 import { CARD, H2, MUTED } from '../records/look';
 import { useHours } from './Hours';
 import { Segments } from './Segments';
@@ -11,7 +11,7 @@ import type { GroupHoursOf, SummaryOf, Total } from './types';
 interface Tile {
   id: string;
   name: string;
-  value: string;
+  value: ReactNode;
   about?: string;
 }
 
@@ -33,7 +33,6 @@ const FEW = 6;
 
 /** Time added up by one thing or another, the longest first. */
 function Totals({ tables }: { tables: { id: string; name: string; rows: Total[] }[] }) {
-  const { currency } = usePage<SharedProps>().props.agency;
   const [by, setBy] = useState(tables[0].id);
   const [all, setAll] = useState(false);
   const { rows } = tables.find(({ id }) => id === by) ?? tables[0];
@@ -77,7 +76,7 @@ function Totals({ tables }: { tables: { id: string; name: string; rows: Total[] 
             </span>
             <span className="text-end tabular-nums">{clock(row.minutes)}</span>
             <span className={`text-end tabular-nums ${MUTED}`}>
-              {row.worth !== undefined && formatMoney(row.worth, currency)}
+              {row.worth && <Amounts all={row.worth} />}
             </span>
           </li>
         ))}
@@ -95,7 +94,6 @@ function Totals({ tables }: { tables: { id: string; name: string; rows: Total[] 
 
 /** Above the list of the hours of the team: what the filters let through. */
 export function TeamSummary({ summary }: { summary: SummaryOf }) {
-  const { currency } = usePage<SharedProps>().props.agency;
   const { count, minutes, billable, worth, blank, people = [], clients = [], projects = [] } = summary;
   if (count === 0) return null;
 
@@ -116,8 +114,13 @@ export function TeamSummary({ summary }: { summary: SummaryOf }) {
                 {
                   id: 'worth',
                   name: t('core.hours.value'),
-                  value: formatMoney(worth, currency),
-                  about: blank ? t('core.hours.blank', { time: clock(blank) }) : t('core.hours.not_invoice'),
+                  value: <Amounts all={worth} />,
+                  about: [
+                    blank ? t('core.hours.blank', { time: clock(blank) }) : t('core.hours.not_invoice'),
+                    apartText(worth),
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
                 },
               ]),
         ]}
@@ -136,7 +139,6 @@ export function TeamSummary({ summary }: { summary: SummaryOf }) {
 /** The tab of a group, such as a project with its tasks. */
 export function GroupHours({ group }: { group: GroupHoursOf }) {
   const hours = useHours();
-  const { currency } = usePage<SharedProps>().props.agency;
   const { spent, planned, split, money, over, people, records } = group;
   let rest: string | undefined;
   if (planned) {
@@ -166,9 +168,9 @@ export function GroupHours({ group }: { group: GroupHoursOf }) {
                 {
                   id: 'worth',
                   name: t('core.hours.value'),
-                  value: formatMoney(money.worth, currency),
-                  about: money.rate
-                    ? t('core.hours.rate_group', { rate: formatMoney(money.rate, currency) })
+                  value: <Amounts all={money.worth} />,
+                  about: money.rate.amount
+                    ? t('core.hours.rate_group', { rate: formatMoney(money.rate.amount, money.rate.currency) })
                     : t('core.hours.rate_each'),
                 },
               ]

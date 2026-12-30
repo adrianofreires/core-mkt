@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { usePage } from '@inertiajs/react';
 import {
   Avatar,
   Button,
@@ -11,8 +10,9 @@ import {
   formatDate,
   formatMoney,
   t,
+  type Money,
 } from '../../../web/ui-kit';
-import type { SharedProps } from '../layouts/AgencyLayout';
+import { Amounts, apartText } from '../money/Amounts';
 import { CARD, H2, MUTED } from '../records/look';
 import { rateText } from './EntryDialog';
 import { RunningClock, useHours } from './Hours';
@@ -29,10 +29,11 @@ interface HoursCardProps {
   finished?: boolean;
 }
 
+const hourly = ({ amount, currency }: Money) => formatMoney(amount, currency);
+
 /** The time that a record took, on its page. */
 export function HoursCard({ card, title, whole, finished }: HoursCardProps) {
   const hours = useHours();
-  const { currency } = usePage<SharedProps>().props.agency;
   const [all, setAll] = useState(false);
   if (!hours) return null;
 
@@ -80,11 +81,14 @@ export function HoursCard({ card, title, whole, finished }: HoursCardProps) {
           <p className="min-w-0 flex-1">
             {money && card.billable ? (
               <>
-                <span className="font-medium tabular-nums">{formatMoney(money.worth, currency)}</span>
+                <span className="font-medium tabular-nums">
+                  <Amounts all={money.worth} />
+                </span>
                 <span className={`block text-xs tabular-nums ${MUTED}`}>
                   {card.from === 'person'
                     ? t('core.hours.rate_each')
-                    : rateText(card.from, formatMoney(money.rate || money.above, currency), card.part)}
+                    : rateText(card.from, hourly(money.rate.amount ? money.rate : money.above), card.part)}
+                  {money.worth.length > 1 && ` · ${apartText(money.worth)}`}
                   {money.blank > 0 && ` · ${t('core.hours.blank', { time: clock(money.blank) })}`}
                 </span>
               </>

@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { SelectField, TextField, countryName, currencyName, currentLocale, t } from '../../../web/ui-kit';
+import { SelectField, TextField, countryName, currencyName, currencyText, currentLocale, t } from '../../../web/ui-kit';
 import type { SharedProps } from '../layouts/AgencyLayout';
 import { DayToggles } from '../records/DayToggles';
 import { MUTED } from '../records/look';
 import { SettingsLayout, useDraft } from '../settings/SectionLayout';
+import { OtherCurrencies, usesOf, type CurrencyUse } from '../settings/OtherCurrencies';
 import { LanguageField, TimeZoneField } from '../settings/fields';
 import { Row, Rows, SaveBar } from '../settings/parts';
 
@@ -13,7 +14,10 @@ interface Details {
   country: string;
   timeZone: string;
   locale: string;
+  /** The main one. */
   currency: string;
+  /** The others in which the agency charges. */
+  currencies: string[];
   /** From 0 on Monday to 6 on Sunday. */
   workDays: number[];
   /** After how many hours in one day it asks, or 0 for never. */
@@ -25,6 +29,9 @@ interface SettingsAgencyProps {
   countries: string[];
   currencies: string[];
   locales: string[];
+  /** What has amounts in each currency. */
+  uses: CurrencyUse[];
+  maxCurrencies: number;
   maxNameLength: number;
   /** The fewest and the most hours to ask about. */
   longDays: [number, number];
@@ -35,10 +42,19 @@ const named = (codes: string[], nameOf: (code: string) => string) =>
   codes.map((code) => ({ code, name: nameOf(code) })).toSorted((a, b) => a.name.localeCompare(b.name, currentLocale()));
 
 export default function SettingsAgency(props: SettingsAgencyProps) {
-  const { details, countries, currencies, locales, maxNameLength, longDays } = props;
+  const { details, countries, currencies, locales, maxNameLength, longDays, uses, maxCurrencies } = props;
   const { agency, errors } = usePage<SharedProps & { errors: Record<string, string> }>().props;
   const { value, dirty, set, reset } = useDraft(details);
   const [busy, setBusy] = useState(false);
+  // The one that was the main one stays among the others, because there are amounts in it.
+  const setMain = (currency: string) =>
+    set({
+      currency,
+      currencies: [
+        ...(value.currency === currency || value.currency === '' ? [] : [value.currency]),
+        ...value.currencies.filter((code) => code !== currency && code !== value.currency),
+      ].slice(0, maxCurrencies),
+    });
   const save = () =>
     router.put(
       '/app/settings/agency',
@@ -135,11 +151,11 @@ export default function SettingsAgency(props: SettingsAgencyProps) {
         </Row>
         <Row title={t('core.agency.money')}>
           <SelectField
-            label={t('core.home.currency')}
+            label={t('core.agency.currency_main')}
             hint={t('core.agency.currency_help')}
             value={value.currency}
             error={errors.currency}
-            onChange={(event) => set({ currency: event.target.value })}
+            onChange={(event) => setMain(event.target.value)}
           >
             {named([...new Set([...currencies, details.currency])], currencyName).map(({ code, name }) => (
               <option key={code} value={code}>
@@ -147,6 +163,30 @@ export default function SettingsAgency(props: SettingsAgencyProps) {
               </option>
             ))}
           </SelectField>
+          {value.currency !== details.currency && value.currencies.includes(details.currency) && (
+            <p role="status" className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-sm">
+              {t('core.agency.currency_kept', { currency: currencyText(details.currency) })}
+            </p>
+          )}
+          <OtherCurrencies
+            value={value.currencies}
+            choices={named(
+              currencies.filter((code) => code !== value.currency && !value.currencies.includes(code)),
+              currencyName,
+            )}
+            max={maxCurrencies}
+            error={errors.currencies}
+            onChange={(next) => set({ currencies: next })}
+          />
+          {[details.currency, ...details.currencies]
+            .filter((code) => code !== value.currency && !value.currencies.includes(code))
+            .map((code) => ({ code, used: usesOf(uses, code) }))
+            .filter(({ used }) => used)
+            .map(({ code, used }) => (
+              <p key={code} role="status" className="rounded-md bg-[var(--status-warning-soft)] px-3 py-2 text-sm">
+                {t('core.agency.currency_leaves', { currency: currencyText(code), uses: used })}
+              </p>
+            ))}
         </Row>
         <Row title={t('core.agency.address')}>
           <div className="space-y-1">

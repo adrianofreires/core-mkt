@@ -11,6 +11,7 @@ import {
   SelectField,
   TextField,
   divide,
+  formatList,
   formatMoney,
   moduleText,
   sumOf,
@@ -18,12 +19,14 @@ import {
   type Bill,
   type Deal,
   type DealLine,
+  type Money,
 } from '../../../web/ui-kit';
+import { currencyWords } from '../hours/time';
 import { AmountsField } from '../records/AmountsField';
 import { encodeRow, rowOf, type Values } from '../records/fields';
 import { GROUP, MUTED } from '../records/look';
 import type { Field, Option } from '../records/types';
-import { BILLS, counted, lineFrom, newLine, readDeal, rescale, spanOf, usualPrice, type DealForm } from './deal';
+import { BILLS, counted, lineFrom, newLine, onlyIn, readDeal, reprice, spanOf, usualPrice, type DealForm, type Kept } from './deal';
 import { CountInput, MoneyInput, PercentInput, ScopeFields } from './inputs';
 import { ServicePicker } from './ServicePicker';
 
@@ -39,7 +42,8 @@ interface DealFieldProps {
 /** The services of a deal, what each one costs, and when it is charged: sdk.FieldDeal. */
 export function DealField({ field, values, error, onChange }: DealFieldProps) {
   const form = field.deal!;
-  const deal = readDeal(values[field.name]?.[0]);
+  const text = values[field.name]?.[0] ?? '';
+  const deal = readDeal(text);
   const currency = values[form.currency]?.[0] ?? '';
   const services = form.services ?? [];
   const [picking, setPicking] = useState(false);
@@ -49,11 +53,22 @@ export function DealField({ field, values, error, onChange }: DealFieldProps) {
   const [keys, setKeys] = useState(() => deal.lines.map((_, at) => at));
   const put = (change: Partial<Deal>) => onChange([JSON.stringify({ ...deal, ...change })]);
 
-  const before = useRef(currency);
+  const [kept, setKept] = useState<Kept>({});
+  const before = useRef({ currency, text });
   useEffect(() => {
-    if (before.current !== currency) put(rescale(deal, before.current, currency));
-    before.current = currency;
-  }, [currency]);
+    const was = before.current;
+    before.current = { currency, text };
+    // When both change, the server filled the services in, as a template does, and they are already in this currency.
+    if (was.currency === currency || was.text !== text || !deal.lines.length) return;
+    const now = reprice(deal, keys, kept, was.currency, currency, services);
+    setKept(now.kept);
+    put(now.deal);
+  }, [currency, text]);
+  /** What a line without an amount had in another currency. */
+  const left = (key: number): Money | undefined =>
+    Object.entries(kept[key] ?? {}).flatMap(([code, { price }]) =>
+      code !== currency && price > 0 ? [{ currency: code, amount: price }] : [],
+    )[0];
 
   const add = (lines: DealLine[], opened: boolean) => {
     const fresh = lines.map(() => last.current++);
@@ -77,6 +92,7 @@ export function DealField({ field, values, error, onChange }: DealFieldProps) {
                 number={at + 1}
                 form={form}
                 currency={currency}
+                left={left(keys[at])}
                 open={open.includes(keys[at])}
                 onOpen={(show) => setOpen(show ? [...open, keys[at]] : open.filter((key) => key !== keys[at]))}
                 onChange={(change) => put({ lines: deal.lines.with(at, { ...line, ...change }) })}
@@ -128,15 +144,18 @@ interface LineProps {
   number: number;
   form: DealForm;
   currency: string;
+  /** What it had before the deal changed to this currency. */
+  left?: Money;
   open: boolean;
   onOpen: (open: boolean) => void;
   onChange: (change: Partial<DealLine>) => void;
   onRemove: () => void;
 }
 
-function Line({ line, number, form, currency, open, onOpen, onChange, onRemove }: LineProps) {
+function Line({ line, number, form, currency, left, open, onOpen, onChange, onRemove }: LineProps) {
   const name = line.name.trim() || t('core.deal.new_line', { number });
   const usual = usualPrice(line, form.services ?? [], currency);
+  const others = line.price === 0 && line.bill !== 'share' ? onlyIn(line, form.services ?? [], currency) : [];
 
   return (
     <fieldset className="space-y-3 rounded-lg border border-[var(--border-subtle)] p-4">
@@ -210,6 +229,19 @@ function Line({ line, number, form, currency, open, onOpen, onChange, onRemove }
         <p className={`text-xs tabular-nums ${MUTED}`}>
           {t('core.deal.usual_price', { amount: formatMoney(usual, currency) })}
         </p>
+      )}
+      {others.length > 0 ? (
+        <p className={`text-xs ${MUTED}`}>
+          {t('core.deal.only_in', { currencies: formatList(others.map((one) => currencyWords(one))) })}
+        </p>
+      ) : (
+        line.price === 0 &&
+        line.bill !== 'share' &&
+        left && (
+          <p className={`text-xs tabular-nums ${MUTED}`}>
+            {t('core.deal.left', { amount: formatMoney(left.amount, left.currency) })}
+          </p>
+        )
       )}
       {open && (
         <div className="space-y-4 border-t border-[var(--border-subtle)] pt-4">

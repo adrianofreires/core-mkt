@@ -1,8 +1,9 @@
-import { Link, usePage } from '@inertiajs/react';
-import { formatDate, formatMoney, t } from '../../../web/ui-kit';
+import type { ReactNode } from 'react';
+import { Link } from '@inertiajs/react';
+import { formatDate, t, type Money } from '../../../web/ui-kit';
 import { clock } from '../hours/time';
 import type { Entry, Total } from '../hours/types';
-import type { SharedProps } from '../layouts/AgencyLayout';
+import { Amounts } from '../money/Amounts';
 import { dayAs } from '../records/boards/days';
 import { CARD, H2, LINK, MUTED } from '../records/look';
 
@@ -16,7 +17,7 @@ export interface MonthOf {
   /** What the person works until today, without the holidays. */
   goal: number;
   /** Only for whoever sees values. */
-  worth?: number;
+  worth?: Money[];
   clients: Total[] | null;
   entries: Entry[];
   /** There is time in records that whoever looks does not see. */
@@ -25,13 +26,12 @@ export interface MonthOf {
 
 /** What someone logged in a month. The sheet of hours has the rest. */
 export function Month({ month, member, path }: { month: MonthOf; member: string; path: string }) {
-  const { currency } = usePage<SharedProps>().props.agency;
   const clients = month.clients ?? [];
   const top = Math.max(1, ...clients.map(({ minutes }) => minutes));
-  const facts = [
+  const facts: [string, ReactNode][] = [
     [t('core.member.logged'), clock(month.minutes)],
     [month.next ? t('core.member.goal') : t('core.member.goal_until_today'), clock(month.goal)],
-    ...(month.worth === undefined ? [] : [[t('core.member.worth'), formatMoney(month.worth, currency)]]),
+    ...(month.worth === undefined ? [] : [[t('core.member.worth'), <Amounts key="worth" all={month.worth} />] as [string, ReactNode]]),
   ];
 
   return (

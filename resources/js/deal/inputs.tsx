@@ -6,8 +6,8 @@ interface NumberInputProps {
   label: string;
   hint?: string;
   error?: string;
-  /** Only for screen readers, when a title above already says it. */
-  className?: string;
+  /** Only screen readers get the label, because a title above already says it. */
+  hidden?: boolean;
   value: number;
   onChange: (value: number) => void;
 }
@@ -21,7 +21,7 @@ interface TypedProps extends NumberInputProps {
 }
 
 /** Keeps what the person types, and says when it is not a number. */
-function Typed({ label, hint, error, className, value, onChange, read, write, wrong, way }: TypedProps) {
+function Typed({ label, hint, error, hidden, value, onChange, read, write, wrong, way }: TypedProps) {
   const [text, setText] = useState(() => write(value));
   useEffect(() => {
     if (read(text) !== value) setText(value === WRONG ? text : write(value)); // Something else changed it.
@@ -32,7 +32,7 @@ function Typed({ label, hint, error, className, value, onChange, read, write, wr
       label={label}
       hint={hint}
       error={read(text) === WRONG ? wrong : error}
-      className={className}
+      hideLabel={hidden}
       inputMode="decimal"
       autoComplete="off"
       value={text}

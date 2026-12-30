@@ -11,8 +11,6 @@ type Item = Service & { removed: boolean };
 
 interface SettingsServicesProps {
   services: Item[];
-  /** The one of a new price. */
-  currency: string;
   /** How many records have each one: modules.ServicesUse. */
   uses: { text: string; counts: Record<string, number> }[];
   max: number;
@@ -20,7 +18,7 @@ interface SettingsServicesProps {
 }
 
 /** What the agency sells, to use again in each contract. */
-export default function SettingsServices({ services, currency, uses, max, templates }: SettingsServicesProps) {
+export default function SettingsServices({ services, uses, max, templates }: SettingsServicesProps) {
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
   const here = services.filter((one) => !one.removed);
@@ -65,7 +63,11 @@ export default function SettingsServices({ services, currency, uses, max, templa
                       .join(' · ')}
                   </span>
                 </span>
-                <span className="shrink-0 tabular-nums">{usual(one)}</span>
+                <span className="shrink-0 tabular-nums">{usual(one).map((text) => (
+                    <span key={text} className="block text-end">
+                      {text}
+                    </span>
+                  ))}</span>
               </button>
             </li>
           ))}
@@ -93,12 +95,11 @@ export default function SettingsServices({ services, currency, uses, max, templa
       {editing && (
         <ServiceDrawer
           service={editing === 'new' ? undefined : editing}
-          currency={currency}
           templates={templates}
           onClose={() => setEditing(null)}
         />
       )}
-      {importing && <ServicesImport currency={currency} max={max} onClose={() => setImporting(false)} />}
+      {importing && <ServicesImport max={max} onClose={() => setImporting(false)} />}
     </SettingsLayout>
   );
 }

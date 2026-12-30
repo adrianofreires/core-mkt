@@ -1,3 +1,5 @@
+import type { Money } from '../../../web/ui-kit';
+
 // The types of internal/core/hours, as the server sends them. Time is in minutes, and money in minor units.
 
 /** What the person may do with the hours of the others. */
@@ -57,8 +59,7 @@ export interface Subject {
   whole?: string;
 }
 
-export interface Rate {
-  minor: number;
+export interface Rate extends Money {
   from: '' | 'record' | 'group' | 'person';
   billable: boolean;
 }
@@ -67,15 +68,19 @@ export interface Rate {
 export interface Logged {
   minutes: number;
   billable: boolean;
-  rate: number;
-  person: number;
+  rate: Money;
+  person: Money;
 }
 
-export interface Money {
-  worth: number;
+export interface Worth {
+  /** One total for each currency. */
+  worth: Money[];
   blank: number;
-  rate: number;
-  above: number;
+  /** Without an amount when there is none. */
+  rate: Money;
+  above: Money;
+  /** The currency of a first value. */
+  start: string;
   logged: Logged[];
 }
 
@@ -90,7 +95,7 @@ export interface HoursOf {
   can: boolean;
   client: boolean;
   billable: boolean;
-  money?: Money;
+  money?: Worth;
   from?: Rate['from'];
   entries: Entry[];
   hidden: boolean;
@@ -101,7 +106,7 @@ export interface Total {
   name: string;
   href?: string;
   minutes: number;
-  worth?: number;
+  worth?: Money[];
 }
 
 export interface GroupHoursOf {
@@ -111,7 +116,7 @@ export interface GroupHoursOf {
   planned: number;
   split: number;
   client: boolean;
-  money?: Money;
+  money?: Worth;
   over: { title: string; href: string; spent: number; planned: number }[];
   people?: Total[];
   records: Total[];
@@ -134,7 +139,7 @@ export interface SummaryOf {
   count: number;
   minutes: number;
   billable: number;
-  worth?: number;
+  worth?: Money[];
   blank: number;
   people?: Total[];
   clients?: Total[];

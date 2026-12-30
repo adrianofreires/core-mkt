@@ -66,6 +66,9 @@ func which(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where, error) 
 	if sees(tx) && len(q.Chosen("adjust")) > 0 {
 		where.And(`c.adjust_on <= ?::date`, sdk.AddDays(today, soon))
 	}
+	if chosen := q.Chosen("currency"); sees(tx) && len(chosen) > 0 {
+		where.And(`c.currency::text = ANY(?::text[])`, chosen)
+	}
 	where.Day("c.starts_on", sdk.DayChoice(q.Filters["start"]), today, "TRUE")
 	where.Day("c.ends_on", sdk.DayChoice(q.Filters["end"]), today, "TRUE")
 	where.Narrow(q, "c.id", "")
@@ -190,6 +193,16 @@ func filters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, l lookup) ([]sdk.F
 			types = append(types, sdk.Option{Value: t.id, Text: t.name, Label: t.label()})
 		}
 	}
+	money := []sdk.Option{}
+	if l.sees { // Which one says something about the values.
+		used, err := ids("currency")
+		if err != nil {
+			return nil, err
+		}
+		for _, one := range used {
+			money = append(money, sdk.Option{Value: one, Text: one, As: "currency"})
+		}
+	}
 	where := []sdk.Option{}
 	for _, one := range situations {
 		where = append(where, sdk.Option{Value: one, Label: "contracts.situation." + one})
@@ -197,6 +210,9 @@ func filters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, l lookup) ([]sdk.F
 	all = append(all, sdk.Filter{Name: "situation", Label: "contracts.contract.situation", Options: where, Value: q.Chosen("situation")})
 	if l.sees {
 		all = append(all, sdk.Filter{Name: "adjust", Label: "contracts.contract.adjust", Options: []sdk.Option{{Value: "due", Label: "contracts.adjust.due"}}, Value: q.Chosen("adjust")})
+	}
+	if len(money) > 1 || len(q.Chosen("currency")) > 0 {
+		all = append(all, sdk.Filter{Name: "currency", Label: "contracts.contract.currency", Options: money, Value: q.Chosen("currency")})
 	}
 	all = append(all, sdk.Filter{Name: "type", Label: "contracts.contract.type", Options: types, Value: q.Chosen("type")})
 	some, err := ids("owner_id")

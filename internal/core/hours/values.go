@@ -1,10 +1,11 @@
 package hours
 
 import (
-	"cmp"
 	"context"
+	"slices"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/currencies"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/timesheet"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -22,7 +23,7 @@ func (d *desk) reach(ctx context.Context, res *modules.Resource, group string, r
 	return func(e timesheet.Entry) bool {
 		own := book.Own(res.Place(records[e.Record]))
 
-		return own.Billable && own.Rate == 0
+		return own.Billable && own.Rate == (sdk.Money{})
 	}, book.Group(places[0]), err
 }
 
@@ -32,11 +33,8 @@ func (s *Store) SetValue(ctx context.Context, who modules.Who, key, id string, v
 	if !seesValues(who.Principal) || !sdk.IsID(id) {
 		return sdk.ErrNotFound
 	}
-	if value.Rate < 0 || value.Rate > timesheet.MaxRate {
-		return &Refused{Field: "rate", Key: "core.hours.rate_invalid"}
-	}
 	if !value.Billable {
-		value.Rate = 0
+		value.Rate = sdk.Money{}
 	}
 
 	return s.open(ctx, who, false, func(ctx context.Context, d *desk) error {
@@ -46,6 +44,9 @@ func (s *Store) SetValue(ctx context.Context, who modules.Who, key, id string, v
 		}
 		if key == res.GroupKey() {
 			value.Billable = true // Only a record says otherwise.
+		}
+		if value.Rate, err = d.newRate(ctx, value.Rate, before.Rate); err != nil {
+			return err
 		}
 		if err := d.system(ctx, func() error {
 			reach := func(timesheet.Entry) bool { return true }
@@ -70,6 +71,28 @@ func (s *Store) SetValue(ctx context.Context, who modules.Who, key, id string, v
 
 		return d.tell(ctx, res)
 	})
+}
+
+// newRate checks the value of an hour that somebody wrote. It is in a currency of the agency, or in the one that the value
+// already has.
+func (d *desk) newRate(ctx context.Context, now, before sdk.Money) (sdk.Money, error) {
+	if now.AmountMinor < 0 || now.AmountMinor > timesheet.MaxRate {
+		return now, &Refused{Field: "rate", Key: "core.hours.rate_invalid"}
+	}
+	if now.AmountMinor == 0 {
+		return sdk.Money{}, nil
+	}
+	all, err := d.currencies(ctx)
+	if err == nil && !slices.Contains(currencies.With(all, before.Currency), now.Currency) {
+		err = &Refused{Field: "rate", Key: "core.form.choose"}
+	}
+
+	return now, err
+}
+
+// currencies are those of the agency, with the main one first.
+func (d *desk) currencies(ctx context.Context) ([]string, error) {
+	return currencies.Of(ctx, d.tx, d.tenant())
 }
 
 // valued returns the records that follow the value of a record or of a group, with that value. Someone has to
@@ -135,7 +158,7 @@ func (d *desk) reprice(ctx context.Context, res *modules.Resource, records map[s
 			continue
 		}
 		rate, before := book.Of(res.Place(records[e.Record]), e.Member), e
-		e.Rate, e.From, e.Billable = rate.Minor, rate.From, rate.Billable && (e.Billable || all)
+		e.Rate, e.From, e.Billable = rate.Money, rate.From, rate.Billable && (e.Billable || all)
 		if e != before {
 			changed = append(changed, e)
 		}
@@ -148,7 +171,7 @@ func (d *desk) reprice(ctx context.Context, res *modules.Resource, records map[s
 type Profile struct {
 	Week int64 `json:"week"`
 	// Rate is nil for whoever does not see values.
-	Rate *int64 `json:"rate,omitempty"`
+	Rate *sdk.Money `json:"rate,omitempty"`
 	// Logged are the minutes that they logged at their own rate, and Blank those of them without a value.
 	Logged int64 `json:"logged"`
 	Blank  int64 `json:"blank"`
@@ -200,16 +223,13 @@ func (s *Store) Profile(ctx context.Context, who modules.Who, member string) (pr
 
 // SaveProfile saves the week of someone and, unless it is nil, their rate. With past, the hours that they logged at
 // their own rate take the new one. The caller checks that the person of tx may change that one.
-func SaveProfile(ctx context.Context, tx sdk.Tx, member string, week int64, rate *int64, past bool) error {
+func SaveProfile(ctx context.Context, tx sdk.Tx, member string, week int64, rate *sdk.Money, past bool) error {
 	d := deskOf(tx)
 	if rate != nil && !seesValues(d.who.Principal) {
 		return sdk.ErrNotFound
 	}
 	if week < 0 || week > timesheet.MaxWeek {
 		return &Refused{"week", "core.hours.week_invalid", map[string]any{"max": timesheet.MaxWeek / 60}}
-	}
-	if rate != nil && (*rate < 0 || *rate > timesheet.MaxRate) {
-		return &Refused{Field: "rate", Key: "core.hours.rate_invalid"}
 	}
 	var before, after timesheet.Terms
 	if err := d.system(ctx, func() error {
@@ -221,7 +241,12 @@ func SaveProfile(ctx context.Context, tx sdk.Tx, member string, week int64, rate
 			return err
 		}
 		before = terms[member]
-		after = timesheet.Terms{Week: week, Rate: *cmp.Or(rate, &before.Rate)}
+		after = timesheet.Terms{Week: week, Rate: before.Rate}
+		if rate != nil {
+			if after.Rate, err = d.newRate(ctx, *rate, before.Rate); err != nil {
+				return err
+			}
+		}
 		if before == after && !past {
 			return nil
 		}

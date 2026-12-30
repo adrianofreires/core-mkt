@@ -4,12 +4,46 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
+	"strings"
 )
 
 // Money represents an exact monetary value in integer minor units (BIGINT) plus ISO 4217 currency (ADR-02).
 type Money struct {
-	AmountMinor int64
-	Currency    string
+	AmountMinor int64  `json:"amount"`
+	Currency    string `json:"currency"`
+}
+
+// In returns the amount that a list has in a currency, or 0. Nothing calculates it from another one (EM-107).
+func In(all []Money, currency string) int64 {
+	for _, one := range all {
+		if one.Currency == currency {
+			return one.AmountMinor
+		}
+	}
+
+	return 0
+}
+
+// AddUp adds amounts, with one total for each currency and never one of two of them. The currencies in first come in that
+// order, and the others after them. A currency whose total is 0 is left out.
+func AddUp(all []Money, first ...string) []Money {
+	sums := []Money{}
+	for _, currency := range first {
+		sums = append(sums, Money{Currency: currency})
+	}
+	known := len(sums)
+	for _, one := range all {
+		at := slices.IndexFunc(sums, func(sum Money) bool { return sum.Currency == one.Currency })
+		if at < 0 {
+			at = len(sums)
+			sums = append(sums, Money{Currency: one.Currency})
+		}
+		sums[at].AmountMinor += one.AmountMinor
+	}
+	slices.SortStableFunc(sums[known:], func(a, b Money) int { return strings.Compare(a.Currency, b.Currency) })
+
+	return slices.DeleteFunc(sums, func(sum Money) bool { return sum.AmountMinor == 0 })
 }
 
 // Prorate computes amountMinor * numerator / denominator using deterministic half-up rounding

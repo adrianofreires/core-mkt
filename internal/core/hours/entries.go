@@ -170,7 +170,7 @@ func (s *Store) Add(ctx context.Context, who modules.Who, draft Draft) (saved Sa
 		}
 		saved = Saved{Title: record.Title, Name: name, Entry: timesheet.Entry{
 			Member: member, Key: draft.Key, Record: draft.Record, Day: draft.Day, Minutes: draft.Minutes, Note: draft.Note,
-			Billable: rate.Billable && draft.Billable, Rate: rate.Minor, From: rate.From,
+			Billable: rate.Billable && draft.Billable, Rate: rate.Money, From: rate.From,
 		}}
 		if err := d.sure(ctx, draft, nil, saved.Entry); err != nil {
 			return err
@@ -242,7 +242,7 @@ func (s *Store) Edit(ctx context.Context, who modules.Who, id string, draft Draf
 			if err != nil {
 				return err
 			}
-			after.Key, after.Record, after.Rate, after.From = draft.Key, draft.Record, rate.Minor, rate.From
+			after.Key, after.Record, after.Rate, after.From = draft.Key, draft.Record, rate.Money, rate.From
 			after.Billable = rate.Billable && draft.Billable
 		} else if after.Billable, err = d.charges(ctx, before, draft.Billable); err != nil {
 			return err

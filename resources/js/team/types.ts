@@ -1,3 +1,4 @@
+import type { Money } from '../../../web/ui-kit';
 import type { ClientTab } from '../clients/types';
 import type { DataScope } from '../components/DataScopeField';
 
@@ -33,7 +34,7 @@ export interface Terms {
   /** In minutes. */
   week: number;
   /** Absent for whoever does not see values. */
-  rate?: number;
+  rate?: Money;
   /** The billable time that follows the value of the person, and how much of it has none yet. */
   logged: number;
   blank: number;

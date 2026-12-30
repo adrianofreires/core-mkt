@@ -1,5 +1,5 @@
 import { usePage } from '@inertiajs/react';
-import { currencyName, currentLocale, formatDateTime, languageName, t } from '../../../web/ui-kit';
+import { currencyName, currentLocale, formatDateTime, formatList, languageName, t } from '../../../web/ui-kit';
 import { AtHome, type Item } from '../announcements/read';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 import { useFresh } from '../records/fresh';
@@ -17,7 +17,7 @@ export default function Home({ announcements, announces }: HomeProps) {
     [t('core.home.domain'), agency.domain],
     [t('core.home.language'), languageName(currentLocale())],
     [t('core.home.time_zone'), agency.timeZone],
-    [t('core.home.currency'), currencyName(agency.currency)],
+    [t('core.home.currency'), formatList(agency.currencies.map((one) => currencyName(one)))],
     [t('core.home.now'), formatDateTime(new Date(), agency.timeZone)],
   ];
 

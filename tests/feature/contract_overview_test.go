@@ -19,7 +19,7 @@ func (a *agencyTeam) sums(browser *laraveltest.Client, query string) sdk.Sums {
 
 // What this delivery promises: the summary adds up what was agreed today, and what changed explains the whole difference.
 func TestTheSummaryOfTheContracts(t *testing.T) {
-	a := newProjectTeam(t)
+	a := newContractTeam(t)
 	empty := a.sums(a.owner, "")
 	if empty.Currency == "" || len(empty.Currencies) != 1 || len(empty.Waiting) != 0 || empty.Totals[0].Amount != 0 {
 		t.Errorf("without contracts it says %+v", empty)
