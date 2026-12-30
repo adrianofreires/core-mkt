@@ -259,6 +259,20 @@ func (m Test) Build(ctx context.Context) mail.Message {
 	return notice(ctx, letter{template: "test", locale: m.Locale})
 }
 
+// What [BackupFailed] tells.
+const (
+	BackupNotSaved = "save"
+	BackupNotSent  = "send"
+)
+
+// BackupFailed tells whoever answers for the server that a backup was not made, or did not leave the server. It goes to
+// no agency, so it is not in messages.Templates.
+type BackupFailed struct{ What, Locale, Server string }
+
+func (m BackupFailed) Build(ctx context.Context) mail.Message {
+	return notice(ctx, letter{template: "backup_" + m.What, locale: m.Locale, values: map[string]any{"server": m.Server}})
+}
+
 // Item is a line of the list of an e-mail. URL may be empty.
 type Item struct{ Text, URL string }
 

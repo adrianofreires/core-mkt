@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Infrastructure, Docker, GitHub Actions, Licensing (`LicenseRef-Core-MKT`), Governance (`CLA`)
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-07
-- **Incorporated Amendments:** `EM-02`, `EM-05`, `EM-06`, `EM-10`, `EM-11`, `EM-22`, `EM-35`, `EM-37`, `EM-53`, `EM-54`, `EM-55`, `EM-63`, `EM-73`, `EM-74`, `EM-80`, `EM-86`
+- **Incorporated Amendments:** `EM-02`, `EM-05`, `EM-06`, `EM-10`, `EM-11`, `EM-22`, `EM-35`, `EM-37`, `EM-53`, `EM-54`, `EM-55`, `EM-63`, `EM-73`, `EM-74`, `EM-80`, `EM-86`, `EM-107`
 
 ## Context
 
