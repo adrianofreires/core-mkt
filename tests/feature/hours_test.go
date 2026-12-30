@@ -442,6 +442,80 @@ func TestWhatAnHourIsWorth(t *testing.T) {
 	assertAudited(t, a.domain, "core.hours.terms_changed")
 }
 
+// An agency that changes its currency does not see the old values, so nothing that it saves later may erase them.
+func TestAnotherCurrencyErasesNoValue(t *testing.T) {
+	const settings = "/app/settings/agency"
+	a := newProjectTeam(t)
+	ana := a.member("owner")
+	project := a.forClient(nil)
+	relation := url.Values{"relation": {"project:" + idIn(project)}}
+	task, other, unpaid := a.newTask(a.owner, "Escrever", relation), a.newTask(a.owner, "Revisar", relation), a.newTask(a.owner, "Publicar", relation)
+	in := func(currency string) {
+		t.Helper()
+		details := a.open(a.owner, settings).AssertInertia("SettingsAgency").Prop[map[string]any]("details")
+		details["currency"] = currency
+		a.send(a.owner, http.MethodPut, settings, settings, details)
+		if got := a.open(a.owner, settings).Prop[map[string]any]("details")["currency"]; got != currency {
+			t.Fatalf("the currency is %v, want %s", got, currency)
+		}
+	}
+	worth := func(page string, want int64) hours.Card {
+		t.Helper()
+		got := a.card(a.owner, page)
+		if got.Money == nil || got.Money.Worth != want {
+			t.Errorf("the hours of %s are worth %+v, want %d", page, got.Money, want)
+		}
+
+		return got
+	}
+	change := func(entry, page string, minutes int, more map[string]any) {
+		t.Helper()
+		a.send(a.owner, http.MethodPut, page, entriesPath+"/"+entry, draft(page, minutes, more))
+	}
+
+	in("USD")
+	a.profile(a.owner, ana, 2400, 10000, false)
+	a.value(a.owner, other, taskKey, 30000, nil)
+	a.value(a.owner, unpaid, taskKey, 50000, nil)
+	a.spend(a.owner, task, 60, nil)
+	a.spend(a.owner, other, 60, nil)
+	entry, second := worth(task, 10000).Entries[0].ID, worth(other, 30000).Entries[0].ID
+
+	in("EUR")
+	worth(task, 0)
+	change(entry, task, 120, map[string]any{"note": "Rascunho"})
+	a.profile(a.owner, ana, 1800, 0, true) // Only the week: the form has no value to show.
+	a.value(a.owner, other, taskKey, 0, map[string]any{"billable": false, "past": true})
+	a.value(a.owner, other, taskKey, 0, map[string]any{"past": true})
+	a.value(a.owner, unpaid, taskKey, 0, map[string]any{"billable": false})
+
+	in("USD")
+	if got := worth(task, 20000); got.Entries[0].Note != "Rascunho" {
+		t.Errorf("the note is %q", got.Entries[0].Note)
+	}
+	if got := worth(other, 30000); got.Money.Rate != 30000 {
+		t.Errorf("the task has the value %d, want 30000", got.Money.Rate)
+	}
+	a.value(a.owner, unpaid, taskKey, 0, nil) // Here it was seen, so it goes.
+	if got := worth(unpaid, 0); got.Money.Rate != 0 {
+		t.Errorf("the task has the value %d, want none", got.Money.Rate)
+	}
+	a.open(a.owner, teamPath+"/"+ana).AssertInertia("Member").AssertProp("profile.rate", 10000).AssertProp("profile.week", 1800)
+
+	// A new value takes the place of the old one, and so does another record without any.
+	in("EUR")
+	a.profile(a.owner, ana, 1800, 5000, true)
+	worth(task, 10000)
+	in("USD")
+	worth(task, 0)
+	a.value(a.owner, other, taskKey, 0, nil)
+	in("EUR")
+	a.profile(a.owner, ana, 1800, 0, true)
+	change(second, task, 60, nil)
+	in("USD")
+	worth(task, 0)
+}
+
 func TestTheLoadOfTheTeam(t *testing.T) {
 	a := newProjectTeam(t)
 	a.limited("bia", "all")
