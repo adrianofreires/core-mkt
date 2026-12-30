@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
 - **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-74`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-96`, `EM-97`, `EM-98`, `EM-99`, `EM-102`, `EM-103`, `EM-104`, `EM-105`, `EM-106`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-74`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-96`, `EM-97`, `EM-98`, `EM-99`, `EM-102`, `EM-103`, `EM-104`, `EM-105`, `EM-106`, `EM-107`
 
 ## Context
 
@@ -25,6 +25,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - **Envelope padrão:** `tenant_id`, `created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at` (*soft delete* lógico). Entidades expostas ao portal incluem `visibility` com default `'internal_only'`.
 - **Dinheiro e Moeda:** proibido `FLOAT`/`DOUBLE`. Valores monetários em `BIGINT` (menor unidade) ou `NUMERIC` exato (taxas/câmbio), sempre acompanhados de moeda **ISO 4217**.
 - **Regra Multi-moeda (`EM-20`):** dashboards e métricas agrupam valores **sempre por moeda** por padrão. Conversões gerenciais aproximadas usam opcionalmente `core.exchange_rates` com indicação explícita da data de referência.
+- **As moedas de uma agência (`EM-107`):** `core.tenants.default_currency` é a principal, e `other_currencies` são as outras em que ela cobra, em ordem. O sistema nunca converte um valor nem soma duas moedas. Tirar uma moeda da lista só a tira das escolhas novas: quem já tem um valor nela continua com ele. `core.services.more_prices` guarda os preços do serviço nas outras moedas, e nenhum é calculado a partir de outro. Um valor de um campo personalizado de dinheiro sem moeda está na moeda do campo, que nunca muda, e os outros têm a sua na segunda parte do valor.
 - **Datas e Fusos:** instantes exatos em **UTC** (`TIMESTAMPTZ`); datas civis sem hora em `DATE`.
 - **FKs Compostas Multi-Tenant:** tabelas-pai críticas expõem chave única `(tenant_id, id)` para impedir referências cruzadas entre agências no nível do banco.
 - **Paginação e Filtros (`EM-16`):** listagens e colunas sob RLS priorizam **paginação por cursor (*keyset*)** e contagens limitadas (ex.: `99+`). Filtros salvos ficam em `core.saved_filters` (`EM-59`, no lugar de `core.user_preferences`), e um filtro que a lista não tem mais é ignorado.

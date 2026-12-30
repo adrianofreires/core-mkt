@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Frontend (`React`, `TypeScript`, `Inertia`, `Vite`), `@erp/ui-kit`, i18n/l10n, RTL
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-75`, `EM-76`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-96`, `EM-97`, `EM-98`, `EM-101`, `EM-99`, `EM-103`, `EM-104`, `EM-105`, `EM-106`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-75`, `EM-76`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-96`, `EM-97`, `EM-98`, `EM-101`, `EM-99`, `EM-103`, `EM-104`, `EM-105`, `EM-106`, `EM-107`
 
 ## Context
 
@@ -60,6 +60,7 @@ Invariantes comuns: barra fixa inviolável de *Portal Preview* quando `is_previe
 - **Idioma-fonte:** inglês (`en`) obrigatório com namespace `<module>.<area>.<key>` e **ICU MessageFormat**.
 - **Cascata de idioma:** preferência do usuário → idioma da conta cliente → idioma da agência → `Accept-Language` → `en`.
 - **Cache versionado:** o `Share` do Inertia envia apenas idioma ativo, `dir`, locale regional e `i18n_version`; os dicionários são cacheados em endpoint versionado sob demanda.
+- **Todo campo de valor (`EM-107`):** a moeda vem antes do número, nos componentes de `resources/js/money/`. A pergunta só existe para a agência com mais de uma moeda, começa na principal e nunca esconde a moeda que o valor já tem. Trocar a moeda não converte o número. Um total com duas moedas é uma linha para cada uma, com a frase "Um total para cada moeda, sem conversão."
 - **Formatação regional:** `Intl` nativo no cliente para moedas (`BIGINT` + ISO 4217), datas UTC (`TIMESTAMPTZ`), datas civis (`DATE`) e início de semana.
 - **RTL estrutural e Superfície Física (`EM-08`):** propriedades lógicas CSS/Tailwind (`start`/`end`) em toda a interface, com exceção oficial de **Superfície Física (`dir="ltr"` isolado)** para mídia (imagem/vídeo), canvas de coordenadas `(x, y)`, timers de player, códigos amigáveis (`PRJ-2026-0014`) e valores monetários.
 
