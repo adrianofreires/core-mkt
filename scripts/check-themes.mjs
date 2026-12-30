@@ -49,15 +49,15 @@ const send = (page, path, fields) =>
     },
     [path, fields],
   );
-const put = (page, path, body) =>
+const put = (page, path, body, method = 'PUT') =>
   page.evaluate(
-    async ([path, body]) => {
+    async ([path, body, method]) => {
       const token = decodeURIComponent(document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? '');
       const headers = { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token };
-      const answer = await fetch(path, { method: 'PUT', body: JSON.stringify(body), headers, redirect: 'manual' });
+      const answer = await fetch(path, { method, body: JSON.stringify(body), headers, redirect: 'manual' });
       if (answer.type !== 'opaqueredirect') throw new Error(`${path} answered ${answer.status}`);
     },
-    [path, body],
+    [path, body, method],
   );
 const values = (fields) => Object.fromEntries(Object.entries(fields).map(([name, value]) => [`values[${name}][]`, value]));
 const search = async (page, text) =>
@@ -134,6 +134,27 @@ try {
     await put(page, `${client}/brand/${section}`, { content, revision: 0 });
   }
   await send(page, '/app/modules/brazil/activation', {});
+
+  // The companies of the agency: the first one, which is the whole page, and then a list of them.
+  const companies = '/app/settings/companies';
+  await page.goto(address + companies);
+  await page.getByRole('button', { name: 'Add company' }).waitFor();
+  await check(page, 'light the first company');
+  await put(page, companies, {
+    legalName: 'Demo Publicidade Ltda', name: 'Demo', country: 'BR', document: '12.ABC.345/01DE-35', records: [{ name: 'City', number: '12345' }],
+    email: 'hello@demo.test', postalCode: '80000-000', street: 'Rua das Flores', number: '10', city: 'Curitiba', region: 'PR',
+  }, 'POST');
+  await page.reload();
+  const company = `${companies}/${await page.evaluate(() => JSON.parse(document.querySelector('script[data-page]').textContent).props.company.id)}`;
+  await page.getByRole('button', { name: 'Add a representative' }).click();
+  await page.getByRole('dialog').getByLabel('Full name').waitFor();
+  await check(page, 'light a representative');
+  await put(page, `${company}/signers`, { name: 'Ana Prado', position: 'Partner', document: '529.982.247-25', signs: true }, 'POST');
+  await put(page, `${company}/signers`, { name: 'Rui Prado', signs: true, until: day(-3) }, 'POST');
+  await page.reload();
+  await check(page, 'light the only company');
+  await put(page, companies, { legalName: 'Demo Media Ltd', country: 'PT' }, 'POST');
+
   await send(page, '/app/settings/fields', { key: 'core.member', name: 'Shift', kind: 'text', width: 6, after: 'last' });
   await page.goto(`${address}/app/projects/new`);
   const me = await page.getByLabel('Lead', { exact: true }).evaluate((field) => field.value);
@@ -313,7 +334,7 @@ try {
     task, `${task}?tab=comments`, `${task}?tab=activity`,
     '/app/hours', '/app/hours/mine', '/app/hours/team', '/app/notices', '/app/reminders', '/app/notices/preferences',
     '/app/account/profile', '/app/account/appearance', '/app/two-factor', '/app/sessions',
-    '/app/settings/agency', '/app/settings/brand', '/app/settings/fields', '/app/settings/fields?of=projects.task', '/app/settings/tags', '/app/settings/holidays', '/app/roles',
+    '/app/settings/agency', companies, company, `${companies}/new`, '/app/settings/brand', '/app/settings/fields', '/app/settings/fields?of=projects.task', '/app/settings/tags', '/app/settings/holidays', '/app/roles',
     '/app/team', person, `${person}/edit`, ...['access', 'projects', 'projects-tasks', 'hours', 'notes'].map((tab) => `${person}/${tab}`),
     '/app/invitations', '/app/invitations?new=1', `/app/roles/new?from=${role}`, '/app/projects-templates',
     '/app/projects-tasks/statuses', '/app/projects-tasks/channels',

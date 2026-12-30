@@ -150,7 +150,7 @@ func edit(r *web.Request, p *auth.Principal, c *client) *web.Response {
 		return records.Failure(r, err)
 	}
 
-	packs, err := packsOf(r)
+	packs, err := PacksOf(r)
 	if err != nil {
 		return web.Fail(err)
 	}

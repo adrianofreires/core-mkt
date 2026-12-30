@@ -7,11 +7,20 @@ interface ConfirmDialogProps {
   confirmLabel: string;
   onConfirm: () => void;
   onClose: () => void;
+  /** Primary for what somebody may undo right after. */
+  tone?: 'danger' | 'primary';
   children?: ReactNode;
 }
 
 /** Asks before an action that is hard to undo. */
-export function ConfirmDialog({ title, confirmLabel, onConfirm, onClose, children }: ConfirmDialogProps) {
+export function ConfirmDialog({
+  title,
+  confirmLabel,
+  onConfirm,
+  onClose,
+  tone = 'danger',
+  children,
+}: ConfirmDialogProps) {
   return (
     <Dialog title={title} onClose={onClose}>
       {children}
@@ -20,7 +29,7 @@ export function ConfirmDialog({ title, confirmLabel, onConfirm, onClose, childre
           {t('core.identity.cancel')}
         </Button>
         <Button
-          variant="danger"
+          variant={tone}
           onClick={() => {
             onClose();
             onConfirm();

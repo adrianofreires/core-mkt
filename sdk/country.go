@@ -24,6 +24,10 @@ type Country struct {
 	Words []string
 	// PostalCode is nil in a country without one.
 	PostalCode *Format
+	// IdentityCard is the key of the name of another number that identifies a person in a contract, such as
+	// brazil.identity.rg, or empty. After it, _issuer names who gave it, and _issuer_help says how to write that. Nobody
+	// checks the number.
+	IdentityCard string
 	// Regions are the codes of the states, in the order of the list, or empty to let people write.
 	Regions []string
 	// Holidays are those of the whole country, and the days off that each agency decides on (EM-96). The texts holidays_about,

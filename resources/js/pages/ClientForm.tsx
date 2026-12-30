@@ -1,26 +1,23 @@
-import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useMemo, type FormEvent } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import {
   Button,
-  FormatField,
-  Notice,
   SelectField,
   TextField,
-  checkNumber,
   countryName,
   currencyName,
   currentLocale,
   languageName,
-  moduleText,
   numberKey,
   t,
   writeNumber,
   type Format,
 } from '../../../web/ui-kit';
-import { FoundCompany } from '../clients/FoundCompany';
-import { ask, fill, kindOf, placeOf, type Detail, type Details, type Finding, type Pack } from '../clients/country';
+import { RegionField } from '../clients/RegionField';
+import type { Pack } from '../clients/country';
 import { ANCHOR } from '../clients/parts';
 import type { Address, Client, Ways } from '../clients/types';
+import { useNumbers, type Numbered } from '../clients/useNumbers';
 import { AgencyLayout } from '../layouts/AgencyLayout';
 import { Choices } from '../records/Choices';
 import { FieldsLink, Group } from '../records/CustomInputs';
@@ -122,90 +119,23 @@ export default function ClientForm(props: ClientFormProps) {
   const pack = packs.find(({ code }) => code === data.country);
   const paper = pack?.documents?.find(({ of }) => of === data.kind);
   const postal = pack?.postalCode ?? undefined;
-  const regions = pack?.regions ?? [];
-  /** What the answer of a service filled in, or what to say about it. */
-  const [company, setCompany] = useState<{ found: Finding; part: Partial<Details> }>();
-  const [says, setSays] = useState<{ document?: string; postalCode?: string }>({});
-  const [asking, setAsking] = useState<'document' | 'postalCode'>();
-  // A person sees that a number is wrong when they leave it, and not while they write.
-  const [left, setLeft] = useState<Partial<Record<'document' | 'postalCode', boolean>>>({});
-  // An answer that comes after the person changed the number is of another one.
-  const turn = useRef(0);
-  const latest = useRef(data);
-  latest.current = data;
-  const forget = () => {
-    turn.current++;
-    setCompany(undefined);
-    setSays({});
-    setAsking(undefined);
-  };
-  /** The marks, the error, and the button of a number that the country of the client checks. */
-  const numbered = (name: 'document' | 'postalCode', format: Format, label: string) => {
-    const now = data[name];
-    const right = checkNumber(format, now) !== null;
-    const same =
-      numberKey(now) === numberKey((name === 'document' ? client?.document : client?.address.postalCode) ?? '');
-    const wrong = !!numberKey(now) && !right;
-    const { onChange: _, ...shared } = field(name);
+  const numbers = useNumbers({
+    pack,
+    data,
+    had: { document: client?.document ?? '', postalCode: client?.address.postalCode ?? '' },
+    set: (part) => form.setData((was) => ({ ...was, ...part })),
+  });
+  const { forget } = numbers;
+  const numbered = (name: Numbered, format: Format) => {
+    const { value: _, ...shared } = field(name);
 
-    return {
-      right,
-      input: (
-        <FormatField
-          label={label}
-          {...shared}
-          format={format}
-          error={wrong && !same && left[name] ? moduleText(`${format.label}_wrong`) : shared.error}
-          hint={wrong && same ? moduleText(`${format.label}_kept`) : shared.hint}
-          onBlur={() => setLeft({ ...left, [name]: true })}
-          onChange={(text) => {
-            setLeft({ ...left, [name]: false });
-            forget();
-            form.clearErrors(name);
-            form.setData(name, text);
-          }}
-        />
-      ),
-    };
-  };
-  const look = async (name: 'document' | 'postalCode', format: Format) => {
-    forget();
-    setAsking(name);
-    const mine = turn.current;
-    const { result, found } = await ask(data.country, kindOf(format), data[name]);
-    if (mine !== turn.current) return;
-    setAsking(undefined);
-    const now = latest.current;
-    if (result !== 'found') {
-      setSays({ [name]: result === 'missing' ? moduleText(`${format.label}_missing`) : t(`core.lookup.${result}`) });
-    } else if (name === 'document') {
-      const part = fill(found, now);
-      setCompany({ found, part });
-      form.setData((was) => ({ ...was, ...part }));
-    } else {
-      form.setData((was) => ({ ...was, ...placeOf(found) }));
-      setSays({
-        postalCode: !found.street
-          ? moduleText(`${format.label}_partial`)
-          : now.number
-            ? t('core.lookup.address_filled')
-            : moduleText(`${format.label}_filled`),
-      });
-    }
-  };
-  const finder = (name: 'document' | 'postalCode', format: Format, right: boolean): ReactNode =>
-    pack?.lookups.includes(kindOf(format)) && (
-      <Button className="mt-[26px] shrink-0" disabled={!right || !!asking} onClick={() => void look(name, format)}>
-        {asking === name ? t('core.lookup.busy_now') : moduleText(`${format.label}_find`)}
-      </Button>
-    );
-  const documented = paper && numbered('document', paper, moduleText(paper.label));
-  const coded = postal && numbered('postalCode', postal, moduleText(postal.label));
-  const undo = () => {
-    // What the person changed after the answer is theirs.
-    const back = Object.entries(company?.part ?? {}).filter(([name, value]) => data[name as Detail] === value);
-    form.setData((was) => ({ ...was, ...Object.fromEntries(back.map(([name]) => [name, ''])) }));
-    setCompany(undefined);
+    return numbers.field(name, format, {
+      ...shared,
+      onChange: (text) => {
+        form.clearErrors(name);
+        form.setData(name, text);
+      },
+    });
   };
   const sortedCountries = useMemo(() => named(countries, countryName), [countries]);
   const sortedCurrencies = useMemo(() => named(currencies, currencyName), [currencies]);
@@ -214,7 +144,7 @@ export default function ClientForm(props: ClientFormProps) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setLeft({ document: true, postalCode: true });
+    numbers.leave();
     if (client) form.put(`${PATH}/${client.id}`);
     else form.post(PATH);
   };
@@ -250,11 +180,8 @@ export default function ClientForm(props: ClientFormProps) {
               <option value="organization">{t('core.clients.kind_organization')}</option>
               <option value="person">{t('core.clients.kind_person')}</option>
             </SelectField>
-            {paper && documented ? (
-              <div className="flex items-start gap-2">
-                <div className="min-w-0 flex-1">{documented.input}</div>
-                {finder('document', paper, documented.right)}
-              </div>
+            {paper ? (
+              numbered('document', paper)
             ) : (
               <TextField
                 label={t('core.clients.document')}
@@ -265,17 +192,7 @@ export default function ClientForm(props: ClientFormProps) {
               />
             )}
             <div role="status" className="empty:hidden sm:col-span-2">
-              {says.document && <Notice tone="warning">{says.document}</Notice>}
-              {company && (
-                <FoundCompany
-                  found={company.found}
-                  filled={Object.keys(company.part) as Detail[]}
-                  now={data}
-                  names={postal ? { postalCode: moduleText(postal.label) } : {}}
-                  onUse={(part) => form.setData((was) => ({ ...was, ...part }))}
-                  onUndo={undo}
-                />
-              )}
+              {numbers.aboutDocument}
             </div>
             <TextField label={t('core.clients.name')} {...plain} {...field('name', t('core.clients.name_help'))} />
             {form.data.kind === 'organization' ? (
@@ -352,17 +269,14 @@ export default function ClientForm(props: ClientFormProps) {
                 </SelectField>
               </div>
               <div className="sm:col-span-3">
-                {postal && coded ? (
-                  <div className="flex items-start gap-2">
-                    <div className="min-w-0 flex-1">{coded.input}</div>
-                    {finder('postalCode', postal, coded.right)}
-                  </div>
+                {postal ? (
+                  numbered('postalCode', postal)
                 ) : (
                   <TextField label={t('core.clients.postal_code')} {...plain} {...field('postalCode')} />
                 )}
               </div>
               <p role="status" className="text-sm empty:hidden sm:col-span-6">
-                {says.postalCode}
+                {numbers.aboutPostalCode}
               </p>
               <div className="sm:col-span-4">
                 <TextField label={t('core.clients.street')} {...plain} {...field('street')} />
@@ -384,20 +298,7 @@ export default function ClientForm(props: ClientFormProps) {
                 <TextField label={t('core.clients.city')} {...plain} {...field('city')} />
               </div>
               <div className="sm:col-span-3">
-                {regions.length > 0 ? (
-                  <SelectField label={t('core.clients.region')} {...field('region')}>
-                    <option value="">{t('core.records.choose')}</option>
-                    {[...(data.region && !regions.includes(data.region) ? [data.region] : []), ...regions].map(
-                      (one) => (
-                        <option key={one} value={one}>
-                          {one}
-                        </option>
-                      ),
-                    )}
-                  </SelectField>
-                ) : (
-                  <TextField label={t('core.clients.region')} {...plain} {...field('region')} />
-                )}
+                <RegionField pack={pack} {...field('region')} />
               </div>
             </div>
           </section>

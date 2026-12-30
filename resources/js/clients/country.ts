@@ -15,6 +15,8 @@ export interface Pack {
   regions: string[] | null;
   /** The kinds of number that people may look up. */
   lookups: string[];
+  /** The key of the name of another number that identifies a person, or empty. */
+  identityCard: string;
 }
 
 /** What the form of a client and an answer have in common. */
