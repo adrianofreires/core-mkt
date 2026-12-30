@@ -115,6 +115,16 @@ var (
 
 const currency = `(SELECT default_currency FROM core.tenants WHERE id = $1)`
 
+// hidden is true for a row with a value in another currency, which rate reads as 0. The person did not see it, so a 0
+// that comes back says nothing about it: only a new value may take its place.
+const hidden = `(%[1]s.rate > 0 AND %[1]s.currency <> ` + currency + `)`
+
+var (
+	hiddenEntry = fmt.Sprintf(hidden, "e")
+	hiddenValue = fmt.Sprintf(hidden, "v")
+	hiddenTerms = fmt.Sprintf(hidden, "w")
+)
+
 // Values returns what was decided for some records, by ID. Those without a decision are not there.
 func Values(ctx context.Context, tx *sql.Tx, tenant, key string, ids ...string) (map[string]Value, error) {
 	found := map[string]Value{}
@@ -139,14 +149,23 @@ func Values(ctx context.Context, tx *sql.Tx, tenant, key string, ids ...string) 
 // SetValue decides it, and forgets a decision that says nothing.
 func SetValue(ctx context.Context, tx *sql.Tx, tenant, user, key, id string, v Value) error {
 	if v == (Value{Billable: true}) {
-		_, err := tx.ExecContext(ctx, `DELETE FROM core.hour_values WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3`, tenant, key, id)
+		_, err := tx.ExecContext(ctx, `
+			DELETE FROM core.hour_values v WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3 AND NOT `+hiddenValue, tenant, key, id)
+		if err != nil {
+			return wrap("forget a value", err)
+		}
+		_, err = tx.ExecContext(ctx, `
+			UPDATE core.hour_values SET billable = TRUE, updated_at = NOW(), updated_by = $4
+			WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3`, tenant, key, id, user)
 
-		return wrap("forget a value", err)
+		return wrap("save a value", err)
 	}
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO core.hour_values (tenant_id, record_key, record_id, billable, rate, currency, updated_by) VALUES ($1, $2, $3, $4, $5, `+currency+`, $6)
+		INSERT INTO core.hour_values AS v (tenant_id, record_key, record_id, billable, rate, currency, updated_by) VALUES ($1, $2, $3, $4, $5, `+currency+`, $6)
 		ON CONFLICT (tenant_id, record_key, record_id) DO UPDATE
-		SET billable = EXCLUDED.billable, rate = EXCLUDED.rate, currency = EXCLUDED.currency, updated_at = NOW(), updated_by = EXCLUDED.updated_by`,
+		SET billable = EXCLUDED.billable, updated_at = NOW(), updated_by = EXCLUDED.updated_by,
+			rate = CASE WHEN EXCLUDED.rate = 0 AND `+hiddenValue+` THEN v.rate ELSE EXCLUDED.rate END,
+			currency = CASE WHEN EXCLUDED.rate = 0 AND `+hiddenValue+` THEN v.currency ELSE EXCLUDED.currency END`,
 		tenant, key, id, v.Billable, v.Rate, user)
 
 	return wrap("save a value", err)
@@ -192,9 +211,11 @@ func TermsOf(ctx context.Context, tx *sql.Tx, tenant string, members ...string) 
 // SetTerms saves those of a person.
 func SetTerms(ctx context.Context, tx *sql.Tx, tenant, user, member string, t Terms) error {
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO core.work_terms (tenant_id, membership_id, weekly_minutes, rate, currency, updated_by) VALUES ($1, $2, $3, $4, `+currency+`, $5)
+		INSERT INTO core.work_terms AS w (tenant_id, membership_id, weekly_minutes, rate, currency, updated_by) VALUES ($1, $2, $3, $4, `+currency+`, $5)
 		ON CONFLICT (tenant_id, membership_id) DO UPDATE
-		SET weekly_minutes = EXCLUDED.weekly_minutes, rate = EXCLUDED.rate, currency = EXCLUDED.currency, updated_at = NOW(), updated_by = EXCLUDED.updated_by`,
+		SET weekly_minutes = EXCLUDED.weekly_minutes, updated_at = NOW(), updated_by = EXCLUDED.updated_by,
+			rate = CASE WHEN EXCLUDED.rate = 0 AND `+hiddenTerms+` THEN w.rate ELSE EXCLUDED.rate END,
+			currency = CASE WHEN EXCLUDED.rate = 0 AND `+hiddenTerms+` THEN w.currency ELSE EXCLUDED.currency END`,
 		tenant, member, t.Week, t.Rate, user)
 
 	return wrap("save the terms", err)
@@ -334,8 +355,11 @@ func Save(ctx context.Context, tx *sql.Tx, tenant, user string, e *Entry) error 
 
 		return wrap("add an entry", err)
 	}
+	// On another record it has the value of that one, even when there is none.
+	const keeps = `$9 = 0 AND e.record_key = $3 AND e.record_id = $4 AND `
 	_, err = tx.ExecContext(ctx, `
-		UPDATE core.time_entries SET record_key = $3, record_id = $4, day = $5, minutes = $6, note = $7, billable = $8, rate = $9, currency = `+currency+`,
+		UPDATE core.time_entries e SET record_key = $3, record_id = $4, day = $5, minutes = $6, note = $7, billable = $8,
+			rate = CASE WHEN `+keeps+hiddenEntry+` THEN e.rate ELSE $9 END, currency = CASE WHEN `+keeps+hiddenEntry+` THEN e.currency ELSE `+currency+` END,
 			rate_from = $10, updated_at = NOW(), updated_by = $11
 		WHERE tenant_id = $1 AND id = $2`, tenant, e.ID, e.Key, e.Record, e.Day, e.Minutes, e.Note, e.Billable, e.Rate, e.From, user)
 
@@ -405,7 +429,10 @@ func Reprice(ctx context.Context, tx *sql.Tx, tenant, user string, entries []Ent
 		ids, billable, rates, from = append(ids, e.ID), append(billable, e.Billable), append(rates, e.Rate), append(from, e.From)
 	}
 	_, err := tx.ExecContext(ctx, `
-		UPDATE core.time_entries e SET billable = n.billable, rate = n.rate, currency = `+currency+`, rate_from = n.rate_from, updated_at = NOW(), updated_by = $2
+		UPDATE core.time_entries e SET billable = n.billable, updated_at = NOW(), updated_by = $2,
+			rate = CASE WHEN n.rate = 0 AND `+hiddenEntry+` THEN e.rate ELSE n.rate END,
+			currency = CASE WHEN n.rate = 0 AND `+hiddenEntry+` THEN e.currency ELSE `+currency+` END,
+			rate_from = CASE WHEN n.rate = 0 AND `+hiddenEntry+` THEN e.rate_from ELSE n.rate_from END
 		FROM UNNEST($3::uuid[], $4::boolean[], $5::bigint[], $6::text[]) n (id, billable, rate, rate_from)
 		WHERE e.tenant_id = $1 AND e.id = n.id`, tenant, user, ids, billable, rates, from)
 
@@ -415,8 +442,8 @@ func Reprice(ctx context.Context, tx *sql.Tx, tenant, user string, entries []Ent
 // RepricePerson gives the hours that a person logged at their own rate the one that they have now.
 func RepricePerson(ctx context.Context, tx *sql.Tx, tenant, user, member string, rate int64) error {
 	_, err := tx.ExecContext(ctx, `
-		UPDATE core.time_entries SET rate = $3, currency = `+currency+`, updated_at = NOW(), updated_by = $4
-		WHERE tenant_id = $1 AND membership_id = $2 AND rate_from = 'person'`, tenant, member, rate, user)
+		UPDATE core.time_entries e SET rate = $3, currency = `+currency+`, updated_at = NOW(), updated_by = $4
+		WHERE tenant_id = $1 AND membership_id = $2 AND rate_from = 'person' AND NOT ($3 = 0 AND `+hiddenEntry+`)`, tenant, member, rate, user)
 
 	return wrap("change the value of the hours of a person", err)
 }
