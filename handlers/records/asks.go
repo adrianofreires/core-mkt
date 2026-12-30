@@ -27,6 +27,9 @@ func (p pages) askRoutes(route *routing.Router) {
 				route.Post(base+"/look", p.askLook(ask))
 			}
 			if ask.Run != nil {
+				route.Post(base+"/find", p.askFind(ask))
+			}
+			if ask.Run != nil {
 				route.Post(base, p.askRun(ask))
 			}
 		})

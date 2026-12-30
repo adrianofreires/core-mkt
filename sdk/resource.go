@@ -889,6 +889,10 @@ const (
 	FieldFormat FieldKind = "format"
 	// FieldColor accepts a code such as #0F6B5C.
 	FieldColor FieldKind = "color"
+	// FieldIndex is a button that searches the Spans of price indices, and sends the last month that it used, or nothing: see
+	// [Tx.IndexRun]. In a form it fills in the fields percent and source, and in a change to many records each one uses
+	// its own months.
+	FieldIndex FieldKind = "index"
 	// FieldRecord accepts the ID of a record that the person finds at the address Source. Options has the chosen one.
 	FieldRecord FieldKind = "record"
 	// FieldCustom is the place of the custom fields: see [CustomFields]. It never reaches the screen.
@@ -915,10 +919,13 @@ type Field struct {
 	// Format is that of a FieldFormat.
 	Format *Format `json:"format,omitempty"`
 	// Max is the greatest number of characters of a text.
-	Max     int      `json:"max,omitzero"`
-	Min     int      `json:"min,omitzero"`
+	Max int `json:"max,omitzero"`
+	Min int `json:"min,omitzero"`
+	// Options are the choices. A FieldText only suggests them.
 	Options []Option `json:"options,omitempty"`
 	Value   []string `json:"value"`
+	// Spans are what a FieldIndex searches.
+	Spans []IndexSpan `json:"spans,omitempty"`
 	// Leader names a FieldSelect whose person always belongs to this FieldPeople.
 	Leader string `json:"leader,omitempty"`
 	// Within names another field that limits the choices of this one: to the Members of the choice of a
@@ -1177,6 +1184,11 @@ type Tx interface {
 	// EarlyAdjustment returns the key of what a Country Pack says about an amount that rises again on a day, when it began or
 	// last rose on since, or an empty text. It only warns.
 	EarlyAdjustment(since, on string) string
+	// Indices are the price indices that the Country Packs of the agency know how to find.
+	Indices(ctx context.Context) ([]IndexAbout, error)
+	// IndexRun is what an index accumulated in a span, with the months that the Core keeps since somebody searched them. It
+	// asks nothing outside.
+	IndexRun(ctx context.Context, span IndexSpan) (IndexRun, error)
 	// Companies are those with which the agency signs contracts, the default one first, and the archived ones too.
 	Companies(ctx context.Context) ([]Company, error)
 

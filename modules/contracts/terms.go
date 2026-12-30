@@ -2,6 +2,7 @@ package contracts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -36,6 +37,8 @@ type term struct {
 	Kept    bool
 	Round   round
 	Percent int64
+	// Index has the months from which Percent came, when somebody searched them.
+	Index []sdk.IndexMonth
 	// ByHand is false for a renewal that the system made.
 	ByHand bool
 	sdk.Deal
@@ -47,14 +50,15 @@ func loadTerms(ctx context.Context, tx sdk.Tx, at map[string]*contract, ids []st
 	type row struct {
 		of string
 		term
+		index string
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT contract_id::text, id::text, kind, state, COALESCE(ended_before::text, ''), CASE WHEN $2 THEN source ELSE '' END, CASE WHEN $2 THEN reason ELSE '' END,
-			COALESCE(follows::text, ''), number, revision, CASE WHEN $2 THEN percent ELSE 0 END, created_by IS NOT NULL,
+			COALESCE(follows::text, ''), number, revision, CASE WHEN $2 THEN percent ELSE 0 END, CASE WHEN $2 THEN index_months ELSE '[]' END::text, created_by IS NOT NULL,
 			starts_on::text, COALESCE(ends_on::text, ''), due_day, split, COALESCE(split_from::text, ''), kept, `+roundColumns+`
 		FROM mod_contracts.terms WHERE contract_id = ANY($1::uuid[]) AND ($2 OR state = 'signed') ORDER BY contract_id, signed_at, id`, ids, full)
 	found, err := sdk.Collect(rows, err, func(s sdk.Scanner, r *row) error {
-		return s.Scan(append([]any{&r.of, &r.ID, &r.Kind, &r.State, &r.EndedBefore, &r.Source, &r.Reason, &r.Follows, &r.Number, &r.Revision, &r.Percent, &r.ByHand,
+		return s.Scan(append([]any{&r.of, &r.ID, &r.Kind, &r.State, &r.EndedBefore, &r.Source, &r.Reason, &r.Follows, &r.Number, &r.Revision, &r.Percent, &r.index, &r.ByHand,
 			&r.Start, &r.End, &r.Day, &r.Split, &r.First, &r.Kept}, r.Round.into()...)...)
 	})
 	if err != nil || len(found) == 0 {
@@ -63,6 +67,9 @@ func loadTerms(ctx context.Context, tx sdk.Tx, at map[string]*contract, ids []st
 	terms := map[string]*term{}
 	for i := range found {
 		found[i].Lines = []sdk.DealLine{}
+		if err := json.Unmarshal([]byte(found[i].index), &found[i].Index); err != nil {
+			return err
+		}
 		terms[found[i].ID] = &found[i].term
 	}
 	rows, err = tx.Query(ctx, `SELECT term_id::text, `+lineColumns+` FROM mod_contracts.term_lines WHERE contract_id = ANY($1::uuid[]) ORDER BY term_id, position`, ids, full)
@@ -308,10 +315,14 @@ func (t *term) write(ctx context.Context, tx sdk.Tx, contractID string, fresh bo
 	if err := insertLines(ctx, tx, contractID, t.ID, t.Deal); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `
+	index, err := json.Marshal(append([]sdk.IndexMonth{}, t.Index...))
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
 		UPDATE mod_contracts.terms SET starts_on = $2, ends_on = NULLIF($3, '')::date, due_day = $4, split = $5, split_from = NULLIF($6, '')::date, percent = $7, source = $8, reason = $9,
-			follows = NULLIF($10, '')::uuid, revision = CASE WHEN $11 THEN 1 ELSE revision + 1 END, updated_at = NOW()
-		WHERE id = $1`, t.ID, t.Start, t.End, t.Day, t.Split, t.First, t.Percent, t.Source, t.Reason, t.Follows, fresh)
+			follows = NULLIF($10, '')::uuid, revision = CASE WHEN $11 THEN 1 ELSE revision + 1 END, index_months = $12::jsonb, updated_at = NOW()
+		WHERE id = $1`, t.ID, t.Start, t.End, t.Day, t.Split, t.First, t.Percent, t.Source, t.Reason, t.Follows, fresh, string(index))
 
 	return err
 }

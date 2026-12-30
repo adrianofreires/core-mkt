@@ -86,6 +86,17 @@ func (r *Registry) addPack(m module) error {
 		}
 		needed = append(needed, added.ID+".sign."+place)
 	}
+	if err := added.checkIndices(); err != nil {
+		return fail("%w", err)
+	}
+	if added.Indices != nil {
+		for _, name := range indexTexts {
+			needed = append(needed, added.ID+".index."+name)
+		}
+	}
+	for _, law := range added.Laws {
+		needed = append(needed, added.ID+".law_"+law, added.ID+".law_"+law+"_about")
+	}
 	holidays, err := added.checkHolidays()
 	if err != nil {
 		return fail("%w", err)
@@ -103,10 +114,8 @@ func (r *Registry) addPack(m module) error {
 
 func (p *Pack) key(name string) string { return p.ID + ".module." + name }
 
-// Looks reports whether some number of the pack may be looked up.
-func (p *Pack) Looks() bool {
-	return slices.ContainsFunc(p.Formats(), func(format sdk.Format) bool { return format.Lookup != nil })
-}
+// Looks reports whether the pack searches something outside.
+func (p *Pack) Looks() bool { return len(p.switches()) > 0 }
 
 // Formats are all of them: those of the documents, and that of the postal code.
 func (p *Pack) Formats() (all []sdk.Format) {
@@ -337,7 +346,7 @@ func (p *Pack) WrongDocuments(ctx context.Context, tx sdk.Tx) ([]WrongDocument, 
 
 // packConfig is what an agency chose for a pack, in core.tenant_modules.
 type packConfig struct {
-	// Off are the kinds of number that nobody looks up.
+	// Off are what nobody searches: kinds of number, and indices.
 	Off []string `json:"lookups_off,omitempty"`
 	// DaysOn are the keys of the optional holidays that it turned on. DaysOff are those of the holidays on which it works:
 	// every year, or in only one, such as christmas:2027.
@@ -355,21 +364,21 @@ func (p *Pack) config(ctx context.Context, tx *sql.Tx, tenant string) (config pa
 	return config, cmp.Or(err, json.Unmarshal([]byte(text), &config))
 }
 
-// Lookups are the kinds of number that the agency lets people look up.
+// Lookups are what the agency lets people search: kinds of number, and indices.
 func (p *Pack) Lookups(ctx context.Context, tx sdk.Tx) ([]string, error) {
 	r := tx.(*request)
 	config, err := p.config(ctx, r.tx, r.tenant())
 	on := []string{}
-	for _, format := range p.Formats() {
-		if format.Lookup != nil && !slices.Contains(config.Off, format.Kind()) {
-			on = append(on, format.Kind())
+	for _, one := range p.switches() {
+		if !slices.Contains(config.Off, one) {
+			on = append(on, one)
 		}
 	}
 
 	return on, err
 }
 
-// SaveLookups chooses the kinds of number that people may look up. It returns auth.ErrNotFound for a module that is off
+// SaveLookups chooses what people may search. It returns auth.ErrNotFound for a module that is off
 // or has nothing to look up, and auth.ErrForbidden.
 func (r *Registry) SaveLookups(ctx context.Context, db *sql.DB, p *auth.Principal, id string, on []string, ip string) error {
 	at := slices.IndexFunc(r.Packs(p), func(pack *Pack) bool { return pack.ID == id && pack.Looks() })
@@ -387,9 +396,9 @@ func (r *Registry) SaveLookups(ctx context.Context, db *sql.DB, p *auth.Principa
 			return err
 		}
 		off := []string{}
-		for _, format := range pack.Formats() {
-			if format.Lookup != nil && !slices.Contains(on, format.Kind()) {
-				off = append(off, format.Kind())
+		for _, one := range pack.switches() {
+			if !slices.Contains(on, one) {
+				off = append(off, one)
 			}
 		}
 		if slices.Equal(before.Off, off) {

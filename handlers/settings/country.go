@@ -19,10 +19,11 @@ import (
 // maxWrong is how many clients the page of a Country Pack lists. It counts the others.
 const maxWrong = 50
 
-// lookupSwitch is a kind of number that people may look up. Label is the key of its text.
+// lookupSwitch is something that people may search outside. Label and Hint are keys of texts.
 type lookupSwitch struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label"`
+	Hint  string `json:"hint,omitempty"`
 }
 
 // Country has the settings of a Country Pack that the agency uses, and the clients whose document does not check.
@@ -41,10 +42,17 @@ func Country(r *web.Request) *web.Response {
 	switches := []lookupSwitch{}
 	for _, format := range pack.Formats() {
 		if format.Lookup != nil {
-			switches = append(switches, lookupSwitch{format.Kind(), format.Label + "_switch"})
+			switches = append(switches, lookupSwitch{Kind: format.Kind(), Label: format.Label + "_switch"})
 		}
 	}
-	props := inertia.Props{"module": pack.ID, "switches": switches}
+	if pack.Indices != nil {
+		switches = append(switches, lookupSwitch{modules.LookupIndices, pack.ID + ".index.switch", pack.ID + ".index.switch_about"})
+	}
+	laws := []string{}
+	for _, law := range pack.Laws {
+		laws = append(laws, pack.ID+".law_"+law)
+	}
+	props := inertia.Props{"module": pack.ID, "switches": switches, "laws": laws}
 	if err := registry.Within(r.Context(), db.From(r).Pool(), whoIn(r, principal), func(ctx context.Context, tx sdk.Tx) error {
 		on, err := pack.Lookups(ctx, tx)
 		if err != nil {

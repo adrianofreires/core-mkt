@@ -74,6 +74,8 @@ export interface Tray {
 }
 
 export interface SigningPage {
+  /** What a Country Pack does not find in a text that nobody closed. They are keys of texts, and only warn. */
+  unsaid?: string[];
   /** The person may read the document. */
   full: boolean;
   state: '' | 'waiting' | 'refused' | 'complete';

@@ -160,6 +160,7 @@ func riseFields(ctx context.Context, tx sdk.Tx, ids []string) ([]sdk.Field, erro
 		return nil, err
 	}
 	names, count := map[string]string{}, map[string]int{}
+	searched, spans := map[string]bool{}, []sdk.IndexSpan{}
 	for _, c := range all {
 		why, err := c.noRise(tx, today)
 		if err != nil {
@@ -169,6 +170,14 @@ func riseFields(ctx context.Context, tx sdk.Tx, ids []string) ([]sdk.Field, erro
 			field := indexField(c.AdjustName)
 			names[field] = cmp.Or(names[field], c.AdjustName)
 			count[field]++
+			span, _, err := c.span(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			if span != nil {
+				searched[field] = true
+				spans = append(spans, *span)
+			}
 		}
 	}
 	fields := []sdk.Field{}
@@ -177,9 +186,16 @@ func riseFields(ctx context.Context, tx sdk.Tx, ids []string) ([]sdk.Field, erro
 		if err != nil {
 			return nil, err
 		}
-		fields = append(fields, sdk.Field{Name: field, Kind: sdk.FieldDecimal, Text: text, Hint: "contracts.bulk.percent_help", Decimals: 2, Value: []string{""}, Half: true})
+		hint := "contracts.bulk.percent_help"
+		if searched[field] {
+			hint = "contracts.bulk.percent_over"
+		}
+		fields = append(fields, sdk.Field{Name: field, Kind: sdk.FieldDecimal, Text: text, Hint: hint, Decimals: 2, Value: []string{""}, Half: true})
 	}
 	slices.SortFunc(fields, func(a, b sdk.Field) int { return strings.Compare(a.Text, b.Text) })
+	if len(spans) > 0 {
+		fields = append([]sdk.Field{{Name: "found", Kind: sdk.FieldIndex, Spans: spans, Value: []string{""}}}, fields...)
+	}
 	if len(fields) > 0 {
 		fields = append(fields, sdk.Field{Name: "source", Kind: sdk.FieldText, Label: "contracts.adjust.source", Max: maxTitle, Value: []string{""}})
 	}
@@ -188,7 +204,7 @@ func riseFields(ctx context.Context, tx sdk.Tx, ids []string) ([]sdk.Field, erro
 }
 
 // raised is a contract after the adjustment that its text says.
-func (c contract) raised(tx sdk.Tx, today string, sent sdk.Values) (term, error) {
+func (c contract) raised(ctx context.Context, tx sdk.Tx, today string, sent sdk.Values) (term, error) {
 	why, err := c.noRise(tx, today)
 	if err != nil {
 		return term{}, err
@@ -196,17 +212,31 @@ func (c contract) raised(tx sdk.Tx, today string, sent sdk.Values) (term, error)
 	if why != nil {
 		return term{}, why
 	}
-	percent, source := c.AdjustRate, ""
+	percent, source, months := c.AdjustRate, "", []sdk.IndexMonth(nil)
 	if c.Adjust == "index" {
+		// What somebody typed counts for every contract with the index, also after a search.
 		percent, source = sdk.ReadPercent(sent.Get(indexField(c.AdjustName))), cmp.Or(sent.Get("source"), c.AdjustName)
+		if sent.Get(indexField(c.AdjustName)) == "" && sent.Get("found") != "" {
+			run, err := c.ownRun(ctx, tx)
+			if err != nil {
+				return term{}, err
+			}
+			if run != nil {
+				percent, source, months = run.Percent, run.Source, run.Months
+			}
+		}
 	}
 	switch {
+	case percent == 0 && months != nil:
+		return term{}, &sdk.Refusal{Key: "contracts.bulk.flat"}
+	case percent < 0 && months != nil:
+		return term{}, &sdk.Refusal{Key: "contracts.bulk.fell", Values: map[string]any{"percent": tx.Percent(percent)}}
 	case percent == 0:
 		return term{}, &sdk.Refusal{Key: "contracts.bulk.no_percent"}
 	case percent < 0:
 		return term{}, &sdk.Refusal{Key: "contracts.bulk.negative"}
 	}
-	t := term{Kind: termAdjust, ByHand: true, Deal: c.last(), Percent: percent, Source: source}
+	t := term{Kind: termAdjust, ByHand: true, Deal: c.last(), Percent: percent, Source: source, Index: months}
 	t.Start, t.End, t.Parts, t.Split, t.First, t.Later = c.riseDay(today), c.End, nil, 1, "", nil
 	t.Lines = rises(standing(t.Lines), percent, ofAgency)
 
@@ -222,7 +252,7 @@ func riseOne(ctx context.Context, tx sdk.Tx, id string, sent sdk.Values) (string
 	if err != nil {
 		return c.Title, err
 	}
-	t, err := c.raised(tx, today, sent)
+	t, err := c.raised(ctx, tx, today, sent)
 	if err != nil {
 		return c.Title, err
 	}
@@ -241,7 +271,7 @@ func riseLook(ctx context.Context, tx sdk.Tx, ids []string, sent sdk.Values) (*s
 	}
 	seen, past := &sdk.Outlook{}, 0
 	for _, c := range all {
-		t, err := c.raised(tx, today, sent)
+		t, err := c.raised(ctx, tx, today, sent)
 		if err != nil {
 			return nil, err // Those that refuse are not here.
 		}

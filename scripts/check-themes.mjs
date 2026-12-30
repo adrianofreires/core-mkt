@@ -193,6 +193,13 @@ try {
     await send(page, `${record}/asks/${ask}`, values({ ...Object.fromEntries(form.fields.map(({ name, value }) => [name, value ?? ''])), ...more }));
   };
   const month = (back) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - back, 1)).toISOString().slice(0, 10);
+  const months = Array.from({ length: 12 }, (_, at) => ({ month: month(14 - at).slice(0, 7), rate: at === 3 ? -8 : 33 }));
+  const run = (more) => ({ name: 'IPCA', from: months[0].month, to: months[11].month, months, percent: 354, value: '3.54', source: 'IPCA, Banco Central', ...more });
+  const late = month(2).slice(0, 7);
+  const index = {
+    name: 'IPCA', publisher: 'IBGE', texts: 'brazil.index.', result: 'late', last: months[11].month, back: run(),
+    run: run({ from: months[1].month, to: late, missing: late, months: months.slice(1), percent: 0, value: '0' }),
+  };
   const monthly = (price) => JSON.stringify({
     lines: [{ service: '', quantity: 1, percent: 0, base: '', least: 0, ...social, price }],
     every: 1, day: 10, when: 'before', part: 'start', split: 1, first: '', parts: [],
@@ -498,6 +505,14 @@ try {
     await page.setViewportSize(PHONE);
     await check(page, `${theme} phone what changes a contract`);
     await page.getByRole('button', { name: /^Adjust the values/ }).last().click();
+    // The service outside never answers here, so the page gets an answer as the server writes it.
+    await page.route('**/asks/adjust/find', (route) => route.fulfill({ json: { indices: [index] } }));
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.getByText('is not out yet').waitFor();
+    await check(page, `${theme} phone a month that is not out`);
+    await page.getByRole('button', { name: /^Use it until/ }).click();
+    await page.getByText('See the 12 months').click();
+    await check(page, `${theme} phone the months of an index`);
     await page.getByLabel('Percentage').fill('-3');
     await page.getByRole('checkbox', { name: 'Lower the value anyway' }).waitFor();
     await check(page, `${theme} phone an adjustment`);

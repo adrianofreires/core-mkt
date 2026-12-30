@@ -6,6 +6,7 @@ import { FormDrawer } from '../FormDrawer';
 import { settle, shown, valuesOf, type Values } from '../fields';
 import { GROUP } from '../look';
 import { outOfSight, useLook, type AskForm } from './asks';
+import { searchIndices } from './IndexField';
 import { OutlookView } from './OutlookView';
 
 /** What the server says of a question of a kind of record: sdk.Ask. */
@@ -145,6 +146,7 @@ function Questions({ home, texts, ask, title, form, onClose }: QuestionsProps) {
           values={values}
           errors={errors}
           onChange={(name, value) => setWritten((now) => ({ ...now, [name]: value }))}
+          search={() => searchIndices(`${home}/find`)}
         />
       </div>
       {ask.looks && (

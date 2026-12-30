@@ -47,6 +47,18 @@ export function formatDate(date: string, locale = currentLocale()): string {
   );
 }
 
+/** A month such as 2026-03, with its name and its year. */
+export function formatMonth(month: string, locale = currentLocale()): string {
+  return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+    new Date(`${month}-01T00:00:00Z`),
+  );
+}
+
+/** Hundredths of a percent, always with two places, such as 3.65% for 365. */
+export function formatPercent(hundredths: number, locale = currentLocale()): string {
+  return new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 2 }).format(hundredths / 10000);
+}
+
 /** The size of a file, such as 2.4 MB. */
 export function formatSize(bytes: number, locale = currentLocale()): string {
   const units = ['kilobyte', 'megabyte', 'gigabyte'];

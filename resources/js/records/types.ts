@@ -1,4 +1,11 @@
-import { countryName, currencyText, moduleText, type Format, type ModuleIconName, type MessageValues } from '../../../web/ui-kit';
+import {
+  countryName,
+  currencyText,
+  moduleText,
+  type Format,
+  type ModuleIconName,
+  type MessageValues,
+} from '../../../web/ui-kit';
 import type { Checklist } from './checklists';
 import type { AskOf } from './asks/AskDrawer';
 import type { AskForm, Banner, Outlook, Shift, Turn } from './asks/asks';
@@ -371,6 +378,16 @@ export interface Listing extends Kind {
   tray?: Tray;
 }
 
+/** The months of a price index for one record: sdk.IndexSpan. */
+export interface IndexSpan {
+  name: string;
+  publisher: string;
+  /** The start of the keys of the texts of who answers. */
+  texts: string;
+  from: string;
+  to: string;
+}
+
 export interface Field {
   name: string;
   kind:
@@ -403,6 +420,7 @@ export interface Field {
     | 'money'
     | 'deal'
     | 'paper'
+    | 'index'
     | 'hidden'
     | 'shown';
   label: string;
@@ -426,6 +444,8 @@ export interface Field {
   min?: number;
   options?: Option[];
   value: string[] | null;
+  /** The price indices that a button searches. */
+  spans?: IndexSpan[];
   leader?: string;
   within?: string;
   except?: string;

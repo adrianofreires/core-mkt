@@ -275,6 +275,10 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 		if !sdk.IsID(value) {
 			return nil, "core.form.choose", nil
 		}
+	case sdk.FieldIndex:
+		if sdk.AddToMonth(value, 0) != value {
+			return nil, "core.form.choose", nil
+		}
 	default:
 		if problem := checkContact(field.Kind, value); problem != "" {
 			return nil, problem, nil

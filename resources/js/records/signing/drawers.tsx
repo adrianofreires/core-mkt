@@ -9,6 +9,7 @@ import {
   TextField,
   formatDate,
   formatList,
+  moduleText,
   paperFieldName,
   t,
 } from '../../../../web/ui-kit';
@@ -117,6 +118,11 @@ export function PrepareDrawer({ home, page, textAt, onClose }: DrawerProps & { t
       {wrong(errors)}
       <p className="text-sm">{t('core.signing.freezes')}</p>
       <p className="text-sm">{t('core.signing.freezes_first')}</p>
+      {page.unsaid?.map((key) => (
+        <Notice key={key} tone="warning">
+          {moduleText(key)}
+        </Notice>
+      ))}
       <section className="space-y-1">
         <h3 className="text-sm font-medium">{t('core.signing.signers')}</h3>
         <People people={page.people} />

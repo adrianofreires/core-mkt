@@ -39,6 +39,14 @@ type Country struct {
 	SignPlaces []string
 	// Deals is what is usual in a contract of the country, or nil.
 	Deals *CountryDeals
+	// Indices are those by which the price of a contract rises, or nil.
+	Indices *CountryIndices
+	// Unsaid returns the key of something that the text of a document should say before people sign it, or an empty text. It
+	// receives the words without marks, and it only warns. It may be nil.
+	Unsaid func(text string) string
+	// Laws name the warnings about the law that the pack gives, for its settings. Each one has the texts law_ and its name, and
+	// the same with _about, after the module and a dot.
+	Laws []string
 }
 
 // CountryDeals is what is usual in the contracts of a country. An agency changes all of it in each contract.

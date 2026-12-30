@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ComponentProps } from 'react';
 import {
   Button,
   CheckboxField,
@@ -16,6 +16,7 @@ import {
   t,
 } from '../../../web/ui-kit';
 import { DealField } from '../deal/DealField';
+import { IndexField, type FoundIndex } from './asks/IndexField';
 import { AmountsField } from './AmountsField';
 import { Checklists } from './Checklists';
 import { Choices } from './Choices';
@@ -38,6 +39,8 @@ interface FieldsProps {
   values: Values;
   errors: Partial<Record<string, string>>;
   onChange: (name: string, value: string[]) => void;
+  /** Searches the price indices of the form. */
+  search?: () => Promise<FoundIndex[]>;
 }
 
 // The 12 columns of the custom fields. On a phone each one takes the whole line.
@@ -50,7 +53,7 @@ const SPANS: Record<number, string> = {
 };
 
 /** Fields side by side, under the titles of their groups. */
-export function FormFields({ form, fields, values, errors, onChange }: FieldsProps) {
+export function FormFields({ form, fields, values, errors, onChange, search }: FieldsProps) {
   const exist = shown(form, values);
 
   return split(
@@ -62,13 +65,30 @@ export function FormFields({ form, fields, values, errors, onChange }: FieldsPro
       twelve ? (SPANS[field.width ?? 12] ?? 'sm:col-span-12') : field.half ? '' : 'sm:col-span-2';
     const inputs = group.fields.map((field) => (
       <div key={field.name} className={`min-w-0 ${span(field)}`}>
-        <FieldInput
-          form={form}
-          field={field}
-          values={values}
-          error={errors[field.name]}
-          onChange={(value) => onChange(field.name, value)}
-        />
+        {field.kind === 'index' ? (
+          !!search &&
+          !!field.spans?.length && (
+            <IndexField
+              spans={field.spans}
+              value={values[field.name]?.[0] ?? ''}
+              percent={form.some(({ name }) => name === 'percent') ? (values.percent?.[0] ?? '') : undefined}
+              search={search}
+              onChange={(value) => onChange(field.name, value)}
+              onUse={(run) => {
+                onChange('percent', [run.value]);
+                onChange('source', [run.source]);
+              }}
+            />
+          )
+        ) : (
+          <FieldInput
+            form={form}
+            field={field}
+            values={values}
+            error={errors[field.name]}
+            onChange={(value) => onChange(field.name, value)}
+          />
+        )}
         <Below field={field} />
       </div>
     ));
@@ -109,7 +129,10 @@ function Below({ field: { below, stages = [], steps } }: { field: Field }) {
               <bdi className="min-w-0 flex-1 truncate">{stage.name}</bdi>
               {stage.start && stage.due && (
                 <span className={`tabular-nums ${MUTED}`}>
-                  {t('core.templates.span', { from: formatDate(stage.start), to: formatDate(stage.due) })}
+                  {t('core.templates.span', {
+                    from: formatDate(stage.start),
+                    to: formatDate(stage.due),
+                  })}
                 </span>
               )}
             </li>
@@ -279,12 +302,33 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
     }
     case 'rows':
       return <RowsInput form={form} field={field} values={values} error={error} onChange={onChange} />;
+    case 'index': // Only a form that searches has it: FormFields.
     case 'hidden':
     case 'shown': // Only the page of a record has them: InlineFields.
       return null;
     default:
-      return <TextField {...shared} autoComplete="off" maxLength={field.max || undefined} />;
+      return field.options?.length ? (
+        <SuggestInput {...shared} maxLength={field.max || undefined} options={field.options} />
+      ) : (
+        <TextField {...shared} autoComplete="off" maxLength={field.max || undefined} />
+      );
   }
+}
+
+/** A text with suggestions, which accepts any other. */
+function SuggestInput({ options, ...shared }: ComponentProps<typeof TextField> & { options: Option[] }) {
+  const list = useId();
+
+  return (
+    <>
+      <TextField {...shared} autoComplete="off" list={list} />
+      <datalist id={list}>
+        {options.map(({ value }) => (
+          <option key={value} value={value} />
+        ))}
+      </datalist>
+    </>
+  );
 }
 
 const widthOf = (column: Field) =>
@@ -319,7 +363,10 @@ function RowsInput({ form, field, values, error, onChange }: FieldInputProps) {
               {columns.map((column, at) => {
                 if (column.kind === 'hidden') return null;
                 const shared = {
-                  'aria-label': t('core.form.row_field', { field: moduleText(column.label), number: index + 1 }),
+                  'aria-label': t('core.form.row_field', {
+                    field: moduleText(column.label),
+                    number: index + 1,
+                  }),
                   value: row[at],
                   onChange: (event: { target: { value: string } }) =>
                     set(rows.map((one, other) => (other === index ? one.with(at, event.target.value) : one))),
@@ -338,7 +385,11 @@ function RowsInput({ form, field, values, error, onChange }: FieldInputProps) {
                     key={column.name}
                     {...shared}
                     type={column.kind === 'date' ? 'date' : column.kind === 'hours' ? 'number' : 'text'}
-                    {...(column.kind === 'hours' && { min: 0, step: 'any', inputMode: 'decimal' as const })}
+                    {...(column.kind === 'hours' && {
+                      min: 0,
+                      step: 'any',
+                      inputMode: 'decimal' as const,
+                    })}
                     autoComplete="off"
                     autoFocus={at === 0 && index === rows.length - 1 && row.every((cell) => cell === '')}
                     placeholder={moduleText(column.label)}

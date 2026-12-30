@@ -81,7 +81,19 @@ export {
   sumOf,
   totalOf,
 } from './billing';
-export type { Bill, Charge, Deal, DealLine, DealPieces, Installment, Money, MoneyOf, Scope, Service, Span } from './billing';
+export type {
+  Bill,
+  Charge,
+  Deal,
+  DealLine,
+  DealPieces,
+  Installment,
+  Money,
+  MoneyOf,
+  Scope,
+  Service,
+  Span,
+} from './billing';
 
 export { AppVersion } from './AppVersion';
 
@@ -118,6 +130,8 @@ export {
   currencyPlaces,
   currencyText,
   formatDate,
+  formatMonth,
+  formatPercent,
   formatDateTime,
   formatChoice,
   formatList,
