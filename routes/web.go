@@ -309,6 +309,8 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Delete(page.CompaniesPath+"/{company}/signers/{signer}", settings.DestroySigner)
 			route.Get(page.BrandPath, settings.Brand)
 			route.Post(page.BrandPath, settings.SaveBrand)
+			route.Get(page.PapersPath, settings.Papers)
+			route.Post(page.PapersPath, settings.SavePapers)
 			route.Get(page.TagsPath, settings.Tags)
 			route.Post(page.TagsPath, settings.StoreTag)
 			route.Put(page.TagsPath+"/{tag}", settings.UpdateTag)

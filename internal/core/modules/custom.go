@@ -1409,7 +1409,15 @@ func decode(text string) map[string][]string {
 // customizeLibrary shows the fields of a template in place of the text that has them.
 func (r *Resource) customizeLibrary() {
 	library := *r.Library
-	form, save := library.Form, library.Save
+	bare, save := library.Form, library.Save
+	form := func(ctx context.Context, tx sdk.Tx, shelf, id string) (string, []sdk.Field, error) {
+		name, fields, err := bare(ctx, tx, shelf, id)
+		if err == nil && r.Paper != nil {
+			fields, err = tx.(*request).withPaper(ctx, r, fields)
+		}
+
+		return name, fields, err
+	}
 	find := func(run *request, fields []sdk.Field) (at int, res *Resource) {
 		at = slices.IndexFunc(fields, func(field sdk.Field) bool { return field.Kind == sdk.FieldCustom })
 		if at >= 0 {
@@ -1604,11 +1612,25 @@ func (r *Registry) Offered(ctx context.Context, tx sdk.Tx, field custom.Field, t
 	if field.Kind != custom.Record || field.Off || field.Restricted && !run.Can(custom.Restricted) || target == nil || !target.Targets() {
 		return nil, sdk.ErrNotFound
 	}
-	options := []sdk.Option{}
 	if !target.Allows(run.who.Principal) {
-		return options, nil
+		return []sdk.Option{}, nil
 	}
-	as := run.as(target)
+
+	return r.offer(ctx, run, target, text)
+}
+
+// OfferedPapers returns the records whose data the text of a template may show.
+func OfferedPapers(ctx context.Context, tx sdk.Tx, res *Resource, text string) ([]sdk.Option, error) {
+	run := tx.(*request)
+	if res.Paper == nil || !res.Paper.Sees(run) || !res.Targets() {
+		return nil, sdk.ErrNotFound
+	}
+
+	return run.reg.offer(ctx, run, res, text)
+}
+
+func (r *Registry) offer(ctx context.Context, run *request, target *Resource, text string) ([]sdk.Option, error) {
+	options, as := []sdk.Option{}, run.as(target)
 	if sdk.Searchable(text) {
 		found, err := target.Search(ctx, as, sdk.SearchQuery{Text: text, Limit: recordsShown})
 		if err != nil {
@@ -1625,7 +1647,7 @@ func (r *Registry) Offered(ctx context.Context, tx sdk.Tx, field custom.Field, t
 	if err != nil {
 		return nil, err
 	}
-	briefs, err := r.Briefs(ctx, run.tx, run.who, field.Target, ids)
+	briefs, err := r.Briefs(ctx, run.tx, run.who, target.ListKey(), ids)
 	for _, id := range ids {
 		if brief, seen := briefs[id]; seen {
 			options = append(options, sdk.Option{Value: id, Text: brief.Title, Detail: brief.Place})

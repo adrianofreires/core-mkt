@@ -42,9 +42,27 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		}
 		c.Title = string([]rune(c.Title)[:min(len([]rune(c.Title)), maxTitle)])
 	}
+	services, err := tx.Services(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var chooser *sdk.Field
+	if target.Operation == sdk.Create {
+		all, err := libraryOf(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		chooser = all.startWith(target.With[sdk.TemplateField])
+		if t := all.find(target.With[sdk.TemplateField]); t != nil {
+			c.TypeID, c.Lines = t.TypeID, t.lines(services, c.Currency)
+		}
+	}
 	l, err := lookUp(ctx, tx, c)
 	if err != nil {
 		return nil, err
+	}
+	if l.types.find(c.TypeID) == nil {
+		c.TypeID = ""
 	}
 
 	mine, err := tx.Clients(ctx)
@@ -71,14 +89,23 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		c.ClientID = ""
 		of = append([]sdk.Option{{Label: "contracts.contract.choose_client"}}, of...)
 	}
+	who, err := clientFields(ctx, tx, of, c.ClientID)
+	if err != nil {
+		return nil, err
+	}
 
 	fields := []sdk.Field{
 		{Name: "revision", Kind: sdk.FieldHidden, Value: []string{strconv.Itoa(c.Revision)}},
-		{Name: "title", Kind: sdk.FieldText, Label: "contracts.contract.name", Hint: "contracts.contract.name_help", Required: true, Max: maxTitle, Value: []string{c.Title}, Group: groupAbout},
-		{Name: "client", Kind: sdk.FieldSelect, Label: "contracts.contract.client", Required: true, Options: of, Value: []string{c.ClientID}, Group: groupAbout, Half: true},
-		{Name: "type", Kind: sdk.FieldSelect, Label: "contracts.contract.type", Options: l.types.options(c.TypeID), Value: []string{c.TypeID}, Group: groupAbout, Half: true},
-		{Name: "owner", Kind: sdk.FieldSelect, Label: "contracts.contract.owner", Required: true, Options: owners, Value: []string{c.OwnerID}, Group: groupAbout, Half: true},
 	}
+	if chooser != nil {
+		fields = append(fields, *chooser)
+	}
+	fields = append(fields, sdk.Field{Name: "title", Kind: sdk.FieldText, Label: "contracts.contract.name", Hint: "contracts.contract.name_help", Required: true, Max: maxTitle, Value: []string{c.Title}, Group: groupAbout})
+	fields = append(fields, who...)
+	fields = append(fields,
+		sdk.Field{Name: "type", Kind: sdk.FieldSelect, Label: "contracts.contract.type", Options: l.types.options(c.TypeID), Value: []string{c.TypeID}, Group: groupAbout, Half: true},
+		sdk.Field{Name: "owner", Kind: sdk.FieldSelect, Label: "contracts.contract.owner", Required: true, Options: owners, Value: []string{c.OwnerID}, Group: groupAbout, Half: true},
+	)
 	if company := l.companyField(c.CompanyID); company != nil {
 		fields = append(fields, *company)
 	}
@@ -98,10 +125,6 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	currencies := []sdk.Option{}
 	for _, one := range terms.Currencies {
 		currencies = append(currencies, sdk.Option{Value: one, Text: one})
-	}
-	services, err := tx.Services(ctx)
-	if err != nil {
-		return nil, err
 	}
 	fields = append(fields,
 		sdk.Field{Name: "start", Kind: sdk.FieldDate, Label: "contracts.contract.start", Required: true, Value: []string{c.Start}, Group: groupTerm, Half: true},
@@ -300,6 +323,9 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Values) (s
 		}
 		before.CompanyID = from.CompanyID
 	}
+	if err := takeClient(ctx, tx, sent); err != nil {
+		return "", err
+	}
 	c, err := readForm(fields, sent, before)
 	if err != nil {
 		return "", err
@@ -324,7 +350,18 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Values) (s
 			return "", err
 		}
 
-		return c.ID, c.write(ctx, tx, false)
+		if err := c.write(ctx, tx, false); err != nil {
+			return "", err
+		}
+		if before.ClientID != c.ClientID {
+			err = dropClient(ctx, tx, before.ClientID)
+		}
+
+		return c.ID, err
+	}
+	written, err := startingText(ctx, tx, target, sent, &c)
+	if err != nil {
+		return "", err
 	}
 	c.ID = sdk.NewID()
 	if c.Code, err = tx.NextCode(ctx, kind, "CTR"); err != nil {
@@ -333,8 +370,34 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Values) (s
 	if err := c.write(ctx, tx, true); err != nil {
 		return "", err
 	}
+	if written != "" {
+		if err := tx.Write(ctx, kind, c.ID, written); err != nil {
+			return "", err
+		}
+	}
 
 	return c.ID, changes{{action: "created"}}.log(ctx, tx, c.ID)
+}
+
+// startingText is that of the template that somebody chose, or of the contract that they copy.
+func startingText(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Values, c *contract) (string, error) {
+	if target.Operation == sdk.Copy {
+		return tx.Written(ctx, kind, target.ID)
+	}
+	c.Template = sent.Get(sdk.TemplateField)
+	if c.Template == "" {
+		return "", nil
+	}
+	all, err := libraryOf(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	t := all.find(c.Template)
+	if t == nil { // Somebody deleted it meanwhile.
+		return "", &sdk.FieldError{Field: sdk.TemplateField, Key: "contracts.errors.template_gone"}
+	}
+
+	return t.Body, nil
 }
 
 // keepServices puts in the catalog the lines that somebody asked to use again.
@@ -362,8 +425,8 @@ func (c contract) write(ctx context.Context, tx sdk.Tx, fresh bool) error {
 	who := tx.Person()
 	if fresh {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO mod_contracts.contracts (id, tenant_id, code, title, client_id, owner_id, currency, starts_on, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`, c.ID, who.TenantID, c.Code, c.Title, c.ClientID, c.OwnerID, c.Currency, c.Start, who.UserID); err != nil {
+			INSERT INTO mod_contracts.contracts (id, tenant_id, code, title, client_id, owner_id, currency, starts_on, template_id, created_by, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($10, '')::uuid, $9, $9)`, c.ID, who.TenantID, c.Code, c.Title, c.ClientID, c.OwnerID, c.Currency, c.Start, who.UserID, c.Template); err != nil {
 			return err
 		}
 	} else {
@@ -409,6 +472,10 @@ func remove(ctx context.Context, tx sdk.Tx, id string) (title, code string, err 
 		return "", "", err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM mod_contracts.contracts WHERE id = $1`, id); err != nil {
+		return "", "", err
+	}
+
+	if err := dropClient(ctx, tx, c.ClientID); err != nil {
 		return "", "", err
 	}
 

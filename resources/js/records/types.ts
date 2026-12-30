@@ -2,6 +2,7 @@ import { countryName, moduleText, type Format, type ModuleIconName, type Message
 import type { Checklist } from './checklists';
 import type { DealForm } from '../deal/deal';
 import type { Following } from './extras/NoticesBox';
+import type { PaperForm } from './paper/PaperInput';
 import type { Repeating } from './repeat';
 import type { Tray } from './reviews/review';
 
@@ -388,6 +389,7 @@ export interface Field {
     | 'record'
     | 'format'
     | 'deal'
+    | 'paper'
     | 'hidden'
     | 'shown';
   label: string;
@@ -421,6 +423,8 @@ export interface Field {
   columns?: Field[];
   /** What the services of a deal need. */
   deal?: DealForm;
+  /** What the text of a document needs. */
+  paper?: PaperForm;
   /** The tasks that a plan offers. */
   templates?: PlanTask[];
   /** The workflows that a field offers, and the steps that show below one. */

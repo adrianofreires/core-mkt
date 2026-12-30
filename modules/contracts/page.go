@@ -20,7 +20,10 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	}
 	record := &sdk.Record{Title: c.Title, Code: c.Code, Tabs: []sdk.Tab{{Name: "overview", Label: "contracts.tabs.overview"}}, Facts: l.facts(c), Panels: []sdk.Panel{}}
 	if l.sees {
-		record.Tabs = append(record.Tabs, sdk.Tab{Name: tabCharges, Label: "contracts.tabs.charges"}, sdk.Tab{Name: "files", Label: "contracts.tabs.files"})
+		if tx.Can(configure) {
+			record.Keeping = &sdk.Keeping{About: sdk.Notice{Key: "contracts.template.keep_about"}}
+		}
+		record.Tabs = append(record.Tabs, sdk.Tab{Name: tabText, Label: "contracts.tabs.text"}, sdk.Tab{Name: tabCharges, Label: "contracts.tabs.charges"}, sdk.Tab{Name: "files", Label: "contracts.tabs.files"})
 	} else {
 		record.Note, record.Withheld = "contracts.contract.hidden_values", []string{"charges"}
 	}

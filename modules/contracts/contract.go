@@ -26,8 +26,10 @@ type contract struct {
 	ID, Code, Title                               string
 	ClientID, PayerID, CompanyID, TypeID, OwnerID string
 	Currency, AtEnd, State                        string
-	Fine, Interest, Discount                      int64
-	Grace, Revision                               int
+	// Template is the one that it began with, only while somebody creates it.
+	Template                 string
+	Fine, Interest, Discount int64
+	Grace, Revision          int
 	sdk.Deal
 	Pieces []piece
 }

@@ -163,6 +163,9 @@ func (l *lab) fill(fields []sdk.Field, before []record) (sdk.Values, error) {
 	return values, nil
 }
 
+// paperName is the attempt that reads the text of a record.
+const paperName = "the text"
+
 // attempt is something that a person may ask about a record, or about all of them.
 type attempt struct {
 	name string
@@ -330,6 +333,9 @@ func (l *lab) reads(one record, id string) []attempt {
 
 			return []any{name, doc}, err
 		}})
+	}
+	if res.Paper != nil {
+		all = append(all, attempt{paperName, func(ctx context.Context, tx sdk.Tx) (any, error) { return modules.PaperOf(ctx, tx, res, id) }})
 	}
 
 	return all
@@ -499,8 +505,35 @@ func (l *lab) ownerFinds(t *testing.T, found problems, owner modules.Who, one re
 		text, err := l.answer(t, owner, one.res, try)
 		if err != nil {
 			found.add(contract, "%s: %s fails for who sees everything: %v", one.res.Kind, try.name, err)
-		} else if try.name == "Show" || strings.HasPrefix(try.name, "the form") {
+		} else if try.name == "Show" || strings.HasPrefix(try.name, "the form") || try.name == paperName {
 			l.checkScreen(found, one.res.Kind+": "+try.name, text)
+		}
+		if try.name == paperName && err == nil {
+			l.checkPaper(found, one.res.Kind, text)
+		}
+	}
+}
+
+// checkPaper looks at the fields that a text may use.
+func (l *lab) checkPaper(found problems, kind, page string) {
+	var paper struct {
+		State  string           `json:"state"`
+		Fields []sdk.PaperField `json:"fields"`
+	}
+	_ = json.Unmarshal([]byte(page), &paper) // It has just been written.
+	names := map[string]bool{}
+	for _, field := range paper.Fields {
+		if names[field.Name] {
+			found.add(contract, "%s: the text has two fields %q", kind, field.Name)
+		}
+		names[field.Name] = true
+		if len(sdk.PaperFields(`<span data-field="`+field.Name+`"></span>`)) == 0 {
+			found.add(contract, "%s: a text cannot keep the field %q", kind, field.Name)
+		}
+		for _, key := range []string{field.Group, field.Of, field.Unused, paper.State} {
+			if key != "" && !l.registry.Texts().Has(key) {
+				found.add(texts, "%s: the text shows %q as the key of a text, and there is none", kind, key)
+			}
 		}
 	}
 }

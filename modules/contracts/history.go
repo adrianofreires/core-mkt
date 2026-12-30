@@ -24,6 +24,9 @@ func (c *changes) add(action, from, to string) {
 // ofValues are the changes that say an amount. Whoever does not see the values reads only that they changed.
 var ofValues = []string{"monthly", "once", "shares", "billing", "late"}
 
+// ofText are the changes to what only who sees the values knows that exists.
+var ofText = []string{"text", "signers"}
+
 // changesOf lists what differs between two versions of a contract.
 func changesOf(from, to contract) (all changes) {
 	all.add("title", from.Title, to.Title)
@@ -130,7 +133,7 @@ func history(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
 		SELECT id::text, actor_id::text, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
 			CASE WHEN h.hidden THEN 'values' ELSE action END, CASE WHEN h.hidden THEN '' ELSE before END, CASE WHEN h.hidden THEN '' ELSE after END
 		FROM mod_contracts.activity, LATERAL (SELECT NOT $2 AND action = ANY($3::text[]) AS hidden) h
-		WHERE contract_id = $1 ORDER BY id DESC LIMIT $4`, c.ID, sees(tx), ofValues, recent+1)
+		WHERE contract_id = $1 AND ($2 OR NOT action = ANY($5::text[])) ORDER BY id DESC LIMIT $4`, c.ID, sees(tx), ofValues, recent+1, ofText)
 	events, err := sdk.Collect(rows, err, func(row sdk.Scanner, e *event) error {
 		return row.Scan(&e.id, &e.person, &e.at, &e.action, &e.from, &e.to)
 	})

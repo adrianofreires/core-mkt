@@ -30,6 +30,8 @@ import { Files } from '../files/Files';
 import type { Folder } from '../files/files';
 import type { Talk } from '../records/comments/talk';
 import { Extras } from '../records/extras/Extras';
+import { PaperTab } from '../records/paper/PaperTab';
+import type { PaperPage } from '../records/paper/paper';
 import { JustNow } from '../records/extras/JustNow';
 import type { About } from '../records/extras/reminders';
 import { split } from '../records/fields';
@@ -105,6 +107,8 @@ interface RecordProps extends Kind {
   exports: Option[] | null;
   /** The record can become a PDF. */
   paper: boolean;
+  /** The text that becomes a document, on the tab that has it: sdk.Paper. */
+  text?: PaperPage;
   /** The fields that the page changes, for a kind that is inline. */
   fields?: Field[];
   /** The records that belong to this one. The list comes only on its tab. */
@@ -137,6 +141,7 @@ export default function RecordPage({
   record,
   exports,
   paper,
+  text,
   fields = [],
   children,
   stages,
@@ -168,6 +173,7 @@ export default function RecordPage({
       'children',
       'stages',
       'exports',
+      'text',
       'about',
       'talk',
       'files',
@@ -416,7 +422,16 @@ export default function RecordPage({
   const news = <JustNow key={record.tab} entries={panels.find(({ kind }) => kind === 'events')?.entries} />;
 
   let content: ReactNode = main;
-  if (fields.length > 0) {
+  if (text) {
+    content = (
+      <PaperTab
+        key={id}
+        address={address}
+        page={text}
+        keeping={record.keeping && moduleText(record.keeping.about.key, record.keeping.about.values)}
+      />
+    );
+  } else if (fields.length > 0) {
     const aside = split(
       fields.filter((field) => field !== name && field.name !== 'status' && field.kind !== 'rich'),
       'group',

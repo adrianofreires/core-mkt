@@ -1,0 +1,97 @@
+/* The text of a document, in the editor and in the preview. The PDF follows the same looks: internal/core/paper. */
+.paper-text {
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.paper-text > * + * {
+  margin-block-start: 0.85em;
+}
+.paper-text h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.paper-text [data-clause='1'] {
+  font-weight: 600;
+}
+.paper-text > * + [data-clause='1'] {
+  margin-block-start: 1.4em;
+}
+.paper-text ul,
+.paper-text ol {
+  padding-inline-start: 1.6em;
+}
+.paper-text ul {
+  list-style: disc;
+}
+.paper-text ol {
+  list-style: decimal;
+}
+.paper-text li + li {
+  margin-block-start: 0.25em;
+}
+.paper-text [data-number]::before {
+  content: attr(data-number) ' ';
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* While someone writes. */
+.paper-writing.ProseMirror {
+  min-height: 26rem;
+  padding: 1.75rem clamp(1rem, 5vw, 3rem);
+  outline: none;
+  white-space: pre-wrap;
+}
+/* What the editor puts beside a field at the end of a line. It takes no place. */
+.paper-writing img.ProseMirror-separator {
+  display: inline;
+  width: 0;
+  height: 0;
+}
+.paper-chip {
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  padding: 2px 6px;
+  font-size: 13px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.paper-writing .ProseMirror-selectednode .paper-chip {
+  outline: 2px solid var(--accent-solid);
+}
+.paper-writing hr {
+  border: 0;
+  border-block-start: 1px dashed var(--border-strong);
+  padding-block-start: 4px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.paper-writing hr::before {
+  content: attr(data-label);
+}
+.paper-writing hr.ProseMirror-selectednode {
+  border-color: var(--accent-solid);
+}
+
+/* The sheets of the preview. */
+.paper-sheet {
+  min-height: 1123px;
+  width: 100%;
+  max-width: 794px;
+  padding: 64px 76px;
+}
+@media (max-width: 1100px) {
+  .paper-sheet {
+    min-height: 0;
+    padding: 24px 18px;
+  }
+}
+.paper-justified > p:not([data-clause='1']) {
+  text-align: justify;
+}
+.paper-sample .paper-sheet {
+  min-height: 0;
+}

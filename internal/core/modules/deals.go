@@ -3,6 +3,11 @@ package modules
 import (
 	"context"
 	"database/sql"
+	"strings"
+
+	"golang.org/x/text/currency"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 
 	services "github.com/adrianofreires/core-mkt/internal/core/catalog"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
@@ -79,8 +84,26 @@ func (r *request) Terms(ctx context.Context) (terms sdk.Terms, err error) {
 	return terms, nil
 }
 
-func (r *request) Amount(minor int64, currency string) string {
-	return currency + " " + onPaper(r.who.Locale, sdk.AmountText(minor, currency), sdk.CurrencyPlaces(currency))
+func (r *request) Amount(minor int64, code string) string {
+	return symbolOf(r.who.Locale, code) + "\u00a0" + onPaper(r.who.Locale, sdk.AmountText(minor, code), sdk.CurrencyPlaces(code))
+}
+
+// symbolOf is how people of a language write a currency, such as R$. One without a symbol there has its code.
+func symbolOf(locale, code string) string {
+	tag, err := language.Parse(locale)
+	unit, wrong := currency.ParseISO(code)
+	if err != nil || wrong != nil {
+		return code
+	}
+
+	return message.NewPrinter(tag).Sprint(currency.Symbol(unit))
+}
+
+func (r *request) Percent(hundredths int64) string {
+	text := sdk.PercentText(hundredths)
+	_, places, _ := strings.Cut(text, ".")
+
+	return onPaper(r.who.Locale, text, len(places)) + "%"
 }
 
 // Companies leaves out everything about them that is personal, so no permission is needed.

@@ -39,6 +39,11 @@ export type { NoticeProps } from './Notice';
 export { IconButton, Tooltip } from './IconButton';
 export type { IconButtonProps } from './IconButton';
 
+export { PaperWriter } from './PaperWriter';
+export type { PaperHandle, PaperWriterProps } from './PaperWriter';
+export { isEmptyField, leftBraces, numberBlocks, paperFieldName, paperFields, parsePaper } from './paper';
+export type { PaperField, PaperLook } from './paper';
+
 export { PasswordField } from './PasswordField';
 
 export { PeopleField } from './PeopleField';

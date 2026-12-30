@@ -92,8 +92,13 @@ func (p pages) templates(r *web.Request) *web.Response {
 			shelves = append(shelves, one)
 		}
 
+		letterhead := ""
+		if p.Paper != nil && who.Principal.CanManageAgency() {
+			letterhead = page.PapersPath
+		}
+
 		return page.Settings(r, "Templates", p.key("templates"), p.about(r, who), inertia.Props{
-			"shelves": shelves, "shelf": open.Name, "list": list, "address": page.LibraryPath(p.Resource),
+			"shelves": shelves, "shelf": open.Name, "list": list, "address": page.LibraryPath(p.Resource), "letterhead": letterhead,
 		})
 	})
 }

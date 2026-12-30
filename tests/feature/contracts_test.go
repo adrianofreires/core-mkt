@@ -281,6 +281,7 @@ func TestTheValuesOfAContractAreNowhereElse(t *testing.T) {
 	a.sendContract(a.owner, http.MethodPut, contract, contractOf(client, "Social media 2027", url.Values{"revision": {"1"}, "deal": {deal(3219_86)}, "fine": {"6.66"}, "discount": {"5.54"}}))
 	a.owner.From(a.url(contract)).Post(a.url(filesPath+"/links"), url.Values{"key": {"contracts.contract"}, "id": {idIn(contract)}, "url": {"https://example.com/signed-321987"}, "name": {"Signed 3219"}})
 	a.open(a.owner, contract+"?tab=files").AssertInertia("Record").AssertPropCount("files.files", 1)
+	a.writePaper(a.owner, contract, `<p>The secret text says 3219: <span data-field="values.monthly"></span></p>`, 0).AssertProp("status", "The text was saved.")
 
 	secrets := []string{"3219", "3.219", "3,219", "8888", "8.888", "8,888", "4444", "4.444", "4,444", "777", "1743", "17.43", "17,43", "666", "6.66", "555", "5.55", "5.54", "5,55"}
 	hides := func(where, body string) {
@@ -300,8 +301,9 @@ func TestTheValuesOfAContractAreNowhereElse(t *testing.T) {
 	for _, tab := range []string{"overview", "comments", "activity"} {
 		hides("the tab "+tab, record(tab))
 	}
-	for _, tab := range []string{"charges", "files"} {
+	for _, tab := range []string{"charges", "files", "text"} {
 		hides("the tab "+tab, record(tab))
+		a.open(bia, contract+"?tab="+tab).AssertPropMissing("text").AssertDontSee("secret text")
 		a.open(bia, contract+"?tab="+tab).AssertProp("record.tab", "overview").AssertPropMissing("files")
 	}
 	page := a.open(bia, contract).AssertProp("record.note", "contracts.contract.hidden_values").AssertProp("record.tabs.1.name", "comments").AssertPropCount("record.tabs", 3)
@@ -340,6 +342,12 @@ func TestTheValuesOfAContractAreNowhereElse(t *testing.T) {
 	if answer := a.open(a.owner, contract+"/export?format=pdf&parts=contract"); strings.HasPrefix(answer.Body, "%PDF") {
 		t.Error("there is no PDF of a contract yet")
 	}
+
+	// The text is as if it did not exist, in every address that has it.
+	for _, path := range []string{contract + "/paper", contract + "/paper/pdf", contract + "/paper/versions", contract + "/paper/models", contractsPath + "/paper-records"} {
+		a.open(bia, path).AssertNotFound()
+	}
+	a.writePaper(bia, contract, "<p>Stolen</p>", nil).AssertNotFound()
 
 	// They change nothing, and the forms of others do not open.
 	for _, path := range []string{contract + "/edit", contract + "/copy", contractsPath + "/create", contractsPath + "/types", servicesPath} {

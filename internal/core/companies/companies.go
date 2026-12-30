@@ -153,6 +153,25 @@ func (s *Store) Team(ctx context.Context, p *auth.Principal) (team []Colleague, 
 
 const active = `m.actor_type = 'agency_member' AND m.status = 'active' AND m.deleted_at IS NULL`
 
+// OfPaper returns the company with which a document is, or the default one, for whoever writes it: the caller has checked
+// that the person sees the document. It returns nil for an agency without any.
+func OfPaper(ctx context.Context, tx *sql.Tx, tenant, id string) (one *Company, err error) {
+	err = rls.AsSystem(ctx, tx, func() error {
+		all, err := read(ctx, tx, tenant)
+		if err != nil || len(all) == 0 {
+			return err
+		}
+		at := slices.IndexFunc(all, func(c Company) bool { return c.ID == id })
+		if one = &all[max(at, 0)]; at < 0 && one.Archived {
+			one = nil
+		}
+
+		return nil
+	})
+
+	return one, err
+}
+
 func read(ctx context.Context, tx *sql.Tx, tenant string) ([]Company, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id::text, name, legal_name, country_code, document, records::text, email, phone,

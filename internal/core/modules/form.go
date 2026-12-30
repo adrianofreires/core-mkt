@@ -155,6 +155,13 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 		}
 
 		return text, problem, details
+	case sdk.FieldPaper:
+		text := sdk.PaperText(sdk.Values{field.Name: values}.Get(field.Name))
+		if len(text) > sdk.MaxPaper {
+			return nil, "core.paper.too_long", nil
+		}
+
+		return []string{text}, "", nil
 	case sdk.FieldDeal:
 		return checkDeal(field, values)
 	case sdk.FieldPlan:

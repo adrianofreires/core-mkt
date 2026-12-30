@@ -546,6 +546,40 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.company_signers (id, tenant_id, company_id, name) VALUES ($1, $2, $3, 'New')`, []any{f.fresh(), f.tenant(), f.id(15)}
 		},
 	},
+	// The text of a contract says its values, so only the module knows who reads it: the Core asks it first (EM-104).
+	"papers": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.papers (tenant_id, record_key, record_id, body) VALUES ($1, 'contracts.contract', $2, '<p>New</p>')`, []any{f.tenant(), f.fresh()}
+		},
+	},
+	// Nobody changes a text that somebody saved. It goes away with its record.
+	"paper_versions": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "ID"},
+		update: `body = '<p>Other</p>'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.paper_versions (tenant_id, record_key, record_id, revision, body, author_id) VALUES ($1, 'contracts.contract', $2, 1, '<p>New</p>', $3)`, []any{f.tenant(), f.fresh(), f.memberAdmin()}
+		},
+	},
+	"paper_signers": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.paper_signers (tenant_id, record_key, record_id, position, side, name) VALUES ($1, 'contracts.contract', $2, 0, 'witness', 'New')`, []any{f.tenant(), f.fresh()}
+		},
+	},
+	"paper_looks": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.paper_looks (tenant_id) VALUES ($1)`, []any{f.tenant()}
+		},
+	},
 	// Also whoever works on a task of a client reads its brand, and only the module knows who that is (EM-87).
 	"client_brands": {
 		rows:   map[string]int{"system": 1},
@@ -1257,6 +1291,10 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.companies (id, tenant_id, name, legal_name, is_default) VALUES ($1, $2, 'Aurora', 'Aurora Ltd', TRUE)`, f.id(15), tid)
 			exec(tx, `INSERT INTO core.company_signers (id, tenant_id, company_id, membership_id, name) VALUES ($1, $2, $3, $4, 'Ana')`, f.id(16), tid, f.id(15), f.memberAdmin())
 			exec(tx, `INSERT INTO core.services (id, tenant_id, name, bill, currency, created_by, updated_by) VALUES ($1, $2, 'SEO', 'month', 'BRL', $3, $3)`, f.id(17), tid, f.userAdmin())
+			exec(tx, `INSERT INTO core.papers (tenant_id, record_key, record_id, body) VALUES ($1, 'contracts.contract', $2, '<p>Hi</p>')`, tid, f.resource())
+			exec(tx, `INSERT INTO core.paper_versions (tenant_id, record_key, record_id, revision, body, author_id) VALUES ($1, 'contracts.contract', $2, 1, '<p>Hi</p>', $3)`, tid, f.resource(), f.memberAdmin())
+			exec(tx, `INSERT INTO core.paper_signers (tenant_id, record_key, record_id, position, side, name) VALUES ($1, 'contracts.contract', $2, 0, 'witness', 'Ana')`, tid, f.resource())
+			exec(tx, `INSERT INTO core.paper_looks (tenant_id) VALUES ($1)`, tid)
 			exec(tx, `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'logos', '[]')`, tid, f.party1())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
 			exec(tx, `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)

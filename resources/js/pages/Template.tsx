@@ -54,7 +54,10 @@ function Editor({ texts, shelf, id, name, fields, address }: TemplateProps) {
   };
 
   return (
-    <SettingsLayout title={name || moduleText(`${texts}shelf_${shelf}_new`)}>
+    <SettingsLayout
+      wide={fields.some(({ kind }) => kind === 'paper')}
+      title={name || moduleText(`${texts}shelf_${shelf}_new`)}
+    >
       <p className="-mt-3 text-sm">
         <Link href={list} className={`underline underline-offset-4 ${MUTED}`}>
           {t('core.templates.back')}
@@ -65,7 +68,7 @@ function Editor({ texts, shelf, id, name, fields, address }: TemplateProps) {
           {parts
             .filter(
               (part) =>
-                part.fields.every(({ kind }) => kind !== 'plan') &&
+                part.fields.every(({ kind }) => kind !== 'plan' && kind !== 'paper') &&
                 shown(fields, values).some((one) => part.fields.includes(one)),
             )
             .map((part) => (
@@ -75,7 +78,7 @@ function Editor({ texts, shelf, id, name, fields, address }: TemplateProps) {
             ))}
         </Rows>
         {parts
-          .filter((part) => part.fields.some(({ kind }) => kind === 'plan'))
+          .filter((part) => part.fields.some(({ kind }) => kind === 'plan' || kind === 'paper'))
           .map((part) => (
             <div key={part.name}>{inputs(part.fields)}</div>
           ))}
