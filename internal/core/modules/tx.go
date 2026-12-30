@@ -472,15 +472,26 @@ func (r *request) AddTags(ctx context.Context, kind string, names map[string][]s
 	return explain(r.tagged(kind).Add(ctx, r.tx, r.who.Principal.UserID, names))
 }
 
-func (r *request) CountFiles(ctx context.Context, kind, id, mime string) (count int, err error) {
-	err = rls.AsSystem(ctx, r.tx, func() error {
-		return r.tx.QueryRowContext(ctx, `
-			SELECT count(*) FROM core.attachments
-			WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3 AND mime_type = $4 AND kind = 'file' AND state = 'ready' AND deleted_at IS NULL`,
-			r.tenant(), r.entity(kind), id, mime).Scan(&count)
+func (r *request) CountFiles(ctx context.Context, kind, mime string, ids ...string) (map[string]int, error) {
+	type count struct {
+		id    string
+		files int
+	}
+	counts := map[string]int{}
+	err := rls.AsSystem(ctx, r.tx, func() error {
+		rows, err := r.tx.QueryContext(ctx, `
+			SELECT record_id::text, count(*) FROM core.attachments
+			WHERE tenant_id = $1 AND record_key = $2 AND record_id = ANY($3::uuid[]) AND mime_type = $4 AND kind = 'file' AND state = 'ready' AND deleted_at IS NULL GROUP BY record_id`,
+			r.tenant(), r.entity(kind), append([]string{}, ids...), mime)
+		found, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *count) error { return row.Scan(&c.id, &c.files) })
+		for _, one := range found {
+			counts[one.id] = one.files
+		}
+
+		return err
 	})
 
-	return count, err
+	return counts, err
 }
 
 func (r *request) Kept(ctx context.Context, kind string, ids ...string) ([]string, error) {

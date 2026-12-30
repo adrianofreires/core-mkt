@@ -495,7 +495,9 @@ func (c contract) leftOpen(ctx context.Context, tx sdk.Tx, today string) (notes 
 			notes = append(notes, sdk.Note{Notice: sdk.Notice{Key: "contracts.works.stays_open", Values: map[string]any{"count": count, "project": state.Title}}, Tone: sdk.ToneWarning})
 		}
 	}
-	slices.SortFunc(notes, func(a, b sdk.Note) int { return strings.Compare(a.Values["project"].(string), b.Values["project"].(string)) })
+	slices.SortFunc(notes, func(a, b sdk.Note) int {
+		return strings.Compare(a.Values["project"].(string), b.Values["project"].(string))
+	})
 
 	return notes, err
 }

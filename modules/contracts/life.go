@@ -95,9 +95,9 @@ func (l lookup) banners(ctx context.Context, tx sdk.Tx, c contract) (all []sdk.B
 			signed++
 		}
 	}
-	has, err := tx.CountFiles(ctx, kind, c.ID, "application/pdf")
-	if err == nil && has < signed {
-		all = append(all, sdk.Banner{Note: sdk.Note{Notice: sdk.Notice{Key: "contracts.sign.no_pdf", Values: map[string]any{"count": signed - has}}}})
+	has, err := tx.CountFiles(ctx, kind, "application/pdf", c.ID)
+	if err == nil && has[c.ID] < signed {
+		all = append(all, sdk.Banner{Note: sdk.Note{Notice: sdk.Notice{Key: "contracts.sign.no_pdf", Values: map[string]any{"count": signed - has[c.ID]}}}})
 	}
 
 	return all, err

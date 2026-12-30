@@ -56,7 +56,7 @@ func (a ActionRef) String() string { return fmt.Sprintf("%s.%s.v%d", a.Key, a.Na
 // Rule is an automation that comes ready: at an hour of each day with work, it finds the records that need
 // someone and tells the people that the agency chose. The module only finds them. The Core asks it at the right
 // time, leaves out who does not see the record, never tells the same person the same thing twice, tries again
-// after a failure, and has the screen. Every rule starts turned off. It needs [Resource.Briefs].
+// after a failure, and has the screen. It needs [Resource.Briefs].
 //
 // Its texts are rule_<name>, rule_<name>_about, rule_<name>_none, and rule_<name>_told, which receives {count}
 // and {days}; with Days also rule_<name>_days, and _days_option with {days}; for each of Checks,
@@ -65,10 +65,14 @@ func (a ActionRef) String() string { return fmt.Sprintf("%s.%s.v%d", a.Key, a.Na
 // A role with Morning has rule_<name>_<role>_twice.
 type Rule struct {
 	Name string
+	// On starts it turned on, for something that costs money when nobody sees it. Every other rule starts off.
+	On bool
 	// Days counts days with work, or is nil.
 	Days *RuleDays
 	// Repeats lets the agency choose whether the rule tells again about the same record.
 	Repeats bool
+	// Once starts a rule that Repeats without repeating it.
+	Once bool
 	// Checks are what the rule may look for, all of them at first. The agency keeps at least one.
 	Checks []string
 	Roles  []RuleRole
@@ -83,7 +87,12 @@ type RuleDays struct {
 	Start   int
 	// Back looks at the past, such as at what somebody created so many days ago.
 	Back bool
+	// Calendar counts every day, for what a date of a contract or of a law says.
+	Calendar bool
 }
+
+// RuleOwners is the name of the [RuleRole] with the owners of the agency, whom the Core finds.
+const RuleOwners = "owners"
 
 // RuleRole is whom a record has for a [Rule], such as who does a task.
 type RuleRole struct {
@@ -99,7 +108,7 @@ type RuleRole struct {
 // RuleQuery is what a [Rule] looks for.
 type RuleQuery struct {
 	Today string
-	// Day is so many days with work after Today, or before it with [RuleDays.Back].
+	// Day is so many days after Today, or before it with [RuleDays.Back].
 	Day    string
 	Checks []string
 }

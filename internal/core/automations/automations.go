@@ -91,8 +91,9 @@ func find(rules []rule, id string) (rule, bool) {
 	return rules[at], true
 }
 
-// startsOn is true only for the timer, because everyone already heard of a forgotten one before it was a rule.
-func (r rule) startsOn() bool { return r.kind == Timer }
+// startsOn is true for the timer, because everyone already heard of a forgotten one before it was a rule, and for what a module
+// says that nobody should miss.
+func (r rule) startsOn() bool { return r.kind == Timer || r.of != nil && r.of.Rule.On }
 
 // start returns the settings of a rule that nobody has touched.
 func (r rule) start() Settings {
@@ -109,6 +110,9 @@ func (r rule) start() Settings {
 	}
 	if of.Repeats {
 		s.Repeat = Weekly
+	}
+	if of.Once {
+		s.Repeat = Once
 	}
 	s.Checks = append(s.Checks, of.Checks...)
 	for _, role := range of.Roles {

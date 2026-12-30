@@ -1147,9 +1147,9 @@ type Tx interface {
 	Write(ctx context.Context, kind, id, text string) error
 	// Signers are who signs the text of a record that has a [Paper].
 	Signers(ctx context.Context, kind, id string) ([]Signatory, error)
-	// CountFiles counts the files of a type, such as application/pdf, that the team keeps with a record. The person sees the
-	// record: the module has checked it.
-	CountFiles(ctx context.Context, kind, id, mime string) (int, error)
+	// CountFiles counts the files of a type, such as application/pdf, that the team keeps with some records. The person sees
+	// the records: the module has checked it.
+	CountFiles(ctx context.Context, kind, mime string, ids ...string) (map[string]int, error)
 	// EarlyAdjustment returns the key of what a Country Pack says about an amount that rises again on a day, when it began or
 	// last rose on since, or an empty text. It only warns.
 	EarlyAdjustment(since, on string) string
