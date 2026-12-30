@@ -25,6 +25,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
+	"github.com/adrianofreires/core-mkt/internal/core/papers"
 	"github.com/adrianofreires/core-mkt/internal/core/reviews"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -45,6 +46,7 @@ type pages struct{ *modules.Resource }
 func Routes(route *routing.Router, registry *modules.Registry) {
 	route.Post(FiltersPath, storeFilter(registry))
 	route.Delete(FiltersPath+"/{filter}", destroyFilter)
+	route.Get(papers.LogosPath+"/{checksum}", paperLogo)
 	for _, resource := range registry.Resources() {
 		p := pages{resource}
 		route.Middleware(allowed{resource}).Group(func(route *routing.Router) {
@@ -97,6 +99,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 				if resource.Review.Client != nil {
 					p.toClient(route)
 				}
+			}
+			if resource.Paper != nil {
+				p.paperRoutes(route)
 			}
 			if resource.Export != nil {
 				route.Get(p.path()+"/{record}/export", p.export)
@@ -380,6 +385,9 @@ func (p pages) show(r *web.Request) *web.Response {
 			if props["stages"], err = p.stages(ctx, tx, r, who, record.Stages); err != nil {
 				return err
 			}
+		}
+		if err := p.paperIn(ctx, tx, id, record.Tab, props); err != nil {
+			return err
 		}
 		if props["beside"], err = p.besides(ctx, tx, r, id); err != nil {
 			return err

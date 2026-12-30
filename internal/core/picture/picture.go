@@ -29,7 +29,12 @@ var ErrInvalid = errors.New("picture: not a PNG or a JPEG, or too large")
 // Draw returns the image of a file as a small PNG, and its SHA-256. Drawing it again drops everything else
 // that the file had, such as the place where a photo was taken or a script in disguise.
 func Draw(file io.Reader) (drawn []byte, checksum string, err error) {
-	return draw(file, func(from image.Image) image.Image { return from })
+	return draw(file, func(from image.Image) image.Image { return shrink(from, size, size) })
+}
+
+// DrawWide is [Draw] for an image that is printed, such as a letterhead, and may be wide: it fits in width by height.
+func DrawWide(file io.Reader, width, height int) (drawn []byte, checksum string, err error) {
+	return draw(file, func(from image.Image) image.Image { return shrink(from, width, height) })
 }
 
 // DrawFace is [Draw] for the photo of a person: it keeps the square in the middle.
@@ -39,7 +44,7 @@ func DrawFace(file io.Reader) (drawn []byte, checksum string, err error) {
 		side := min(all.Dx(), all.Dy())
 		corner := image.Pt(all.Min.X+(all.Dx()-side)/2, all.Min.Y+(all.Dy()-side)/2)
 
-		return part{from, image.Rectangle{Min: corner, Max: corner.Add(image.Pt(side, side))}}
+		return shrink(part{from, image.Rectangle{Min: corner, Max: corner.Add(image.Pt(side, side))}}, size, size)
 	})
 }
 
@@ -51,7 +56,7 @@ type part struct {
 
 func (p part) Bounds() image.Rectangle { return p.bounds }
 
-func draw(file io.Reader, crop func(image.Image) image.Image) (drawn []byte, checksum string, err error) {
+func draw(file io.Reader, fit func(image.Image) image.Image) (drawn []byte, checksum string, err error) {
 	raw, err := io.ReadAll(io.LimitReader(file, MaxBytes+1))
 	if err != nil {
 		return nil, "", fmt.Errorf("picture: read: %w", err)
@@ -66,7 +71,7 @@ func draw(file io.Reader, crop func(image.Image) image.Image) (drawn []byte, che
 	}
 
 	var out bytes.Buffer
-	if err := png.Encode(&out, shrink(crop(from))); err != nil {
+	if err := png.Encode(&out, fit(from)); err != nil {
 		return nil, "", fmt.Errorf("picture: draw: %w", err)
 	}
 	sum := sha256.Sum256(out.Bytes())
@@ -74,11 +79,17 @@ func draw(file io.Reader, crop func(image.Image) image.Image) (drawn []byte, che
 	return out.Bytes(), hex.EncodeToString(sum[:]), nil
 }
 
-// shrink fits an image in a square of size. Each pixel is the average of those that it stands for.
-func shrink(from image.Image) image.Image {
+// shrink fits an image in mostWide by mostTall, and never makes it larger. Each pixel is the average of those that it stands for.
+func shrink(from image.Image, mostWide, mostTall int) image.Image {
 	bounds := from.Bounds()
-	longest := max(bounds.Dx(), bounds.Dy(), size)
-	width, height := max(1, bounds.Dx()*size/longest), max(1, bounds.Dy()*size/longest)
+	width, height := bounds.Dx(), bounds.Dy()
+	if width > mostWide {
+		width, height = mostWide, height*mostWide/width
+	}
+	if height > mostTall {
+		width, height = width*mostTall/height, mostTall
+	}
+	width, height = max(1, width), max(1, height)
 	to := image.NewNRGBA(image.Rect(0, 0, width, height))
 	for y := range height {
 		top, bottom := y*bounds.Dy()/height, (y+1)*bounds.Dy()/height

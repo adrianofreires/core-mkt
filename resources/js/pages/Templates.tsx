@@ -35,12 +35,14 @@ interface TemplatesProps extends Kind {
   list: Template[];
   /** Where this page is. */
   address: string;
+  /** Where the paper of the documents is, for whoever changes it. */
+  letterhead: string;
 }
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** The templates of a module: sdk.Library. */
-export default function Templates({ texts, shelves, shelf: open, list, address }: TemplatesProps) {
+export default function Templates({ texts, shelves, shelf: open, list, address, letterhead }: TemplatesProps) {
   const [search, setSearch] = useState('');
   const [deleting, setDeleting] = useState<Template>();
   const [busy, setBusy] = useState(false);
@@ -141,6 +143,13 @@ export default function Templates({ texts, shelves, shelf: open, list, address }
         </ul>
       ) : (
         <p className={`text-sm ${MUTED}`}>{list.length > 0 ? t('core.templates.none_found') : named('_none')}</p>
+      )}
+      {letterhead && (
+        <p className="text-sm">
+          <Link href={letterhead} className="underline underline-offset-4">
+            {t('core.paper.open_look')}
+          </Link>
+        </p>
       )}
       {deleting && (
         <Dialog

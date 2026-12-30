@@ -365,6 +365,14 @@ export const IconUnderline = lucide('M6 4v6a6 6 0 0 0 12 0V4', 'M4 20h16');
 export const IconStrike = lucide('M16 4H9a3 3 0 0 0-2.83 4', 'M14 12a4 4 0 0 1 0 8H6', 'M4 12h16');
 export const IconGrid = lucide('M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z');
 const PAGE = ['M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z', 'M14 2v4a2 2 0 0 0 2 2h4'];
+export const IconPageBreak = lucide(
+  'M4 9V4a2 2 0 0 1 2-2h8l6 6v1',
+  'M14 2v6h6',
+  'M20 16v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-4',
+  'M2 12.5h3',
+  'M8.5 12.5h7',
+  'M19 12.5h3',
+);
 export const IconFileText = lucide(...PAGE, 'M16 13H8', 'M16 17H8', 'M10 9H8');
 export const IconFileArchive = lucide(...PAGE, 'M10 7v1', 'M10 12v1', 'M10 17v1');
 export const IconImage = lucide(

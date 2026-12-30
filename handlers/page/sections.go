@@ -15,6 +15,8 @@ const (
 	// ServicesPath has what the agency sells.
 	ServicesPath = SettingsPath + "/services"
 	BrandPath    = SettingsPath + "/brand"
+	// PapersPath has the letterhead of the documents.
+	PapersPath   = SettingsPath + "/papers"
 	TagsPath     = SettingsPath + "/tags"
 	HolidaysPath = SettingsPath + "/holidays"
 	// FieldsPath has the custom fields of every kind of record.
@@ -63,6 +65,7 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageAgency(), CompaniesPath, "companies", "briefcase", agency)
 	add(p.CanManageServices(), ServicesPath, "services", "banknote", agency)
 	add(p.CanManageAgency(), BrandPath, "brand", "palette", agency)
+	add(p.CanManageAgency(), PapersPath, "papers", "file", agency)
 	add(p.CanManageAgency(), FieldsPath, "fields", "form", agency)
 	add(p.CanManageAgency(), TagsPath, "tags", "tag", agency)
 	add(p.CanManageAgency(), HolidaysPath, "holidays", "calendar", agency)

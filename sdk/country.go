@@ -46,6 +46,9 @@ type CountryDeals struct {
 	Foreign  string
 	// Fine is a part of a late amount, and Interest one for each month, both in hundredths of a percent.
 	Fine, Interest int64
+	// InWords writes an amount in minor units as a contract says it, such as "mil reais", or returns an empty text for a
+	// currency or a language that it does not know. It may be nil.
+	InWords func(minor int64, currency, locale string) string
 }
 
 // PublicHoliday is a holiday that a [CountryPack] knows, in every year. The Core puts it in the calendar of an agency that

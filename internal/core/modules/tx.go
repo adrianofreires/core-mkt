@@ -383,20 +383,22 @@ func (r *request) People(ctx context.Context, ids ...string) (map[string]sdk.Per
 
 // isClient is LATERAL because, right after a large import, PostgreSQL does not know yet how many clients there
 // are, and would compare each one with every other.
+//
+// It also finds a lead, who is not a client yet (EM-104).
 const isClient = `
 	JOIN LATERAL (
-		SELECT 1 FROM core.party_roles r
-		WHERE r.tenant_id = p.tenant_id AND r.party_id = p.id AND r.role_type = 'client' LIMIT 1) pr ON true`
+		SELECT r.role_type = 'lead' AS lead FROM core.party_roles r
+		WHERE r.tenant_id = p.tenant_id AND r.party_id = p.id AND r.role_type IN ('client', 'lead') ORDER BY r.role_type LIMIT 1) pr ON true`
 
 const selectClients = `
-	SELECT p.id::text, p.display_name, COALESCE(l.checksum, '')
+	SELECT p.id::text, p.display_name, COALESCE(l.checksum, ''), pr.lead
 	FROM core.parties p` + isClient + `
 	LEFT JOIN core.party_logos l ON l.tenant_id = p.tenant_id AND l.party_id = p.id
 	WHERE p.tenant_id = $1 AND p.deleted_at IS NULL`
 
 func scanClient(row sdk.Scanner, c *sdk.Client) error {
 	var checksum string
-	err := row.Scan(&c.ID, &c.Name, &checksum)
+	err := row.Scan(&c.ID, &c.Name, &checksum, &c.Lead)
 	c.Logo = clients.LogoPath(c.ID, checksum)
 
 	return err
@@ -406,7 +408,7 @@ func (r *request) Clients(ctx context.Context) ([]sdk.Client, error) {
 	if !r.who.Principal.CanSeeClients() {
 		return nil, nil
 	}
-	rows, err := r.tx.QueryContext(ctx, selectClients+` AND p.status = 'active' ORDER BY LOWER(p.display_name), p.id`, r.tenant())
+	rows, err := r.tx.QueryContext(ctx, selectClients+` AND p.status = 'active' AND NOT pr.lead ORDER BY LOWER(p.display_name), p.id`, r.tenant())
 
 	return sdk.Collect(rows, err, scanClient)
 }
@@ -429,7 +431,7 @@ func (r *request) ClientsByID(ctx context.Context, ids ...string) (map[string]sd
 		rows, err := r.tx.QueryContext(ctx, selectClients+` AND p.id = ANY($2::uuid[])`, r.tenant(), ids)
 		all, err := sdk.Collect(rows, err, scanClient)
 		for _, client := range all {
-			if seen[client.ID] {
+			if seen[client.ID] && !client.Lead {
 				client.Href = clients.Path + "/" + client.ID
 			}
 			found[client.ID] = client

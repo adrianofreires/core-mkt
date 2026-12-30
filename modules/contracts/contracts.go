@@ -36,6 +36,9 @@ var texts embed.FS
 //go:embed migrations/0001_contracts.sql
 var createContracts string
 
+//go:embed migrations/0002_templates.sql
+var addTemplates string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -51,7 +54,10 @@ func New() sdk.Module {
 func (m module) Manifest() sdk.Manifest { return m.manifest }
 
 func (module) Migrations() []sdk.Migration {
-	return []sdk.Migration{{ModuleID: "contracts", Version: "0001", Name: "contracts", UpSQL: createContracts}}
+	return []sdk.Migration{
+		{ModuleID: "contracts", Version: "0001", Name: "contracts", UpSQL: createContracts},
+		{ModuleID: "contracts", Version: "0002", Name: "templates", UpSQL: addTemplates},
+	}
 }
 
 func (module) Translations() fs.FS { return texts }
@@ -72,5 +78,7 @@ func (module) Resources() []sdk.Resource {
 		// A file of a contract says how much it costs.
 		Files:        &sdk.Files{Tab: "files", Sees: sees, Keeps: keeps, OfClient: ofClient, Clients: clientsOf},
 		ServicesUsed: servicesUsed,
+		Paper:        text(), Library: templates(), Refills: []string{sdk.TemplateField},
+		Actions: []sdk.Action{{Name: sdk.TemplateKeep, Permission: configure, Run: keepTemplate}},
 	}}
 }

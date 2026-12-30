@@ -1,0 +1,20 @@
+{
+  "clause": "Clause {number}",
+  "cases": [
+    {
+      "about": "items count inside their clause",
+      "blocks": ["", "1", "2", "2", "", "1", "2"],
+      "words": ["", "Clause 1.", "1.1", "1.2", "", "Clause 2.", "2.1"],
+      "plain": ["", "1.", "1.1", "1.2", "", "2.", "2.1"],
+      "none": ["", "", "", "", "", "", ""]
+    },
+    {
+      "about": "items before any clause count alone",
+      "blocks": ["2", "2", "1", "2"],
+      "words": ["1", "2", "Clause 1.", "1.1"],
+      "plain": ["1", "2", "1.", "1.1"],
+      "none": ["", "", "", ""]
+    },
+    { "about": "a text without clauses", "blocks": ["", ""], "words": ["", ""], "plain": ["", ""], "none": ["", ""] }
+  ]
+}

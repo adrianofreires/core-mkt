@@ -77,6 +77,6 @@ func (module) Country() sdk.Country {
 		},
 		Holidays: holidays(),
 		// The usual ones. The consumer code limits the fine to 2%, and 1% a month is what the tax code has.
-		Deals: &sdk.CountryDeals{Currency: "BRL", Foreign: "brazil.deal.foreign", Fine: 200, Interest: 100},
+		Deals: &sdk.CountryDeals{Currency: "BRL", Foreign: "brazil.deal.foreign", Fine: 200, Interest: 100, InWords: inWords},
 	}
 }

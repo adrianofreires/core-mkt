@@ -112,6 +112,8 @@ type Resource struct {
 	Portal *Portal
 	// Review lets the team approve these records in versions, or is nil. It needs Briefs, Talk, and Files.
 	Review *Review
+	// Paper lets the team write the text of these records, such as that of a contract, or is nil. It needs Briefs.
+	Paper *Paper
 	// Beside names other kinds of records, such as projects.task, on whose page these ones also show, for whoever reads
 	// both. List then receives the key and the ID of that record in [ListQuery.With], as "beside_key" and "beside", and Form
 	// in [Target.With], for a new one. The Core has checked that the person sees that record. A person may also create one
@@ -294,6 +296,8 @@ type Client struct {
 	Logo string
 	// Href opens the client. It is empty for whoever may not.
 	Href string
+	// Lead is somebody who is not a client yet: see [Tx.AddLead].
+	Lead bool
 }
 
 // CellKind says how the Core draws a [Cell].
@@ -330,7 +334,12 @@ func PersonCell(p Person) Cell { return Cell{Kind: "person", Text: p.Name} }
 
 // ClientCell shows a client, with its logo.
 func ClientCell(c Client) Cell {
-	return Cell{Kind: "client", Text: c.Name, Image: c.Logo, Href: c.Href}
+	cell := Cell{Kind: "client", Text: c.Name, Image: c.Logo, Href: c.Href}
+	if c.Lead {
+		cell.Mark = &Mark{Label: "core.leads.lead"}
+	}
+
+	return cell
 }
 
 // StatusCell shows one of the statuses of the resource.
@@ -810,6 +819,8 @@ const (
 	FieldFlow FieldKind = "flow"
 	// FieldDeal accepts a [Deal]: services, with what each one costs and when it is due. It needs [Field.Deal].
 	FieldDeal FieldKind = "deal"
+	// FieldPaper accepts the text of a [Paper], for a template. The Core fills in [Field.Paper].
+	FieldPaper FieldKind = "paper"
 	// FieldShown has no input: the person reads Shown, with a text below it, and may run Button. Nothing that
 	// someone sends for it arrives.
 	FieldShown FieldKind = "shown"
@@ -880,6 +891,7 @@ type Field struct {
 	Flows []FlowOption `json:"flows,omitempty"`
 	// Deal is what a FieldDeal needs.
 	Deal  *DealForm  `json:"deal,omitempty"`
+	Paper *PaperForm `json:"paper,omitempty"`
 	Steps []FlowStep `json:"steps,omitempty"`
 	// Follows names one of [Resource.Refills] that decides this one too: a change to it starts this field again.
 	Follows string `json:"follows,omitempty"`
@@ -1051,6 +1063,12 @@ type Tx interface {
 	Clients(ctx context.Context) ([]Client, error)
 	ClientsByID(ctx context.Context, ids ...string) (map[string]Client, error)
 	FindClients(ctx context.Context, text string) ([]string, error)
+	// Leads are who is not a client yet, as far as the person sees them, by name. AddLead creates one, for a record about
+	// them, and answers with a [FieldError] about "name", "email", or "document". DropLead forgets those that no record is
+	// about anymore: the module calls it after it checked, and it never touches a client.
+	Leads(ctx context.Context) ([]Client, error)
+	AddLead(ctx context.Context, who Prospect) (id string, err error)
+	DropLead(ctx context.Context, ids ...string) error
 
 	// Others names records of another module, or of another kind, that the person sees: key is that of the kind, such as
 	// projects.task. Those that they do not see, or of a module that is off, are not there. Keep such an ID without a foreign
@@ -1071,6 +1089,15 @@ type Tx interface {
 	// Amount writes an amount in minor units as the person reads it. It is only for texts that become data, such as a
 	// document: a screen has [MoneyCell], and a table for another program [AmountText].
 	Amount(minor int64, currency string) string
+	// Percent writes hundredths of a percent as the person reads them, such as 0,5%.
+	Percent(hundredths int64) string
+	// InWords writes an amount as people say it, in the language of the text, or returns an empty text when no Country Pack
+	// of the agency knows how.
+	InWords(minor int64, currency string) string
+	// Written returns the text of a record that has a [Paper], and Write gives it one, for a copy or a template. The person
+	// sees the record: the module has checked it.
+	Written(ctx context.Context, kind, id string) (string, error)
+	Write(ctx context.Context, kind, id, text string) error
 	// Companies are those with which the agency signs contracts, the default one first, and the archived ones too.
 	Companies(ctx context.Context) ([]Company, error)
 

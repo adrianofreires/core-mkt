@@ -180,6 +180,15 @@ try {
     }),
   }));
 
+  // Its text, which misses the address of the client, and a template with another one.
+  const field = (name, tag = 'span') => `<${tag} data-field="${name}"></${tag}>`;
+  const words = `<h2>Service agreement</h2><p>Between ${field('agency.legal_name')} and ${field('client.name')}, at ${field('client.address')}.</p><p data-clause="1">Services</p><p data-clause="2">What the agency does, for <strong>${field('values.monthly')}</strong> a month and {contact_pix_key}.</p>${field('services.table', 'div')}${field('paper.signatures', 'div')}`;
+  await put(page, `${contract}/paper`, { text: words, seen: 0 });
+  await put(page, `${contract}/paper`, { text: words.replace('What the agency does', 'Everything that the agency does'), seen: 1 });
+  await send(page, '/app/contracts-templates/contracts', values({ name: 'Social media', text: words }));
+  await page.goto(`${address}/app/contracts-templates`);
+  const template = await page.getByRole('link', { name: 'Social media' }).getAttribute('href');
+
   const relation = `project:${project.split('/').at(-1)}`;
   for (const [title, more] of [
     ['Draw the pages', { due: day(-2), priority: 'urgent', tags: ['Web'] }],
@@ -346,6 +355,7 @@ try {
     ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
     '/app/contracts', '/app/contracts/new', contract, `${contract}/edit`, ...['charges', 'activity'].map((tab) => `${contract}?tab=${tab}`), `${client}/contracts`, services, '/app/contracts/types',
+    `${contract}?tab=text`, '/app/contracts-templates', template, '/app/settings/papers',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'files', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
     '/app/projects-tasks', '/app/projects-tasks?tab=all&status=', '/app/projects-tasks?tab=all&status=&view=board',
@@ -398,6 +408,25 @@ try {
     await page.getByRole('button', { name: /^Social media/ }).click();
     await page.getByRole('dialog').getByLabel('Name').waitFor();
     await check(page, `${theme} a service`);
+    await page.goto(`${address}${contract}?tab=text`);
+    for (const name of ['Complete', 'Change', 'Change to another text', 'Versions of the text']) {
+      await page.getByRole('button', { name, exact: true }).click();
+      await page.getByRole('dialog').waitFor();
+      if (name === 'Versions of the text') await page.getByText('Everything that the agency does').last().waitFor();
+      await check(page, `${theme} the text of a contract, ${name}`);
+      await page.keyboard.press('Escape');
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
+    }
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await page.getByText('Place to sign').waitFor({ state: 'hidden' });
+    await check(page, `${theme} the preview of a contract`);
+    await page.setViewportSize(PHONE);
+    await check(page, `${theme} phone the preview of a contract`);
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await page.getByRole('button', { name: 'Insert a field' }).click();
+    await page.getByRole('dialog').waitFor();
+    await check(page, `${theme} phone the fields of a text`);
+    await page.setViewportSize(COMPUTER);
     await page.goto(`${address}/app/contracts/new`);
     await page.getByRole('button', { name: 'Choose from the catalog' }).click();
     for (const name of ['Social media', 'Setup']) await page.getByRole('dialog').getByRole('checkbox', { name }).check();

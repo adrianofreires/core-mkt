@@ -26,6 +26,7 @@ import { FlowHead } from './flow/FlowField';
 import { StepList } from './flow/Waiting';
 import { H2, INPUT, MUTED, WEB } from './look';
 import { Options } from './Options';
+import { PaperInput } from './paper/PaperInput';
 import { PlanField } from './PlanField';
 import { nameOf, optionText, type Field, type Option } from './types';
 
@@ -193,6 +194,8 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
       );
     case 'deal':
       return <DealField field={field} values={values} error={error} onChange={onChange} />;
+    case 'paper':
+      return <PaperInput field={field} error={error} onChange={(text) => onChange([text])} />;
     case 'amounts':
       return <AmountsField field={field} value={value} error={error} onChange={onChange} onDone={onDone} />;
     case 'hours':

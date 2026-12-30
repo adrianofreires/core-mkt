@@ -39,6 +39,27 @@ func (b *broken) migrate(statements string) {
 	}
 }
 
+// paper gives the ideas a text, with one more field.
+func (b *broken) paper(field sdk.PaperField) {
+	b.resource.Briefs = func(context.Context, sdk.Tx, []string) (map[string]sdk.Brief, error) {
+		return map[string]sdk.Brief{}, nil
+	}
+	b.resource.Paper = &sdk.Paper{
+		Tab: "text", Sees: func(sdk.Tx) bool { return true },
+		About: func(ctx context.Context, tx sdk.Tx, id string) (*sdk.PaperAbout, error) {
+			if id != "" {
+				if _, err := b.resource.Show(ctx, tx, id, ""); err != nil {
+					return nil, err
+				}
+			}
+
+			return &sdk.PaperAbout{Title: "Idea", Fields: []sdk.PaperField{field}}, nil
+		},
+		Changed: func(context.Context, sdk.Tx, string, string) error { return nil },
+	}
+	b.texts = withTexts(b.texts, (&modules.Resource{Resource: b.resource}).TextKeys("example"))
+}
+
 // opening replaces who reads the ideas.
 func (b *broken) opening(condition string) {
 	b.migrate(`DROP POLICY ideas_select ON ideas; CREATE POLICY ideas_select ON ideas FOR SELECT TO erp_app USING (` + condition + `);`)
@@ -81,6 +102,9 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 				return &sdk.SearchResult{Hits: []sdk.Hit{}}, nil
 			}
 		}},
+
+		{name: "a text with a field that it loses", gate: contract, says: "a text cannot keep the field", make: func(b *broken) { b.paper(sdk.PaperField{Name: "Idea", Text: "Idea"}) }},
+		{name: "a field of a text without a name", gate: texts, says: "example.nowhere", make: func(b *broken) { b.paper(sdk.PaperField{Name: "idea.name", Text: "Idea", Group: "example.nowhere"}) }},
 
 		{name: "a list without the filters of the custom fields", gate: contract, says: "List ignores the filter of a custom field", make: func(b *broken) {
 			list := b.resource.List
