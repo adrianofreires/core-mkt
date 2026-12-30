@@ -147,6 +147,16 @@ services:
     restart: "no"
     environment:
       <<: *environment
+      # Where the backups go, encrypted. The private key is never here. See docs/install.md.
+      BACKUP_ENDPOINT: ${BACKUP_ENDPOINT:-}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-}
+      BACKUP_REGION: ${BACKUP_REGION:-auto}
+      BACKUP_ACCESS_KEY: ${BACKUP_ACCESS_KEY:-}
+      BACKUP_SECRET_KEY: ${BACKUP_SECRET_KEY:-}
+      BACKUP_PUBLIC_KEY: ${BACKUP_PUBLIC_KEY:-}
+      BACKUP_ALERT_TO: ${BACKUP_ALERT_TO:-}
+      BACKUP_ALERT_LOCALE: ${BACKUP_ALERT_LOCALE:-en}
+      BACKUP_ALERT_SERVER: ${BACKUP_ALERT_SERVER:-}
       DATABASE_CONTROL_URL: postgres://erp_control:${CONTROL_PASSWORD}@postgres:5432/core_mkt?sslmode=disable&search_path=core
     depends_on:
       migrate:
