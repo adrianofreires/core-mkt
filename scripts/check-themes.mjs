@@ -173,7 +173,7 @@ try {
   const share = { name: 'Sales', bill: 'share', money: 'agency', percent: 500, base: 'sales of the online shop' };
   for (const service of [social, setup, ads, share]) await put(page, services, service, 'POST');
   const contract = await send(page, '/app/contracts', values({
-    title: 'Social media 2027', client: client.split('/').at(-1), owner: me, start: '2027-01-15', lasts: '12', at_end: 'warn', currency: 'BRL', fine: '2', interest: '1',
+    title: 'Social media 2027', client: client.split('/').at(-1), company: company.split('/').at(-1), owner: me, start: '2027-01-15', lasts: '12', at_end: 'warn', currency: 'BRL', fine: '2', interest: '1',
     deal: JSON.stringify({
       lines: [social, setup, ads, share].map((one) => ({ service: '', quantity: one.percent ? 0 : 1, price: 0, percent: 0, base: '', least: 0, includes: '', excludes: '', term: '', needs: '', ...one })),
       every: 1, day: 10, when: 'before', part: 'start', split: 1, first: '', parts: [],
