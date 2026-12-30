@@ -1149,6 +1149,14 @@ type Tx interface {
 	Write(ctx context.Context, kind, id, text string) error
 	// Signers are who signs the text of a record that has a [Paper].
 	Signers(ctx context.Context, kind, id string) ([]Signatory, error)
+	// SignPlaces are where somebody may have signed, those of the Country Packs of the agency too, and SignPlace is the key
+	// of the name of one, also of a pack that is off now.
+	SignPlaces() []Option
+	SignPlace(place string) string
+	// MayRelease reports whether the person may delete a signed record that ended on a day: only an owner of the agency, after
+	// the time that it keeps them. ReleaseSigned then lets go of what the Core keeps about its signatures.
+	MayRelease(ctx context.Context, ended string) (bool, error)
+	ReleaseSigned(ctx context.Context, kind, id, ended string) error
 	// CountFiles counts the files of a type, such as application/pdf, that the team keeps with some records. The person sees
 	// the records: the module has checked it.
 	CountFiles(ctx context.Context, kind, mime string, ids ...string) (map[string]int, error)

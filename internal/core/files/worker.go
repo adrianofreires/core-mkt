@@ -144,7 +144,9 @@ func check(ctx context.Context, db *sql.DB, reg *modules.Registry, disk *Disk, j
 		if v.refused != "" {
 			// The person who sent it reads why, and nobody else has to know.
 			if err := tx.QueryRowContext(ctx, `
-				UPDATE core.attachments SET state = 'refused', refused_for = $3, next_at = NULL, purge_at = COALESCE(purge_at, NOW() + INTERVAL '7 days')
+				UPDATE core.attachments SET state = 'refused', refused_for = $3, next_at = NULL,
+					-- What somebody sent as the signed PDF of a record stays there, to say that another one is missing.
+					purge_at = CASE WHEN NOT EXISTS (SELECT 1 FROM core.signed_files k WHERE k.tenant_id = $1 AND k.attachment_id = $2) THEN COALESCE(purge_at, NOW() + INTERVAL '7 days') END
 				WHERE tenant_id = $1 AND id = $2 AND state = 'checking' RETURNING record_key`, j.tenant, j.id, v.refused).Scan(&j.key); err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}

@@ -215,7 +215,12 @@ type Look struct {
 	Numbers   string `json:"numbers"`
 	Justified bool   `json:"justified"`
 	Footer    string `json:"footer"`
+	// Keep is for how many years after its end a signed record stays, or zero for always (EM-108).
+	Keep int `json:"keep,omitzero"`
 }
+
+// Keeps are the choices of [Look.Keep].
+var Keeps = []int{0, 5, 10, 20}
 
 func usualLook() Look { return Look{Place: "start", Numbers: "words", Justified: true} }
 
@@ -224,8 +229,8 @@ func LookOf(ctx context.Context, tx *sql.Tx, tenant string) (l Look, err error) 
 	l = usualLook()
 	var checksum string
 	err = rls.AsSystem(ctx, tx, func() error {
-		err := tx.QueryRowContext(ctx, `SELECT checksum, place, every_page, numbers, justified, footer FROM core.paper_looks WHERE tenant_id = $1`, tenant).
-			Scan(&checksum, &l.Place, &l.EveryPage, &l.Numbers, &l.Justified, &l.Footer)
+		err := tx.QueryRowContext(ctx, `SELECT checksum, place, every_page, numbers, justified, footer, COALESCE(keep_years, 0) FROM core.paper_looks WHERE tenant_id = $1`, tenant).
+			Scan(&checksum, &l.Place, &l.EveryPage, &l.Numbers, &l.Justified, &l.Footer, &l.Keep)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -308,11 +313,11 @@ func (s Store) SaveLook(ctx context.Context, p *auth.Principal, change Change, i
 		}
 		if err := rls.AsSystem(ctx, tx, func() error {
 			_, err := tx.ExecContext(ctx, `
-				INSERT INTO core.paper_looks AS l (tenant_id, logo, checksum, place, every_page, numbers, justified, footer, updated_by)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+				INSERT INTO core.paper_looks AS l (tenant_id, logo, checksum, place, every_page, numbers, justified, footer, updated_by, keep_years)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($11, 0))
 				ON CONFLICT (tenant_id) DO UPDATE SET logo = CASE WHEN $10 THEN l.logo ELSE $2 END, checksum = CASE WHEN $10 THEN l.checksum ELSE $3 END,
-					place = $4, every_page = $5, numbers = $6, justified = $7, footer = $8, updated_by = $9, updated_at = NOW()`,
-				p.TenantID, drawn, checksum, after.Place, after.EveryPage, after.Numbers, after.Justified, after.Footer, p.UserID, drawn == nil && !change.Remove)
+					place = $4, every_page = $5, numbers = $6, justified = $7, footer = $8, updated_by = $9, keep_years = NULLIF($11, 0), updated_at = NOW()`,
+				p.TenantID, drawn, checksum, after.Place, after.EveryPage, after.Numbers, after.Justified, after.Footer, p.UserID, drawn == nil && !change.Remove, after.Keep)
 
 			return err
 		}); err != nil {

@@ -27,7 +27,7 @@ func Papers(r *web.Request) *web.Response {
 	}
 
 	return page.Settings(r, "SettingsPapers", "core.settings.papers", inertia.Props{
-		"look": look, "places": papers.Places, "numbers": papers.Numbers, "maxFooter": papers.MaxFooter, "maxMegabytes": picture.MaxBytes >> 20,
+		"look": look, "places": papers.Places, "numbers": papers.Numbers, "keeps": papers.Keeps, "maxFooter": papers.MaxFooter, "maxMegabytes": picture.MaxBytes >> 20,
 	})
 }
 
@@ -43,6 +43,9 @@ func SavePapers(r *web.Request) *web.Response {
 	}
 	if !slices.Contains(papers.Places, fields.Place) || !slices.Contains(papers.Numbers, fields.Numbers) {
 		return form.RefuseField(r, "place", "core.form.choose", nil)
+	}
+	if !slices.Contains(papers.Keeps, fields.Keep) {
+		return form.RefuseField(r, "keep", "core.form.choose", nil)
 	}
 	invalid := func() *web.Response {
 		return form.RefuseField(r, "file", "core.brand.logo_invalid", map[string]any{"max": picture.MaxBytes >> 20})

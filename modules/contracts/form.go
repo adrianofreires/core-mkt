@@ -556,8 +556,13 @@ func remove(ctx context.Context, tx sdk.Tx, id string) (title, code string, err 
 	if err != nil {
 		return "", "", err
 	}
-	if c.Kept { // The history of what was signed stays: such a contract is closed.
-		return "", "", &sdk.FieldError{Field: "code", Key: "contracts.errors.signed_once"}
+	switch why := c.stays(); {
+	case c.Kept: // The history of what was signed stays: such a contract is closed.
+		if err := c.release(ctx, tx); err != nil {
+			return "", "", err
+		}
+	case why != "":
+		return "", "", &sdk.FieldError{Field: "code", Key: why}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM mod_contracts.contracts WHERE id = $1`, id); err != nil {
 		return "", "", err

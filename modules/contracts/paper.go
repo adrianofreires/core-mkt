@@ -16,7 +16,22 @@ const tabText = "text"
 func text() *sdk.Paper {
 	return &sdk.Paper{Tab: tabText, Sees: sees, About: about, Models: models, Changed: func(ctx context.Context, tx sdk.Tx, id, what string) error {
 		return changes{{action: what}}.log(ctx, tx, id)
-	}}
+	}, Signing: signContracts()}
+}
+
+// lockedIn are the key of the state of a document, and that of why nobody writes its text then.
+func lockedIn(state string) (said, why string) {
+	said = "contracts.state." + state
+	switch state {
+	case draft:
+		return said, ""
+	case awaiting:
+		return said, "contracts.paper.waiting"
+	case refused:
+		return said, "contracts.paper.refused"
+	}
+
+	return said, "contracts.paper.locked"
 }
 
 // noTerm, noOnce, and the others are why a contract has no value for a field.
@@ -37,10 +52,8 @@ func about(ctx context.Context, tx sdk.Tx, id string) (*sdk.PaperAbout, error) {
 	}
 	all := &sdk.PaperAbout{Title: c.Title, Code: c.Code, Client: c.ClientID, Company: c.CompanyID}
 	if id != "" {
-		all.State = "contracts.state." + c.State
-		if c.State != draft {
-			all.Locked = "contracts.paper.locked"
-		}
+		all.Version = c.Round.Version
+		all.State, all.Locked = lockedIn(c.State)
 	}
 	// What changes after the signature is of the addenda, and never of this text.
 	c = c.signed()

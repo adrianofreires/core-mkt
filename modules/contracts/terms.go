@@ -32,7 +32,10 @@ type term struct {
 	EndedBefore             string
 	Source, Reason, Follows string
 	Number, Revision        int
-	Percent                 int64
+	// Kept says that somebody signed it once.
+	Kept    bool
+	Round   round
+	Percent int64
 	// ByHand is false for a renewal that the system made.
 	ByHand bool
 	sdk.Deal
@@ -48,11 +51,11 @@ func loadTerms(ctx context.Context, tx sdk.Tx, at map[string]*contract, ids []st
 	rows, err := tx.Query(ctx, `
 		SELECT contract_id::text, id::text, kind, state, COALESCE(ended_before::text, ''), CASE WHEN $2 THEN source ELSE '' END, CASE WHEN $2 THEN reason ELSE '' END,
 			COALESCE(follows::text, ''), number, revision, CASE WHEN $2 THEN percent ELSE 0 END, created_by IS NOT NULL,
-			starts_on::text, COALESCE(ends_on::text, ''), due_day, split, COALESCE(split_from::text, '')
+			starts_on::text, COALESCE(ends_on::text, ''), due_day, split, COALESCE(split_from::text, ''), kept, `+roundColumns+`
 		FROM mod_contracts.terms WHERE contract_id = ANY($1::uuid[]) AND ($2 OR state = 'signed') ORDER BY contract_id, signed_at, id`, ids, full)
 	found, err := sdk.Collect(rows, err, func(s sdk.Scanner, r *row) error {
-		return s.Scan(&r.of, &r.ID, &r.Kind, &r.State, &r.EndedBefore, &r.Source, &r.Reason, &r.Follows, &r.Number, &r.Revision, &r.Percent, &r.ByHand,
-			&r.Start, &r.End, &r.Day, &r.Split, &r.First)
+		return s.Scan(append([]any{&r.of, &r.ID, &r.Kind, &r.State, &r.EndedBefore, &r.Source, &r.Reason, &r.Follows, &r.Number, &r.Revision, &r.Percent, &r.ByHand,
+			&r.Start, &r.End, &r.Day, &r.Split, &r.First, &r.Kept}, r.Round.into()...)...)
 	})
 	if err != nil || len(found) == 0 {
 		return err
@@ -85,7 +88,12 @@ func loadTerms(ctx context.Context, tx sdk.Tx, at map[string]*contract, ids []st
 	for _, one := range found {
 		c := at[one.of]
 		one.Every, one.When, one.Part = c.Every, c.When, c.Part
-		if one.State == draft {
+		switch {
+		case one.over():
+			c.Refused = append(c.Refused, one.term)
+
+			continue
+		case !one.joined():
 			c.Draft = &one.term
 
 			continue
@@ -179,7 +187,7 @@ func (c contract) signed() contract {
 	return c
 }
 
-func (c contract) inForce() bool { return c.State != draft && c.ClosedWhy == "" }
+func (c contract) inForce() bool { return c.counts() && c.ClosedWhy == "" }
 
 // goesOn says that the text of the contract lets it pass its last day.
 func (c contract) goesOn() bool { return c.AtEnd != endsWithWarning && c.Stops == "" }
@@ -209,15 +217,15 @@ func (c contract) nextRise() string {
 	return day
 }
 
-// The situations of a contract, besides that of a draft.
-var situations = []string{draft, "coming", "running", "ending", "over", "closed"}
+// The situations of a contract. One that not everyone signed has its state.
+var situations = []string{draft, awaiting, refused, "coming", "running", "ending", "over", "closed"}
 
 // situation says where a contract is on a day. situationIs chooses the same ones in the database.
 func (c contract) situation(today string) string {
 	ends := c.End != "" && !c.goesOn()
 	switch {
-	case c.State == draft:
-		return draft
+	case !c.counts():
+		return c.State
 	case c.ClosedWhy != "" && c.End < today:
 		return "closed"
 	case c.ClosedWhy != "":
@@ -234,7 +242,7 @@ func (c contract) situation(today string) string {
 }
 
 // situationIs is the name of the situation of a contract in a query, with days.today and days.soon.
-const situationIs = `CASE WHEN c.state = 'draft' THEN 'draft'
+const situationIs = `CASE WHEN c.state <> 'outside' THEN c.state
 	WHEN c.closed_why <> '' THEN CASE WHEN c.ends_on < days.today THEN 'closed' ELSE 'ending' END
 	WHEN c.starts_on > days.today THEN 'coming'
 	WHEN c.ends_on IS NULL OR c.at_end <> 'warn' AND c.stops = '' THEN 'running'
@@ -249,7 +257,7 @@ func inSituation(where *sdk.Where, today string, chosen []string) {
 // settle keeps what the life of a contract changes, and calculates again when the next adjustment may be.
 func (c contract) settle(ctx context.Context, tx sdk.Tx) error {
 	_, err := tx.Exec(ctx, `
-		UPDATE mod_contracts.contracts SET state = $2, kept = kept OR $2 <> 'draft', ends_on = NULLIF($3, '')::date, adjust_on = NULLIF($4, '')::date, stops = $5, stops_note = $6,
+		UPDATE mod_contracts.contracts SET state = $2, kept = kept OR $2 = 'outside', ends_on = NULLIF($3, '')::date, adjust_on = NULLIF($4, '')::date, stops = $5, stops_note = $6,
 			closed_why = $7, closed_note = $8, asked_on = NULLIF($9, '')::date, penalty = $10, ended_before = NULLIF($11, '')::date,
 			revision = revision + 1, updated_at = NOW(), updated_by = $12
 		WHERE id = $1`,
@@ -260,7 +268,7 @@ func (c contract) settle(ctx context.Context, tx sdk.Tx) error {
 
 // add puts a change that needs no signature at the end of a contract.
 func (c *contract) add(ctx context.Context, tx sdk.Tx, t term) error {
-	t.State, t.EndedBefore = "signed", c.End
+	t.State, t.EndedBefore = joined, c.End
 	if err := t.write(ctx, tx, c.ID, true); err != nil {
 		return err
 	}
@@ -384,9 +392,11 @@ func (c contract) sameAgain() term {
 	return t
 }
 
-const isDueToRenew = `c.ends_on < $1::date AND c.state <> 'draft' AND c.closed_why = '' AND c.stops = '' AND c.at_end <> 'warn'`
+const isDueToRenew = `c.ends_on < $1::date AND ` + isSigned + ` AND c.closed_why = '' AND c.stops = '' AND c.at_end <> 'warn'
+	AND NOT EXISTS (SELECT 1 FROM mod_contracts.terms w WHERE w.contract_id = c.id AND w.state = 'waiting')`
 
-// Chores implements sdk.ChoreRunner: a contract whose text says that it goes on does it on the day after its last one.
+// Chores implements sdk.ChoreRunner: a contract whose text says that it goes on does it on the day after its last one, or after
+// the answers about an addendum, which was written over what it has now.
 func (module) Chores(ctx context.Context, tx sdk.Tx, today string) ([]sdk.Chore, error) {
 	rows, err := tx.Query(ctx, `SELECT c.id::text, c.owner_id::text FROM mod_contracts.contracts c WHERE c.tenant_id = core.rls_tenant_id() AND `+isDueToRenew+` ORDER BY c.ends_on, c.id LIMIT 200`, today)
 

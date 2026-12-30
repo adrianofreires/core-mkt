@@ -38,6 +38,7 @@ type contract struct {
 	AdjustOn string
 	// Kept says that it left the draft once, and SignedOn when, for one that is signed now.
 	Kept     bool
+	Round    round
 	SignedOn string
 	// Stops is who does not want it to go on after End.
 	Stops, StopsNote string
@@ -47,8 +48,10 @@ type contract struct {
 	// Deal is what it said on the first day, with what changed in Later. End is the last day that it has now.
 	sdk.Deal
 	Terms []term
-	Draft *term
-	Skips []skip
+	// Draft is the addendum that does not count yet, and Refused those that never will.
+	Draft   *term
+	Refused []term
+	Skips   []skip
 }
 
 const selectContracts = `
@@ -58,15 +61,15 @@ const selectContracts = `
 		c.adjust, c.adjust_name, c.adjust_rate, c.adjust_months, c.notice_days, COALESCE(c.adjust_on::text, ''), c.kept,
 		COALESCE((SELECT s.signed_on::text FROM mod_contracts.signatures s WHERE s.contract_id = c.id AND s.term_id IS NULL AND s.voids IS NULL
 			AND NOT EXISTS (SELECT 1 FROM mod_contracts.signatures v WHERE v.voids = s.id) ORDER BY s.id DESC LIMIT 1), ''),
-		c.stops, c.stops_note, c.closed_why, c.closed_note, COALESCE(c.asked_on::text, ''), COALESCE(c.ended_before::text, ''), c.penalty
+		c.stops, c.stops_note, c.closed_why, c.closed_note, COALESCE(c.asked_on::text, ''), COALESCE(c.ended_before::text, ''), c.penalty, ` + roundColumns + `
 	FROM mod_contracts.contracts c WHERE c.tenant_id = core.rls_tenant_id()`
 
 func scan(row sdk.Scanner, c *contract) error {
-	return row.Scan(&c.ID, &c.Code, &c.Title, &c.ClientID, &c.PayerID, &c.CompanyID, &c.TypeID, &c.OwnerID,
+	return row.Scan(append([]any{&c.ID, &c.Code, &c.Title, &c.ClientID, &c.PayerID, &c.CompanyID, &c.TypeID, &c.OwnerID,
 		&c.Currency, &c.Start, &c.End, &c.AtEnd, &c.Every, &c.Day, &c.When, &c.Part, &c.Split, &c.First,
 		&c.Fine, &c.Interest, &c.Grace, &c.Discount, &c.State, &c.Revision,
 		&c.Adjust, &c.AdjustName, &c.AdjustRate, &c.AdjustMonths, &c.Notice, &c.AdjustOn, &c.Kept, &c.SignedOn,
-		&c.Stops, &c.StopsNote, &c.ClosedWhy, &c.ClosedNote, &c.AskedOn, &c.EndedBefore, &c.Penalty)
+		&c.Stops, &c.StopsNote, &c.ClosedWhy, &c.ClosedNote, &c.AskedOn, &c.EndedBefore, &c.Penalty}, c.Round.into()...)...)
 }
 
 func scanID(row sdk.Scanner, id *string) error { return row.Scan(id) }

@@ -580,6 +580,45 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.paper_looks (tenant_id) VALUES ($1)`, []any{f.tenant()}
 		},
 	},
+	// Nobody changes what people sign, nor who signed it, not even the system (EM-108). A version goes away only when nobody ever
+	// signed the record, or when an owner lets go of it after the time that the agency keeps it.
+	"signings": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "ID"},
+		update: `wait_until = NULL`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.signings (id, tenant_id, record_key, record_id, version, file, sha256, people, page, author_id)
+				VALUES ($1, $2, 'contracts.contract', $3, 2, 'x', encode(sha256('x'), 'hex'), '[{"name": "Ana"}]', '{}', $4)`, []any{f.fresh(), f.tenant(), f.resource(), f.memberAdmin()}
+		},
+	},
+	"signing_events": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "I"},
+		update: `why = 'Other'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.signing_events (id, tenant_id, signing_id, kind, person, signed_on, place, author_id) VALUES ($1, $2, $3, 'signed', 0, '2026-12-01', 'paper', $4)`,
+				[]any{f.fresh(), f.tenant(), f.id(18), f.memberAdmin()}
+		},
+	},
+	"signed_files": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "I"},
+		update: `record_id = tenant_id`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.signed_files (id, tenant_id, record_key, record_id, attachment_id, author_id) VALUES ($1, $2, 'contracts.contract', $3, $4, $5)`,
+				[]any{f.fresh(), f.tenant(), f.resource(), f.id(93), f.memberAdmin()}
+		},
+	},
+	// This is what lets the database delete the others, and it always asks for the time that the agency chose.
+	"signed_gone": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "I"},
+		update: `ended_on = '1990-01-01'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.signed_gone (tenant_id, record_key, record_id, ended_on, author_id) VALUES ($1, 'contracts.contract', $2, '2010-01-01', $3)`,
+				[]any{f.tenant(), f.fresh(), f.memberAdmin()}
+		},
+	},
 	// Also whoever works on a task of a client reads its brand, and only the module knows who that is (EM-87).
 	"client_brands": {
 		rows:   map[string]int{"system": 1},
@@ -717,9 +756,10 @@ var isolationMatrix = map[string]tableRule{
 	},
 	// As the comments: only the Core reads them, after it asked the module.
 	"attachments": {
-		rows:   map[string]int{"system": 1},
+		// One of them is a signed document, which a key and a trigger keep: see theDatabaseKeepsIt of tests/feature.
+		rows:   map[string]int{"system": 2},
 		writes: map[string]string{"system": "IUD"},
-		update: `name = 'New'`,
+		update: `purge_at = NULL`,
 		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
 			return `INSERT INTO core.attachments (id, tenant_id, record_key, record_id, kind, name, state) VALUES ($1, $2, 'projects.task', $3, 'file', 'a.pdf', 'ready')`,
 				[]any{f.fresh(), f.tenant(), f.resource()}
@@ -1294,7 +1334,13 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.papers (tenant_id, record_key, record_id, body) VALUES ($1, 'contracts.contract', $2, '<p>Hi</p>')`, tid, f.resource())
 			exec(tx, `INSERT INTO core.paper_versions (tenant_id, record_key, record_id, revision, body, author_id) VALUES ($1, 'contracts.contract', $2, 1, '<p>Hi</p>', $3)`, tid, f.resource(), f.memberAdmin())
 			exec(tx, `INSERT INTO core.paper_signers (tenant_id, record_key, record_id, position, side, name) VALUES ($1, 'contracts.contract', $2, 0, 'witness', 'Ana')`, tid, f.resource())
-			exec(tx, `INSERT INTO core.paper_looks (tenant_id) VALUES ($1)`, tid)
+			exec(tx, `INSERT INTO core.paper_looks (tenant_id, keep_years) VALUES ($1, 5)`, tid)
+			exec(tx, `INSERT INTO core.signings (id, tenant_id, record_key, record_id, version, file, sha256, people, page, author_id)
+				VALUES ($1, $2, 'contracts.contract', $3, 1, 'x', encode(sha256('x'), 'hex'), '[{"name": "Ana"}]', '{}', $4)`, f.id(18), tid, f.resource(), f.memberAdmin())
+			exec(tx, `INSERT INTO core.signing_events (id, tenant_id, signing_id, kind, author_id) VALUES ($1, $2, $3, 'waiting', $4)`, f.id(19), tid, f.id(18), f.memberAdmin())
+			exec(tx, `INSERT INTO core.attachments (id, tenant_id, record_key, record_id, kind, name, state) VALUES ($1, $2, 'contracts.contract', $3, 'file', 'signed.pdf', 'ready')`, f.id(20), tid, f.resource())
+			exec(tx, `INSERT INTO core.signed_files (id, tenant_id, record_key, record_id, attachment_id, author_id) VALUES ($1, $2, 'contracts.contract', $3, $4, $5)`, f.id(9), tid, f.resource(), f.id(20), f.memberAdmin())
+			exec(tx, `INSERT INTO core.signed_gone (tenant_id, record_key, record_id, ended_on, author_id) VALUES ($1, 'contracts.contract', $2, '2010-01-01', $3)`, tid, f.id(8), f.memberAdmin())
 			exec(tx, `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'logos', '[]')`, tid, f.party1())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
 			exec(tx, `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)

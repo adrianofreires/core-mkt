@@ -27,9 +27,13 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			record.Keeping = &sdk.Keeping{About: sdk.Notice{Key: "contracts.template.keep_about"}}
 		}
 		record.Tabs = append(record.Tabs, sdk.Tab{Name: tabText, Label: "contracts.tabs.text"}, sdk.Tab{Name: tabTerm, Label: "contracts.tabs.term"}, sdk.Tab{Name: tabCharges, Label: "contracts.tabs.charges"}, sdk.Tab{Name: "files", Label: "contracts.tabs.files"})
+		record.Tabs = slices.Insert(record.Tabs, 2, sdk.Tab{Name: tabSigning, Label: "contracts.tabs.signing"})
 	} else {
 		record.Note, record.Withheld = "contracts.contract.hidden_values", []string{"charges", "changes"}
-		if c.State != draft {
+		if c.Round.Version > 0 {
+			record.Tabs = append(record.Tabs, sdk.Tab{Name: tabSigning, Label: "contracts.tabs.signing"})
+		}
+		if c.counts() {
 			record.Tabs = append(record.Tabs, sdk.Tab{Name: tabTerm, Label: "contracts.tabs.term"})
 		}
 	}
@@ -45,7 +49,14 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			return nil, err
 		}
 	}
-	record.Stays = c.Kept
+	record.Stays = c.stays() != ""
+	if c.Kept {
+		may, err := tx.MayRelease(ctx, c.ended(l.today))
+		if err != nil {
+			return nil, err
+		}
+		record.Stays = !may
+	}
 	record.Tab = "overview"
 	if slices.ContainsFunc(record.Tabs, func(t sdk.Tab) bool { return t.Name == tab }) {
 		record.Tab = tab
@@ -60,6 +71,12 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 		}
 	case tabTerm:
 		panels, err := l.life(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
+		record.Panels = append(record.Panels, panels...)
+	case tabSigning:
+		panels, err := l.told(ctx, tx, c)
 		if err != nil {
 			return nil, err
 		}
@@ -90,8 +107,10 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 func (l lookup) facts(c contract) []sdk.Fact {
 	facts := []sdk.Fact{{Label: "contracts.contract.situation", Cell: sdk.LabelCell("contracts.situation." + c.situation(l.today))}}
 	if c.State != draft {
-		signed := sdk.LabelCell("contracts.state." + c.State)
-		facts = append(facts, sdk.Fact{Label: "contracts.contract.signature", Cell: signed}, sdk.Fact{Label: "contracts.sign.on", Cell: sdk.DateCell(c.SignedOn)})
+		facts = append(facts, sdk.Fact{Label: "contracts.contract.signature", Cell: signatureCell(c.State, c.Round)})
+	}
+	if c.counts() {
+		facts = append(facts, sdk.Fact{Label: "contracts.sign.on", Cell: sdk.DateCell(c.SignedOn)})
 	}
 	if l.sees {
 		if worth := c.worth(l.today); len(worth) > 0 {

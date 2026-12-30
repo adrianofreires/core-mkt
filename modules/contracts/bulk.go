@@ -48,8 +48,8 @@ func bulk() []sdk.Bulk {
 				if err != nil {
 					return "", err
 				}
-				if c.Kept {
-					return c.Title, &sdk.Refusal{Key: "contracts.errors.signed_once"}
+				if why := c.stays(); why != "" {
+					return c.Title, &sdk.Refusal{Key: why}
 				}
 				_, _, err = remove(ctx, tx, id)
 
@@ -108,6 +108,8 @@ func (c contract) noRise(tx sdk.Tx, today string) (*sdk.Refusal, error) {
 	switch situation := c.situation(today); {
 	case situation == draft:
 		return because("draft")
+	case !c.counts():
+		return because(c.State)
 	case c.ClosedWhy != "":
 		return because("closed")
 	case situation == "over":

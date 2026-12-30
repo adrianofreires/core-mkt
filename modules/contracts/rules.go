@@ -26,6 +26,7 @@ func rules() []sdk.Rule {
 		{Name: "adjust", On: true, Repeats: true, Days: ahead(30, 15, 30, 45, 60), Roles: roles, Find: findDue(`c.adjust_on`, `COALESCE(NOT `+isOver+`, true)`)},
 		{Name: "over", On: true, Repeats: true, Roles: roles, Find: findDue(`c.ends_on`, isOver)},
 		{Name: "idle", Repeats: true, Once: true, Days: since(15, 7, 15, 30), Roles: roles, Find: findIdle},
+		{Name: "waiting", On: true, Repeats: true, Days: since(7, 3, 7, 15), Roles: roles, Find: findWaiting},
 		{Name: "no_pdf", Repeats: true, Days: since(7, 7, 15, 30), Roles: roles, Find: findWithoutPDF},
 	}
 }
@@ -45,7 +46,7 @@ func findDue(day, condition string) func(context.Context, sdk.Tx, sdk.RuleQuery)
 	}
 
 	return func(ctx context.Context, tx sdk.Tx, q sdk.RuleQuery) ([]sdk.RuleMatch, error) {
-		return matchesOf(ctx, tx, `(`+day+`)::text`, `c.state <> 'draft' AND c.closed_why = '' AND `+day+` `+from+` AND `+day+` <= $2::date AND `+condition, q)
+		return matchesOf(ctx, tx, `(`+day+`)::text`, isSigned+` AND c.closed_why = '' AND `+day+` `+from+` AND `+day+` <= $2::date AND `+condition, q)
 	}
 }
 
@@ -58,9 +59,21 @@ func findIdle(ctx context.Context, tx sdk.Tx, q sdk.RuleQuery) ([]sdk.RuleMatch,
 		AND $1::date IS NOT NULL AND `+last+` <= $2::date`, q)
 }
 
+// findWaiting finds what people were asked to sign, also an addendum, and where nothing happened for so many days, or whose day
+// passed.
+func findWaiting(ctx context.Context, tx sdk.Tx, q sdk.RuleQuery) ([]sdk.RuleMatch, error) {
+	return matchesOf(ctx, tx, `(SELECT MIN(w.since)::text FROM (SELECT c.waits_since AS since WHERE `+isStuck("c")+`
+		UNION ALL SELECT t.waits_since FROM mod_contracts.terms t WHERE t.contract_id = c.id AND `+isStuck("t")+`) w)`,
+		`(`+isStuck("c")+` OR c.closed_why = '' AND EXISTS (SELECT 1 FROM mod_contracts.terms t WHERE t.contract_id = c.id AND `+isStuck("t")+`))`, q)
+}
+
+func isStuck(of string) string {
+	return `(` + of + `.state = 'waiting' AND (` + of + `.waits_since <= $2::date OR ` + of + `.waits_until < $1::date))`
+}
+
 // findWithoutPDF finds what somebody signed outside so many days ago, and whose file is not there.
 func findWithoutPDF(ctx context.Context, tx sdk.Tx, q sdk.RuleQuery) ([]sdk.RuleMatch, error) {
-	found, err := matchesOf(ctx, tx, `(SELECT MAX(s.signed_on)::text FROM mod_contracts.signatures s WHERE s.contract_id = c.id AND s.voids IS NULL)`, `c.state <> 'draft' AND $1::date IS NOT NULL
+	found, err := matchesOf(ctx, tx, `(SELECT MAX(s.signed_on)::text FROM mod_contracts.signatures s WHERE s.contract_id = c.id AND s.voids IS NULL)`, isSigned+` AND $1::date IS NOT NULL
 		AND (SELECT MAX(s.created_at) FROM mod_contracts.signatures s WHERE s.contract_id = c.id AND s.voids IS NULL)::date <= $2::date`, q)
 	if err != nil || len(found) == 0 {
 		return nil, err
@@ -86,7 +99,7 @@ func withoutPDF(ctx context.Context, tx sdk.Tx, ids []string) (missing []string,
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT c.id::text, 1 + (SELECT count(*) FROM mod_contracts.terms t WHERE t.contract_id = c.id AND t.kind = 'addendum' AND t.state = 'signed')
-		FROM mod_contracts.contracts c WHERE c.id = ANY($1::uuid[]) AND c.state <> 'draft'`, ids)
+		FROM mod_contracts.contracts c WHERE c.id = ANY($1::uuid[]) AND `+isSigned, ids)
 	all, err := sdk.Collect(rows, err, func(row sdk.Scanner, s *signed) error { return row.Scan(&s.id, &s.count) })
 	for _, one := range all {
 		if files[one.id] < one.count {
@@ -115,7 +128,7 @@ func day(ctx context.Context, tx sdk.Tx, q sdk.DayQuery) (work sdk.DayWork, err 
 	read := func(condition string, value any) ([]sdk.DayItem, error) {
 		rows, err := tx.Query(ctx, `
 			SELECT c.id::text, c.ends_on::text FROM mod_contracts.contracts c
-			WHERE c.tenant_id = core.rls_tenant_id() AND c.owner_id = core.rls_membership_id() AND c.state <> 'draft' AND c.closed_why = '' AND (c.at_end = 'warn' OR c.stops <> '') AND `+condition+`
+			WHERE c.tenant_id = core.rls_tenant_id() AND c.owner_id = core.rls_membership_id() AND `+isSigned+` AND c.closed_why = '' AND (c.at_end = 'warn' OR c.stops <> '') AND `+condition+`
 			ORDER BY c.ends_on, c.id`, value)
 
 		return sdk.Collect(rows, err, func(row sdk.Scanner, item *sdk.DayItem) error { return row.Scan(&item.ID, &item.Due) })

@@ -34,6 +34,9 @@ type Country struct {
 	// of the days that it decides on, and optional_holiday, the name of such a day, are then needed, after the module and
 	// ".module.", and optional_holidays too, their heading.
 	Holidays []PublicHoliday
+	// SignPlaces are where the people of the country may sign, besides on paper and in a service, such as govbr. Each one has
+	// the text sign_ and its name, after the module and a dot.
+	SignPlaces []string
 	// Deals is what is usual in a contract of the country, or nil.
 	Deals *CountryDeals
 }

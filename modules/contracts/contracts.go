@@ -45,6 +45,9 @@ var addTerms string
 //go:embed migrations/0004_services.sql
 var addServices string
 
+//go:embed migrations/0005_signing.sql
+var addSigning string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -65,6 +68,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "contracts", Version: "0002", Name: "templates", UpSQL: addTemplates},
 		{ModuleID: "contracts", Version: "0003", Name: "terms", UpSQL: addTerms},
 		{ModuleID: "contracts", Version: "0004", Name: "services", UpSQL: addServices},
+		{ModuleID: "contracts", Version: "0005", Name: "signing", UpSQL: addSigning},
 	}
 }
 

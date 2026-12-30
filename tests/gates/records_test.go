@@ -108,10 +108,11 @@ func (l *lab) around(t *testing.T, who modules.Who, res *modules.Resource) (one 
 				return one, turn.With, err
 			}
 		}
-		if len(page.Turns) == 0 || page.Turns[0].Ask == "" {
+		first := slices.IndexFunc(page.Turns, func(turn sdk.Turn) bool { return turn.Ask != "" })
+		if first < 0 {
 			break
 		}
-		at := slices.IndexFunc(parent.Asks, func(ask sdk.Ask) bool { return ask.Name == page.Turns[0].Ask })
+		at := slices.IndexFunc(parent.Asks, func(ask sdk.Ask) bool { return ask.Name == page.Turns[first].Ask })
 		if err := l.registry.Change(t.Context(), l.app, who, parent, "", "certify", &modules.Outcome{}, func(ctx context.Context, tx sdk.Tx) (string, error) {
 			answers, err := l.answers(ctx, tx, parent.Asks[at], one.id)
 			if err != nil {
@@ -471,6 +472,14 @@ func (l *lab) reads(one record, id string) []attempt {
 	}
 	if res.Paper != nil {
 		all = append(all, attempt{paperName, func(ctx context.Context, tx sdk.Tx) (any, error) { return modules.PaperOf(ctx, tx, res, id) }})
+		if signing := res.Paper.Signing; signing != nil {
+			all = append(all, attempt{"what people sign", func(ctx context.Context, tx sdk.Tx) (any, error) {
+				_, file, err := modules.SignedPaper(ctx, tx, res, id, 0)
+
+				return file, err
+			}}, attempt{"the steps of the signature", func(ctx context.Context, tx sdk.Tx) (any, error) { return signing.Steps(ctx, tx, id) }},
+				attempt{"the lock of the signature", func(ctx context.Context, tx sdk.Tx) (any, error) { return nil, signing.Lock(ctx, tx, id) }})
+		}
 	}
 
 	return all

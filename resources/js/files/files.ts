@@ -31,6 +31,8 @@ export interface Stored {
   shows: boolean;
   /** The person may rename and delete it. */
   keeps: boolean;
+  /** The signed PDF of a record, which stays there. */
+  signed?: boolean;
   from?: Origin;
   /** The client sees it. */
   shown?: boolean;

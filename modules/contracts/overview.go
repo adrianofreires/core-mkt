@@ -3,6 +3,7 @@ package contracts
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -29,7 +30,7 @@ const (
 
 // monthlyOn is what the agency charges for each month on a day, or 0 while the contract does not run.
 func (c contract) monthlyOn(day string) int64 {
-	if c.State == draft || c.Start > day || c.End != "" && c.End < day && (c.ClosedWhy != "" || !c.goesOn()) {
+	if !c.counts() || c.Start > day || c.End != "" && c.End < day && (c.ClosedWhy != "" || !c.goesOn()) {
 		return 0
 	}
 
@@ -41,7 +42,7 @@ type moved struct{ started, addenda, rises, ended int64 }
 
 // move adds what one contract did after a day and until another, so that all of it explains the whole difference.
 func (m *moved) move(c contract, after, until string) {
-	if c.State == draft || c.Start > until {
+	if !c.counts() || c.Start > until {
 		return
 	}
 	now := c.monthlyOn(after)
@@ -78,7 +79,7 @@ func overview(ctx context.Context, tx sdk.Tx, currency string) (*sdk.Sums, error
 	if !sees(tx) {
 		return nil, sdk.ErrNotFound
 	}
-	rows, err := tx.Query(ctx, selectContracts+` AND c.state <> 'draft' ORDER BY c.id DESC`)
+	rows, err := tx.Query(ctx, selectContracts+` AND `+isSigned+` ORDER BY c.id DESC`)
 	all, err := sdk.Collect(rows, err, scan)
 	if err != nil {
 		return nil, err
@@ -259,10 +260,36 @@ func decisions(ctx context.Context, tx sdk.Tx, all []contract, l lookup) ([]sdk.
 			}
 		}
 		if slices.Contains(missing, c.ID) {
-			put(c, "no_pdf", nil, "send", "files")
+			put(c, "no_pdf", nil, "send", tabSigning)
 		}
 	}
 
+	rows, err := tx.Query(ctx, selectContracts+` AND `+isWaiting+` ORDER BY c.waits_since, c.id`)
+	asked, err := sdk.Collect(rows, err, scan)
+	if err != nil {
+		return nil, err
+	}
+	about, err := lookUp(ctx, tx, asked...)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(l.clients, about.clients)
+	signs := func(c contract, state string, r round, of, tab string) {
+		one := put(c, of+state, map[string]any{"count": r.Count, "people": r.People}, "signing", tab)
+		if state == refused || r.Until != "" && r.Until < l.today {
+			one.Tone = sdk.ToneWarning
+		}
+	}
+	for _, c := range asked {
+		if !c.Kept || c.State == awaiting { // A refusal after a signature is the end, and asks nothing.
+			signs(c, c.State, c.Round, "", tabSigning)
+		}
+	}
+	for _, c := range all {
+		if t := c.Draft; t != nil && t.State != draft && c.inForce() {
+			signs(c, t.State, t.Round, "addendum_", "")
+		}
+	}
 	idle, err := findIdle(ctx, tx, sdk.RuleQuery{Today: l.today, Day: sdk.AddDays(l.today, -idleDays)})
 	if err != nil || len(idle) == 0 {
 		return most(list), err

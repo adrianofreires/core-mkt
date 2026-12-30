@@ -26,6 +26,8 @@ type Paper struct {
 	Models func(ctx context.Context, tx Tx) ([]PaperModel, error)
 	// Changed keeps in the history of the record that somebody saved the text ("text") or who signs ("signers").
 	Changed func(ctx context.Context, tx Tx, id, what string) error
+	// Signing closes the text for people to sign, or is nil.
+	Signing *Signing
 }
 
 // PaperAbout is what a [Paper] is about.
@@ -37,7 +39,9 @@ type PaperAbout struct {
 	Client, Company string
 	// Locked is the key of why nobody changes the text, nor who signs it, anymore, or is empty.
 	Locked string
-	Fields []PaperField
+	// Version is the one that people sign or signed, or zero. The Core then shows it as it was closed, and never the Fields.
+	Version int
+	Fields  []PaperField
 }
 
 // PaperModel is a text to start with.

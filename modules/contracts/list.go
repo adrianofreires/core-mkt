@@ -11,9 +11,13 @@ import (
 
 // The lists of contracts.
 const (
-	tabAll  = "all"
-	tabMine = "mine"
+	tabAll     = "all"
+	tabMine    = "mine"
+	tabWaiting = "waiting"
 )
+
+// isWaiting has who refused too: both wait for the team.
+const isWaiting = `c.state IN ('waiting', 'refused')`
 
 const isMine = `c.owner_id = core.rls_membership_id()`
 
@@ -27,8 +31,8 @@ func around(q sdk.ListQuery) *sdk.Where {
 }
 
 func tabOf(q sdk.ListQuery) string {
-	if q.Tab == tabMine {
-		return tabMine
+	if q.Tab == tabMine || q.Tab == tabWaiting {
+		return q.Tab
 	}
 
 	return tabAll
@@ -37,10 +41,10 @@ func tabOf(q sdk.ListQuery) string {
 // tabsOf counts each list.
 func tabsOf(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) ([]sdk.Tab, error) {
 	where := around(q)
-	var all, mine int
-	err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE `+isMine+`) FROM mod_contracts.contracts c WHERE c.tenant_id = core.rls_tenant_id()`+where.String(), where.Args...).Scan(&all, &mine)
+	var all, mine, waits int
+	err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE `+isMine+`), count(*) FILTER (WHERE `+isWaiting+`) FROM mod_contracts.contracts c WHERE c.tenant_id = core.rls_tenant_id()`+where.String(), where.Args...).Scan(&all, &mine, &waits)
 
-	return []sdk.Tab{{Name: tabAll, Label: "contracts.tab.all", Count: &all}, {Name: tabMine, Label: "contracts.tab.mine", Count: &mine}}, err
+	return []sdk.Tab{{Name: tabAll, Label: "contracts.tab.all", Count: &all}, {Name: tabMine, Label: "contracts.tab.mine", Count: &mine}, {Name: tabWaiting, Label: "contracts.tab.waiting", Count: &waits}}, err
 }
 
 // which has the conditions of a list of contracts. None of them is about a value, because finding one by it says it.
@@ -50,8 +54,11 @@ func which(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where, error) 
 		return nil, err
 	}
 	where := around(q)
-	if tabOf(q) == tabMine {
+	switch tabOf(q) {
+	case tabMine:
 		where.And(isMine)
+	case tabWaiting:
+		where.And(isWaiting)
 	}
 	for name, column := range map[string]string{
 		"client": "c.client_id::text", "type": "c.type_id", "owner": "c.owner_id::text", "company": "COALESCE(c.company_id::text, '')",
@@ -98,7 +105,7 @@ func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 		page.Columns = append(page.Columns, sdk.Column{Label: "contracts.contract.value"})
 	}
 	page.Columns = append(page.Columns, sdk.Column{Label: "contracts.contract.term"}, sdk.Column{Label: "contracts.contract.owner", Wide: true})
-	if q.Search != "" || len(q.Filters) > 0 || page.Tab == tabMine {
+	if q.Search != "" || len(q.Filters) > 0 || page.Tab != tabAll {
 		page.Empty, page.Hint = "contracts.contract.no_match", ""
 	}
 	var err error
@@ -134,7 +141,7 @@ func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 		return nil, err
 	}
 	for _, c := range found {
-		row := sdk.Row{ID: c.ID, Title: c.Title, Code: c.Code, Cells: []sdk.Cell{sdk.LabelCell("contracts.situation." + c.situation(l.today))}, Stays: c.Kept}
+		row := sdk.Row{ID: c.ID, Title: c.Title, Code: c.Code, Cells: []sdk.Cell{c.situationCell(l.today)}, Stays: c.stays() != ""}
 		if l.sees {
 			worth := sdk.NoValue("contracts.contract.no_value")
 			if parts := c.worth(l.today); len(parts) > 0 {

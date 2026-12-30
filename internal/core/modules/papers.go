@@ -42,6 +42,8 @@ type PaperPage struct {
 	Edits  bool        `json:"edits"`
 	// Locked is the key of why nobody changes the text, or is empty.
 	Locked string `json:"locked,omitempty"`
+	// Version is the one that people sign or signed, which has a PDF of its own, or zero.
+	Version int `json:"version,omitempty"`
 	// Manages says that the person changes the companies of the agency.
 	Manages bool `json:"manages"`
 	// Agency is the name for the top of a page without a logo, and Clause how the heading of a clause starts, with
@@ -95,6 +97,8 @@ type PaperParty struct {
 func (r *Resource) checkPaper() error {
 	if p := r.Paper; p != nil && (p.Tab == "" || p.Sees == nil || p.About == nil || p.Changed == nil || r.Briefs == nil) {
 		return errors.New("Paper needs Tab, Sees, About, Changed, and Briefs")
+	} else if p != nil && p.Signing != nil && (p.Signing.Tab == "" || p.Signing.Lock == nil || p.Signing.Steps == nil || p.Signing.Done == nil) {
+		return errors.New("Signing needs Tab, Lock, Steps, and Done")
 	}
 
 	return nil
@@ -465,6 +469,9 @@ func PaperOf(ctx context.Context, tx sdk.Tx, res *Resource, id string) (*PaperPa
 		return nil, err
 	}
 	of := r.paperOf(res.Kind, id)
+	if s.about.Version > 0 {
+		return r.closedPaper(ctx, of, s.about)
+	}
 	page := &PaperPage{Title: s.about.Title, Code: s.about.Code, State: s.about.State, Edits: r.Can(res.Write) && s.about.Locked == "", Locked: s.about.Locked, Manages: r.who.Principal.CanManageAgency()}
 	if id != "" {
 		if page.Text, err = of.Read(ctx, r.tx); err != nil {
@@ -760,21 +767,10 @@ func (r *request) Signers(ctx context.Context, kind, id string) ([]sdk.Signatory
 	if res == nil {
 		return nil, fmt.Errorf("modules: %s has no records %q", r.module, kind)
 	}
-	s, err := r.sidesOf(ctx, res, id)
-	if err != nil {
-		return nil, err
-	}
-	who, err := r.signers(ctx, r.paperOf(kind, id), s)
+	who, err := PeopleOf(ctx, r, res, id)
 	all := []sdk.Signatory{}
-	for _, one := range slices.Concat(who.Agency, who.Client, who.Witness) {
-		side := ""
-		switch {
-		case one.Side == papers.Agency && s.company != nil:
-			side = cmp.Or(s.company.LegalName, s.company.Name)
-		case one.Side == papers.Client && s.party != nil && one.Name != s.party.Name:
-			side = cmp.Or(s.party.LegalName, s.party.Name)
-		}
-		all = append(all, sdk.Signatory{Side: one.Side, Name: one.Name, For: side})
+	for _, one := range who {
+		all = append(all, sdk.Signatory{Side: one.Side, Name: one.Name, For: one.For})
 	}
 
 	return all, err
@@ -857,6 +853,12 @@ func PaperLetter(ctx context.Context, tx sdk.Tx, res *Resource, id string) (*pap
 	if err != nil {
 		return nil, err
 	}
+
+	return LetterOf(ctx, tx, page)
+}
+
+// LetterOf is a page of [PaperOf] ready for the paper.
+func LetterOf(ctx context.Context, tx sdk.Tx, page *PaperPage) (*paper.Letter, error) {
 	r, err := tx.(*request).inAgencys(ctx)
 	if err != nil {
 		return nil, err

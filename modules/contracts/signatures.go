@@ -16,20 +16,22 @@ const (
 // somebody said later that it was a mistake.
 type signature struct {
 	id, term, on, place string
-	names               []string
-	why                 string
+	// signing is the version of the Core, or zero for what somebody only told.
+	signing int
+	names   []string
+	why     string
 }
 
 // signaturesOf returns those of a contract and of its addenda, the newest first.
 func signaturesOf(ctx context.Context, tx sdk.Tx, contractID string) ([]signature, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT s.id::text, COALESCE(s.term_id::text, ''), s.signed_on::text, s.place, ARRAY_TO_STRING(s.names, E'\n'), COALESCE(v.why, '')
+		SELECT s.id::text, COALESCE(s.term_id::text, ''), s.signed_on::text, s.place, s.signing, ARRAY_TO_STRING(s.names, E'\n'), COALESCE(v.why, '')
 		FROM mod_contracts.signatures s LEFT JOIN mod_contracts.signatures v ON v.voids = s.id
 		WHERE s.contract_id = $1 AND s.voids IS NULL ORDER BY s.id DESC`, contractID)
 
 	return sdk.Collect(rows, err, func(row sdk.Scanner, s *signature) error {
 		var names string
-		err := row.Scan(&s.id, &s.term, &s.on, &s.place, &names, &s.why)
+		err := row.Scan(&s.id, &s.term, &s.on, &s.place, &s.signing, &names, &s.why)
 		s.names = strings.Split(names, "\n")
 
 		return err
@@ -59,17 +61,13 @@ func signForm(ctx context.Context, tx sdk.Tx, of, id string, revision sdk.Field,
 		}
 		names = append(names, name)
 	}
-	places := []sdk.Option{}
-	for _, one := range []string{"paper", "service", "govbr"} {
-		places = append(places, sdk.Option{Value: one, Label: "contracts.sign.place_" + one})
-	}
 
 	return &sdk.AskForm{
 		About: append([]sdk.Notice{{Key: "contracts.sign.about"}}, about...),
 		Fields: []sdk.Field{
 			revision,
 			{Name: "signed_on", Kind: sdk.FieldDate, Label: "contracts.sign.on", Required: true, Value: []string{today}, Half: true},
-			{Name: "place", Kind: sdk.FieldSelect, Label: "contracts.sign.place", Required: true, Options: places, Value: []string{"paper"}, Half: true},
+			{Name: "place", Kind: sdk.FieldSelect, Label: "contracts.sign.place", Required: true, Options: tx.SignPlaces(), Value: []string{"paper"}, Half: true},
 			{Name: "names", Kind: sdk.FieldTextArea, Label: "contracts.sign.who", Hint: "contracts.sign.who_help", Required: true, Max: maxNote, Value: []string{strings.Join(names, "\n")}},
 		},
 	}, nil
@@ -93,10 +91,16 @@ func sign(ctx context.Context, tx sdk.Tx, contractID, termID string, sent sdk.Va
 	if len(names) == 0 || len(names) > maxSigners {
 		return &sdk.FieldError{Field: "names", Key: "contracts.errors.signers", Values: map[string]any{"count": maxSigners}}
 	}
+
+	return keepSignature(ctx, tx, contractID, termID, on, sent.Get("place"), names, 0)
+}
+
+// keepSignature writes down that everyone signed. signing is the version of the Core that says who and when, or zero.
+func keepSignature(ctx context.Context, tx sdk.Tx, contractID, termID, on, place string, names []string, signing int) error {
 	who := tx.Person()
-	_, err = tx.Exec(ctx, `
-		INSERT INTO mod_contracts.signatures (id, tenant_id, contract_id, term_id, signed_on, place, names, author_id) VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, $6, $7, $8)`,
-		sdk.NewID(), who.TenantID, contractID, termID, on, sent.Get("place"), names, who.MembershipID)
+	_, err := tx.Exec(ctx, `
+		INSERT INTO mod_contracts.signatures (id, tenant_id, contract_id, term_id, signed_on, place, names, author_id, signing) VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, $6, $7, $8, $9)`,
+		sdk.NewID(), who.TenantID, contractID, termID, on, place, names, who.MembershipID, signing)
 
 	return err
 }

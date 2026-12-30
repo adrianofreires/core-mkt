@@ -356,6 +356,7 @@ export function Files({ folder, compact, use }: FilesProps) {
                     <span className="block break-words">{t('core.showing.from_client', { name: file.by })}</span>
                   )}
                   {origin(file)}
+                  {file.signed && <span className="block">{t('core.files.signed_mark')}</span>}
                 </div>
                 {more(file)}
               </div>
@@ -379,6 +380,7 @@ export function Files({ folder, compact, use }: FilesProps) {
               <div className={`min-w-0 flex-1 text-xs ${MUTED}`}>
                 {title(file, 'block max-w-full truncate text-start text-sm font-medium text-[var(--text-primary)]')}
                 {origin(file)}
+                {file.signed && <span className="block">{t('core.files.signed_mark')}</span>}
                 {file.shown && !file.client && <Seen />}
                 <span className="tabular-nums md:hidden">{size(file)}</span>
               </div>
