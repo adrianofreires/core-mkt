@@ -125,14 +125,58 @@ It takes some minutes to be ready, and until then the files wait. No antivirus f
 
 The `core-mkt_operator` makes one a day, after 3:00 in the time zone of `TZ`, and keeps the last 14. It also makes one before each new version changes the database. In its console, `core-mkt backup` makes one now and `core-mkt backups` lists them.
 
-**A backup that stays only on the server is lost together with it.** The files are in `/var/lib/docker/volumes/core-mkt_backups/_data`. Copy them to another place, for example from your computer:
+### Sending the backups to another place
+
+**A backup that stays only on the server is lost together with it.** The system can encrypt each one and send it to any storage that speaks S3. This example uses Backblaze B2, where [the first 10 GB cost nothing](https://www.backblaze.com/cloud-storage/pricing). Choose a company other than the one of the server, and other than the one of the files.
+
+1. Make the pair of keys, in the console of `core-mkt_operator`:
+
+```bash
+core-mkt backup:key
+```
+
+   **Keep the private key in the password manager, and never on the server.** Without it nobody opens the backups, not even you. The server only has the public one, so whoever invades it cannot read the backups that already left.
+
+2. In Backblaze, create a bucket only for the backups: private, with **Object Lock** on. Then, in its settings, choose the mode Governance and a retention of 14 days: [without a period it protects nothing](https://www.backblaze.com/docs/cloud-storage-enable-and-manage-lock-features). In those days, deleting a backup takes a special permission. The mode Compliance is stronger, but nobody can change it later.
+3. In the lifecycle settings of the bucket, hide the files after 30 days and delete them 1 day after that. The system never deletes a backup there: without this rule they stay, and cost, forever.
+4. Create an application key with read and write access, only to this bucket. [The master key does not work with S3](https://www.backblaze.com/apidocs/introduction-to-the-s3-compatible-api).
+5. Fill in the variables of the stack and update it:
+
+```bash
+BACKUP_PUBLIC_KEY=age1...
+BACKUP_ENDPOINT=https://s3.us-west-004.backblazeb2.com
+BACKUP_BUCKET=the name of the bucket
+BACKUP_REGION=us-west-004
+BACKUP_ACCESS_KEY=the keyID
+BACKUP_SECRET_KEY=the applicationKey
+BACKUP_ALERT_TO=you@example.com
+BACKUP_ALERT_LOCALE=en
+```
+
+   The region is the one in the address that Backblaze shows for the bucket.
+
+6. Test it, and send the first one:
+
+```bash
+core-mkt backup:check
+core-mkt backup
+core-mkt backup:list
+```
+
+`BACKUP_ALERT_TO` receives an e-mail when a backup fails or does not leave the server, at most once a day. **If the whole server stops, nobody sends this e-mail**, so look at the list from time to time. The files of the clients are not in these backups: they have [their own copy](#6-files).
+
+**Never use the settings of a server in another installation**, such as one for tests: the backups of both would mix.
+
+### Copying the backups by hand
+
+The files are in `/var/lib/docker/volumes/core-mkt_backups/_data`. For example, from your computer:
 
 ```bash
 mkdir -p ~/core-mkt-backups
 scp 'root@erp.example.com:/var/lib/docker/volumes/core-mkt_backups/_data/*.dump' ~/core-mkt-backups/
 ```
 
-They hold the data of your clients and are not encrypted, so choose a place that encrypts them. Nobody warns you when a backup fails: look at the list from time to time.
+These files hold the data of your clients and are not encrypted, so choose a place that encrypts them.
 
 **Removing the stack keeps the data. Removing the volumes `core-mkt_postgres_data` and `core-mkt_backups` deletes everything.**
 
@@ -152,6 +196,8 @@ On a new server:
 ```bash
 docker exec -i $(docker ps -q -f name=core-mkt_operator) sh -c 'cat > /backups/old.dump' < the-backup.dump
 ```
+
+   If the backup is in the storage, fill in the `BACKUP_*` variables instead and, in the console of `core-mkt_operator`, run `core-mkt backup:list` and `core-mkt fetch <name>`, which asks for the private key. It says the name for the next step.
 
 3. Run `core-mkt restore old.dump` in the console, and point the DNS to the new server.
 

@@ -38,6 +38,7 @@ type Bucket struct {
 	base   *url.URL
 	client *http.Client
 	now    func() time.Time
+	pause  time.Duration // Before it asks again. Tests make it short.
 }
 
 // New returns the bucket of a configuration, or nil when it is empty. Half of one is an error.
@@ -61,7 +62,7 @@ func New(c Config) (*Bucket, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = time.Minute
 
-	return &Bucket{config: c, base: base, now: time.Now, client: &http.Client{
+	return &Bucket{config: c, base: base, now: time.Now, pause: 2 * time.Second, client: &http.Client{
 		Transport:     transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil

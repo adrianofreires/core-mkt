@@ -17,8 +17,9 @@ usage() {
   cat <<'TEXT'
 Usage: core-mkt <command>
 
-  backup             Save a backup now
-  backups            List the backups
+  backup             Save a backup now, and send it to the storage of the backups if there is one
+  backups            List the backups of this server. backup:list has those of the storage
+  fetch <name>       Bring a backup of the storage back to this server. It asks for the private key
   restore <file>     Replace everything with a backup. Add --yes to skip the question, and --lost-key when
                      the VAULT_KEYS of the backup is gone
   keys               Say which master keys of VAULT_KEYS the database still needs
@@ -55,6 +56,9 @@ MAIL_FROM_NAME=Core MKT
 TEXT
 }
 
+# Whether the backups also go to a storage. Half of the settings is an error that the application explains.
+leaves() { [ -n "${BACKUP_ENDPOINT:-}${BACKUP_BUCKET:-}${BACKUP_ACCESS_KEY:-}${BACKUP_SECRET_KEY:-}${BACKUP_PUBLIC_KEY:-}" ]; }
+
 sql() { PGOPTIONS='-c client_min_messages=warning' psql -X -q -v ON_ERROR_STOP=1 "$@"; }
 
 migrate() {
@@ -78,12 +82,51 @@ keep_latest() {
   find "$BACKUPS" -maxdepth 1 -name "$1-*.dump" | sort -r | tail -n "+$(($2 + 1))" | xargs -r rm -f --
 }
 
-backup() {
+save() {
   local file
   file="$BACKUPS/core-mkt-$(date +%Y%m%dT%H%M%S).dump"
   dump "$file"
   keep_latest core-mkt 14
-  echo "Backup saved in $file. Copy it to another place: here, it is lost together with the server."
+  echo "Backup saved in $file."
+  leaves || echo "Copy it to another place: here, it is lost together with the server."
+}
+
+# Sends the latest backup, unless this storage already has it. .sent says which one went, where, and for which key.
+send() {
+  leaves || return 0
+  local file sent
+  file=$(find "$BACKUPS" -maxdepth 1 -name 'core-mkt-*.dump' | sort | tail -n 1)
+  [ -n "$file" ] || return 0
+  sent="${BACKUP_ENDPOINT:-}/${BACKUP_BUCKET:-} ${BACKUP_PUBLIC_KEY:-} ${file##*/}"
+  [ "$(cat "$BACKUPS/.sent" 2>/dev/null || true)" != "$sent" ] || return 0
+  /app/core-mkt backup:send --name "${file##*/}" <"$file"
+  echo "$sent" >"$BACKUPS/.sent"
+}
+
+# Brings one back. It never takes the place of another file, and the daily backup never deletes it.
+fetch() {
+  local name="${1:-}" file key
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail "say which backup: core-mkt fetch <name>. core-mkt backup:list has the names"
+  file="$BACKUPS/fetched-$name"
+  [ ! -e "$file" ] || fail "$file is already here"
+  read -r -s -p "Private key of the backups, which starts with AGE-SECRET-KEY-1: " key
+  echo
+  rm -f "$file.partial"
+  /app/core-mkt backup:fetch --name "$name" <<<"$key" >"$file.partial" || {
+    rm -f "$file.partial"
+    fail "the backup did not come back"
+  }
+  pg_restore --file /dev/null "$file.partial"
+  mv "$file.partial" "$file"
+  echo "The backup is here. To replace everything with it: core-mkt restore ${file##*/}"
+}
+
+# Tells BACKUP_ALERT_TO, once a day for each kind of failure. What is not told is tried again with the next one.
+warn() {
+  [ -n "${BACKUP_ALERT_TO:-}" ] || return 0
+  [ "$(cat "$BACKUPS/.warned-$1" 2>/dev/null || true)" != "$(date +%Y%m%d)" ] || return 0
+  /app/core-mkt backup:warn --what "$1"
+  date +%Y%m%d >"$BACKUPS/.warned-$1"
 }
 
 prepare() {
@@ -114,8 +157,15 @@ supervise() {
   while true; do
     # One a day, after 3:00 in the time zone of TZ. A failure tries again in 10 minutes.
     if [ "$(date +%H)" -ge 3 ] && [ -z "$(find "$BACKUPS" -maxdepth 1 -name "core-mkt-$(date +%Y%m%d)T*.dump")" ]; then
-      "$0" backup || echo "ERROR: the daily backup failed" >&2
+      "$0" save || {
+        echo "ERROR: the daily backup failed" >&2
+        "$0" warn save || true
+      }
     fi
+    "$0" send || {
+      echo "ERROR: the backup did not leave the server" >&2
+      "$0" warn send || true
+    }
     sleep 600 &
     wait $!
   done
@@ -224,13 +274,21 @@ if [ "$command" = new-env ]; then
   exit
 fi
 
+export BACKUP_ALERT_SERVER="${BACKUP_ALERT_SERVER:-${DOMAIN:-}}"
 export PGHOST=postgres PGUSER=postgres PGDATABASE=core_mkt PGPASSWORD="${POSTGRES_PASSWORD:-}"
 export DATABASE_URL="postgres://erp_app:${APP_PASSWORD:-}@$PGHOST:5432/core_mkt?sslmode=disable&search_path=framework"
 # Never join these with &&: Bash would then ignore the errors inside the functions.
 case "$command" in
   '' | help) usage ;;
   supervise) supervise ;;
-  backup) backup ;;
+  backup)
+    save
+    send
+    ;;
+  save) save ;;
+  send) send ;;
+  warn) warn "${1:-}" ;;
+  fetch) fetch "$@" ;;
   backups) ls -lh "$BACKUPS" ;;
   restore) restore "$@" ;;
   keys) keys ;;

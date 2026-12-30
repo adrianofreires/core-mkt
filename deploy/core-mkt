@@ -22,7 +22,10 @@ Usage: ./core-mkt <command>
   start             Start, or apply what changed in .env
   update            Make a backup, then build and start the code that is in this folder
   run <command>     Run a command of the application, such as agency:create or mail:test
-  backup            Save the database in deploy/backups and keep the last 14 files
+  backup            Save the database in deploy/backups, keep the last 14 files, and send it to the storage
+                    of the backups if there is one
+  fetch <name>      Bring a backup of that storage to deploy/backups. It asks for the private key.
+                    ./core-mkt run backup:list has the names
   restore <file>    Replace the database with a backup. --yes skips the question, and --lost-key
                     accepts a backup whose master key no longer exists
   rehearse <file>   Update a copy of a backup to this version, say if any row was lost, and delete the
@@ -161,6 +164,20 @@ STORAGE_QUOTA_GB=10
 #COMPOSE_PROFILES=antivirus
 #CLAMAV_ADDRESS=clamav:3310
 
+# Backups that leave this server, encrypted: any storage that speaks S3, such as Backblaze B2. docs/install.md explains it.
+# Make the keys with ./core-mkt run backup:key, and never write the private one here.
+# Test with: ./core-mkt run backup:check
+BACKUP_PUBLIC_KEY=''
+BACKUP_ENDPOINT=''
+BACKUP_BUCKET=''
+BACKUP_REGION=''
+BACKUP_ACCESS_KEY=''
+BACKUP_SECRET_KEY=''
+# Who receives an e-mail when a backup fails, its language (en or pt-BR), and the name of this server in it
+BACKUP_ALERT_TO=''
+BACKUP_ALERT_LOCALE=en
+BACKUP_ALERT_SERVER=''
+
 # Encrypts the second factors and the passwords of the vault of accounts in the database. KEEP A COPY AWAY
 # FROM THIS SERVER AND FROM THE BACKUPS: without it, after a restore, nobody who has a second factor can sign
 # in and every password of the vault is lost. Whoever has it and a backup opens all of them.
@@ -211,12 +228,57 @@ dump() {
   mv "$file.partial" "$file"
 }
 
-backup() {
+# Whether the backups also go to a storage. Half of the settings is an error that the application explains.
+leaves() { [ -n "$(setting BACKUP_ENDPOINT)$(setting BACKUP_BUCKET)$(setting BACKUP_ACCESS_KEY)$(setting BACKUP_SECRET_KEY)$(setting BACKUP_PUBLIC_KEY)" ]; }
+
+# A command of the application that reads the standard input.
+operator() { quiet run --rm --no-deps -T operator "$@"; }
+
+save() {
   local file
   file="$BACKUPS/core-mkt-$(date -u +%Y%m%dT%H%M%SZ).dump"
   dump "$file"
   find "$BACKUPS" -maxdepth 1 -name 'core-mkt-*.dump' | sort -r | tail -n "+$((BACKUPS_TO_KEEP + 1))" | xargs -r rm -f --
-  echo "Backup saved in deploy/$file. Copy it to another place: here, it is lost together with the server."
+  echo "Backup saved in deploy/$file."
+  leaves || echo "Copy it to another place: here, it is lost together with the server."
+}
+
+send() {
+  leaves || return 0
+  local file
+  file=$(find "$BACKUPS" -maxdepth 1 -name 'core-mkt-*.dump' | sort | tail -n 1)
+  operator backup:send --name "${file##*/}" <"$file"
+}
+
+# What the cron runs. Each half is a command of its own, because Bash ignores the errors inside a function that is
+# before ||.
+backup() {
+  local what
+  for what in save send; do
+    ./core-mkt "$what" || {
+      [ -z "$(setting BACKUP_ALERT_TO)" ] || operator backup:warn --what "$what" </dev/null || true
+      fail "the backup failed: $what"
+    }
+  done
+}
+
+# Brings one back. It never takes the place of another file, and the daily backup never deletes it.
+fetch() {
+  local name="${1:-}" file key
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || fail "say which backup: ./core-mkt fetch <name>. ./core-mkt run backup:list has the names"
+  file="$BACKUPS/fetched-$name"
+  [ ! -e "$file" ] || fail "deploy/$file is already here"
+  mkdir -p "$BACKUPS"
+  read -r -s -p "Private key of the backups, which starts with AGE-SECRET-KEY-1: " key
+  echo
+  rm -f "$file.partial"
+  operator backup:fetch --name "$name" <<<"$key" >"$file.partial" || {
+    rm -f "$file.partial"
+    fail "the backup did not come back"
+  }
+  compose exec -T postgres pg_restore --file /dev/null <"$file.partial"
+  mv "$file.partial" "$file"
+  echo "The backup is here. To replace everything with it: ./core-mkt restore $file"
 }
 
 # Creates the roles that a new version needs. The passwords and the data stay as they are.
@@ -348,7 +410,7 @@ command="${1:-}"
 [ $# -eq 0 ] || shift
 case "$command" in
   install | '') ;;
-  start | update | run | backup | restore | rehearse | keys | logs) [ -f .env ] || fail "there is no deploy/.env: run ./core-mkt install" ;;
+  start | update | run | backup | save | send | fetch | restore | rehearse | keys | logs) [ -f .env ] || fail "there is no deploy/.env: run ./core-mkt install" ;;
   *)
     usage >&2
     exit 1
@@ -360,7 +422,7 @@ case "$command" in
   install) install "$@" ;;
   start) start ;;
   update)
-    backup
+    save
     build
     compose pull --quiet $(compose config --services | grep -x -e postgres -e caddy -e clamav)
     prepare_roles
@@ -368,6 +430,9 @@ case "$command" in
     ;;
   run) quiet run --rm --no-deps operator "$@" ;;
   backup) backup ;;
+  save) save ;;
+  send) send ;;
+  fetch) fetch "$@" ;;
   restore) restore "$@" ;;
   rehearse) rehearse "$@" ;;
   keys) keys ;;

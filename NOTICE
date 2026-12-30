@@ -24,4 +24,5 @@ including:
 - Lucide Icons (ISC License)
 - Tiptap (MIT License)
 - fpdf (codeberg.org/go-pdf/fpdf, MIT License)
+- age (filippo.io/age, BSD 3-Clause License)
 - Inter & JetBrains Mono fonts (SIL Open Font License 1.1)

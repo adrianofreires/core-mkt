@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Follows docs/install.md: installs with HTTPS and the vault of accounts on, makes a backup, loses the server,
-# installs another one, restores, signs in, and changes the master key. It needs ports 80 and 443 and removes
+# installs another one, brings the backup from a storage, restores, signs in, and changes the master key. It needs ports 80 and 443 and removes
 # everything at the end.
 #   check-install.sh            Caddy takes the ports
 #   check-install.sh traefik    the server already has Docker Swarm with Traefik in front of everything
@@ -110,6 +110,7 @@ finish() {
     [ "$MODE" = caddy ] || docker logs --tail 50 "$TRAEFIK" || true
   fi
   lose_server
+  docker rm --force "$STORAGE" >/dev/null 2>&1 || true
   if [ "$MODE" != caddy ]; then
     docker rm --force "$TRAEFIK" >/dev/null 2>&1 || true
     docker network rm "$PUBLIC" >/dev/null 2>&1 || true
@@ -118,6 +119,7 @@ finish() {
   rm -rf "$KEPT" deploy/compose.override.yaml
 }
 TRAEFIK=core-mkt-check-traefik
+STORAGE=core-mkt-check-storage
 PUBLIC=core-mkt-check-public
 SWARM_IS_OURS=no
 trap finish EXIT
@@ -165,6 +167,35 @@ install_server() {
   # The vault comes off. This check keeps a password in it, which has to come back from the backup.
   echo CLIENT_VAULT=true >>deploy/.env
   ./deploy/core-mkt start
+}
+
+# Another company, where the backups go. Its address is that of this machine for the containers.
+GATEWAY=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+docker run --detach --name "$STORAGE" --publish "$GATEWAY:7070:7070" --env ROOT_ACCESS_KEY=check --env ROOT_SECRET_KEY=check-secret \
+  --entrypoint sh versity/versitygw:v1.12.0 -c 'mkdir -p /data/copies && exec /usr/local/bin/docker-entrypoint.sh posix /data' >/dev/null
+
+# Fills in the settings of the backups that leave the server.
+use_storage() {
+  sed -i '/^BACKUP_/d' deploy/.env
+  cat >>deploy/.env <<TEXT
+BACKUP_PUBLIC_KEY=$1
+BACKUP_ENDPOINT=http://$GATEWAY:7070
+BACKUP_BUCKET=copies
+BACKUP_REGION=us-east-1
+BACKUP_ACCESS_KEY=check
+BACKUP_SECRET_KEY=check-secret
+TEXT
+  restart_with_settings
+}
+
+# Brings a backup from the storage to $KEPT/fetched.dump, with the private key of the standard input.
+fetch() {
+  if [ "$MODE" = stack ]; then
+    docker exec -i "$(container operator)" core-mkt fetch "$1" &&
+      docker exec "$(container operator)" cat "/backups/fetched-$1" >"$KEPT/fetched.dump"
+  else
+    ./deploy/core-mkt fetch "$1" && cp "deploy/backups/fetched-$1" "$KEPT/fetched.dump"
+  fi
 }
 
 expect() {
@@ -234,12 +265,30 @@ echo "OK: the database refuses the password of development"
 
 echo "[3/7] Working, and making a backup..."
 browse before "https://$DOMAIN" "$OWNER" "$PASSWORD" "$KEPT/app" "$VERSION"
+operator backup:key | tr -d '\r' >"$KEPT/backup-keys"
+use_storage "$(sed -n 's/^BACKUP_PUBLIC_KEY=//p' "$KEPT/backup-keys")"
+operator backup:check
 save_backup
+NAME=$(operator backup:list | grep -o 'core-mkt-[0-9TZ]*\.dump' | tail -n 1)
+if docker exec "$STORAGE" grep -rq PGDMP /data/copies; then
+  echo "ERROR: the storage can read the backup"
+  exit 1
+fi
 grep '^VAULT_KEYS=' deploy/.env | tr -d "'" >"$KEPT/vault-keys"
 
 echo "[4/7] Losing the server and installing another one..."
 lose_server
 install_server
+
+use_storage "$(sed -n 's/^BACKUP_PUBLIC_KEY=//p' "$KEPT/backup-keys")"
+if operator backup:key | grep -o 'AGE-SECRET-KEY-1[A-Z0-9]*' | fetch "$NAME" >"$KEPT/refusal" 2>&1; then
+  echo "ERROR: another key opened the backup"
+  exit 1
+fi
+grep -q 'does not open this backup' "$KEPT/refusal" || { cat "$KEPT/refusal"; exit 1; }
+grep -o 'AGE-SECRET-KEY-1[A-Z0-9]*' "$KEPT/backup-keys" | fetch "$NAME"
+cmp "$KEPT/fetched.dump" "$KEPT/backup.dump"
+echo "OK: the backup came back from the storage as it was, and only with its private key"
 
 echo "[5/7] Refusing to restore without the master key..."
 refuse() {

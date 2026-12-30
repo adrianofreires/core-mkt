@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Secrets Management, Active Media Security, Session Hardening, White-Label Email, Multi-Tenant Operations, Backup & Observability
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-05, ADR-06
-- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-91`, `EM-92`, `EM-93`, `EM-94`, `EM-95`, `EM-98`, `EM-100`, `EM-102`
+- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-91`, `EM-92`, `EM-93`, `EM-94`, `EM-95`, `EM-98`, `EM-100`, `EM-102`, `EM-107`
 
 ## Context
 
@@ -75,6 +75,7 @@ O Core separa **prioridade** e **identidade de envio**:
 
 ### 5. Backup Consistente, Portabilidade e Observabilidade (`EM-32`)
 - **Backup coordenado (Banco + Storage):** alinhar a retenção de versões/exclusão lógica no S3/R2 com a janela de *Point-in-Time Recovery* (WAL/PITR) do PostgreSQL, garantindo integridade referencial de `core.attachments` em restaurações. Anexos removidos logicamente só sofrem expurgo físico após o vencimento dessa janela.
+- **Backup do banco fora do servidor (`EM-107`):** cada backup é cifrado com age antes de sair, para um armazenamento S3 próprio (`BACKUP_*`), que só o operador conhece. O servidor tem só a chave pública; a privada fica com quem responde por ele. O sistema nunca apaga um backup de lá: quem decide é o ciclo de vida do bucket.
 - **Portabilidade de Tenant e estado pós-importação (`EM-32`):** pipeline assíncrono de exportação de tenant (manifesto + arquivos JSONL por schema via contrato opcional no SDK + índice/pacote de anexos, excluindo segredos cifrados por padrão). Ao importar um tenant em uma nova instância, módulos, *BYO-SMTP* e webhooks dependentes de segredos entram no estado explícito **`paused_missing_secrets`**, exibindo um checklist guiado de reconfiguração ao administrador sem quebrar o boot nem gerar alertas falsos.
 - **Sondas de saúde e telemetria mínima:**
   - **`/up` (*Liveness*):** confirma apenas que o processo está vivo (sem depender de Postgres/Redis).
