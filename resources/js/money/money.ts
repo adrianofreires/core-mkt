@@ -2,7 +2,7 @@ import { usePage } from '@inertiajs/react';
 import { currencyPlaces, currentLocale, formatMoney, type Money } from '../../../web/ui-kit';
 import type { SharedProps } from '../layouts/AgencyLayout';
 
-// Amounts in many currencies (EM-107). Nothing converts one to another, and nothing adds up two of them.
+// Amounts in many currencies (EM-109). Nothing converts one to another, and nothing adds up two of them.
 
 /** Those in which the agency charges, with the main one first. */
 export const useCurrencies = () => usePage<SharedProps>().props.agency.currencies;

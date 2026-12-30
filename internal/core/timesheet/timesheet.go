@@ -102,7 +102,7 @@ type Terms struct {
 	Rate sdk.Money `json:"rate"`
 }
 
-// rate reads the value of a row with its currency, which stays when the agency starts to charge in another one (EM-107).
+// rate reads the value of a row with its currency, which stays when the agency starts to charge in another one (EM-109).
 // One of 0 has none, so that two rows without a value are the same.
 const rate = `%[1]s.rate, CASE WHEN %[1]s.rate > 0 THEN %[1]s.currency ELSE '' END`
 

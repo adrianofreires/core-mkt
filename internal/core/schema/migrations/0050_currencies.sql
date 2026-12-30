@@ -1,4 +1,4 @@
--- EM-107: an agency may charge in more than one currency. default_currency is the main one, and these are the others, in
+-- EM-109: an agency may charge in more than one currency. default_currency is the main one, and these are the others, in
 -- the order that a choice shows them. Taking one away changes nothing that exists: it only leaves the new choices.
 ALTER TABLE core.tenants ADD COLUMN other_currencies TEXT[] NOT NULL DEFAULT '{}',
     ADD CONSTRAINT tenants_other_currencies CHECK (

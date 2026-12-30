@@ -446,7 +446,7 @@ func TestWhatAnHourIsWorth(t *testing.T) {
 	assertAudited(t, a.domain, "core.hours.terms_changed")
 }
 
-// Time keeps the currency in which somebody logged it, whatever the agency does later (EM-107).
+// Time keeps the currency in which somebody logged it, whatever the agency does later (EM-109).
 func TestHoursInManyCurrencies(t *testing.T) {
 	a := newProjectTeam(t)
 	ana := a.member("owner")

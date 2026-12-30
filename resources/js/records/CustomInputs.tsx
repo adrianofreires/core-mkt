@@ -60,7 +60,7 @@ export function DecimalInput({ field, label, hint, error, value, onChange, onDon
 }
 
 /**
- * An amount with its currency, sent as "1500.5 EUR": sdk.FieldMoney (EM-107). It keeps every digit, and nothing is not 0.
+ * An amount with its currency, sent as "1500.5 EUR": sdk.FieldMoney (EM-109). It keeps every digit, and nothing is not 0.
  * With only one currency, the question does not appear.
  */
 export function AmountInput({ field, label, hint, error, value, onChange, onDone }: InputProps) {

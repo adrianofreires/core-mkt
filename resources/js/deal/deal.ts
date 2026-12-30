@@ -91,7 +91,7 @@ export function onlyIn(line: DealLine, services: Service[], currency: string): s
 export type Kept = Record<number, Record<string, Pick<DealLine, 'service' | 'price' | 'least'>>>;
 
 /**
- * The deal in another currency (EM-107). A number never goes from one to another: a line gets what it had when the deal
+ * The deal in another currency (EM-109). A number never goes from one to another: a line gets what it had when the deal
  * was in this one, or its price in the catalog, or none.
  */
 export function reprice(deal: Deal, keys: number[], kept: Kept, from: string, to: string, services: Service[]) {

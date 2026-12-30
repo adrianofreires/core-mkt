@@ -19,7 +19,7 @@ interface MoneyFieldProps {
 }
 
 /**
- * An amount: first its currency, and then the number (EM-107). Every form that asks for one uses this, except where the
+ * An amount: first its currency, and then the number (EM-109). Every form that asks for one uses this, except where the
  * record already has a currency, as a contract. Whoever charges in only one currency never sees the question.
  */
 export function MoneyField({
