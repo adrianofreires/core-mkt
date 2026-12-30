@@ -28,6 +28,7 @@ import { ChecklistDialog, KeepDialog } from './Keeping';
 import { inTurn } from './queue';
 import { RecordCell, TONES } from './RecordCell';
 import type { Entry, Kind, Panel } from './types';
+import { TablePanel } from './TablePanel';
 import type { RecordActions } from './useRecordActions';
 
 export interface PanelProps {
@@ -59,6 +60,7 @@ const PANELS = {
   numbers: NumbersPanel,
   checklists: ChecklistsPanel,
   links: LinksPanel,
+  table: TablePanel,
   parts: ({ panel, ...props }: PanelProps) =>
     panel.parts ? <PartsPanel {...props} panel={{ ...panel, parts: panel.parts }} /> : null,
 };

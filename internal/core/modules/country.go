@@ -72,6 +72,14 @@ func (r *Registry) addPack(m module) error {
 	if card := added.IdentityCard; card != "" {
 		needed = append(needed, card, card+"_issuer", card+"_issuer_help")
 	}
+	if deals := added.Deals; deals != nil {
+		if !slices.Contains(clients.Currencies, deals.Currency) {
+			return fail("%q is not a currency", deals.Currency)
+		}
+		if deals.Foreign != "" {
+			needed = append(needed, deals.Foreign)
+		}
+	}
 	holidays, err := added.checkHolidays()
 	if err != nil {
 		return fail("%w", err)
@@ -139,8 +147,13 @@ func (r *Registry) packOf(country string) *Pack {
 // Packs are those that the agency of the person turned on.
 func (r *Registry) Packs(p *auth.Principal) []*Pack {
 	return slices.DeleteFunc(slices.Clone(r.packs), func(pack *Pack) bool {
-		return !slices.Contains(p.Modules, pack.ID) && !slices.Contains(r.fixed(), pack.ID)
+		return !r.inUse(p, pack.ID)
 	})
+}
+
+// inUse reports whether the agency of the person uses a module.
+func (r *Registry) inUse(p *auth.Principal, module string) bool {
+	return slices.Contains(p.Modules, module) || slices.Contains(r.fixed(), module)
 }
 
 // PackFor returns the pack of a country, or nil when the agency of the person has none.

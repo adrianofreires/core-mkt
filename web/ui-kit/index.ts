@@ -61,6 +61,22 @@ export type { QRCodeProps } from './QRCode';
 export { SelectField } from './SelectField';
 export type { SelectFieldProps } from './SelectField';
 
+export {
+  EVERY,
+  MAX_INSTALLMENTS,
+  MAX_LINES,
+  MAX_QUANTITY,
+  addMonths,
+  charges,
+  dealEnd,
+  divide,
+  lineAmount,
+  monthly,
+  sumOf,
+  totalOf,
+} from './billing';
+export type { Bill, Charge, Deal, DealLine, Installment, MoneyOf, Scope, Service, Span } from './billing';
+
 export { AppVersion } from './AppVersion';
 
 export { TabLinks } from './TabLinks';
@@ -93,6 +109,7 @@ export type { MessageKey, MessageValues } from './i18n';
 export {
   countryName,
   currencyName,
+  currencyPlaces,
   formatDate,
   formatDateTime,
   formatChoice,

@@ -99,7 +99,7 @@ func TestEachTabOfAClientIsOnlyForWhoeverMaySeeIt(t *testing.T) {
 	bia := a.limited("bia", "assigned_accounts")
 	a.put(a.owner, mine+"/team", url.Values{"team[]": {a.member("bia")}}).AssertPropMissing("errors.form")
 
-	all := []string{"", "contacts", "brand", "projects", "projects-tasks", "files", "comments", "notes", "accesses", "history"}
+	all := []string{"", "contacts", "brand", "contracts", "projects", "projects-tasks", "files", "comments", "notes", "accesses", "history"}
 	without := func(tab string) []string {
 		return slices.DeleteFunc(slices.Clone(all), func(one string) bool { return one == tab })
 	}
@@ -120,7 +120,8 @@ func TestEachTabOfAClientIsOnlyForWhoeverMaySeeIt(t *testing.T) {
 		}
 	}
 	check("the owner", a.owner, mine, all)
-	check("a member", bia, mine, without("accesses"))
+	// Contracts start with the owner alone.
+	check("a member", bia, mine, slices.DeleteFunc(without("accesses"), func(tab string) bool { return tab == "contracts" }))
 	check("a member, at the client of someone else", bia, other, nil)
 
 	a.allowMembers("core.parties.read")

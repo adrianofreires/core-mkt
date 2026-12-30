@@ -177,7 +177,7 @@ type sight map[string]map[string]sdk.Brief
 // around returns the record of a page, and those inside it that the person sees and that have files.
 func (s *Store) around(ctx context.Context, tx *sql.Tx, who modules.Who, res *modules.Resource, id string) (sight, error) {
 	key := res.ListKey()
-	brief, err := notices.Seen(ctx, tx, s.Reg, who, key, id)
+	brief, err := s.seen(ctx, tx, who, res, id)
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +205,16 @@ func (s *Store) around(ctx context.Context, tx *sql.Tx, who modules.Who, res *mo
 	}
 
 	return seen, nil
+}
+
+// seen reads the record of some files as the person, and answers sdk.ErrNotFound to whoever may not know of them.
+func (s *Store) seen(ctx context.Context, tx *sql.Tx, who modules.Who, res *modules.Resource, id string) (sdk.Brief, error) {
+	brief, err := notices.Seen(ctx, tx, s.Reg, who, res.ListKey(), id)
+	if err == nil && !s.Reg.SeesFiles(tx, who, res) {
+		return sdk.Brief{}, sdk.ErrNotFound
+	}
+
+	return brief, err
 }
 
 func scanText(row sdk.Scanner, text *string) error { return row.Scan(text) }
@@ -371,7 +381,7 @@ func (s *Store) on(ctx context.Context, who modules.Who, key, id string, fn func
 }
 
 func (s *Store) change(ctx context.Context, tx *sql.Tx, who modules.Who, res *modules.Resource, id string, fn func() error) error {
-	if _, err := notices.Seen(ctx, tx, s.Reg, who, res.ListKey(), id); err != nil {
+	if _, err := s.seen(ctx, tx, who, res, id); err != nil {
 		return err
 	}
 	keeps, err := s.Reg.KeepsFiles(ctx, tx, who, res, []string{id})
@@ -642,10 +652,11 @@ func (s *Store) sees(who modules.Who) permit {
 		if f.key == Tray {
 			return s.inTray(ctx, tx, who, f.record, func() error { return nil })
 		}
-		if _, err := s.resource(f.key); err != nil {
+		res, err := s.resource(f.key)
+		if err != nil {
 			return err
 		}
-		_, err := notices.Seen(ctx, tx, s.Reg, who, f.key, f.record)
+		_, err = s.seen(ctx, tx, who, res, f.record)
 
 		return err
 	}

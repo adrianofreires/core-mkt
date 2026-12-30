@@ -155,6 +155,8 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 		}
 
 		return text, problem, details
+	case sdk.FieldDeal:
+		return checkDeal(field, values)
 	case sdk.FieldPlan:
 		return checkPlan(field, values, allowed)
 	case sdk.FieldFlow:

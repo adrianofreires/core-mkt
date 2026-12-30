@@ -34,6 +34,18 @@ type Country struct {
 	// of the days that it decides on, and optional_holiday, the name of such a day, are then needed, after the module and
 	// ".module.", and optional_holidays too, their heading.
 	Holidays []PublicHoliday
+	// Deals is what is usual in a contract of the country, or nil.
+	Deals *CountryDeals
+}
+
+// CountryDeals is what is usual in the contracts of a country. An agency changes all of it in each contract.
+type CountryDeals struct {
+	// Currency is the one of the country, and Foreign the key of what someone has to know before a contract in another
+	// one, or empty.
+	Currency string
+	Foreign  string
+	// Fine is a part of a late amount, and Interest one for each month, both in hundredths of a percent.
+	Fine, Interest int64
 }
 
 // PublicHoliday is a holiday that a [CountryPack] knows, in every year. The Core puts it in the calendar of an agency that

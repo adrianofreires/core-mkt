@@ -168,7 +168,25 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
       return <span className="tabular-nums">{cell.label ? moduleText(cell.label, { number }) : number}</span>;
     }
     case 'period':
-      return <span className="tabular-nums">{periodText(cell.text ?? '')}</span>;
+      return (
+        <span className="tabular-nums">
+          {periodText(cell.text ?? '')}
+          {cell.mark && <CellMark mark={cell.mark} />}
+        </span>
+      );
+    case 'worth':
+      return (
+        <span className="tabular-nums">
+          {cell.worth?.map(({ label, amount, currency, percent }) => (
+            <span key={label} className="block">
+              {moduleText(label, {
+                amount: formatMoney(amount, currency),
+                percent: decimalText(String((percent ?? 0) / 100)),
+              })}
+            </span>
+          ))}
+        </span>
+      );
     case 'color':
       return (
         <span className="inline-flex items-center gap-2 font-mono">

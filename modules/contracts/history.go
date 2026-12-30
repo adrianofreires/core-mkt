@@ -1,0 +1,205 @@
+package contracts
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+// change is what somebody did, with what there was before and after. People, clients, and companies are IDs.
+type change struct{ action, from, to string }
+
+type changes []change
+
+func (c *changes) add(action, from, to string) {
+	if from != to {
+		*c = append(*c, change{action, from, to})
+	}
+}
+
+// ofValues are the changes that say an amount. Whoever does not see the values reads only that they changed.
+var ofValues = []string{"monthly", "once", "shares", "billing", "late"}
+
+// changesOf lists what differs between two versions of a contract.
+func changesOf(from, to contract) (all changes) {
+	all.add("title", from.Title, to.Title)
+	all.add("client", from.ClientID, to.ClientID)
+	all.add("payer", from.PayerID, to.PayerID)
+	all.add("company", from.CompanyID, to.CompanyID)
+	all.add("type", from.TypeID, to.TypeID)
+	all.add("owner", from.OwnerID, to.OwnerID)
+	all.add("start", from.Start, to.Start)
+	all.add("end", from.End, to.End)
+	if to.End != "" {
+		all.add("at_end", from.AtEnd, to.AtEnd)
+	}
+	all.add("services", from.names(), to.names())
+	if from.scopes() != to.scopes() {
+		all = append(all, change{action: "scope"})
+	}
+	before := len(all)
+	all.add("monthly", from.money(sdk.BillMonthly), to.money(sdk.BillMonthly))
+	all.add("once", from.money(sdk.BillOnce), to.money(sdk.BillOnce))
+	all.add("shares", from.shares(), to.shares())
+	sums := len(all) == before // Another sum already says that a price changed.
+	if from.billing(sums) != to.billing(sums) {
+		all = append(all, change{action: "billing"})
+	}
+	if fmt.Sprint(from.Fine, from.Interest, from.Discount, from.Grace) != fmt.Sprint(to.Fine, to.Interest, to.Discount, to.Grace) {
+		all = append(all, change{action: "late"})
+	}
+	if fmt.Sprint(from.Pieces) != fmt.Sprint(to.Pieces) {
+		all = append(all, change{action: "pieces"})
+	}
+
+	return all
+}
+
+func (c contract) names() string {
+	names := []string{}
+	for _, line := range c.Lines {
+		names = append(names, line.Name)
+	}
+
+	return strings.Join(names, ", ")
+}
+
+func (c contract) scopes() string {
+	all := []sdk.Scope{}
+	for _, line := range c.Lines {
+		all = append(all, line.Scope)
+	}
+
+	return fmt.Sprintf("%q", all)
+}
+
+// money is a sum with its currency, as in "250000 BRL".
+func (c contract) money(bill string) string {
+	return strconv.FormatInt(c.Sum(bill, sdk.MoneyAgency), 10) + " " + c.Currency
+}
+
+func (c contract) shares() string {
+	all := []string{}
+	for _, line := range c.Shares() {
+		all = append(all, sdk.PercentText(line.Percent)+"%")
+	}
+
+	return strings.Join(all, ", ")
+}
+
+// billing is how a contract is charged, to compare. With prices, it also has what each line costs.
+func (c contract) billing(prices bool) string {
+	text := fmt.Sprint(c.Every, c.Day, c.When, c.Part, c.Split, c.First)
+	if prices {
+		text += fmt.Sprint(c.Parts)
+	}
+	for _, line := range c.Lines {
+		text += fmt.Sprintf(" %q %s %s %d %q", line.Name, line.Money, line.Bill, line.Least, line.Base)
+		if prices {
+			text += fmt.Sprint(" ", line.Quantity, line.Price, line.Percent)
+		}
+	}
+
+	return text
+}
+
+func (c changes) log(ctx context.Context, tx sdk.Tx, id string) error {
+	who := tx.Person()
+	for _, one := range c {
+		if _, err := tx.Exec(ctx, `INSERT INTO mod_contracts.activity (id, tenant_id, contract_id, actor_id, action, before, after) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			sdk.NewID(), who.TenantID, id, who.MembershipID, one.action, one.from, one.to); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func history(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
+	panel := sdk.Panel{Kind: sdk.PanelEvents, Label: "contracts.tabs.activity"}
+	type event struct {
+		id, person, at string
+		change
+	}
+	// For who does not see the values, not even the query returns one.
+	rows, err := tx.Query(ctx, `
+		SELECT id::text, actor_id::text, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+			CASE WHEN h.hidden THEN 'values' ELSE action END, CASE WHEN h.hidden THEN '' ELSE before END, CASE WHEN h.hidden THEN '' ELSE after END
+		FROM mod_contracts.activity, LATERAL (SELECT NOT $2 AND action = ANY($3::text[]) AS hidden) h
+		WHERE contract_id = $1 ORDER BY id DESC LIMIT $4`, c.ID, sees(tx), ofValues, recent+1)
+	events, err := sdk.Collect(rows, err, func(row sdk.Scanner, e *event) error {
+		return row.Scan(&e.id, &e.person, &e.at, &e.action, &e.from, &e.to)
+	})
+	if err != nil {
+		return panel, err
+	}
+	if len(events) > recent {
+		events, panel.Hint = events[:recent], "contracts.activity.recent"
+	}
+	people, clients := []string{}, []string{}
+	for _, e := range events {
+		people = append(people, e.person)
+		switch e.action {
+		case "owner":
+			people = append(people, e.from, e.to)
+		case "client", "payer":
+			clients = append(clients, e.from, e.to)
+		}
+	}
+	missing := func(id string) bool { return id == "" }
+	var names lookup
+	if names.people, err = tx.People(ctx, slices.DeleteFunc(people, missing)...); err != nil {
+		return panel, err
+	}
+	if names.clients, err = tx.ClientsByID(ctx, slices.DeleteFunc(clients, missing)...); err != nil {
+		return panel, err
+	}
+	if names.companies, err = tx.Companies(ctx); err != nil {
+		return panel, err
+	}
+	if names.types, err = typesOf(ctx, tx); err != nil {
+		return panel, err
+	}
+	for i, e := range events {
+		if e.action == "values" && i > 0 && events[i-1].action == "values" && events[i-1].at == e.at && events[i-1].person == e.person {
+			continue // One change of somebody, which has more than one line here.
+		}
+		entry := sdk.Entry{ID: e.id, Person: names.people[e.person].Name, Label: "contracts.activity." + e.action, At: e.at, Mine: e.person == tx.Person().MembershipID}
+		if e.from != e.to {
+			entry.From, entry.To = names.cell(e.action, e.from), names.cell(e.action, e.to)
+		}
+		panel.Entries = append(panel.Entries, entry)
+	}
+
+	return panel, nil
+}
+
+func (l lookup) cell(action, value string) *sdk.Cell {
+	cell := sdk.TextCell(value)
+	switch {
+	case value == "":
+		cell = sdk.NoValue("contracts.activity.nothing")
+	case action == "start", action == "end":
+		cell = sdk.DateCell(value)
+	case action == "at_end":
+		cell = sdk.LabelCell("contracts.at_end." + value)
+	case action == "type":
+		cell = l.types.cell(value)
+	case action == "owner":
+		cell = sdk.TextCell(l.people[value].Name)
+	case action == "client", action == "payer":
+		cell = sdk.TextCell(l.clients[value].Name)
+	case action == "company":
+		cell = sdk.TextCell(l.company(value))
+	case action == "monthly", action == "once":
+		number, currency, _ := strings.Cut(value, " ")
+		amount, _ := strconv.ParseInt(number, 10, 64) // money wrote it.
+		cell = sdk.MoneyCell(amount, currency)
+	}
+
+	return &cell
+}

@@ -1,5 +1,6 @@
 import { countryName, moduleText, type Format, type ModuleIconName, type MessageValues } from '../../../web/ui-kit';
 import type { Checklist } from './checklists';
+import type { DealForm } from '../deal/deal';
 import type { Following } from './extras/NoticesBox';
 import type { Repeating } from './repeat';
 import type { Tray } from './reviews/review';
@@ -33,6 +34,15 @@ export interface Amount {
   count: number;
 }
 
+/** One part of what somebody pays: sdk.Worth. */
+export interface Worth {
+  label: string;
+  amount: number;
+  currency: string;
+  /** In hundredths. */
+  percent?: number;
+}
+
 export interface Cell {
   kind:
     | 'none'
@@ -56,7 +66,8 @@ export interface Cell {
     | 'decimal'
     | 'period'
     | 'color'
-    | 'country';
+    | 'country'
+    | 'worth';
   text?: string;
   label?: string;
   values?: Record<string, string>;
@@ -68,6 +79,7 @@ export interface Cell {
   tags?: RecordTag[];
   people?: string[];
   amounts?: Amount[];
+  worth?: Worth[];
   /** Below the value. */
   mark?: Mark;
 }
@@ -375,6 +387,7 @@ export interface Field {
     | 'color'
     | 'record'
     | 'format'
+    | 'deal'
     | 'hidden'
     | 'shown';
   label: string;
@@ -406,6 +419,8 @@ export interface Field {
   when?: string;
   is?: string[];
   columns?: Field[];
+  /** What the services of a deal need. */
+  deal?: DealForm;
   /** The tasks that a plan offers. */
   templates?: PlanTask[];
   /** The workflows that a field offers, and the steps that show below one. */
@@ -520,8 +535,15 @@ export interface Moves {
   seen: string;
 }
 
+/** A table that nobody changes: sdk.Grid. */
+export interface Grid {
+  columns: { label: string; wide?: boolean }[];
+  rows: { cells: Cell[]; details?: { label: string; cell: Cell }[] }[];
+  foot?: { label: string; cell: Cell }[];
+}
+
 export interface Panel {
-  kind: 'text' | 'people' | 'notes' | 'events' | 'numbers' | 'checklists' | 'links' | 'parts';
+  kind: 'text' | 'people' | 'notes' | 'events' | 'numbers' | 'checklists' | 'links' | 'parts' | 'table';
   label: string;
   hint?: string;
   empty?: string;
@@ -534,6 +556,7 @@ export interface Panel {
   total?: number;
   checklists?: Checklist[];
   parts?: Parts;
+  table?: Grid;
   /** An item of a checklist may become a part. */
   splits?: boolean;
   /** The checklists that the person may add from a template. */

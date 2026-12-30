@@ -8,6 +8,9 @@ import "context"
 type Files struct {
 	// Tab is the tab of [Record] that has the files, or empty for one without tabs. The Core writes its count.
 	Tab string
+	// Sees reports whether the person may know of these files at all, for a kind whose files say more than its records do,
+	// such as contracts with their prices. Without it, whoever sees the record sees its files.
+	Sees func(tx Tx) bool
 	// Keeps returns those of these records whose files the person may add, rename, and delete. The others they only read.
 	Keeps func(ctx context.Context, tx Tx, ids []string) ([]string, error)
 	// Inside returns the records of another kind of the module whose files also appear with those of this one, such as

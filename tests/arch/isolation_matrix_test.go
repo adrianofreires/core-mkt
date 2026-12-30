@@ -528,6 +528,16 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.companies (id, tenant_id, name, legal_name) VALUES ($1, $2, 'New', 'New Ltd')`, []any{f.fresh(), f.tenant()}
 		},
 	},
+	// What the agency sells, with its prices. Only the Core reads it, after it checks that the person manages the catalog,
+	// and a module asks through sdk.Tx (EM-103).
+	"services": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `price = 1`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.services (id, tenant_id, name, bill, currency, created_by, updated_by) VALUES ($1, $2, 'New', 'month', 'BRL', $3, $3)`, []any{f.fresh(), f.tenant(), f.userAdmin()}
+		},
+	},
 	"company_signers": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "IUD"},
@@ -1246,6 +1256,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.contact_mail_links (token_hash, tenant_id, contact_id) VALUES ($1, $2, $3)`, "mails-"+sfx, tid, f.contact1())
 			exec(tx, `INSERT INTO core.companies (id, tenant_id, name, legal_name, is_default) VALUES ($1, $2, 'Aurora', 'Aurora Ltd', TRUE)`, f.id(15), tid)
 			exec(tx, `INSERT INTO core.company_signers (id, tenant_id, company_id, membership_id, name) VALUES ($1, $2, $3, $4, 'Ana')`, f.id(16), tid, f.id(15), f.memberAdmin())
+			exec(tx, `INSERT INTO core.services (id, tenant_id, name, bill, currency, created_by, updated_by) VALUES ($1, $2, 'SEO', 'month', 'BRL', $3, $3)`, f.id(17), tid, f.userAdmin())
 			exec(tx, `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'logos', '[]')`, tid, f.party1())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())
 			exec(tx, `INSERT INTO core.time_entries (id, tenant_id, membership_id, record_key, record_id, day, minutes, billable, currency, rate_from, created_by, updated_by)

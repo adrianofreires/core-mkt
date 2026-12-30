@@ -1,4 +1,5 @@
 {
+    "brazil.deal.foreign": "A contract in a foreign currency is only valid in Brazil in some cases, such as with a client who lives abroad (Law 14.286/2021). Check with your lawyer.",
     "brazil.format.cep": "CEP",
     "brazil.format.cep_about": "It checks the size. Example: the CEP of a delivery.",
     "brazil.format.cep_filled": "The address is filled in. The number is missing.",

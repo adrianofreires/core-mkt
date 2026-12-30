@@ -72,6 +72,13 @@ export function formatChoice(names: string[], locale = currentLocale()): string 
   return new Intl.ListFormat(locale, { type: 'disjunction' }).format(names);
 }
 
+/** How many decimal places a currency has. */
+export function currencyPlaces(currency: string): number {
+  if (!/^[A-Z]{3}$/.test(currency)) return 2;
+
+  return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
+}
+
 export function currencyName(currency: string, locale = currentLocale()): string {
   return new Intl.DisplayNames(locale, { type: 'currency' }).of(currency) ?? currency;
 }

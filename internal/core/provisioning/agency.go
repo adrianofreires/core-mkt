@@ -131,7 +131,7 @@ func CreateAgency(ctx context.Context, control, app *sql.DB, agency Agency) (Cre
 			{`INSERT INTO core.role_permissions (tenant_id, role_id, permission_key, actor_scope)
 			  SELECT $1::uuid, $2::uuid, key, actor_scope FROM core.permissions
 			  WHERE actor_scope = 'agency' AND module_id = 'core' AND key NOT IN ('core.tenants.manage', 'core.domains.manage', 'core.secrets.manage', 'core.hours.values',
-			    'core.accesses.read', 'core.accesses.write')
+			    'core.accesses.read', 'core.accesses.write', 'core.services.manage')
 			  UNION ALL
 			  SELECT $1::uuid, $3::uuid, key, actor_scope FROM core.permissions
 			  WHERE key IN ('core.parties.read', 'core.parties.write')`, []any{tenantID, adminRoleID, memberRoleID}},

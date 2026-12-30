@@ -15,6 +15,7 @@ import {
   moduleText,
   t,
 } from '../../../web/ui-kit';
+import { DealField } from '../deal/DealField';
 import { AmountsField } from './AmountsField';
 import { Checklists } from './Checklists';
 import { Choices } from './Choices';
@@ -52,7 +53,7 @@ export function FormFields({ form, fields, values, errors, onChange }: FieldsPro
   const exist = shown(form, values);
 
   return split(
-    fields.filter((field) => exist.includes(field)),
+    fields.filter((field) => field.kind !== 'hidden' && exist.includes(field)),
     'group',
   ).map((group) => {
     const twelve = group.name === CUSTOM;
@@ -190,6 +191,8 @@ export function FieldInput({ form, field, values, error, onDone, onChange }: Fie
       return (
         <FlowHead field={field} value={value[0]} error={error} onChange={(flow) => onChange(flow ? [flow] : [])} />
       );
+    case 'deal':
+      return <DealField field={field} values={values} error={error} onChange={onChange} />;
     case 'amounts':
       return <AmountsField field={field} value={value} error={error} onChange={onChange} onDone={onDone} />;
     case 'hours':

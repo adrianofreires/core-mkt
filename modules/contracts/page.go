@@ -1,0 +1,219 @@
+package contracts
+
+import (
+	"context"
+	"slices"
+
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+const tabCharges = "charges"
+
+func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
+	c, err := find(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	l, err := lookUp(ctx, tx, c)
+	if err != nil {
+		return nil, err
+	}
+	record := &sdk.Record{Title: c.Title, Code: c.Code, Tabs: []sdk.Tab{{Name: "overview", Label: "contracts.tabs.overview"}}, Facts: l.facts(c), Panels: []sdk.Panel{}}
+	if l.sees {
+		record.Tabs = append(record.Tabs, sdk.Tab{Name: tabCharges, Label: "contracts.tabs.charges"}, sdk.Tab{Name: "files", Label: "contracts.tabs.files"})
+	} else {
+		record.Note, record.Withheld = "contracts.contract.hidden_values", []string{"charges"}
+	}
+	record.Tabs = append(record.Tabs, sdk.Tab{Name: "comments", Label: "contracts.tabs.comments"}, sdk.Tab{Name: "activity", Label: "contracts.tabs.activity"})
+	record.Tab = "overview"
+	if slices.ContainsFunc(record.Tabs, func(t sdk.Tab) bool { return t.Name == tab }) {
+		record.Tab = tab
+	}
+
+	switch record.Tab {
+	case "overview":
+		record.Panels = append(record.Panels, l.services(c))
+		if len(c.Pieces) > 0 {
+			pieces, err := piecesPanel(ctx, tx, c)
+			if err != nil {
+				return nil, err
+			}
+			record.Panels = append(record.Panels, pieces)
+		}
+	case tabCharges:
+		panel, err := charges(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
+		record.Panels = append(record.Panels, panel, l.late(c))
+	case "activity":
+		panel, err := history(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
+		record.Panels = append(record.Panels, panel)
+	}
+
+	return record, nil
+}
+
+func (l lookup) facts(c contract) []sdk.Fact {
+	facts := []sdk.Fact{{Label: "contracts.contract.situation", Cell: sdk.LabelCell("contracts.state." + c.State)}}
+	if l.sees {
+		if worth := c.worth(); len(worth) > 0 {
+			facts = append(facts, sdk.Fact{Label: "contracts.contract.value", Cell: sdk.WorthCell(worth)})
+		}
+		if total, ends := c.Total(); ends && total > 0 {
+			facts = append(facts, sdk.Fact{Label: "contracts.contract.total", Cell: sdk.MoneyCell(total, c.Currency)})
+		}
+	}
+	facts = append(facts, sdk.Fact{Label: "contracts.contract.client", Cell: sdk.ClientCell(l.clients[c.ClientID])})
+	if c.PayerID != "" {
+		facts = append(facts, sdk.Fact{Label: "contracts.contract.payer", Cell: sdk.ClientCell(l.clients[c.PayerID])})
+	}
+	if name := l.company(c.CompanyID); name != "" && len(l.companies) > 1 {
+		facts = append(facts, sdk.Fact{Label: "contracts.contract.company", Cell: sdk.TextCell(name)})
+	}
+	facts = append(facts,
+		sdk.Fact{Label: "contracts.contract.type", Cell: l.types.cell(c.TypeID)},
+		sdk.Fact{Label: "contracts.contract.term", Cell: sdk.PeriodCell(c.Start, c.End)},
+	)
+	if c.End != "" {
+		facts = append(facts, sdk.Fact{Label: "contracts.contract.at_end", Cell: sdk.LabelCell("contracts.at_end." + c.AtEnd)})
+	}
+
+	return append(facts, sdk.Fact{Label: "contracts.contract.owner", Cell: sdk.PersonCell(l.people[c.OwnerID])})
+}
+
+// billed says how a line is charged. Without the values, a commission loses its percentage.
+func (l lookup) billed(line sdk.DealLine) sdk.Cell {
+	if line.Money == sdk.MoneyOthers {
+		return sdk.LabelCell("contracts.bill.others_" + line.Bill)
+	}
+
+	return sdk.LabelCell("contracts.bill." + line.Bill)
+}
+
+func (l lookup) services(c contract) sdk.Panel {
+	grid := &sdk.Grid{Columns: []sdk.Column{{Label: "contracts.contract.service"}, {Label: "contracts.contract.billing"}, {Label: "contracts.contract.quantity", Wide: true}}, Rows: []sdk.GridLine{}}
+	if l.sees {
+		grid.Columns = append(grid.Columns, sdk.Column{Label: "contracts.contract.amount"})
+	}
+	for _, line := range c.Lines {
+		quantity := sdk.NumberCell(line.Quantity)
+		if line.Bill == sdk.BillShare {
+			quantity = sdk.TextCell("")
+		}
+		row := sdk.GridLine{Cells: []sdk.Cell{sdk.TextCell(line.Name), l.billed(line), quantity}}
+		if l.sees {
+			amount := sdk.MoneyCell(line.Amount(), c.Currency)
+			if line.Bill == sdk.BillShare {
+				amount = sdk.Cell{Kind: "decimal", Text: sdk.PercentText(line.Percent), Label: "contracts.worth.percent"}
+			} else if line.Amount() == 0 {
+				amount = sdk.NoValue("contracts.contract.no_value")
+			}
+			row.Cells = append(row.Cells, amount)
+		}
+		detail := func(label string, cell sdk.Cell) {
+			row.Details = append(row.Details, sdk.Fact{Label: "contracts.scope." + label, Cell: cell})
+		}
+		for _, part := range []struct{ label, text string }{
+			{"includes", line.Includes}, {"excludes", line.Excludes}, {"term", line.Term}, {"needs", line.Needs}, {"base", line.Base},
+		} {
+			if part.text != "" {
+				detail(part.label, sdk.TextCell(part.text))
+			}
+		}
+		if l.sees && line.Quantity > 1 {
+			detail("price", sdk.MoneyCell(line.Price, c.Currency))
+		}
+		if line.Least > 0 {
+			detail("least", sdk.MoneyCell(line.Least, c.Currency))
+		}
+		grid.Rows = append(grid.Rows, row)
+	}
+	if l.sees {
+		for _, sum := range []struct{ label, bill, money string }{
+			{"month", sdk.BillMonthly, sdk.MoneyAgency}, {"once", sdk.BillOnce, sdk.MoneyAgency},
+			{"others_month", sdk.BillMonthly, sdk.MoneyOthers}, {"others_once", sdk.BillOnce, sdk.MoneyOthers},
+		} {
+			if amount := c.Sum(sum.bill, sum.money); amount > 0 {
+				grid.Foot = append(grid.Foot, sdk.Fact{Label: "contracts.sum." + sum.label, Cell: sdk.MoneyCell(amount, c.Currency)})
+			}
+		}
+	}
+
+	return sdk.Panel{Kind: sdk.PanelTable, Label: "contracts.contract.services", Empty: "contracts.contract.no_services", Table: grid}
+}
+
+// piecesPanel names each channel as it is called now or, when the module of the channels does not know it, as it was.
+func piecesPanel(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
+	names, err := tx.Names(ctx, channelsKey)
+	if err != nil {
+		return sdk.Panel{}, err
+	}
+	grid, total := &sdk.Grid{Columns: []sdk.Column{{Label: "contracts.contract.channel"}, {Label: "contracts.contract.per_month"}}, Rows: []sdk.GridLine{}}, 0
+	for _, one := range c.Pieces {
+		name := one.name
+		if at := slices.IndexFunc(names, func(i sdk.ListItem) bool { return i.Value == one.channel }); at >= 0 {
+			name = names[at].Name
+		}
+		grid.Rows, total = append(grid.Rows, sdk.GridLine{Cells: []sdk.Cell{sdk.TextCell(name), sdk.NumberCell(int64(one.count))}}), total+one.count
+	}
+	if len(grid.Rows) > 1 {
+		grid.Foot = []sdk.Fact{{Label: "contracts.sum.pieces", Cell: sdk.NumberCell(int64(total))}}
+	}
+
+	return sdk.Panel{Kind: sdk.PanelTable, Label: "contracts.contract.pieces", Table: grid}, nil
+}
+
+// charges lists what the client pays, and when. A contract without an end has those of the next 12 months.
+func charges(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
+	panel := sdk.Panel{Kind: sdk.PanelTable, Label: "contracts.tabs.charges", Empty: "contracts.charge.none", Table: &sdk.Grid{
+		Columns: []sdk.Column{{Label: "contracts.charge.due"}, {Label: "contracts.charge.for"}, {Label: "contracts.contract.amount"}}, Rows: []sdk.GridLine{},
+	}}
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return panel, err
+	}
+	all := c.Charges(sdk.AddMonths(max(today, c.Start), 12, 0))
+	if c.End == "" {
+		panel.Hint = "contracts.charge.next"
+		all = slices.DeleteFunc(all, func(one sdk.Charge) bool { return one.Due < today })
+	} else if len(c.Shares()) > 0 {
+		panel.Hint = "contracts.charge.shares"
+	}
+	for _, one := range all {
+		what := sdk.PeriodCell(one.From, one.To)
+		if one.Of > 0 {
+			what = sdk.Cell{Kind: "text", Label: "contracts.charge.once", Values: map[string]any{"number": one.Number, "of": one.Of}}
+		}
+		if one.Partial {
+			what.Mark = &sdk.Mark{Label: "contracts.charge.partial"}
+		}
+		panel.Table.Rows = append(panel.Table.Rows, sdk.GridLine{Cells: []sdk.Cell{sdk.DateCell(one.Due), what, sdk.MoneyCell(one.Amount, c.Currency)}})
+	}
+	if total, ends := c.Total(); ends && len(all) > 1 {
+		panel.Table.Foot = []sdk.Fact{{Label: "contracts.contract.total", Cell: sdk.MoneyCell(total, c.Currency)}}
+	}
+
+	return panel, nil
+}
+
+// late has what happens when the client pays late, or on time.
+func (l lookup) late(c contract) sdk.Panel {
+	grid := &sdk.Grid{Columns: []sdk.Column{{Label: "contracts.late.rule"}, {Label: "contracts.late.value"}}, Rows: []sdk.GridLine{}}
+	for _, one := range []struct {
+		label string
+		rate  int64
+	}{{"fine", c.Fine}, {"interest", c.Interest}, {"discount", c.Discount}} {
+		if one.rate > 0 {
+			grid.Rows = append(grid.Rows, sdk.GridLine{Cells: []sdk.Cell{sdk.LabelCell("contracts.contract." + one.label), {Kind: "decimal", Text: sdk.PercentText(one.rate), Label: "contracts.worth.percent"}}})
+		}
+	}
+	if c.Grace > 0 {
+		grid.Rows = append(grid.Rows, sdk.GridLine{Cells: []sdk.Cell{sdk.LabelCell("contracts.contract.grace"), sdk.NumberCell(int64(c.Grace))}})
+	}
+
+	return sdk.Panel{Kind: sdk.PanelTable, Label: "contracts.late.title", Empty: "contracts.late.none", Table: grid}
+}

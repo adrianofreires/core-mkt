@@ -40,6 +40,11 @@ func (r *Registry) KeepsFiles(ctx context.Context, tx *sql.Tx, who Who, res *Res
 	return res.Files.Keeps(ctx, r.inside(tx, who, res.Module), ids)
 }
 
+// SeesFiles reports whether the person may know of the files of a kind of record: see [sdk.Files.Sees].
+func (r *Registry) SeesFiles(tx *sql.Tx, who Who, res *Resource) bool {
+	return res.Files.Sees == nil || res.Files.Sees(r.inside(tx, who, res.Module))
+}
+
 // FilesInside returns the records whose files appear with those of a record, by the key of their kind. Whoever asks
 // checks with [Registry.Briefs] which of them the person sees.
 func (r *Registry) FilesInside(ctx context.Context, tx *sql.Tx, who Who, res *Resource, id string) (map[string][]string, error) {
@@ -49,7 +54,7 @@ func (r *Registry) FilesInside(ctx context.Context, tx *sql.Tx, who Who, res *Re
 		if err != nil {
 			return nil, err
 		}
-		if inner := r.Sibling(res, kind); inner != nil && inner.Files != nil {
+		if inner := r.Sibling(res, kind); inner != nil && inner.Files != nil && r.SeesFiles(tx, who, inner) {
 			found[inner.ListKey()] = ids
 		}
 	}
@@ -57,7 +62,7 @@ func (r *Registry) FilesInside(ctx context.Context, tx *sql.Tx, who Who, res *Re
 		return found, nil
 	}
 	for _, other := range r.resources {
-		if other.Files == nil || other.Files.OfClient == nil || !other.Allows(who.Principal) {
+		if other.Files == nil || other.Files.OfClient == nil || !other.Allows(who.Principal) || !r.SeesFiles(tx, who, other) {
 			continue
 		}
 		ids, err := other.Files.OfClient(ctx, r.inside(tx, who, other.Module), id)

@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/text/currency"
-
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -18,15 +16,7 @@ const (
 )
 
 // Scale is how many decimal places a currency has.
-func Scale(code string) int {
-	unit, err := currency.ParseISO(code)
-	if err != nil {
-		return 2
-	}
-	places, _ := currency.Standard.Rounding(unit)
-
-	return places
-}
+func Scale(code string) int { return sdk.CurrencyPlaces(code) }
 
 // Decimals is how many places a person may write.
 func (f Field) Decimals() int {

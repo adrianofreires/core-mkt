@@ -105,6 +105,9 @@ type Resource struct {
 	Talk *Talk
 	// Files lets the team keep files with these records, or is nil. It needs Briefs.
 	Files *Files
+	// ServicesUsed counts the records that have each service of the catalog, in the whole agency, for a kind that takes
+	// services from it, or is nil. The text services_used says the number, with {count}.
+	ServicesUsed func(ctx context.Context, tx Tx) (map[string]int64, error)
 	// Portal shows these records to the clients that they are for, or is nil. It needs Briefs.
 	Portal *Portal
 	// Review lets the team approve these records in versions, or is nil. It needs Briefs, Talk, and Files.
@@ -191,12 +194,13 @@ const (
 	IconImage     Icon = "image"
 	IconShow      Icon = "eye"
 	IconHide      Icon = "eye-off"
+	IconContract  Icon = "contract"
 )
 
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
 var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
 	IconHigh, IconUrgent, IconChecklist, IconLink, IconPeople, IconPerson, IconDate, IconTag, IconDelete, IconArchive, IconRestore,
-	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare, IconTemplate, IconFlow, IconImage, IconShow, IconHide}
+	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare, IconTemplate, IconFlow, IconImage, IconShow, IconHide, IconContract}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -309,6 +313,7 @@ type Cell struct {
 	Tags    []Tag          `json:"tags,omitempty"`
 	People  []string       `json:"people,omitempty"`
 	Amounts []Amount       `json:"amounts,omitempty"`
+	Worth   []Worth        `json:"worth,omitempty"`
 	// Mark goes below the value, such as the priority below a date.
 	Mark *Mark `json:"mark,omitempty"`
 }
@@ -352,6 +357,21 @@ func SpentCell(planned int64) Cell { return Cell{Kind: "spent", Total: planned} 
 func MoneyCell(minor int64, currency string) Cell {
 	return Cell{Kind: "money", Number: minor, Text: currency}
 }
+
+// Worth is one part of what somebody pays. Label is the key of a text with {amount} or, for a commission, {percent},
+// which is in hundredths here. The browser writes both.
+type Worth struct {
+	Label    string `json:"label"`
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	Percent  int64  `json:"percent,omitzero"`
+}
+
+// WorthCell shows what a deal is worth, each part on its own line.
+func WorthCell(parts []Worth) Cell { return Cell{Kind: "worth", Worth: parts} }
+
+// PeriodCell shows two civil dates. The last one may be empty.
+func PeriodCell(from, to string) Cell { return Cell{Kind: "period", Text: from + ".." + to} }
 
 // NumberCell shows a count.
 func NumberCell(n int64) Cell { return Cell{Kind: "number", Number: n} }
@@ -648,7 +668,22 @@ const (
 	PanelLinks PanelKind = "links"
 	// PanelParts shows Parts, for the records inside this one. Add is [PartAdd] for whoever divides it.
 	PanelParts PanelKind = "parts"
+	// PanelTable shows Table, which nobody changes there, such as the charges of a contract.
+	PanelTable PanelKind = "table"
 )
+
+// Grid is what a [PanelTable] shows. Amounts go to the end of their columns, and Foot sums up below the lines.
+type Grid struct {
+	Columns []Column   `json:"columns"`
+	Rows    []GridLine `json:"rows"`
+	Foot    []Fact     `json:"foot,omitempty"`
+}
+
+// GridLine is a line of a [Grid], with a cell for each column. Details stay closed below it until somebody opens them.
+type GridLine struct {
+	Cells   []Cell `json:"cells"`
+	Details []Fact `json:"details,omitempty"`
+}
 
 // Panel is a block of a record. Label, Hint, and Empty are keys of texts.
 type Panel struct {
@@ -665,6 +700,7 @@ type Panel struct {
 	Total      int64       `json:"total,omitzero"`
 	Checklists []Checklist `json:"checklists,omitempty"`
 	Parts      *Parts      `json:"parts,omitempty"`
+	Table      *Grid       `json:"table,omitempty"`
 	// Splits lets the person make a part of an item of Checklists, with the action [PartFrom].
 	Splits bool `json:"splits,omitzero"`
 	// Templates are the checklists that the person may add with the action [ChecklistFrom], and Keeps lets them
@@ -772,6 +808,8 @@ const (
 	// FieldFlow accepts a [Flow]. Options are who may do a step. With Flows, it follows one of them, or none, and
 	// may change what each step has. Without Flows, it is a workflow of its own.
 	FieldFlow FieldKind = "flow"
+	// FieldDeal accepts a [Deal]: services, with what each one costs and when it is due. It needs [Field.Deal].
+	FieldDeal FieldKind = "deal"
 	// FieldShown has no input: the person reads Shown, with a text below it, and may run Button. Nothing that
 	// someone sends for it arrives.
 	FieldShown FieldKind = "shown"
@@ -840,7 +878,9 @@ type Field struct {
 	Stages []Stage `json:"stages,omitempty"`
 	// Flows are those that a FieldFlow offers, and Steps show below the field.
 	Flows []FlowOption `json:"flows,omitempty"`
-	Steps []FlowStep   `json:"steps,omitempty"`
+	// Deal is what a FieldDeal needs.
+	Deal  *DealForm  `json:"deal,omitempty"`
+	Steps []FlowStep `json:"steps,omitempty"`
 	// Follows names one of [Resource.Refills] that decides this one too: a change to it starts this field again.
 	Follows string `json:"follows,omitempty"`
 	// Shown is the value of a FieldShown, and Below a line about it, with Tone. Button is an action of the record.
@@ -1017,6 +1057,23 @@ type Tx interface {
 	// key, and ask again each time.
 	Others(ctx context.Context, key string, ids ...string) (map[string]Other, error)
 
+	// Names returns the names that the agency keeps in the [ListEditor] of another kind, such as the channels of
+	// projects.task. There are none of a module that is off.
+	Names(ctx context.Context, key string) ([]ListItem, error)
+
+	// Services are those of the catalog of the agency, by name, with their prices: offer them only to who may see the
+	// prices of the record. KeepServices adds what someone wrote in a record, for who has [PermissionServices], and
+	// returns the ID of each one. One whose name is there already stays as it is.
+	Services(ctx context.Context) ([]Service, error)
+	KeepServices(ctx context.Context, services []Service) ([]string, error)
+	// Terms are what a new deal starts with: the currency of the agency, and what is usual in its country.
+	Terms(ctx context.Context) (Terms, error)
+	// Amount writes an amount in minor units as the person reads it. It is only for texts that become data, such as a
+	// document: a screen has [MoneyCell], and a table for another program [AmountText].
+	Amount(minor int64, currency string) string
+	// Companies are those with which the agency signs contracts, the default one first, and the archived ones too.
+	Companies(ctx context.Context) ([]Company, error)
+
 	// Tags lists the tags of the agency, by name. TagsOf returns those of each record.
 	Tags(ctx context.Context) ([]Tag, error)
 	TagsOf(ctx context.Context, kind string, ids ...string) (map[string][]Tag, error)
@@ -1165,6 +1222,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Files != nil {
 		names = append(names, "one", "title")
+	}
+	if r.ServicesUsed != nil {
+		names = append(names, "services_used")
 	}
 	if r.Portal != nil {
 		names = append(names, portalTexts...)

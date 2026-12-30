@@ -1,0 +1,66 @@
+[
+  {
+    "why": "a year of whole months, and a part of what is charged once",
+    "start": "2027-01-15", "end": "2028-01-14",
+    "deal": { "every": 1, "day": 10, "when": "before", "part": "start", "split": 3, "month": 500000, "once": 250000 },
+    "charges": 15, "partial": 0, "total": 6250000,
+    "monthly": [["2027-02-10", 500000, "2027-01-15", "2027-02-14"], ["2027-03-10", 500000, "2027-02-15", "2027-03-14"]],
+    "installments": [["2027-01-15", 83334], ["2027-02-15", 83333], ["2027-03-15", 83333]]
+  },
+  {
+    "why": "by the calendar, with the first and the last month by their days",
+    "start": "2027-01-15", "end": "2028-01-14",
+    "deal": { "every": 1, "day": 10, "when": "before", "part": "days", "split": 1, "month": 500000, "once": 250000 },
+    "charges": 14, "partial": 2, "total": 6250000,
+    "monthly": [["2027-02-10", 274194, "2027-01-15", "2027-01-31"], ["2027-02-10", 500000, "2027-02-01", "2027-02-28"]],
+    "installments": [["2027-01-15", 250000]]
+  },
+  {
+    "why": "by the calendar, without the first month",
+    "start": "2027-01-15", "end": "2028-01-14",
+    "deal": { "every": 1, "day": 10, "when": "before", "part": "skip", "split": 1, "month": 500000, "once": 250000 },
+    "charges": 13, "partial": 1, "total": 5975806,
+    "monthly": [["2027-02-10", 500000, "2027-02-01", "2027-02-28"]],
+    "installments": [["2027-01-15", 250000]]
+  },
+  {
+    "why": "from the last day of a month, and due on a day that February lacks",
+    "start": "2028-01-31", "end": "2028-07-30",
+    "deal": { "every": 1, "day": 31, "when": "before", "part": "start", "split": 2, "month": 100000, "once": 100001 },
+    "charges": 8, "partial": 0, "total": 700001,
+    "monthly": [["2028-01-31", 100000, "2028-01-31", "2028-02-28"], ["2028-02-29", 100000, "2028-02-29", "2028-03-30"], ["2028-03-31", 100000, "2028-03-31", "2028-04-29"]],
+    "installments": [["2028-01-31", 50001], ["2028-02-29", 50000]]
+  },
+  {
+    "why": "every three months, after the service, with an end that cuts the last charge",
+    "start": "2027-01-01", "end": "2027-05-15",
+    "deal": { "every": 3, "day": 5, "when": "after", "part": "days", "split": 1, "month": 100000, "once": 0 },
+    "charges": 2, "partial": 1, "total": 448352,
+    "monthly": [["2027-04-05", 300000, "2027-01-01", "2027-03-31"], ["2027-06-05", 148352, "2027-04-01", "2027-05-15"]],
+    "installments": []
+  },
+  {
+    "why": "without an end nothing is cut, and there is no total",
+    "start": "2027-01-10", "end": "", "until": "2027-03-20",
+    "deal": { "every": 1, "day": 10, "when": "before", "part": "days", "split": 1, "month": 310000, "once": 0 },
+    "charges": 3, "partial": 1, "total": null,
+    "monthly": [["2027-01-10", 220000, "2027-01-10", "2027-01-31"], ["2027-02-10", 310000, "2027-02-01", "2027-02-28"], ["2027-03-10", 310000, "2027-03-01", "2027-03-31"]],
+    "installments": []
+  },
+  {
+    "why": "one that ends in the month in which it starts",
+    "start": "2027-04-10", "end": "2027-04-19",
+    "deal": { "every": 1, "day": 1, "when": "after", "part": "days", "split": 1, "month": 100001, "once": 0 },
+    "charges": 1, "partial": 1, "total": 33334,
+    "monthly": [["2027-05-01", 33334, "2027-04-10", "2027-04-19"]],
+    "installments": []
+  },
+  {
+    "why": "the greatest amounts stay exact",
+    "start": "2027-01-02", "end": "2057-01-01",
+    "deal": { "every": 12, "day": 2, "when": "before", "part": "start", "split": 1, "month": 999999999999, "once": 0 },
+    "charges": 30, "partial": 0, "total": 359999999999640,
+    "monthly": [["2027-01-02", 11999999999988, "2027-01-02", "2028-01-01"]],
+    "installments": []
+  }
+]
