@@ -90,6 +90,6 @@ func (module) Resources() []sdk.Resource {
 		Actions: []sdk.Action{{Name: sdk.TemplateKeep, Permission: configure, Run: keepTemplate}},
 		Bulk:    bulk(),
 		Rules:   rules(), Day: day,
-		Asks: asks(), Tells: telling(),
+		Asks: asks(), Tells: telling(), Overview: &sdk.Overview{Sees: sees, Read: overview},
 	}, addenda()}
 }

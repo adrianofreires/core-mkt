@@ -53,6 +53,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.Inside == "" {
 				route.Get(p.path(), p.index)
 			}
+			if resource.Overview != nil {
+				route.Get(p.path()+"/overview", p.overview) // Says by itself for whom it is.
+			}
 			p.askRoutes(route)
 			if resource.Matching != nil {
 				route.Get(p.path()+"/ids", p.ids)
@@ -329,7 +332,9 @@ func (p pages) index(r *web.Request) *web.Response {
 				return err
 			}
 		}
-		props, err = p.listing(ctx, tx, r, nil, true)
+		if props, err = p.listing(ctx, tx, r, nil, true); err == nil && p.Overview != nil && p.Overview.Sees(tx) {
+			props["overview"] = p.path() + "/overview"
+		}
 
 		return err
 	}, func(who modules.Who) *web.Response {
