@@ -100,7 +100,7 @@ export function DealField({ field, values, error, onChange }: DealFieldProps) {
           </div>
         )}
       </div>
-      <Repeats deal={deal} start={values[form.start]?.[0] ?? ''} onChange={put} />
+      <Repeats deal={deal} start={values[form.start]?.[0] ?? ''} changes={form.changes} onChange={put} />
       <Split deal={deal} start={spanOf(form, values).start} currency={currency} onChange={put} />
       {picking && (
         <ServicePicker
@@ -272,7 +272,7 @@ interface PartProps {
 }
 
 /** How often, and when, what repeats is charged. */
-function Repeats({ deal, start, onChange }: PartProps) {
+function Repeats({ deal, start, changes, onChange }: PartProps & { changes?: boolean }) {
   const repeats = deal.lines.some((line) => line.bill === 'month');
   if (!repeats && !deal.lines.some((line) => line.bill === 'share')) return null;
   const day = Number(start.slice(8));
@@ -281,7 +281,7 @@ function Repeats({ deal, start, onChange }: PartProps) {
     <section className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
       <h3 className={GROUP}>{t('core.deal.repeats')}</h3>
       <div className="grid items-start gap-4 sm:grid-cols-2">
-        {repeats && (
+        {repeats && !changes && (
           <SelectField
             label={t('core.deal.every')}
             value={deal.every}
@@ -301,15 +301,17 @@ function Repeats({ deal, start, onChange }: PartProps) {
           max={31}
           onChange={(value) => onChange({ day: value })}
         />
-        <SelectField
-          label={t('core.deal.when')}
-          value={deal.when}
-          onChange={(event) => onChange({ when: event.target.value as Deal['when'] })}
-        >
-          <option value="before">{t('core.deal.when_before')}</option>
-          <option value="after">{t('core.deal.when_after')}</option>
-        </SelectField>
-        {repeats && deal.every === 1 && day > 1 && (
+        {!changes && (
+          <SelectField
+            label={t('core.deal.when')}
+            value={deal.when}
+            onChange={(event) => onChange({ when: event.target.value as Deal['when'] })}
+          >
+            <option value="before">{t('core.deal.when_before')}</option>
+            <option value="after">{t('core.deal.when_after')}</option>
+          </SelectField>
+        )}
+        {!changes && repeats && deal.every === 1 && day > 1 && (
           <SelectField
             label={t('core.deal.month_part', { day })}
             value={deal.part}
@@ -373,7 +375,9 @@ function Split({ deal, start, currency, onChange }: PartProps & { currency: stri
       )}
       {left !== 0 && (
         <p role="alert" className="text-sm text-[var(--status-danger)] tabular-nums">
-          {t(left > 0 ? 'core.deal.missing' : 'core.deal.over', { amount: formatMoney(Math.abs(left), currency) })}
+          {t(left > 0 ? 'core.deal.missing' : 'core.deal.over', {
+            amount: formatMoney(Math.abs(left), currency),
+          })}
         </p>
       )}
       {!!deal.parts?.length && (

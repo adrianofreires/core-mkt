@@ -35,7 +35,9 @@ type PaperAbout struct {
 	State string
 	// Client and Company are the IDs of the two sides. The Core has the fields about both.
 	Client, Company string
-	Fields          []PaperField
+	// Locked is the key of why nobody changes the text, nor who signs it, anymore, or is empty.
+	Locked string
+	Fields []PaperField
 }
 
 // PaperModel is a text to start with.
@@ -93,6 +95,10 @@ type PaperSign struct {
 	Name  string   `json:"name"`
 	About []string `json:"about"`
 }
+
+// Signatory is somebody who signs a text. Side is agency, client, or witness, and For the name of the company or of the
+// client that they sign for.
+type Signatory struct{ Side, Name, For string }
 
 // PaperForm is what a [FieldPaper] needs. The Core fills it in.
 type PaperForm struct {

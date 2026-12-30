@@ -60,6 +60,12 @@ func which(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where, error) 
 			where.And(column+` = ANY(?::text[])`, chosen)
 		}
 	}
+	if chosen := q.Chosen("situation"); len(chosen) > 0 {
+		inSituation(where, today, chosen)
+	}
+	if sees(tx) && len(q.Chosen("adjust")) > 0 {
+		where.And(`c.adjust_on <= ?::date`, sdk.AddDays(today, soon))
+	}
 	where.Day("c.starts_on", sdk.DayChoice(q.Filters["start"]), today, "TRUE")
 	where.Day("c.ends_on", sdk.DayChoice(q.Filters["end"]), today, "TRUE")
 	where.Narrow(q, "c.id", "")
@@ -117,21 +123,21 @@ func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 	if len(found) > sdk.PageSize {
 		found, page.More = found[:sdk.PageSize], true
 	}
-	if err := load(ctx, tx, found); err != nil {
-		return nil, err
-	}
 	l, err := lookUp(ctx, tx, found...)
 	if err != nil {
+		return nil, err
+	}
+	if err := load(ctx, tx, found, l.sees); err != nil {
 		return nil, err
 	}
 	if page.Filters, err = filters(ctx, tx, q, l); err != nil {
 		return nil, err
 	}
 	for _, c := range found {
-		row := sdk.Row{ID: c.ID, Title: c.Title, Code: c.Code, Cells: []sdk.Cell{sdk.LabelCell("contracts.state." + c.State)}}
+		row := sdk.Row{ID: c.ID, Title: c.Title, Code: c.Code, Cells: []sdk.Cell{sdk.LabelCell("contracts.situation." + c.situation(l.today))}, Stays: c.Kept}
 		if l.sees {
 			worth := sdk.NoValue("contracts.contract.no_value")
-			if parts := c.worth(); len(parts) > 0 {
+			if parts := c.worth(l.today); len(parts) > 0 {
 				worth = sdk.WorthCell(parts)
 			}
 			row.Cells = append(row.Cells, worth)
@@ -183,6 +189,14 @@ func filters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, l lookup) ([]sdk.F
 		if t.off {
 			types = append(types, sdk.Option{Value: t.id, Text: t.name, Label: t.label()})
 		}
+	}
+	where := []sdk.Option{}
+	for _, one := range situations {
+		where = append(where, sdk.Option{Value: one, Label: "contracts.situation." + one})
+	}
+	all = append(all, sdk.Filter{Name: "situation", Label: "contracts.contract.situation", Options: where, Value: q.Chosen("situation")})
+	if l.sees {
+		all = append(all, sdk.Filter{Name: "adjust", Label: "contracts.contract.adjust", Options: []sdk.Option{{Value: "due", Label: "contracts.adjust.due"}}, Value: q.Chosen("adjust")})
 	}
 	all = append(all, sdk.Filter{Name: "type", Label: "contracts.contract.type", Options: types, Value: q.Chosen("type")})
 	some, err := ids("owner_id")

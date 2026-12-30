@@ -22,6 +22,8 @@ export interface DealForm {
   keeps?: boolean;
   /** The currency of the country, and what to know about any other one. */
   home?: string;
+  /** It changes a deal in force, so only the day of the charges is there: sdk.DealForm. */
+  changes?: boolean;
   foreign?: string;
 }
 

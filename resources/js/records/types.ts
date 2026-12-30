@@ -1,5 +1,7 @@
 import { countryName, moduleText, type Format, type ModuleIconName, type MessageValues } from '../../../web/ui-kit';
 import type { Checklist } from './checklists';
+import type { AskOf } from './asks/AskDrawer';
+import type { AskForm, Banner, Outlook, Shift, Turn } from './asks/asks';
 import type { DealForm } from '../deal/deal';
 import type { Following } from './extras/NoticesBox';
 import type { PaperForm } from './paper/PaperInput';
@@ -114,6 +116,12 @@ export interface Kind {
   /** A drawer creates it, and its page changes one field at a time. */
   inline: boolean;
   copiesAtOnce: boolean;
+  /** A new record may start as a copy of another one. */
+  copies: boolean;
+  /** The server says what its form would do, while somebody writes. */
+  looks?: boolean;
+  /** The changes that need answers first, and that the person may make. */
+  asks?: AskOf[];
   /** The person may close one that nobody will finish: sdk.Cancel. */
   cancels?: boolean;
   /** "core" for the records whose other pages are not generic. */
@@ -248,6 +256,8 @@ export interface Row {
   portal?: 'shown' | 'held';
   /** Another page in place of that of the record. */
   href?: string;
+  /** Nobody deletes it. */
+  stays?: boolean;
 }
 
 export type View = 'board' | 'calendar' | 'timeline';
@@ -542,12 +552,23 @@ export interface Moves {
 /** A table that nobody changes: sdk.Grid. */
 export interface Grid {
   columns: { label: string; wide?: boolean }[];
-  rows: { cells: Cell[]; details?: { label: string; cell: Cell }[] }[];
+  rows: { cells: Cell[]; details?: { label: string; cell: Cell }[]; shifts?: Shift[] }[];
   foot?: { label: string; cell: Cell }[];
 }
 
 export interface Panel {
-  kind: 'text' | 'people' | 'notes' | 'events' | 'numbers' | 'checklists' | 'links' | 'parts' | 'table';
+  kind:
+    | 'text'
+    | 'people'
+    | 'notes'
+    | 'events'
+    | 'numbers'
+    | 'checklists'
+    | 'links'
+    | 'parts'
+    | 'table'
+    | 'ask'
+    | 'outlook';
   label: string;
   hint?: string;
   empty?: string;
@@ -561,6 +582,10 @@ export interface Panel {
   checklists?: Checklist[];
   parts?: Parts;
   table?: Grid;
+  /** The changes that start below it, the fields of a question, and what something changes. */
+  turns?: Turn[];
+  ask?: AskForm;
+  outlook?: Outlook;
   /** An item of a checklist may become a part. */
   splits?: boolean;
   /** The checklists that the person may add from a template. */
@@ -622,4 +647,10 @@ export interface CustomValue {
 export interface Around {
   repeating?: Repeating;
   following?: Following;
+  /** Nobody changes it anymore, or nobody deletes it. */
+  locked?: boolean;
+  stays?: boolean;
+  /** The larger changes that the person may start. */
+  turns?: Turn[];
+  banners?: Banner[];
 }

@@ -157,6 +157,11 @@ func (r *Registry) addResources(m module) error {
 		r.resources = append(r.resources, resource)
 	}
 	for _, resource := range r.resources {
+		if resource.Inside != "" && resource.Module == id {
+			if around := r.Sibling(resource, resource.Inside); around == nil || around.Inside != "" {
+				return fmt.Errorf("modules: %s: %s is Inside %q, which is not another kind of the module with a list", id, resource.Kind, resource.Inside)
+			}
+		}
 		if resource.Import == nil || resource.Import.Into == "" {
 			continue
 		}
@@ -186,8 +191,10 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		return fmt.Errorf("the path %q must be the id of the module, or start with it and a hyphen", r.Path)
 	case slices.Contains(corePaths, r.Path):
 		return fmt.Errorf("the path %q belongs to the Core", r.Path)
-	case r.List == nil || r.Show == nil || r.Form == nil || r.Save == nil:
+	case r.List == nil && r.Inside == "" || r.Show == nil || r.Form == nil || r.Save == nil:
 		return errors.New("List, Show, Form, and Save are required")
+	case r.Inside != "" && (r.List != nil || r.Copy != nil || r.Inline || r.Search != nil || r.Import != nil || r.Matching != nil):
+		return errors.New("a kind that is Inside another one has no list, no copy, no search, and no import")
 	case r.Review == nil && (len(r.Statuses) > 0) != (r.SetStatus != nil), (len(r.Exports) > 0) != (r.Export != nil), r.Document != nil && r.Export == nil:
 		return errors.New("SetStatus goes with Statuses, and Export and Document with Exports")
 	case (r.Wholes != nil) != slices.ContainsFunc(r.Actions, func(action sdk.Action) bool { return action.Name == sdk.PartInto }):
@@ -201,7 +208,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
 		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
-	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkPortal(), r.checkReview(), r.checkTimed(), r.checkAutomation(), r.checkPaper()); err != nil {
+	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkPortal(), r.checkReview(), r.checkTimed(), r.checkAutomation(), r.checkPaper(), r.checkAsks()); err != nil {
 		return err
 	}
 	icons := []sdk.Icon{r.Icon}
@@ -236,6 +243,9 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		if action.Permission != "" {
 			permissions = append(permissions, action.Permission)
 		}
+	}
+	for _, ask := range r.Asks {
+		permissions = append(permissions, ask.Permission)
 	}
 	for _, action := range r.Bulk {
 		if action.Permission != "" {
@@ -283,6 +293,19 @@ func (r *Resource) checkLibrary() error {
 		if !slices.Contains(sdk.Icons, icon) {
 			return fmt.Errorf("the Core has no icon %q", icon)
 		}
+	}
+
+	return nil
+}
+
+// checkAsks also looks for two with the same name, because the address of an ask has only it.
+func (r *Resource) checkAsks() error {
+	names := map[string]bool{}
+	for _, ask := range r.Asks {
+		if !kindRe.MatchString(ask.Name) || names[ask.Name] || ask.Form == nil || ask.Look == nil && ask.Run == nil || ask.Permission == "" {
+			return fmt.Errorf("the ask %q needs a lowercase name of its own, a permission, Form, and Look or Run", ask.Name)
+		}
+		names[ask.Name] = true
 	}
 
 	return nil

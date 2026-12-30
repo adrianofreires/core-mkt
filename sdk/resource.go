@@ -48,6 +48,16 @@ type Resource struct {
 	Exports []Option
 	// Actions are the other changes to a record. A [Panel] says which of them it uses.
 	Actions []Action
+	// Asks are the changes that need answers first. [Record.Turns], [Record.Banners], and [Panel.Turns] say when a person may
+	// start each one.
+	Asks []Ask
+	// Inside is the kind of the record on whose page these ones are, such as the changes to a contract, or empty. They then have
+	// no list, no place on the menu, no copy, and no custom fields: a [Turn] of that record opens them, and [Record.Parent]
+	// leads back to it. The form of a new one finds the ID of that record in [Target.With], by its kind, which Refills names.
+	Inside string
+	// Look returns what the form of a record would do, while somebody writes it, or is nil. It goes with a [FieldDeal] that
+	// Changes a deal, and writes nothing.
+	Look func(ctx context.Context, tx Tx, target Target, values Values) (*Outlook, error)
 	// Inline suits a small record, such as a task: a drawer over the list creates it, and its page changes
 	// one field at a time. Save then receives only the fields that changed. The first field is the name.
 	Inline bool
@@ -546,6 +556,8 @@ type Row struct {
 	// State is what [Bulk.Only] compares, and Muted shows a record that is out of use.
 	State string `json:"state,omitempty"`
 	Muted bool   `json:"muted,omitzero"`
+	// Stays is that of [Record].
+	Stays bool `json:"stays,omitzero"`
 	// Href opens another page in place of that of the record.
 	Href string `json:"href,omitempty"`
 }
@@ -600,6 +612,13 @@ type Record struct {
 	Following *Following `json:"following,omitempty"`
 	// Step is about its place in a workflow, or nil.
 	Step *Step `json:"step,omitempty"`
+	// Locked says that nobody changes the record anymore, and Stays that nobody deletes it.
+	Locked bool `json:"locked,omitzero"`
+	Stays  bool `json:"stays,omitzero"`
+	// Turns are the larger changes that a person may start, in a menu whose text is "turns".
+	Turns []Turn `json:"turns,omitempty"`
+	// Banners wait for a decision.
+	Banners []Banner `json:"banners,omitempty"`
 	// Custom has the custom fields, and Missing the names of the required ones that it lacks. The Core fills them in.
 	Custom  []CustomValue `json:"custom,omitempty"`
 	Missing []string      `json:"missing,omitempty"`
@@ -679,6 +698,10 @@ const (
 	PanelParts PanelKind = "parts"
 	// PanelTable shows Table, which nobody changes there, such as the charges of a contract.
 	PanelTable PanelKind = "table"
+	// PanelAsk shows the fields of the [Ask] named in Add, and what it answers, in the page itself.
+	PanelAsk PanelKind = "ask"
+	// PanelOutlook shows Outlook, such as what an addendum changes.
+	PanelOutlook PanelKind = "outlook"
 )
 
 // Grid is what a [PanelTable] shows. Amounts go to the end of their columns, and Foot sums up below the lines.
@@ -692,6 +715,8 @@ type Grid struct {
 type GridLine struct {
 	Cells   []Cell `json:"cells"`
 	Details []Fact `json:"details,omitempty"`
+	// Shifts are details too: what changed, before and after.
+	Shifts []Shift `json:"shifts,omitempty"`
 }
 
 // Panel is a block of a record. Label, Hint, and Empty are keys of texts.
@@ -710,6 +735,11 @@ type Panel struct {
 	Checklists []Checklist `json:"checklists,omitempty"`
 	Parts      *Parts      `json:"parts,omitempty"`
 	Table      *Grid       `json:"table,omitempty"`
+	// Turns go below the panel. Ask is the form of a [PanelAsk], which the Core fills in.
+	Turns []Turn   `json:"turns,omitempty"`
+	Ask   *AskForm `json:"ask,omitempty"`
+	// Outlook is that of a [PanelOutlook].
+	Outlook *Outlook `json:"outlook,omitempty"`
 	// Splits lets the person make a part of an item of Checklists, with the action [PartFrom].
 	Splits bool `json:"splits,omitzero"`
 	// Templates are the checklists that the person may add with the action [ChecklistFrom], and Keeps lets them
@@ -1069,6 +1099,9 @@ type Tx interface {
 	Leads(ctx context.Context) ([]Client, error)
 	AddLead(ctx context.Context, who Prospect) (id string, err error)
 	DropLead(ctx context.Context, ids ...string) error
+	// TakeLead makes a client of who was not one yet, because they signed, and reports whether it did. The module has checked
+	// that the person may do it.
+	TakeLead(ctx context.Context, id string) (bool, error)
 
 	// Others names records of another module, or of another kind, that the person sees: key is that of the kind, such as
 	// projects.task. Those that they do not see, or of a module that is off, are not there. Keep such an ID without a foreign
@@ -1098,6 +1131,14 @@ type Tx interface {
 	// sees the record: the module has checked it.
 	Written(ctx context.Context, kind, id string) (string, error)
 	Write(ctx context.Context, kind, id, text string) error
+	// Signers are who signs the text of a record that has a [Paper].
+	Signers(ctx context.Context, kind, id string) ([]Signatory, error)
+	// CountFiles counts the files of a type, such as application/pdf, that the team keeps with a record. The person sees the
+	// record: the module has checked it.
+	CountFiles(ctx context.Context, kind, id, mime string) (int, error)
+	// EarlyAdjustment returns the key of what a Country Pack says about an amount that rises again on a day, when it began or
+	// last rose on since, or an empty text. It only warns.
+	EarlyAdjustment(since, on string) string
 	// Companies are those with which the agency signs contracts, the default one first, and the archived ones too.
 	Companies(ctx context.Context) ([]Company, error)
 
@@ -1194,11 +1235,26 @@ var repeatTexts = []string{
 func (r *Resource) TextKeys(moduleID string) []string {
 	var keys []string
 	names := []string{"title", "description", "search_help", "count"}
+	if r.Inside != "" {
+		names = names[:1]
+	}
 	if r.Save != nil { // The Core has other pages for its own records.
 		names = append(names, "create", "create_action", "copy", "created", "back")
 	}
 	if r.Save != nil && !r.Inline {
 		names = append(names, "edit", "save", "saved", "back_to_one")
+	}
+	if r.Inside != "" {
+		names = slices.DeleteFunc(names, func(name string) bool { return name == "copy" || name == "back" })
+	}
+	if len(r.Asks) > 0 {
+		names = append(names, "turns")
+	}
+	for _, ask := range r.Asks {
+		names = append(names, "ask_"+ask.Name)
+		if ask.Run != nil {
+			names = append(names, "ask_"+ask.Name+"_run", "ask_"+ask.Name+"_done")
+		}
 	}
 	if len(r.Statuses) > 0 {
 		names = append(names, "status")

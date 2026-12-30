@@ -42,8 +42,10 @@ type base struct {
 }
 
 // Customs reports whether these records have custom fields. Every register has them, and only a report of the Core,
-// such as that of the hours, does not.
-func (r *Resource) Customs() bool { return r.Module != CoreID || r.Import != nil || r.Registers }
+// such as that of the hours, does not. What is Inside another record is a part of it.
+func (r *Resource) Customs() bool {
+	return r.Inside == "" && r.Module != CoreID || r.Import != nil || r.Registers
+}
 
 // customize wraps the functions of a resource.
 func (r *Resource) customize() {

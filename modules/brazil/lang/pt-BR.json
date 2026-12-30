@@ -1,4 +1,5 @@
 {
+    "brazil.deal.early": "Faz menos de um ano desde {date}, o início ou o último reajuste. No Brasil, reajuste com menos de um ano é nulo (Lei 10.192/2001). Confirme com o seu advogado.",
     "brazil.deal.foreign": "No Brasil, contrato em moeda estrangeira só vale em alguns casos, como cliente que mora no exterior (Lei 14.286/2021). Confirme com o seu advogado.",
     "brazil.format.cep": "CEP",
     "brazil.format.cep_about": "Confere o tamanho. Exemplo: CEP de entrega.",

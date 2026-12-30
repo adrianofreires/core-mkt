@@ -167,10 +167,13 @@ function DeleteDialog({ record, address, texts, typed, onClose }: DeleteDialogPr
             router.delete(address, {
               ...STAY,
               data: {
-                values: { ...(typed && { code: [code] }), ...(record.repeats && !ends && { skip: ['1'] }) },
+                values: {
+                  ...(typed && { code: [code] }),
+                  ...(record.repeats && !ends && { skip: ['1'] }),
+                },
               },
               onSuccess: onClose,
-              onError: (errors) => setError(errors.code),
+              onError: (errors) => setError(Object.values(errors)[0]),
               onFinish: () => {
                 setBusy(false);
                 done();
@@ -193,6 +196,11 @@ function DeleteDialog({ record, address, texts, typed, onClose }: DeleteDialogPr
         </p>
         {!!record.time?.spent && (
           <p className="text-sm font-medium">{t('core.hours.lost', { time: clock(record.time.spent) })}</p>
+        )}
+        {!typed && error && (
+          <p role="alert" className="text-sm text-[var(--status-danger)]">
+            {error}
+          </p>
         )}
         {typed && (
           <TextField

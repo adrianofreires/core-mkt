@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -141,5 +142,86 @@ func TestReadDeal(t *testing.T) {
 	// With nothing to charge once, there is nothing to divide.
 	if deal, _, _, _ := read(func(d *Deal) { d.Lines, d.Split, d.First = d.Lines[:1], 4, "2027-01-01" }); deal.Split != 1 || deal.First != "" {
 		t.Errorf("%+v", deal)
+	}
+}
+
+// A contract with everything that may happen to it, whose numbers somebody added up by hand: 6 months of 4,000, 6 of 4,800,
+// and 24 of 5,016.
+func changedDeal() Deal {
+	of := func(start string, price int64, more ...DealLine) Deal {
+		return Deal{Start: start, Day: 10, Split: 1, Lines: append([]DealLine{{Bill: BillMonthly, Money: MoneyAgency, Quantity: 1, Price: price}}, more...)}
+	}
+	deal := of("2025-02-01", 4_000_00)
+	deal.Every, deal.When, deal.Part, deal.End = 1, DueBefore, PartStart, "2028-01-31"
+	deal.Later = []Deal{of("2025-08-01", 4_800_00), of("2026-02-01", 5_016_00)}
+
+	return deal
+}
+
+func TestADealThatChanged(t *testing.T) {
+	deal := changedDeal()
+	for day, want := range map[string]int64{
+		"2025-02-01": 4_000_00, "2025-07-31": 4_000_00, "2025-08-01": 4_800_00, "2026-01-12": 4_800_00, "2026-02-01": 5_016_00, "2028-01-31": 5_016_00,
+	} {
+		if got := deal.On(day).Sum(BillMonthly, MoneyAgency); got != want {
+			t.Errorf("on %s it is worth %d, want %d", day, got, want)
+		}
+	}
+	if total, ends := deal.Total(); !ends || total != 173_184_00 {
+		t.Errorf("the total is %d (%v), want 173.184,00", total, ends)
+	}
+
+	// Another one in the middle of a period of 28 days: 14 days of 5,016 and 14 of 7,503.50 are 6,259.75.
+	once := DealLine{Bill: BillOnce, Money: MoneyAgency, Quantity: 1, Price: 900_00}
+	deal.Later = append(deal.Later, Deal{Start: "2027-02-15", Day: 20, Split: 2, Lines: []DealLine{{Bill: BillMonthly, Money: MoneyAgency, Quantity: 1, Price: 7_503_50}, once}})
+	at := map[string]Charge{}
+	for _, charge := range deal.Monthly("") {
+		at[charge.From] = charge
+	}
+	if got := at["2027-02-01"]; got.Amount != 6_259_75 || !got.Mixed || got.Partial || got.Due != "2027-02-10" {
+		t.Errorf("the period of the change is %+v", got)
+	}
+	if got := at["2027-03-01"]; got.Amount != 7_503_50 || got.Mixed || got.Due != "2027-03-20" {
+		t.Errorf("the period after the change is %+v", got)
+	}
+	parts := deal.Once()
+	if len(parts) != 2 || parts[0].Due != "2027-02-15" || parts[0].Amount != 450_00 || parts[1].Due != "2027-03-15" || parts[1].Of != 2 {
+		t.Errorf("what the change charges once is %+v", parts)
+	}
+	// 6 x 4,000 + 6 x 4,800 + 12 x 5,016 + 6,259.75 + 11 x 7,503.50 + 900.
+	if total, _ := deal.Total(); total != 202_690_25 {
+		t.Errorf("the total with the change is %d, want 202.690,25", total)
+	}
+
+	// It ends before that change, on a day that cuts the last period: 10 of 31 days of 5,016.
+	deal.End = "2027-01-10"
+	charges := deal.Monthly("")
+	if last := charges[len(charges)-1]; last.Amount != 1_618_06 || !last.Partial || last.Mixed {
+		t.Errorf("the last charge is %+v", last)
+	}
+	if len(deal.Once()) != 0 || deal.Whole(MoneyAgency) != 0 {
+		t.Error("a change after the end charges something")
+	}
+}
+
+func TestThePeriodsOfADeal(t *testing.T) {
+	deal := changedDeal()
+	if got := deal.Periods("2027-01-05", "2027-03-31"); !slices.Equal(got, []string{"2027-02-01", "2027-03-01"}) {
+		t.Errorf("months: %v", got)
+	}
+	deal.Start, deal.Every = "2027-01-31", 3
+	if got := deal.Periods("", "2027-08-01"); !slices.Equal(got, []string{"2027-01-31", "2027-04-30", "2027-07-31"}) {
+		t.Errorf("every three months: %v", got)
+	}
+	deal.Every, deal.Part = 1, PartDays
+	if got := deal.Periods("", "2027-03-01"); !slices.Equal(got, []string{"2027-01-31", "2027-02-01", "2027-03-01"}) {
+		t.Errorf("by the calendar: %v", got)
+	}
+	// From nothing that repeats to something that does.
+	deal = NewDeal()
+	deal.Start, deal.End = "2027-01-01", "2027-04-30"
+	deal.Later = []Deal{{Start: "2027-03-01", Day: 5, Lines: changedDeal().Lines}}
+	if got := deal.Monthly(""); len(got) != 2 || got[0].From != "2027-03-01" || got[0].Due != "2027-03-05" {
+		t.Errorf("only the change repeats: %+v", got)
 	}
 }

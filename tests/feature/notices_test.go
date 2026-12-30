@@ -27,6 +27,7 @@ import (
 	"github.com/adrianofreires/core-mkt/jobs"
 	"github.com/adrianofreires/core-mkt/modules/approvals"
 	"github.com/adrianofreires/core-mkt/modules/brazil"
+	"github.com/adrianofreires/core-mkt/modules/contracts"
 	"github.com/adrianofreires/core-mkt/modules/projects"
 	"github.com/adrianofreires/core-mkt/tests"
 )
@@ -40,7 +41,7 @@ const (
 // registry is that of the application, for the work that a test does at a moment of its choice.
 var registry = sync.OnceValue(func() *modules.Registry {
 	found, err := modules.New([]modules.Entry{{ID: "projects", Version: "0.2.0", Module: projects.New(), Fixed: true}, {ID: "approvals", Version: "0.2.0", Module: approvals.New()},
-		{ID: "brazil", Version: "0.2.0", Module: brazil.New()}},
+		{ID: "brazil", Version: "0.2.0", Module: brazil.New()}, {ID: "contracts", Version: "0.1.0", Module: contracts.New(), Fixed: true}},
 		append(directory.Resources(), accesses.Resource(func() bool { return true }), announcements.Resource())...)
 	if err != nil {
 		panic(err)

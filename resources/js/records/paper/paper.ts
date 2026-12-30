@@ -65,6 +65,8 @@ export interface PaperPage extends Letter {
   code: string;
   /** The key of what the record is now. */
   state: string;
+  /** Why nobody changes the text anymore. */
+  locked?: string;
   signers: PaperSigners;
   client: Party | null;
   edits: boolean;

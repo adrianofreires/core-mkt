@@ -187,11 +187,19 @@ export function RecordTable({
             onSelect: () => actions.remove(row),
           };
           const [timer, log] = row.time?.can
-            ? hourChoices(hours, { key: texts.slice(0, -1), id: row.id, title: row.title, whole: row.part_of?.title })
+            ? hourChoices(hours, {
+                key: texts.slice(0, -1),
+                id: row.id,
+                title: row.title,
+                whole: row.part_of?.title,
+              })
             : [];
           // The time of what is finished is still logged by hand.
           const clocks = timer && !(row.muted && !hours?.isOn({ key: texts.slice(0, -1), id: row.id })) ? [timer] : [];
-          const generic = [...(own && canWrite && !kind.reviews ? [copy] : []), ...(deletion ? [remove] : [])];
+          const generic = [
+            ...(own && canWrite && kind.copies && !kind.reviews ? [copy] : []),
+            ...(deletion && !row.stays ? [remove] : []),
+          ];
           const shortcuts = line?.shortcuts ?? [...clocks, ...generic];
 
           return (
@@ -318,7 +326,10 @@ export function RecordTable({
                       />
                     ) : changes ? (
                       <Menu
-                        label={t('core.records.status_of', { name: row.title, status: optionText(status) })}
+                        label={t('core.records.status_of', {
+                          name: row.title,
+                          status: optionText(status),
+                        })}
                         text={<StatusName status={status} />}
                         choices={choices(false)}
                       />
@@ -355,7 +366,14 @@ export function RecordTable({
                     choices={[
                       ...(line
                         ? line.more
-                        : [{ id: 'view', label: t('core.records.view'), icon: <IconEye />, onSelect: view }]),
+                        : [
+                            {
+                              id: 'view',
+                              label: t('core.records.view'),
+                              icon: <IconEye />,
+                              onSelect: view,
+                            },
+                          ]),
                       ...clocks,
                       ...(log ? [log] : []),
                       ...(changes ? choices(true) : []),

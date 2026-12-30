@@ -11,6 +11,10 @@ interface FormDrawerProps {
   title: string;
   submitLabel: string;
   processing: boolean;
+  /** What is written is not enough yet. */
+  blocked?: boolean;
+  /** It ends something. */
+  danger?: boolean;
   /** Something is written that closing would lose, so it asks first. */
   dirty: boolean;
   onSubmit: () => void;
@@ -22,7 +26,7 @@ interface FormDrawerProps {
 
 /** A form in a drawer. */
 export function FormDrawer(props: FormDrawerProps) {
-  const { title, submitLabel, processing, dirty, onSubmit, onClose, extra, children } = props;
+  const { title, submitLabel, processing, blocked, danger, dirty, onSubmit, onClose, extra, children } = props;
   const [leaving, setLeaving] = useState(false);
   const id = useId();
   // The drawer has opened by now, and gave the focus to its close button.
@@ -56,7 +60,7 @@ export function FormDrawer(props: FormDrawerProps) {
           </>
         ) : (
           <>
-            <Button type="submit" form={id} variant="primary" disabled={processing}>
+            <Button type="submit" form={id} variant={danger ? 'danger' : 'primary'} disabled={processing || blocked}>
               {submitLabel}
             </Button>
             <Button variant="ghost" onClick={() => (dirty ? setLeaving(true) : onClose())}>

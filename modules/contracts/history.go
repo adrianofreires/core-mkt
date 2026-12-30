@@ -22,10 +22,16 @@ func (c *changes) add(action, from, to string) {
 }
 
 // ofValues are the changes that say an amount. Whoever does not see the values reads only that they changed.
-var ofValues = []string{"monthly", "once", "shares", "billing", "late"}
+var ofValues = []string{"adjusted", "monthly", "once", "shares", "billing", "late"}
 
 // ofText are the changes to what only who sees the values knows that exists.
-var ofText = []string{"text", "signers"}
+var ofText = []string{"text", "signers", "addendum_draft", "addendum_deleted", "addendum_text", "addendum_signers"}
+
+// withDate and withNumber have it in their text.
+var (
+	withDate   = []string{"signed", "renewed", "stopped", "closed", "addendum_signed"}
+	withNumber = []string{"addendum_draft", "addendum_deleted", "addendum_voided"}
+)
 
 // changesOf lists what differs between two versions of a contract.
 func changesOf(from, to contract) (all changes) {
@@ -39,6 +45,9 @@ func changesOf(from, to contract) (all changes) {
 	all.add("end", from.End, to.End)
 	if to.End != "" {
 		all.add("at_end", from.AtEnd, to.AtEnd)
+	}
+	if from.exits() != to.exits() {
+		all = append(all, change{action: "exits"})
 	}
 	all.add("services", from.names(), to.names())
 	if from.scopes() != to.scopes() {
@@ -60,6 +69,11 @@ func changesOf(from, to contract) (all changes) {
 	}
 
 	return all
+}
+
+// exits are the rules about how the price rises, and how somebody leaves.
+func (c contract) exits() string {
+	return fmt.Sprint(c.Adjust, "|", c.AdjustName, "|", c.AdjustRate, c.AdjustMonths, c.Notice)
 }
 
 func (c contract) names() string {
@@ -110,10 +124,11 @@ func (c contract) billing(prices bool) string {
 	return text
 }
 
+// log says who did it: a person, or the system for what is due without anybody.
 func (c changes) log(ctx context.Context, tx sdk.Tx, id string) error {
 	who := tx.Person()
 	for _, one := range c {
-		if _, err := tx.Exec(ctx, `INSERT INTO mod_contracts.activity (id, tenant_id, contract_id, actor_id, action, before, after) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		if _, err := tx.Exec(ctx, `INSERT INTO mod_contracts.activity (id, tenant_id, contract_id, actor_id, action, before, after) VALUES ($1, $2, $3, CASE WHEN core.rls_actor() <> 'system' THEN $4::uuid END, $5, $6, $7)`,
 			sdk.NewID(), who.TenantID, id, who.MembershipID, one.action, one.from, one.to); err != nil {
 			return err
 		}
@@ -130,7 +145,7 @@ func history(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
 	}
 	// For who does not see the values, not even the query returns one.
 	rows, err := tx.Query(ctx, `
-		SELECT id::text, actor_id::text, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+		SELECT id::text, COALESCE(actor_id::text, ''), to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
 			CASE WHEN h.hidden THEN 'values' ELSE action END, CASE WHEN h.hidden THEN '' ELSE before END, CASE WHEN h.hidden THEN '' ELSE after END
 		FROM mod_contracts.activity, LATERAL (SELECT NOT $2 AND action = ANY($3::text[]) AS hidden) h
 		WHERE contract_id = $1 AND ($2 OR NOT action = ANY($5::text[])) ORDER BY id DESC LIMIT $4`, c.ID, sees(tx), ofValues, recent+1, ofText)
@@ -172,7 +187,16 @@ func history(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
 			continue // One change of somebody, which has more than one line here.
 		}
 		entry := sdk.Entry{ID: e.id, Person: names.people[e.person].Name, Label: "contracts.activity." + e.action, At: e.at, Mine: e.person == tx.Person().MembershipID}
-		if e.from != e.to {
+		switch {
+		case slices.Contains(withDate, e.action):
+			day, err := tx.Date(e.to)
+			if err != nil {
+				return panel, err
+			}
+			entry.Values = map[string]any{"date": day}
+		case slices.Contains(withNumber, e.action):
+			entry.Values = map[string]any{"number": e.to}
+		case e.from != e.to:
 			entry.From, entry.To = names.cell(e.action, e.from), names.cell(e.action, e.to)
 		}
 		panel.Entries = append(panel.Entries, entry)
@@ -198,7 +222,7 @@ func (l lookup) cell(action, value string) *sdk.Cell {
 		cell = sdk.TextCell(l.clients[value].Name)
 	case action == "company":
 		cell = sdk.TextCell(l.company(value))
-	case action == "monthly", action == "once":
+	case action == "monthly", action == "once", action == "adjusted":
 		number, currency, _ := strings.Cut(value, " ")
 		amount, _ := strconv.ParseInt(number, 10, 64) // money wrote it.
 		cell = sdk.MoneyCell(amount, currency)

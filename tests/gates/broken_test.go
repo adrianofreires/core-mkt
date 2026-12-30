@@ -60,6 +60,28 @@ func (b *broken) paper(field sdk.PaperField) {
 	b.texts = withTexts(b.texts, (&modules.Resource{Resource: b.resource}).TextKeys("example"))
 }
 
+// ask gives the ideas a question, whose form is this one when somebody finds the idea.
+func (b *broken) ask(finds bool, form sdk.AskForm) {
+	b.resource.Asks = []sdk.Ask{{
+		Name: "end", Permission: b.resource.Write,
+		Form: func(ctx context.Context, tx sdk.Tx, id string) (*sdk.AskForm, error) {
+			if finds {
+				if _, err := b.resource.Show(ctx, tx, id, ""); err != nil {
+					return nil, err
+				}
+			}
+
+			return &form, nil
+		},
+		Run: func(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) (*sdk.Goes, error) {
+			_, err := b.resource.Show(ctx, tx, id, "")
+
+			return nil, err
+		},
+	}}
+	b.texts = withTexts(b.texts, (&modules.Resource{Resource: b.resource}).TextKeys("example"))
+}
+
 // opening replaces who reads the ideas.
 func (b *broken) opening(condition string) {
 	b.migrate(`DROP POLICY ideas_select ON ideas; CREATE POLICY ideas_select ON ideas FOR SELECT TO erp_app USING (` + condition + `);`)
@@ -105,6 +127,14 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 
 		{name: "a text with a field that it loses", gate: contract, says: "a text cannot keep the field", make: func(b *broken) { b.paper(sdk.PaperField{Name: "Idea", Text: "Idea"}) }},
 		{name: "a field of a text without a name", gate: texts, says: "example.nowhere", make: func(b *broken) { b.paper(sdk.PaperField{Name: "idea.name", Text: "Idea", Group: "example.nowhere"}) }},
+
+		{name: "a question that does not look for the record", gate: isolation, says: "the question end works on a record that is not theirs", make: func(b *broken) { b.ask(false, sdk.AskForm{}) }},
+		{name: "a question that says what is in no catalog", gate: texts, says: "example.nowhere", make: func(b *broken) {
+			b.ask(true, sdk.AskForm{About: []sdk.Notice{{Key: "example.nowhere"}}})
+		}},
+		{name: "a kind inside another one that does not exist", gate: contract, says: "is not another kind of the module", make: func(b *broken) {
+			b.resource.Inside, b.resource.List, b.resource.Search, b.resource.Copy, b.resource.Matching = "plan", nil, nil, nil, nil
+		}},
 
 		{name: "a list without the filters of the custom fields", gate: contract, says: "List ignores the filter of a custom field", make: func(b *broken) {
 			list := b.resource.List

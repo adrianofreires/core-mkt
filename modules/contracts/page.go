@@ -7,7 +7,10 @@ import (
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-const tabCharges = "charges"
+const (
+	tabCharges = "charges"
+	tabTerm    = "term"
+)
 
 func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	c, err := find(ctx, tx, id)
@@ -23,11 +26,23 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 		if tx.Can(configure) {
 			record.Keeping = &sdk.Keeping{About: sdk.Notice{Key: "contracts.template.keep_about"}}
 		}
-		record.Tabs = append(record.Tabs, sdk.Tab{Name: tabText, Label: "contracts.tabs.text"}, sdk.Tab{Name: tabCharges, Label: "contracts.tabs.charges"}, sdk.Tab{Name: "files", Label: "contracts.tabs.files"})
+		record.Tabs = append(record.Tabs, sdk.Tab{Name: tabText, Label: "contracts.tabs.text"}, sdk.Tab{Name: tabTerm, Label: "contracts.tabs.term"}, sdk.Tab{Name: tabCharges, Label: "contracts.tabs.charges"}, sdk.Tab{Name: "files", Label: "contracts.tabs.files"})
 	} else {
-		record.Note, record.Withheld = "contracts.contract.hidden_values", []string{"charges"}
+		record.Note, record.Withheld = "contracts.contract.hidden_values", []string{"charges", "changes"}
+		if c.State != draft {
+			record.Tabs = append(record.Tabs, sdk.Tab{Name: tabTerm, Label: "contracts.tabs.term"})
+		}
 	}
 	record.Tabs = append(record.Tabs, sdk.Tab{Name: "comments", Label: "contracts.tabs.comments"}, sdk.Tab{Name: "activity", Label: "contracts.tabs.activity"})
+	if l.sees && tx.Can(write) {
+		record.Turns = c.turns()
+	}
+	if l.sees {
+		if record.Banners, err = l.banners(ctx, tx, c); err != nil {
+			return nil, err
+		}
+	}
+	record.Stays = c.Kept
 	record.Tab = "overview"
 	if slices.ContainsFunc(record.Tabs, func(t sdk.Tab) bool { return t.Name == tab }) {
 		record.Tab = tab
@@ -35,7 +50,7 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 
 	switch record.Tab {
 	case "overview":
-		record.Panels = append(record.Panels, l.services(c))
+		record.Panels = append(record.Panels, l.services(c.on(l.today)))
 		if len(c.Pieces) > 0 {
 			pieces, err := piecesPanel(ctx, tx, c)
 			if err != nil {
@@ -43,6 +58,12 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			}
 			record.Panels = append(record.Panels, pieces)
 		}
+	case tabTerm:
+		panels, err := l.life(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
+		record.Panels = append(record.Panels, panels...)
 	case tabCharges:
 		panel, err := charges(ctx, tx, c)
 		if err != nil {
@@ -61,9 +82,13 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 }
 
 func (l lookup) facts(c contract) []sdk.Fact {
-	facts := []sdk.Fact{{Label: "contracts.contract.situation", Cell: sdk.LabelCell("contracts.state." + c.State)}}
+	facts := []sdk.Fact{{Label: "contracts.contract.situation", Cell: sdk.LabelCell("contracts.situation." + c.situation(l.today))}}
+	if c.State != draft {
+		signed := sdk.LabelCell("contracts.state." + c.State)
+		facts = append(facts, sdk.Fact{Label: "contracts.contract.signature", Cell: signed}, sdk.Fact{Label: "contracts.sign.on", Cell: sdk.DateCell(c.SignedOn)})
+	}
 	if l.sees {
-		if worth := c.worth(); len(worth) > 0 {
+		if worth := c.worth(l.today); len(worth) > 0 {
 			facts = append(facts, sdk.Fact{Label: "contracts.contract.value", Cell: sdk.WorthCell(worth)})
 		}
 		if total, ends := c.Total(); ends && total > 0 {
@@ -81,7 +106,10 @@ func (l lookup) facts(c contract) []sdk.Fact {
 		sdk.Fact{Label: "contracts.contract.type", Cell: l.types.cell(c.TypeID)},
 		sdk.Fact{Label: "contracts.contract.term", Cell: sdk.PeriodCell(c.Start, c.End)},
 	)
-	if c.End != "" {
+	if l.sees && c.AdjustOn != "" {
+		facts = append(facts, sdk.Fact{Label: "contracts.contract.adjust_on", Cell: sdk.DateCell(c.AdjustOn)})
+	}
+	if c.End != "" && c.Stops == "" && c.ClosedWhy == "" {
 		facts = append(facts, sdk.Fact{Label: "contracts.contract.at_end", Cell: sdk.LabelCell("contracts.at_end." + c.AtEnd)})
 	}
 
@@ -191,7 +219,9 @@ func charges(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
 		if one.Of > 0 {
 			what = sdk.Cell{Kind: "text", Label: "contracts.charge.once", Values: map[string]any{"number": one.Number, "of": one.Of}}
 		}
-		if one.Partial {
+		if one.Mixed {
+			what.Mark = &sdk.Mark{Label: "contracts.charge.mixed"}
+		} else if one.Partial {
 			what.Mark = &sdk.Mark{Label: "contracts.charge.partial"}
 		}
 		panel.Table.Rows = append(panel.Table.Rows, sdk.GridLine{Cells: []sdk.Cell{sdk.DateCell(one.Due), what, sdk.MoneyCell(one.Amount, c.Currency)}})

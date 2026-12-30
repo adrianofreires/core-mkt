@@ -472,6 +472,17 @@ func (r *request) AddTags(ctx context.Context, kind string, names map[string][]s
 	return explain(r.tagged(kind).Add(ctx, r.tx, r.who.Principal.UserID, names))
 }
 
+func (r *request) CountFiles(ctx context.Context, kind, id, mime string) (count int, err error) {
+	err = rls.AsSystem(ctx, r.tx, func() error {
+		return r.tx.QueryRowContext(ctx, `
+			SELECT count(*) FROM core.attachments
+			WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3 AND mime_type = $4 AND kind = 'file' AND state = 'ready' AND deleted_at IS NULL`,
+			r.tenant(), r.entity(kind), id, mime).Scan(&count)
+	})
+
+	return count, err
+}
+
 func (r *request) Kept(ctx context.Context, kind string, ids ...string) ([]string, error) {
 	return entity.Kept(ctx, r.tx, r.tenant(), r.entity(kind), ids...)
 }

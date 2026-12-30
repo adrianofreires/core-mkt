@@ -204,6 +204,11 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
       return (
         <bdi className={`break-words ${compact ? '' : 'whitespace-pre-line'}`}>
           {cell.text || (cell.label ? moduleText(cell.label, cell.values) : '')}
+          {cell.mark && (
+            <span className="text-[var(--text-secondary)]">
+              <CellMark mark={cell.mark} />
+            </span>
+          )}
         </bdi>
       );
     case 'number':

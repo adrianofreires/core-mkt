@@ -55,7 +55,7 @@ export interface SharedProps {
     hasSecondFactor: boolean;
   };
   /** The pages of the modules that the person may open. */
-  menu: { id: string; path: string; label: string; icon: ModuleIconName }[];
+  menu: { id: string; path: string; label: string; icon: ModuleIconName; covers?: string[] }[];
   /** What of the modules the person may create. */
   makes: Make[];
   /** The names of what the person may search for. */
@@ -114,7 +114,9 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
       label: moduleText(item.label),
       href: item.path,
       // The options of a module are in the settings, under its own address.
-      active: !('sections' in props) && (path === item.path || path.startsWith(`${item.path}/`)),
+      active:
+        !('sections' in props) &&
+        [item.path, ...(item.covers ?? [])].some((at) => path === at || path.startsWith(`${at}/`)),
       icon: item.icon,
     })),
     ...(props.hourRights
