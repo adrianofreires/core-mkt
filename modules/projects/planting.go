@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -72,12 +73,9 @@ func growProject(ctx context.Context, tx sdk.Tx, p *project, with map[string]str
 	if field == nil || t == nil {
 		return field, nil, nil
 	}
-	team, err := tx.Team(ctx)
+	active, err := inTeam(ctx, tx)
 	if err != nil {
 		return nil, nil, err
-	}
-	active := func(id string) bool {
-		return slices.ContainsFunc(team, func(one sdk.Person) bool { return one.ID == id })
 	}
 	if start, sent := with["start"]; sent && isDate(start) {
 		p.StartsOn = start
@@ -86,7 +84,27 @@ func growProject(ctx context.Context, tx sdk.Tx, p *project, with map[string]str
 		p.LeadID, p.Team = with["lead"], []string{with["lead"]}
 	}
 	p.DueOn, p.custom = t.dayAt(p.StartsOn, t.length()), t.Custom
-	rows, pieces, checklists := []string{}, 0, len(all.lists(t.Checks))
+	rows, pieces, checklists := t.firstTasks(all, p, active)
+	field.Below = &sdk.Notice{Key: "projects.template.brings", Values: map[string]any{"tasks": len(t.Tasks), "stages": len(t.Stages), "pieces": pieces, "checklists": checklists}}
+	for _, s := range t.stagesFrom(p.StartsOn) {
+		field.Stages = append(field.Stages, sdk.Stage{ID: s.ID, Name: s.Name, Color: s.Color, Start: s.StartsOn, Due: s.DueOn})
+	}
+
+	return field, rows, nil
+}
+
+// inTeam says who works in the agency now.
+func inTeam(ctx context.Context, tx sdk.Tx) (func(string) bool, error) {
+	team, err := tx.Team(ctx)
+
+	return func(id string) bool {
+		return slices.ContainsFunc(team, func(one sdk.Person) bool { return one.ID == id })
+	}, err
+}
+
+// firstTasks are the rows of the first tasks of a project. Its team gets whoever does one, and it gets their hours.
+func (t template) firstTasks(all library, p *project, active func(string) bool) (rows []string, pieces, checklists int) {
+	rows, checklists = []string{}, len(all.lists(t.Checks))
 	for _, one := range t.Tasks {
 		person := one.Person
 		if person == theLead {
@@ -113,17 +131,13 @@ func growProject(ctx context.Context, tx sdk.Tx, p *project, with map[string]str
 		p.Minutes += one.Minutes
 		rows = append(rows, sdk.EncodeRow(one.Title, person, t.dayAt(p.StartsOn, one.Due), one.ID))
 	}
-	field.Below = &sdk.Notice{Key: "projects.template.brings", Values: map[string]any{"tasks": len(t.Tasks), "stages": len(t.Stages), "pieces": pieces, "checklists": checklists}}
-	for _, s := range t.stagesFrom(p.StartsOn) {
-		field.Stages = append(field.Stages, sdk.Stage{ID: s.ID, Name: s.Name, Color: s.Color, Start: s.StartsOn, Due: s.DueOn})
-	}
 
-	return field, rows, nil
+	return rows, pieces, checklists
 }
 
 // plantProject gives a new project what its template has. rows are those of the first tasks, which the person may
-// have changed.
-func plantProject(ctx context.Context, tx sdk.Tx, p project, id string, rows [][]string) error {
+// have changed, and part is the service that they deliver, if any.
+func plantProject(ctx context.Context, tx sdk.Tx, p project, id string, rows [][]string, part sdk.OrderPart) error {
 	all, err := libraryOf(ctx, tx)
 	if err != nil {
 		return err
@@ -141,21 +155,40 @@ func plantProject(ctx context.Context, tx sdk.Tx, p project, id string, rows [][
 			return err
 		}
 	}
-	stages, made := t.stagesFrom(start), map[string]stage{}
-	for i, s := range stages {
+	// Another service may have brought a stage with the same name: both share it.
+	known, err := stagesOf(ctx, tx, p.ID)
+	if err != nil {
+		return err
+	}
+	has, made := known[p.ID], map[string]stage{}
+	for _, s := range t.stagesFrom(start) {
 		from := s.ID
+		if at := slices.IndexFunc(has, func(one stage) bool { return strings.EqualFold(one.Name, s.Name) }); at >= 0 {
+			same := has[at]
+			same.StartsOn, same.DueOn = min(same.StartsOn, s.StartsOn), max(same.DueOn, s.DueOn)
+			if _, err := tx.Exec(ctx, `UPDATE mod_projects.stages SET starts_on = NULLIF($2, '')::date, due_on = NULLIF($3, '')::date WHERE id = $1`, same.ID, same.StartsOn, same.DueOn); err != nil {
+				return err
+			}
+			has[at] = same
+			made[from] = stage{ID: same.ID, StartsOn: s.StartsOn}
+
+			continue
+		}
+		if len(has) >= maxStages {
+			return &sdk.Refusal{Key: "projects.errors.too_many_stages"}
+		}
 		s.ID, s.ProjectID = sdk.NewID(), p.ID
-		if err := putStage(ctx, tx, s, i+1); err != nil {
+		if err := putStage(ctx, tx, s, len(has)+1); err != nil {
 			return err
 		}
-		made[from] = s
+		has, made[from] = append(has, s), s
 	}
 	for _, row := range rows {
 		title, person, due, from := row[0], row[1], row[2], row[3]
 		if title == "" {
 			continue
 		}
-		one := task{Title: title, ProjectID: p.ID, Status: todo, Priority: "normal", DueOn: due}
+		one := task{Title: title, ProjectID: p.ID, Status: todo, Priority: "normal", DueOn: due, ServiceID: part.ID, Service: part.Name}
 		if person != "" {
 			one.People = []string{person}
 		}

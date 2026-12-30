@@ -111,6 +111,7 @@ export function linesOf(table: Table, map: Record<Column, number>, currency: str
         currency,
         percent: 0,
         base: '',
+        template: '',
       },
     });
   });

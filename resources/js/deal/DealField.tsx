@@ -5,6 +5,7 @@ import {
   EVERY,
   MAX_INSTALLMENTS,
   MAX_LINES,
+  MAX_PIECES,
   MAX_QUANTITY,
   Notice,
   SelectField,
@@ -18,9 +19,10 @@ import {
   type Deal,
   type DealLine,
 } from '../../../web/ui-kit';
-import type { Values } from '../records/fields';
+import { AmountsField } from '../records/AmountsField';
+import { encodeRow, rowOf, type Values } from '../records/fields';
 import { GROUP, MUTED } from '../records/look';
-import type { Field } from '../records/types';
+import type { Field, Option } from '../records/types';
 import { BILLS, counted, lineFrom, newLine, readDeal, rescale, spanOf, usualPrice, type DealForm } from './deal';
 import { CountInput, MoneyInput, PercentInput, ScopeFields } from './inputs';
 import { ServicePicker } from './ServicePicker';
@@ -223,6 +225,9 @@ function Line({ line, number, form, currency, open, onOpen, onChange, onRemove }
             <BillField value={line.bill} onChange={(bill) => onChange({ bill })} />
           </div>
           <ScopeFields scope={line} onChange={onChange} />
+          {line.money === 'agency' && !!form.channels?.length && (
+            <Pieces line={line} channels={form.channels} onChange={(pieces) => onChange({ pieces })} />
+          )}
           {line.bill !== 'share' && (
             <OthersField
               value={line.money === 'others'}
@@ -239,6 +244,47 @@ function Line({ line, number, form, currency, open, onOpen, onChange, onRemove }
         />
       )}
     </fieldset>
+  );
+}
+
+interface PiecesProps {
+  line: DealLine;
+  channels: Option[];
+  onChange: (pieces: DealLine['pieces']) => void;
+}
+
+/** How many pieces of the service go to each channel. */
+function Pieces({ line, channels, onChange }: PiecesProps) {
+  const label = line.bill === 'once' ? 'core.deal.pieces_once' : 'core.deal.pieces';
+
+  return (
+    <div className="max-w-md space-y-1.5">
+      <AmountsField
+        field={{
+          name: 'pieces',
+          kind: 'amounts',
+          label,
+          value: [],
+          options: channels,
+          max: MAX_PIECES,
+          columns: [
+            { name: 'channel', kind: 'text', label: 'core.deal.pieces_channel', hint: 'core.deal.pieces_choose', value: [] },
+            { name: 'count', kind: 'text', label: 'core.deal.pieces_count', value: [] },
+          ],
+        }}
+        value={(line.pieces ?? []).map(({ channel, count }) => encodeRow([channel, String(count)]))}
+        onChange={(rows) =>
+          onChange(
+            rows.map(rowOf).map(([channel, count]) => ({
+              channel,
+              name: channels.find(({ value }) => value === channel)?.text ?? '',
+              count: Number(count),
+            })),
+          )
+        }
+      />
+      <p className={`text-start text-xs ${MUTED}`}>{t('core.deal.pieces_help')}</p>
+    </div>
   );
 }
 

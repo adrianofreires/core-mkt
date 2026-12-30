@@ -2,16 +2,16 @@ package contracts
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
 const (
-	maxTitle  = 160
-	maxPieces = 999
-	maxGrace  = 90
-	recent    = 50
+	maxTitle = 160
+	maxGrace = 90
+	recent   = 50
 )
 
 // What happens on the last day.
@@ -46,15 +46,9 @@ type contract struct {
 	Penalty                                     int64
 	// Deal is what it said on the first day, with what changed in Later. End is the last day that it has now.
 	sdk.Deal
-	Terms  []term
-	Draft  *term
-	Pieces []piece
-}
-
-// piece is how many pieces per month go to a channel.
-type piece struct {
-	channel, name string
-	count         int
+	Terms []term
+	Draft *term
+	Skips []skip
 }
 
 const selectContracts = `
@@ -88,16 +82,21 @@ type partOf struct {
 }
 
 // lineColumns are those of a line, without the amounts when $2 is false.
-const lineColumns = `COALESCE(service_id::text, ''), name, includes, excludes, term, needs, money, bill, quantity,
+const lineColumns = `id::text, pieces, COALESCE(service_id::text, ''), name, includes, excludes, term, needs, money, bill, quantity,
 	CASE WHEN $2 THEN price ELSE 0 END, CASE WHEN $2 THEN percent ELSE 0 END, base, CASE WHEN $2 THEN least ELSE 0 END`
 
 func scanLine(row sdk.Scanner, l *lineOf) error {
-	return row.Scan(&l.of, &l.Service, &l.Name, &l.Includes, &l.Excludes, &l.Term, &l.Needs, &l.Money, &l.Bill, &l.Quantity, &l.Price, &l.Percent, &l.Base, &l.Least)
+	var pieces []byte
+	if err := row.Scan(&l.of, &l.ID, &pieces, &l.Service, &l.Name, &l.Includes, &l.Excludes, &l.Term, &l.Needs, &l.Money, &l.Bill, &l.Quantity, &l.Price, &l.Percent, &l.Base, &l.Least); err != nil {
+		return err
+	}
+
+	return json.Unmarshal(pieces, &l.Pieces)
 }
 
 func scanPart(row sdk.Scanner, p *partOf) error { return row.Scan(&p.of, &p.Due, &p.Amount) }
 
-// load reads the lines, the parts, the pieces, and the changes of some contracts. For who does not see the values, the query itself
+// load reads the lines, the parts, and the changes of some contracts. For who does not see the values, the query itself
 // leaves every amount out, so nothing after it can say one.
 func load(ctx context.Context, tx sdk.Tx, found []contract, full bool) error {
 	at, ids := map[string]*contract{}, []string{}
@@ -126,16 +125,7 @@ func load(ctx context.Context, tx sdk.Tx, found []contract, full bool) error {
 		at[one.of].Parts = append(at[one.of].Parts, one.Installment)
 	}
 
-	type counted struct {
-		of string
-		piece
-	}
-	rows, err = tx.Query(ctx, `SELECT contract_id::text, channel, name, count FROM mod_contracts.contract_pieces WHERE contract_id = ANY($1::uuid[]) ORDER BY contract_id, position`, ids)
-	pieces, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *counted) error { return row.Scan(&c.of, &c.channel, &c.name, &c.count) })
-	for _, one := range pieces {
-		at[one.of].Pieces = append(at[one.of].Pieces, one.piece)
-	}
-	if err != nil {
+	if err := loadSkips(ctx, tx, at, ids, full); err != nil {
 		return err
 	}
 
@@ -174,8 +164,10 @@ type lookup struct {
 	people    map[string]sdk.Person
 	companies []sdk.Company
 	types     typeSet
-	sees      bool
-	today     string
+	// channels are those of the tasks as the agency calls them now, for the contracts that have pieces.
+	channels map[string]string
+	sees     bool
+	today    string
 }
 
 func lookUp(ctx context.Context, tx sdk.Tx, found ...contract) (l lookup, err error) {
@@ -197,6 +189,11 @@ func lookUp(ctx context.Context, tx sdk.Tx, found ...contract) (l lookup, err er
 	}
 	if l.companies, err = tx.Companies(ctx); err != nil {
 		return l, err
+	}
+	if slices.ContainsFunc(found, contract.countsPieces) {
+		if l.channels, err = channelsOf(ctx, tx); err != nil {
+			return l, err
+		}
 	}
 	l.types, err = typesOf(ctx, tx)
 

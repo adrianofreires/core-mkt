@@ -16,10 +16,11 @@ interface SettingsServicesProps {
   /** How many records have each one: modules.ServicesUse. */
   uses: { text: string; counts: Record<string, number> }[];
   max: number;
+  templates: { value: string; text?: string }[];
 }
 
 /** What the agency sells, to use again in each contract. */
-export default function SettingsServices({ services, currency, uses, max }: SettingsServicesProps) {
+export default function SettingsServices({ services, currency, uses, max, templates }: SettingsServicesProps) {
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
   const here = services.filter((one) => !one.removed);
@@ -93,6 +94,7 @@ export default function SettingsServices({ services, currency, uses, max }: Sett
         <ServiceDrawer
           service={editing === 'new' ? undefined : editing}
           currency={currency}
+          templates={templates}
           onClose={() => setEditing(null)}
         />
       )}

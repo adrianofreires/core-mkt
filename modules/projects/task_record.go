@@ -197,6 +197,9 @@ func (l taskLookup) facts(t task, canChange, canMove bool) []sdk.Fact {
 		if len(t.Pieces) > 0 {
 			facts = append(facts, sdk.Fact{Label: "projects.task.pieces", Cell: sdk.AmountsCell(l.channels.amounts(t.Pieces))})
 		}
+		if t.Service != "" {
+			facts = append(facts, sdk.Fact{Label: "projects.task.service", Cell: sdk.TextCell(t.Service)})
+		}
 		if t.AirsAt != "" {
 			facts = append(facts, sdk.Fact{Label: "projects.task.airs", Cell: sdk.MomentCell(t.AirsAt)})
 		}

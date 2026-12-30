@@ -13,6 +13,8 @@ export interface Scope {
 
 /** Amounts are in minor units, and percent in hundredths, so 1500 is 15%. */
 export interface DealLine extends Scope {
+  /** The same from one version of the deal to the next. The server gives one to a new line. */
+  id?: string;
   /** The ID of the one of the catalog that it came from, or empty. */
   service: string;
   name: string;
@@ -24,8 +26,17 @@ export interface DealLine extends Scope {
   base: string;
   /** The smallest commission per month. */
   least: number;
+  /** How many pieces go to each channel: per month, or in all when it is charged once. */
+  pieces?: DealPieces[];
   /** Also saves a new line in the catalog. */
   keep?: boolean;
+}
+
+/** sdk.DealPieces. The server writes the name. */
+export interface DealPieces {
+  channel: string;
+  name: string;
+  count: number;
 }
 
 export interface Installment {
@@ -70,12 +81,15 @@ export interface Service extends Scope {
   currency: string;
   percent: number;
   base: string;
+  /** The template with the tasks that it brings to a project, or empty. */
+  template: string;
 }
 
 export const EVERY = [1, 3, 6, 12];
 export const MAX_LINES = 50;
 export const MAX_INSTALLMENTS = 60;
 export const MAX_QUANTITY = 9999;
+export const MAX_PIECES = 999;
 export const MAX_AMOUNT = 1_000_000_000_000;
 
 export const lineAmount = (line: DealLine) => line.quantity * line.price;

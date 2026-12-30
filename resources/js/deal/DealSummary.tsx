@@ -14,7 +14,7 @@ import {
   totalOf,
 } from '../../../web/ui-kit';
 import { CARD, GROUP, H2, MUTED } from '../records/look';
-import { counted } from './deal';
+import { counted, piecesOf } from './deal';
 
 const FIRST = 6;
 
@@ -78,6 +78,7 @@ export function DealSummary({ deal: typed, span, currency }: { deal: Deal; span:
               line(t('core.deal.total', { day: formatDate(span.end) }), money(total), true)}
           </dl>
           <div className={`space-y-1 text-xs ${MUTED}`}>
+            {piecesOf(deal) > 0 && <p>{t('core.deal.pieces_sum', { count: piecesOf(deal) })}</p>}
             {regular.length > 0 && <p>{t('core.deal.count', { count: regular.length, partial })}</p>}
             {!span.end && span.start && month > 0 && <p>{t('core.deal.no_total')}</p>}
             {shares.length > 0 && <p>{t('core.deal.shares_out')}</p>}

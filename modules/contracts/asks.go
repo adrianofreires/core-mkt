@@ -119,6 +119,8 @@ func asks() []sdk.Ask {
 		{name: "sign", allowed: contract.maySign, form: signContractForm, run: signContract},
 		{name: "void", danger: true, allowed: contract.mayVoid, form: voidContractForm, run: voidContract},
 		{name: "adjust", allowed: contract.mayAdjust, form: adjustForm, look: adjustLook, run: adjust},
+		{name: "skip", allowed: contract.maySkip, form: skipForm, run: skipRise},
+		{name: "unskip", allowed: contract.mayUnskip, form: unskipForm, run: unskip},
 		{name: "renew", allowed: contract.mayRenew, form: renewForm, look: renewLook, run: renew},
 		{name: "stop", allowed: contract.mayStop, form: stopForm, run: stop},
 		{name: "resume", allowed: resume, form: resumeForm, run: resumeRenewal},

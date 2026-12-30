@@ -3,6 +3,7 @@ import type { Deal, Service } from '../../../web/ui-kit';
 import { WRONG, counted, lineFrom, newLine, readAmount, readPercent, rescale, usualPrice, writePercent } from './deal';
 
 const service: Service = {
+  template: '',
   id: 's1',
   name: 'Social media',
   includes: '12 posts',

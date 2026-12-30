@@ -63,10 +63,10 @@ func (s *Store) List(ctx context.Context, p *auth.Principal) (all []Item, curren
 
 func read(ctx context.Context, tx *sql.Tx, tenant string) ([]Item, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT id::text, name, includes, excludes, term, needs, money, bill, price, currency, percent, base, removed_at IS NOT NULL
+		SELECT id::text, name, includes, excludes, term, needs, money, bill, price, currency, percent, base, COALESCE(template::text, ''), removed_at IS NOT NULL
 		FROM core.services WHERE tenant_id = $1 ORDER BY removed_at IS NOT NULL, LOWER(name), id`, tenant)
 	all, err := sdk.Collect(rows, err, func(row sdk.Scanner, i *Item) error {
-		return row.Scan(&i.ID, &i.Name, &i.Includes, &i.Excludes, &i.Term, &i.Needs, &i.Money, &i.Bill, &i.Price, &i.Currency, &i.Percent, &i.Base, &i.Removed)
+		return row.Scan(&i.ID, &i.Name, &i.Includes, &i.Excludes, &i.Term, &i.Needs, &i.Money, &i.Bill, &i.Price, &i.Currency, &i.Percent, &i.Base, &i.Template, &i.Removed)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("catalog: read: %w", err)
@@ -115,6 +115,12 @@ func check(s *sdk.Service) error {
 	}
 	line := deal.Lines[0]
 	s.Name, s.Scope, s.Percent, s.Base = strings.Join(strings.Fields(line.Name), " "), line.Scope, line.Percent, line.Base
+	if s.Money != sdk.MoneyAgency { // Nobody of the team delivers it.
+		s.Template = ""
+	}
+	if s.Template != "" && !sdk.IsID(s.Template) {
+		return refuse("template", "core.form.choose")
+	}
 
 	return nil
 }
@@ -132,12 +138,12 @@ func named(all []Item, name string) int {
 
 func save(ctx context.Context, tx *sql.Tx, p *auth.Principal, s sdk.Service) error {
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO core.services (id, tenant_id, name, includes, excludes, term, needs, money, bill, price, currency, percent, base, created_by, updated_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
+		INSERT INTO core.services (id, tenant_id, name, includes, excludes, term, needs, money, bill, price, currency, percent, base, template, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, '')::uuid, $15, $15)
 		ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, includes = EXCLUDED.includes, excludes = EXCLUDED.excludes, term = EXCLUDED.term,
 			needs = EXCLUDED.needs, money = EXCLUDED.money, bill = EXCLUDED.bill, price = EXCLUDED.price, currency = EXCLUDED.currency,
-			percent = EXCLUDED.percent, base = EXCLUDED.base, updated_at = NOW(), updated_by = EXCLUDED.updated_by`,
-		s.ID, p.TenantID, s.Name, s.Includes, s.Excludes, s.Term, s.Needs, s.Money, s.Bill, s.Price, s.Currency, s.Percent, s.Base, p.UserID); err != nil {
+			percent = EXCLUDED.percent, base = EXCLUDED.base, template = EXCLUDED.template, updated_at = NOW(), updated_by = EXCLUDED.updated_by`,
+		s.ID, p.TenantID, s.Name, s.Includes, s.Excludes, s.Term, s.Needs, s.Money, s.Bill, s.Price, s.Currency, s.Percent, s.Base, s.Template, p.UserID); err != nil {
 		return fmt.Errorf("catalog: save: %w", err)
 	}
 
@@ -198,6 +204,7 @@ func changed(from, to sdk.Service) (names []string) {
 		{"name", from.Name == to.Name}, {"includes", from.Includes == to.Includes}, {"excludes", from.Excludes == to.Excludes},
 		{"term", from.Term == to.Term}, {"needs", from.Needs == to.Needs}, {"bill", from.Bill == to.Bill}, {"money", from.Money == to.Money},
 		{"price", from.Price == to.Price && from.Currency == to.Currency}, {"percent", from.Percent == to.Percent}, {"base", from.Base == to.Base},
+		{"template", from.Template == to.Template},
 	} {
 		if !one.same {
 			names = append(names, one.name)

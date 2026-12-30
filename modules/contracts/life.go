@@ -130,7 +130,7 @@ func (l lookup) about(c contract, say func(key, day string, tone sdk.Tone, turns
 		if c.End != "" && rise > c.End && c.mayRenew() {
 			ask = "renew"
 		}
-		say("contracts.banner.adjust", rise, sdk.ToneNeutral, turn(ask))
+		say("contracts.banner.adjust", rise, sdk.ToneNeutral, turn(ask), turn("skip"))
 	}
 	if c.Draft != nil {
 		say("contracts.banner.draft", c.Draft.Start, sdk.ToneNeutral, sdk.Turn{Label: "contracts.addendum.open", Kind: kindAddendum, ID: c.Draft.ID})
@@ -218,7 +218,16 @@ func (l lookup) life(ctx context.Context, tx sdk.Tx, c contract) ([]sdk.Panel, e
 		panels = append(panels, sdk.Panel{Kind: sdk.PanelAsk, Label: "contracts.contract.ask_worth", Add: "worth"})
 	}
 
-	return append(panels, panel, names), nil
+	panels = append(panels, panel)
+	if len(c.Skips) > 0 {
+		passed, err := skipsPanel(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
+		panels = append(panels, passed)
+	}
+
+	return append(panels, names), nil
 }
 
 // signaturesPanel lists them, also those that were a mistake.

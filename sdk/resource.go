@@ -118,6 +118,10 @@ type Resource struct {
 	// ServicesUsed counts the records that have each service of the catalog, in the whole agency, for a kind that takes
 	// services from it, or is nil. The text services_used says the number, with {count}.
 	ServicesUsed func(ctx context.Context, tx Tx) (map[string]int64, error)
+	// Works lets other modules start these records for what the agency sold, or is nil.
+	Works *Works
+	// Tells puts something of these records on the page of those of another module, or is nil.
+	Tells *Telling
 	// Portal shows these records to the clients that they are for, or is nil. It needs Briefs.
 	Portal *Portal
 	// Review lets the team approve these records in versions, or is nil. It needs Briefs, Talk, and Files.
@@ -338,6 +342,9 @@ func NoValue(label string) Cell { return Cell{Kind: "none", Label: label} }
 // TextCell shows a text that is data, and LabelCell the text of a key.
 func TextCell(text string) Cell   { return Cell{Kind: "text", Text: text} }
 func LabelCell(label string) Cell { return Cell{Kind: "text", Label: label} }
+
+// RecordCell shows the name of another record, which opens it.
+func RecordCell(title, href string) Cell { return Cell{Kind: "record", Text: title, Href: href} }
 
 // PersonCell shows someone of the team.
 func PersonCell(p Person) Cell { return Cell{Kind: "person", Text: p.Name} }
@@ -709,6 +716,8 @@ type Grid struct {
 	Columns []Column   `json:"columns"`
 	Rows    []GridLine `json:"rows"`
 	Foot    []Fact     `json:"foot,omitempty"`
+	// Open shows the details of every line from the start.
+	Open bool `json:"open,omitzero"`
 }
 
 // GridLine is a line of a [Grid], with a cell for each column. Details stay closed below it until somebody opens them.
@@ -1111,6 +1120,11 @@ type Tx interface {
 	// Names returns the names that the agency keeps in the [ListEditor] of another kind, such as the channels of
 	// projects.task. There are none of a module that is off.
 	Names(ctx context.Context, key string) ([]ListItem, error)
+
+	// Works starts and follows the records of another kind that deliver what the agency sold, such as those of
+	// projects.project. It is nil for a module that is off. Place is nil for who may not create one, and whoever reads none
+	// gets nothing from OfClient and States.
+	Works(key string) *Works
 
 	// Services are those of the catalog of the agency, by name, with their prices: offer them only to who may see the
 	// prices of the record. KeepServices adds what someone wrote in a record, for who has [PermissionServices], and

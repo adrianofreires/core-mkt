@@ -3,6 +3,7 @@ package contracts
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"slices"
 	"strconv"
 
@@ -10,12 +11,11 @@ import (
 )
 
 const (
-	groupAbout  = "contracts.group.about"
-	groupTerm   = "contracts.group.term"
-	groupMoney  = "contracts.group.money"
-	groupLate   = "contracts.group.late"
-	groupExit   = "contracts.group.exit"
-	groupPieces = "contracts.group.pieces"
+	groupAbout = "contracts.group.about"
+	groupTerm  = "contracts.group.term"
+	groupMoney = "contracts.group.money"
+	groupLate  = "contracts.group.late"
+	groupExit  = "contracts.group.exit"
 )
 
 // maxNotice is a year, as in the database.
@@ -51,7 +51,10 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		if c.Day = now.Day; len(once(now.Lines)) != len(once(c.Lines)) {
 			c.Parts, c.Split, c.First = nil, 1, ""
 		}
-		c.Lines = now.Lines
+		c.Lines = slices.Clone(now.Lines)
+		for i := range c.Lines {
+			c.Lines[i].ID = "" // Another contract, with projects of its own.
+		}
 		if c.Title, err = tx.Text("contracts.contract.copy_of", map[string]any{"name": c.Title}); err != nil {
 			return nil, err
 		}
@@ -137,6 +140,10 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	for _, months := range sdk.DealMonths {
 		dated = append(dated, strconv.Itoa(months))
 	}
+	channels, err := channelOptions(ctx, tx, c.Lines)
+	if err != nil {
+		return nil, err
+	}
 	atEnd := []sdk.Option{}
 	for _, one := range []string{endsWithWarning, endsInRenewal, endsOpen} {
 		atEnd = append(atEnd, sdk.Option{Value: one, Label: "contracts.at_end." + one})
@@ -152,22 +159,14 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		sdk.Field{Name: "at_end", Kind: sdk.FieldSelect, Label: "contracts.contract.at_end", Required: true, Options: atEnd, Value: []string{c.AtEnd}, Group: groupTerm, Half: true, When: "lasts", Is: dated},
 		sdk.Field{Name: "currency", Kind: sdk.FieldSelect, Label: "contracts.contract.currency", Required: true, Options: currencies, Value: []string{c.Currency}, Group: groupMoney, Half: true},
 		sdk.Field{Name: "deal", Kind: sdk.FieldDeal, Label: "contracts.contract.services", Required: true, Value: []string{c.Value()}, Group: groupMoney, Deal: &sdk.DealForm{
-			Start: "start", Lasts: "lasts", End: "end", Currency: "currency", Services: services, Keeps: tx.Can(sdk.PermissionServices), Home: terms.Home, Foreign: terms.Foreign,
+			Start: "start", Lasts: "lasts", End: "end", Currency: "currency", Services: services, Channels: channels, Keeps: tx.Can(sdk.PermissionServices), Home: terms.Home, Foreign: terms.Foreign,
 		}},
 		sdk.Field{Name: "payer", Kind: sdk.FieldSelect, Label: "contracts.contract.payer", Hint: "contracts.contract.payer_help", Options: append([]sdk.Option{{Label: "contracts.contract.payer_same"}}, clients(c.PayerID)...), Value: []string{c.PayerID}, Group: groupLate, Half: true},
 		sdk.Field{Name: "grace", Kind: sdk.FieldNumber, Label: "contracts.contract.grace", Hint: "contracts.contract.grace_help", Max: maxGrace, Value: []string{plain(int64(c.Grace), strconv.FormatInt(int64(c.Grace), 10))}, Group: groupLate, Half: true},
 		rate("fine", c.Fine), rate("interest", c.Interest), rate("discount", c.Discount),
 	)
-	fields = append(fields, exitFields(c)...)
-	pieces, err := piecesField(ctx, tx, c)
-	if err != nil {
-		return nil, err
-	}
-	if pieces != nil {
-		fields = append(fields, *pieces)
-	}
 
-	return fields, nil
+	return append(fields, exitFields(c)...), nil
 }
 
 // signedForm has what a signed contract may still change: how the agency finds it, and nothing of what both sides agreed.
@@ -284,39 +283,8 @@ func (l lookup) onlyCompany(now string) string {
 	return ""
 }
 
-// piecesField offers the channels of the tasks, and those that the contract already has.
-func piecesField(ctx context.Context, tx sdk.Tx, c contract) (*sdk.Field, error) {
-	names, err := tx.Names(ctx, channelsKey)
-	if err != nil {
-		return nil, err
-	}
-	has := func(id string) bool {
-		return slices.ContainsFunc(c.Pieces, func(p piece) bool { return p.channel == id })
-	}
-	options, value := []sdk.Option{}, []string{}
-	for _, one := range names {
-		if !one.Off || has(one.Value) {
-			options = append(options, sdk.Option{Value: one.Value, Text: one.Name})
-		}
-	}
-	for _, one := range c.Pieces {
-		if !slices.ContainsFunc(options, func(o sdk.Option) bool { return o.Value == one.channel }) {
-			options = append(options, sdk.Option{Value: one.channel, Text: one.name})
-		}
-		value = append(value, sdk.EncodeRow(one.channel, strconv.Itoa(one.count)))
-	}
-	if len(options) == 0 {
-		return nil, nil
-	}
-
-	return &sdk.Field{
-		Name: "pieces", Kind: sdk.FieldAmounts, Label: "contracts.contract.pieces", Hint: "contracts.contract.pieces_help", Options: options, Max: maxPieces, Value: value, Group: groupPieces,
-		Columns: []sdk.Field{{Name: "channel", Label: "contracts.contract.channel", Hint: "contracts.contract.choose_channel"}, {Name: "count", Label: "contracts.contract.per_month"}},
-	}, nil
-}
-
 // read takes a contract from what somebody sent. before is the one that it changes, or an empty one.
-func readForm(fields []sdk.Field, sent sdk.Values, before contract) (contract, error) {
+func readForm(sent sdk.Values, before contract) (contract, error) {
 	c := before
 	c.Title, c.ClientID, c.TypeID, c.OwnerID = sent.Get("title"), sent.Get("client"), sent.Get("type"), sent.Get("owner")
 	if sent.Has("company") {
@@ -362,33 +330,14 @@ func readForm(fields []sdk.Field, sent sdk.Values, before contract) (contract, e
 	if c.Adjust == "fixed" && (c.AdjustRate <= 0 || c.AdjustRate > 100_00) {
 		return c, &sdk.FieldError{Field: "adjust_rate", Key: "contracts.errors.rate"}
 	}
-	if sent.Has("pieces") {
-		c.Pieces = nil
-		names := map[string]string{}
-		at := slices.IndexFunc(fields, func(f sdk.Field) bool { return f.Name == "pieces" })
-		if at >= 0 {
-			for _, option := range fields[at].Options {
-				names[option.Value] = option.Text
-			}
-		}
-		channels, counts := sent.Amounts("pieces")
-		for i, channel := range channels {
-			c.Pieces = append(c.Pieces, piece{channel, names[channel], counts[i]})
-		}
-	}
-
 	return c, nil
 }
 
 func save(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Values) (string, error) {
-	fields, err := form(ctx, tx, target) // For the names of the channels.
-	if err != nil {
-		return "", err
-	}
 	if err := lockTypes(ctx, tx, false); err != nil {
 		return "", err
 	}
-	before := contract{State: draft}
+	before, err := contract{State: draft}, error(nil)
 	switch target.Operation {
 	case sdk.Edit:
 		if before, err = lock(ctx, tx, target.ID); err != nil {
@@ -405,12 +354,12 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Values) (s
 		if err != nil {
 			return "", err
 		}
-		before.CompanyID = from.CompanyID
+		before.CompanyID, before.Lines = from.CompanyID, from.on(from.Start).Lines
 	}
 	if err := takeClient(ctx, tx, sent); err != nil {
 		return "", err
 	}
-	c, err := readForm(fields, sent, before)
+	c, err := readForm(sent, before)
 	if err != nil {
 		return "", err
 	}
@@ -421,7 +370,7 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Values) (s
 	if c.CompanyID = l.onlyCompany(c.CompanyID); c.TypeID != "" && l.types.find(c.TypeID) == nil {
 		return "", &sdk.FieldError{Field: "type", Key: "core.form.choose"} // Somebody deleted it meanwhile.
 	}
-	if err := keepServices(ctx, tx, &c.Deal, c.Currency); err != nil {
+	if err := takeLines(ctx, tx, &c.Deal, before.Lines, c.Currency); err != nil {
 		return "", err
 	}
 
@@ -484,6 +433,37 @@ func startingText(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Va
 	return t.Body, nil
 }
 
+// takeLines completes the services that somebody sent: their IDs, the names of the channels, and what goes to the catalog.
+// before are those that the contract had.
+func takeLines(ctx context.Context, tx sdk.Tx, deal *sdk.Deal, before []sdk.DealLine, currency string) error {
+	deal.Identify()
+	if slices.ContainsFunc(deal.Lines, func(line sdk.DealLine) bool { return len(line.Pieces) > 0 }) {
+		names, err := channelsOf(ctx, tx)
+		if err != nil {
+			return err
+		}
+		had := map[string]string{}
+		for _, one := range sdk.PiecesOf(before) {
+			had[one.Channel] = one.Name
+		}
+		for _, line := range deal.Lines {
+			for i := range line.Pieces {
+				one := &line.Pieces[i]
+				name, ok := names[one.Channel]
+				if !ok {
+					name, ok = had[one.Channel]
+				}
+				if !ok { // The form offers no other one.
+					return &sdk.FieldError{Field: "deal", Key: "core.form.choose"}
+				}
+				one.Name = name
+			}
+		}
+	}
+
+	return keepServices(ctx, tx, deal, currency)
+}
+
 // keepServices puts in the catalog the lines that somebody asked to use again.
 func keepServices(ctx context.Context, tx sdk.Tx, c *sdk.Deal, currency string) error {
 	var list []sdk.Service
@@ -513,13 +493,17 @@ func insertLines(ctx context.Context, tx sdk.Tx, contractID, termID string, deal
 		lines, parts, column = "term_lines", "term_installments", ", term_id"
 	}
 	for i, line := range deal.Lines {
-		all := args(i, line.Service, line.Name, line.Includes, line.Excludes, line.Term, line.Needs, line.Money, line.Bill, line.Quantity, line.Price, line.Percent, line.Base, line.Least)
+		pieces, err := json.Marshal(append([]sdk.DealPieces{}, line.Pieces...))
+		if err != nil {
+			return err
+		}
+		all := args(i, line.Service, line.Name, line.Includes, line.Excludes, line.Term, line.Needs, line.Money, line.Bill, line.Quantity, line.Price, line.Percent, line.Base, line.Least, line.ID, string(pieces))
 		if termID != "" {
-			all, value = append(all, termID), ", $17"
+			all, value = append(all, termID), ", $19"
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO mod_contracts.`+lines+` (tenant_id, contract_id, position, service_id, name, includes, excludes, term, needs, money, bill, quantity, price, percent, base, least`+column+`)
-			VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16`+value+`)`, all...); err != nil {
+			INSERT INTO mod_contracts.`+lines+` (tenant_id, contract_id, position, service_id, name, includes, excludes, term, needs, money, bill, quantity, price, percent, base, least, id, pieces`+column+`)
+			VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18`+value+`)`, all...); err != nil {
 			return err
 		}
 	}
@@ -545,7 +529,7 @@ func (c contract) write(ctx context.Context, tx sdk.Tx, fresh bool) error {
 			return err
 		}
 	} else {
-		for _, table := range []string{"contract_lines", "installments", "contract_pieces"} {
+		for _, table := range []string{"contract_lines", "installments"} {
 			if _, err := tx.Exec(ctx, `DELETE FROM mod_contracts.`+table+` WHERE contract_id = $1`, c.ID); err != nil {
 				return err
 			}
@@ -553,11 +537,6 @@ func (c contract) write(ctx context.Context, tx sdk.Tx, fresh bool) error {
 	}
 	if err := insertLines(ctx, tx, c.ID, "", c.Deal); err != nil {
 		return err
-	}
-	for i, one := range c.Pieces {
-		if _, err := tx.Exec(ctx, `INSERT INTO mod_contracts.contract_pieces (tenant_id, contract_id, position, channel, name, count) VALUES ($1, $2, $3, $4, $5, $6)`, who.TenantID, c.ID, i, one.channel, one.name, one.count); err != nil {
-			return err
-		}
 	}
 	// The last one, because whoever gives the contract to somebody else may stop seeing it.
 	_, err := tx.Exec(ctx, `

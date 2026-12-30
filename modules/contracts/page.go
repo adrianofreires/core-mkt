@@ -50,13 +50,10 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 
 	switch record.Tab {
 	case "overview":
-		record.Panels = append(record.Panels, l.services(c.on(l.today)))
-		if len(c.Pieces) > 0 {
-			pieces, err := piecesPanel(ctx, tx, c)
-			if err != nil {
-				return nil, err
-			}
-			record.Panels = append(record.Panels, pieces)
+		now := c.on(l.today)
+		record.Panels = append(record.Panels, l.services(now))
+		if all := sdk.PiecesOf(standing(now.Lines)); len(all) > 0 {
+			record.Panels = append(record.Panels, l.pieces(all))
 		}
 	case tabTerm:
 		panels, err := l.life(ctx, tx, c)
@@ -155,6 +152,13 @@ func (l lookup) services(c contract) sdk.Panel {
 				detail(part.label, sdk.TextCell(part.text))
 			}
 		}
+		if len(line.Pieces) > 0 {
+			name := "pieces"
+			if line.Bill == sdk.BillOnce {
+				name = "pieces_once"
+			}
+			detail(name, piecesCell(line.Pieces, l.channels))
+		}
 		if l.sees && line.Quantity > 1 {
 			detail("price", sdk.MoneyCell(line.Price, c.Currency))
 		}
@@ -175,27 +179,6 @@ func (l lookup) services(c contract) sdk.Panel {
 	}
 
 	return sdk.Panel{Kind: sdk.PanelTable, Label: "contracts.contract.services", Empty: "contracts.contract.no_services", Table: grid}
-}
-
-// piecesPanel names each channel as it is called now or, when the module of the channels does not know it, as it was.
-func piecesPanel(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
-	names, err := tx.Names(ctx, channelsKey)
-	if err != nil {
-		return sdk.Panel{}, err
-	}
-	grid, total := &sdk.Grid{Columns: []sdk.Column{{Label: "contracts.contract.channel"}, {Label: "contracts.contract.per_month"}}, Rows: []sdk.GridLine{}}, 0
-	for _, one := range c.Pieces {
-		name := one.name
-		if at := slices.IndexFunc(names, func(i sdk.ListItem) bool { return i.Value == one.channel }); at >= 0 {
-			name = names[at].Name
-		}
-		grid.Rows, total = append(grid.Rows, sdk.GridLine{Cells: []sdk.Cell{sdk.TextCell(name), sdk.NumberCell(int64(one.count))}}), total+one.count
-	}
-	if len(grid.Rows) > 1 {
-		grid.Foot = []sdk.Fact{{Label: "contracts.sum.pieces", Cell: sdk.NumberCell(int64(total))}}
-	}
-
-	return sdk.Panel{Kind: sdk.PanelTable, Label: "contracts.contract.pieces", Table: grid}, nil
 }
 
 // charges lists what the client pays, and when. A contract without an end has those of the next 12 months.
