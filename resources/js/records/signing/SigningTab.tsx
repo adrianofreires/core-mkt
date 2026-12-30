@@ -227,7 +227,9 @@ function Papers({ home, page, onSend }: { home: string; page: SigningPage; onSen
             <div className="min-w-0 flex-1 basis-52">
               <p className="font-medium">{t('core.signing.file')}</p>
               <p className={`text-xs ${done && !nowhere ? 'text-[var(--status-warning)]' : MUTED}`}>
-                {t(nowhere ? 'core.signing.file_no_place' : done ? 'core.signing.file_lacks' : 'core.signing.file_later')}
+                {t(
+                  nowhere ? 'core.signing.file_no_place' : done ? 'core.signing.file_lacks' : 'core.signing.file_later',
+                )}
               </p>
             </div>
             {onSend && !nowhere && <Button onClick={onSend}>{t('core.signing.file_send')}</Button>}
