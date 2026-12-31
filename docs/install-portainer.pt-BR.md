@@ -119,7 +119,7 @@ ANTIVIRUS=1
 CLAMAV_ADDRESS=clamav:3310
 ```
 
-Ele leva alguns minutos para ficar pronto, e até lá os arquivos esperam. Nenhum antivírus acha tudo: ele não substitui o cuidado com arquivos de estranhos.
+Ele leva alguns minutos para ficar pronto, e até lá os arquivos esperam. A lista de vírus muda sozinha, quase sempre todo dia. O `storage:check` falha quando ela tem mais de 7 dias, e as linhas do `freshclam` no log do serviço `clamav` dizem o motivo. Nenhum antivírus acha tudo: ele não substitui o cuidado com arquivos de estranhos.
 
 ## Backups
 

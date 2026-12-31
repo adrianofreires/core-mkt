@@ -106,3 +106,17 @@ func TestTheAntivirusReadsTheWholeFile(t *testing.T) {
 		t.Errorf("without an antivirus: got %v, %v", got, err)
 	}
 }
+
+func TestTheDateOfTheListOfViruses(t *testing.T) {
+	for version, want := range map[string]string{
+		"ClamAV 1.4.7/28210/Sun Dec 13 06:26:32 2026": "2026-12-13",
+		"ClamAV 1.4.7/28200/Thu Dec  3 06:26:32 2026": "2026-12-03",
+		"ClamAV 1.4.7":            "",
+		"ClamAV 1.4.7/28210/soon": "",
+	} {
+		made, known := ListDate(version)
+		if known != (want != "") || known && made.Format(time.DateOnly) != want {
+			t.Errorf("%s: got %v, %v", version, made, known)
+		}
+	}
+}
