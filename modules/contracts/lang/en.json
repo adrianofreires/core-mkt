@@ -368,6 +368,7 @@
     "contracts.contract.note_delete_done": "The note was deleted.",
     "contracts.contract.note_save_done": "The note was saved.",
     "contracts.contract.notice": "Notice to leave, in days",
+    "contracts.contract.notice_deadline": "{days, plural, =0 {A contract ends today} one {A contract ends tomorrow} other {A contract ends in # days}}",
     "contracts.contract.notice_help": "Leave it empty when the text asks for none.",
     "contracts.contract.notice_mute": "Mute this contract",
     "contracts.contract.notice_status": "{count, plural, one {A contract changed} other {# contracts changed}}",

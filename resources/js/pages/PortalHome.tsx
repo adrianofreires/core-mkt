@@ -6,7 +6,8 @@ import { PortalLayout, type PortalProps } from '../layouts/PortalLayout';
 import { Turns, type Theirs } from '../portal/approvals';
 import { Waiting, type Awaited } from '../portal/documents';
 import { Asks, type OutAccess } from '../portal/accesses';
-import { PORTAL_ACCESSES, PORTAL_ANNOUNCEMENTS, PORTAL_BRAND, PORTAL_H1 } from '../portal/look';
+import { PORTAL_ACCESSES, PORTAL_ANNOUNCEMENTS, PORTAL_BRAND, PORTAL_FILES, PORTAL_H1 } from '../portal/look';
+import { Shelf, type Shelved, type Source } from '../portal/shelf';
 import { BACK, Cards, Lines, type WorkList, type Works } from '../portal/works';
 import { useFresh } from '../records/fresh';
 import { CARD, H2, LINK, MUTED } from '../records/look';
@@ -23,6 +24,8 @@ interface PortalHomeProps {
   announcements: Item[];
   /** What the agency waits for, by those who see the accesses. */
   asks: OutAccess[];
+  /** The newest files. Empty for who has no page of files. */
+  files: { list: Shelved[]; sources: Source[] };
   /** Missing for whoever does not see it. */
   brand: Brand | null;
 }
@@ -35,12 +38,13 @@ export default function PortalHome({
   approvals,
   announcements,
   asks,
+  files,
   brand,
 }: PortalHomeProps) {
   const { user, agency, portal } = usePage<PortalProps>().props;
   const some = works.filter(({ items }) => items.length > 0);
   const hasBrand = !!brand && !isEmpty(brand);
-  useFresh(['works', 'documents', 'approvals', 'announcements', 'asks', 'brand']);
+  useFresh(['works', 'documents', 'approvals', 'announcements', 'asks', 'files', 'brand']);
   const name = user.name.split(' ')[0] || t('core.portal.preview_someone');
 
   return (
@@ -104,11 +108,21 @@ export default function PortalHome({
                 )}
               </section>
             ))}
+            {files.list.length > 0 && (
+              <section className="space-y-3">
+                <h2 className={H2}>{t('core.portal_files.last')}</h2>
+                <Shelf list={files.list} sources={files.sources} />
+                <Link href={PORTAL_FILES} className={BACK}>
+                  {t('core.portal.see_all')}
+                </Link>
+              </section>
+            )}
             {hasBrand && <BrandCard brand={brand} client={portal.client} />}
             {!hasBrand &&
               some.length === 0 &&
               documents.length === 0 &&
               approvals.length === 0 &&
+              files.list.length === 0 &&
               asks.length === 0 &&
               announcements.length === 0 && (
                 <section className={`${CARD} p-6`}>

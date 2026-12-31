@@ -480,7 +480,7 @@ try {
   await page.waitForURL(/\/portal$/);
   for (const theme of ['light', 'dark']) {
     for (const path of [
-      '/portal', '/portal/projects', project.replace('/app/', '/portal/'), '/portal/tasks', `/portal/tasks/${hits[0].id}`, '/portal/brand', '/portal/account',
+      '/portal', '/portal/projects', project.replace('/app/', '/portal/'), '/portal/tasks', `/portal/tasks/${hits[0].id}`, '/portal/brand', '/portal/files', '/portal/account',
       '/portal/approvals', piece.replace('/app/', '/portal/'), '/portal/accesses', '/portal/announcements',
       '/portal/contracts', signed.replace('/app/', '/portal/'), linked.replace('/app/', '/portal/'),
     ]) {
@@ -492,6 +492,10 @@ try {
       await check(page, `${theme} phone ${path.replaceAll(/[0-9a-f-]{36}/g, 'x')}`);
       await page.setViewportSize(COMPUTER);
     }
+    await page.goto(`${address}/portal/files?search=nothing-has-this-name`);
+    await page.getByText('No file with these choices.').waitFor();
+    await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+    await check(page, `${theme} no file of the client`);
     // The menu of the portal: a group of the bar, and every page at once on a phone.
     await page.getByRole('button', { name: 'Work', exact: true }).click();
     await page.getByRole('link', { name: 'Projects', exact: true }).waitFor();

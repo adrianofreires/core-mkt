@@ -140,6 +140,9 @@ func portalContracts(ctx context.Context, tx sdk.Tx, q sdk.PortalQuery) (*sdk.Po
 	}
 	list := &sdk.PortalList{}
 	for _, c := range found {
+		if q.IDs != nil && !slices.Contains(q.IDs, c.ID) {
+			continue
+		}
 		item, err := c.inPortal(tx, today)
 		if err != nil {
 			return nil, err

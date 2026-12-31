@@ -123,9 +123,8 @@ function drop(key: string) {
   set(all.filter((one) => one.key !== key));
 }
 
-/** The uploads of a record. */
-export function useSending(to: string): Sending[] {
-  const list = useSyncExternalStore(
+function useAll(): Sending[] {
+  return useSyncExternalStore(
     (tell) => {
       listeners.add(tell);
 
@@ -133,9 +132,13 @@ export function useSending(to: string): Sending[] {
     },
     () => all,
   );
-
-  return list.filter((one) => one.to === to);
 }
+
+/** The uploads of a record. */
+export const useSending = (to: string) => useAll().filter((one) => one.to === to);
+
+/** The uploads to every record, by the address that receives them. */
+export const useEverySending = (at: string) => useAll().filter((one) => one.at === at);
 
 export function sendFiles(files: File[], folder: Pick<Folder, 'key' | 'id' | 'at' | 'accepts' | 'limit' | 'scanned'>) {
   const added = files.map((file): Sending => {

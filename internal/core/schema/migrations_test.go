@@ -11,7 +11,7 @@ func TestEmbeddedCoreMigrationsLoadInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrations() error: %v", err)
 	}
-	if len(ms) != 55 {
+	if len(ms) != 56 {
 		t.Fatalf("got %d core migrations, want 55", len(ms))
 	}
 

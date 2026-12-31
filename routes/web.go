@@ -453,6 +453,7 @@ func clientPortal(route *routing.Router) {
 			})
 		})
 		// What the agency showed of its work. Each one is opened as the contact, whom the policies show only what is theirs.
+		route.Get(portal.FilesPath, portal.Files)
 		route.Get(portal.FilesPath+"/{file}/open", portal.OpenFile)
 		// The document that waits for the signature of the contact, before the addresses of the kinds.
 		route.Get(signings.PortalPath+"/{recipient}", signing.Portal)

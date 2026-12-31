@@ -99,7 +99,7 @@ func read(r *web.Request, fn func(ctx context.Context, tx *sql.Tx, who modules.W
 // menuOf has the pages of the work that the contact reaches.
 func menuOf(r *web.Request, p *auth.Principal) (menu []works, err error) {
 	menu = []works{}
-	if !p.SeesArea(auth.AreaProjects) && !p.SeesArea(auth.AreaApprovals) && !p.SeesArea(auth.AreaContracts) {
+	if !p.SeesArea(auth.AreaProjects) && !p.SeesArea(auth.AreaApprovals) && !p.SeesArea(auth.AreaContracts) && !p.SeesArea(auth.AreaBrand) {
 		return menu, nil
 	}
 
@@ -121,6 +121,9 @@ func menuOf(r *web.Request, p *auth.Principal) (menu []works, err error) {
 		all, err := registry(r).InPortal(ctx, tx, who)
 		for _, res := range all {
 			menu = append(menu, worksOf(res))
+		}
+		if hasFiles(p, approvals, all) {
+			menu = append(menu, works{Path: FilesPath, Texts: filesTexts, Group: groupWork})
 		}
 
 		return err
@@ -276,6 +279,15 @@ func Work(r *web.Request) *web.Response {
 	return page.Render(r, "PortalWork", res.Key(res.Module, "portal_title"), props)
 }
 
+func fileOf(f corefiles.File, rules portal.Rules) file {
+	one := file{f.ID, f.Kind, f.Name, f.Size, f.By, f.Client, f.At, f.State, f.Why, f.Thumbnail}
+	if !f.Client && !rules.Names {
+		one.By = ""
+	}
+
+	return one
+}
+
 func folder(ctx context.Context, tx *sql.Tx, r *web.Request, who modules.Who, res *modules.Resource, id string, rules portal.Rules) (map[string]any, error) {
 	store := files.StoreOf(r)
 	found, err := store.Out(ctx, tx, who, res.ListKey(), id)
@@ -284,10 +296,7 @@ func folder(ctx context.Context, tx *sql.Tx, r *web.Request, who modules.Who, re
 	}
 	list := make([]file, len(found))
 	for i, f := range found {
-		list[i] = file{f.ID, f.Kind, f.Name, f.Size, f.By, f.Client, f.At, f.State, f.Why, f.Thumbnail}
-		if !f.Client && !rules.Names {
-			list[i].By = ""
-		}
+		list[i] = fileOf(f, rules)
 	}
 	limit, accepts, err := store.LimitsOut(ctx, tx, who)
 

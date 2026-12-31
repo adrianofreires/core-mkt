@@ -1,4 +1,5 @@
 export const PORTAL = '/portal';
+export const PORTAL_FILES = '/portal/files';
 export const PORTAL_BRAND = '/portal/brand';
 export const PORTAL_ACCESSES = '/portal/accesses';
 export const PORTAL_ANNOUNCEMENTS = '/portal/announcements';
