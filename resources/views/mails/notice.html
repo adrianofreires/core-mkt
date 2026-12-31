@@ -28,9 +28,15 @@
             <p style="margin: 0; font-size: 13px;">{{.CopyLink}}</p>
             <p style="margin: 0; font-size: 13px; word-break: break-all;" dir="ltr">{{.URL}}</p>
             {{- end}}
+            {{- if and .Footnote (not .URL) (not .Code)}}
+            <p style="margin: 24px 0 0; font-size: 13px; word-break: break-word;">{{.Footnote}}</p>
+            {{- end}}
             {{- if .Choose}}
             <p style="margin: 24px 0 0; font-size: 13px;"><a href="{{.ChooseURL}}" style="color: inherit;">{{.Choose}}</a></p>
             {{- end}}
         </div>
+        {{- if .Image}}
+        <img src="{{.Image}}" alt="" width="1" height="1">
+        {{- end}}
     </body>
 </html>

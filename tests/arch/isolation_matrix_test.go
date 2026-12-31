@@ -609,6 +609,81 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), f.id(18), f.memberAdmin()}
 		},
 	},
+	// Whoever signs by a link has no account, and the Core knows them only by what the link says (EM-111). The team reads all of
+	// this through the page of the record, which first asks the module.
+	"sign_settings": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IU"},
+		update: `updated_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.sign_settings (tenant_id) VALUES ($1)`, []any{f.tenant()}
+		},
+	},
+	"paper_sides": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `agency = NOT agency`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.paper_sides (tenant_id, record_key, record_id, agency) VALUES ($1, 'contracts.contract', $2, TRUE)`, []any{f.tenant(), f.fresh()}
+		},
+	},
+	"sign_sendings": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IU"},
+		update: `closed_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.sign_sendings (id, tenant_id, signing_id, author_id, ordering, needs_code, phrase, expires_on, closed_at) VALUES ($1, $2, $3, $4, 'last', FALSE, 'Yes', '2030-01-01', NOW())`, []any{f.fresh(), f.tenant(), f.id(18), f.memberAdmin()}
+		},
+	},
+	"sign_recipients": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IU"},
+		update: `stopped_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.sign_recipients (id, tenant_id, sending_id, person, email) VALUES ($1, $2, $3, 1, 'new@example.com')`, []any{f.fresh(), f.tenant(), f.id(23)}
+		},
+	},
+	"sign_tokens": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "I"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.sign_tokens (token_hash, tenant_id, recipient_id) VALUES ($1::text, $2, $3)`, []any{f.fresh(), f.tenant(), f.id(24)}
+		},
+	},
+	// The file with the signatures that everyone received never changes.
+	"signed_copies": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "I"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.signed_copies (id, tenant_id, signing_id, file, sha256) VALUES ($1, $2, $3, 'x', encode(sha256('x'), 'hex'))`, []any{f.fresh(), f.tenant(), f.id(18)}
+		},
+	},
+	"sign_mails": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IU"},
+		update: `mail_at = NULL`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.sign_mails (id, tenant_id, recipient_id, kind) VALUES ($1, $2, $3, 'reminder')`, []any{f.fresh(), f.tenant(), f.id(24)}
+		},
+	},
+	"sign_visits": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `seconds = 1`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.sign_visits (id, tenant_id, recipient_id) VALUES ($1, $2, $3)`, []any{f.fresh(), f.tenant(), f.id(24)}
+		},
+	},
+	"sign_reads": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IU"},
+		update: `read_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.sign_reads (tenant_id, signing_id, membership_id) VALUES ($1, $2, $3)`, []any{f.tenant(), f.id(18), f.memberStaff()}
+		},
+	},
 	"signed_files": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "I"},
@@ -1347,6 +1422,16 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.signings (id, tenant_id, record_key, record_id, version, file, sha256, people, page, author_id)
 				VALUES ($1, $2, 'contracts.contract', $3, 1, 'x', encode(sha256('x'), 'hex'), '[{"name": "Ana"}]', '{}', $4)`, f.id(18), tid, f.resource(), f.memberAdmin())
 			exec(tx, `INSERT INTO core.signing_events (id, tenant_id, signing_id, kind, author_id) VALUES ($1, $2, $3, 'waiting', $4)`, f.id(19), tid, f.id(18), f.memberAdmin())
+			exec(tx, `INSERT INTO core.sign_settings (tenant_id) VALUES ($1)`, tid)
+			exec(tx, `INSERT INTO core.paper_sides (tenant_id, record_key, record_id, agency) VALUES ($1, 'contracts.contract', $2, TRUE)`, tid, f.resource())
+			exec(tx, `INSERT INTO core.sign_sendings (id, tenant_id, signing_id, author_id, ordering, needs_code, phrase, expires_on) VALUES ($1, $2, $3, $4, 'last', FALSE, 'Yes', '2030-01-01')`,
+				f.id(23), tid, f.id(18), f.memberAdmin())
+			exec(tx, `INSERT INTO core.sign_recipients (id, tenant_id, sending_id, person, email) VALUES ($1, $2, $3, 0, 'ana@example.com')`, f.id(24), tid, f.id(23))
+			exec(tx, `INSERT INTO core.sign_tokens (token_hash, tenant_id, recipient_id) VALUES ($1::text, $2, $3)`, f.id(24), tid, f.id(24))
+			exec(tx, `INSERT INTO core.signed_copies (id, tenant_id, signing_id, file, sha256) VALUES ($1, $2, $3, 'x', encode(sha256('x'), 'hex'))`, f.id(25), tid, f.id(18))
+			exec(tx, `INSERT INTO core.sign_mails (id, tenant_id, recipient_id, kind) VALUES ($1, $2, $3, 'invite')`, f.id(26), tid, f.id(24))
+			exec(tx, `INSERT INTO core.sign_visits (id, tenant_id, recipient_id) VALUES ($1, $2, $3)`, f.id(27), tid, f.id(24))
+			exec(tx, `INSERT INTO core.sign_reads (tenant_id, signing_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(18), f.memberAdmin())
 			exec(tx, `INSERT INTO core.attachments (id, tenant_id, record_key, record_id, kind, name, state) VALUES ($1, $2, 'contracts.contract', $3, 'file', 'signed.pdf', 'ready')`, f.id(20), tid, f.resource())
 			exec(tx, `INSERT INTO core.signed_files (id, tenant_id, record_key, record_id, attachment_id, author_id) VALUES ($1, $2, 'contracts.contract', $3, $4, $5)`, f.id(9), tid, f.resource(), f.id(20), f.memberAdmin())
 			exec(tx, `INSERT INTO core.signed_gone (tenant_id, record_key, record_id, ended_on, author_id) VALUES ($1, 'contracts.contract', $2, '2010-01-01', $3)`, tid, f.id(8), f.memberAdmin())

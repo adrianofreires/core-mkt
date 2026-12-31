@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -60,6 +61,7 @@ func stepsOf(state string, r round, mayVoid bool) (all []string) {
 		return []string{sdk.SignPrepare}
 	case awaiting:
 		all = append(all, sdk.SignPerson, sdk.SignRefuse)
+		all = append(all, sdk.SignSteps...)
 	case refused:
 		all = append(all, sdk.SignWait)
 	default:
@@ -78,7 +80,12 @@ func stepsOf(state string, r round, mayVoid bool) (all []string) {
 
 func signContracts() *sdk.Signing {
 	return &sdk.Signing{
-		Tab: tabSigning, Done: signedContract,
+		Tab: tabSigning, Done: signedContract, Send: canSend,
+		Hears: func(ctx context.Context, tx sdk.Tx, id string) ([]string, error) {
+			c, err := find(ctx, tx, id)
+
+			return []string{c.OwnerID}, err
+		},
 		Lock: func(ctx context.Context, tx sdk.Tx, id string) error {
 			_, err := lock(ctx, tx, id)
 
@@ -94,7 +101,12 @@ func signContracts() *sdk.Signing {
 
 func signAddenda() *sdk.Signing {
 	return &sdk.Signing{
-		Tab: tabSigning, Done: signedAddendum,
+		Tab: tabSigning, Done: signedAddendum, Send: canSend,
+		Hears: func(ctx context.Context, tx sdk.Tx, id string) ([]string, error) {
+			c, _, err := findAddendum(ctx, tx, id)
+
+			return []string{c.OwnerID}, err
+		},
 		Lock: func(ctx context.Context, tx sdk.Tx, id string) error {
 			_, _, err := lockAddendum(ctx, tx, id)
 
@@ -121,7 +133,7 @@ func (c contract) stepsOf(t term) []string {
 	all := stepsOf(t.State, t.Round, c.mayVoidAddendum(t))
 	gone := []string{}
 	if !t.joined() && !c.inForce() { // Its contract ended meanwhile.
-		gone = append(gone, sdk.SignPrepare, sdk.SignPerson, sdk.SignWait)
+		gone = append(gone, sdk.SignPrepare, sdk.SignPerson, sdk.SignWait, sdk.SignSend, sdk.SignMove, sdk.SignRemind)
 	}
 	if !c.fresh(t) { // Something that needed no signature changed the contract.
 		gone = append(gone, sdk.SignPrepare, sdk.SignWait)
@@ -151,6 +163,25 @@ func after(now sdk.Signed, today, complete string) (state string, r round) {
 // steps name what each step is in the history.
 var steps = map[string]string{
 	sdk.SignPrepare: "prepared", sdk.SignPerson: "person", sdk.SignVoid: "person_voided", sdk.SignRefuse: "refused", sdk.SignWait: "waiting", sdk.SignReopen: "back", sdk.SignFile: "pdf",
+	sdk.SignSend: "sent", sdk.SignMove: "moved", sdk.SignRemind: "reminded", sdk.SignAsk: "asked", sdk.SignAnswer: "answered",
+}
+
+// action is what the history calls a step. What people do by their own link has other words.
+func action(prefix string, now sdk.Signed) string {
+	if now.ByLink {
+		prefix = byLink + strings.TrimSuffix(prefix, "sign_")
+	}
+
+	return prefix + steps[now.Step]
+}
+
+// signedWord is what the history calls the last signature. One in the system is not something that somebody only told.
+func signedWord(now sdk.Signed) string {
+	if slices.Contains([]string{"link", "system", sdk.SignSeveral}, now.Place) {
+		return "signed_all"
+	}
+
+	return "signed"
 }
 
 func signedContract(ctx context.Context, tx sdk.Tx, id string, now sdk.Signed) error {
@@ -162,8 +193,8 @@ func signedContract(ctx context.Context, tx sdk.Tx, id string, now sdk.Signed) e
 	if version == 0 { // Back to a draft, which has none.
 		version = c.Round.Version
 	}
-	log := changes{{"sign_" + steps[now.Step], now.Who, strconv.Itoa(version)}}
-	if now.Step == sdk.SignFile {
+	log := changes{{action("sign_", now), now.Who, strconv.Itoa(version)}}
+	if now.Step == sdk.SignFile || slices.Contains(sdk.SignSteps, now.Step) { // Nothing changes for the contract.
 		return log.log(ctx, tx, id)
 	}
 	today, err := tx.Today(ctx)
@@ -186,7 +217,7 @@ func signedContract(ctx context.Context, tx sdk.Tx, id string, now sdk.Signed) e
 		if err := keepSignature(ctx, tx, id, "", now.On, now.Place, now.Names, now.Version); err != nil {
 			return err
 		}
-		if err := c.begin(ctx, tx, now.On); err != nil {
+		if err := c.begin(ctx, tx, now.On, signedWord(now)); err != nil {
 			return err
 		}
 		if c.Start <= today {
@@ -213,8 +244,8 @@ func signedAddendum(ctx context.Context, tx sdk.Tx, id string, now sdk.Signed) e
 	if err != nil {
 		return err
 	}
-	log := changes{{"addendum_sign_" + steps[now.Step], now.Who, strconv.Itoa(t.Number)}}
-	if now.Step == sdk.SignFile {
+	log := changes{{action("addendum_sign_", now), now.Who, strconv.Itoa(t.Number)}}
+	if now.Step == sdk.SignFile || slices.Contains(sdk.SignSteps, now.Step) {
 		return log.log(ctx, tx, c.ID)
 	}
 	today, err := tx.Today(ctx)
@@ -249,11 +280,11 @@ func signedAddendum(ctx context.Context, tx sdk.Tx, id string, now sdk.Signed) e
 		return err
 	}
 
-	return c.takeAddendum(ctx, tx, t, now.On)
+	return c.takeAddendum(ctx, tx, t, now.On, "addendum_"+signedWord(now))
 }
 
 // begin makes a contract count: everyone signed it.
-func (c *contract) begin(ctx context.Context, tx sdk.Tx, on string) error {
+func (c *contract) begin(ctx context.Context, tx sdk.Tx, on, word string) error {
 	c.State = outside
 	if err := c.settle(ctx, tx); err != nil {
 		return err
@@ -267,11 +298,11 @@ func (c *contract) begin(ctx context.Context, tx sdk.Tx, on string) error {
 		}
 	}
 
-	return changes{{"signed", "", on}}.log(ctx, tx, c.ID)
+	return changes{{word, "", on}}.log(ctx, tx, c.ID)
 }
 
 // takeAddendum makes an addendum count, whose row already says so.
-func (c *contract) takeAddendum(ctx context.Context, tx sdk.Tx, t term, on string) error {
+func (c *contract) takeAddendum(ctx context.Context, tx sdk.Tx, t term, on, word string) error {
 	if c.End != t.End { // Both sides agreed on another last day, after somebody had said that it stops.
 		c.Stops, c.StopsNote = "", ""
 	}
@@ -283,7 +314,7 @@ func (c *contract) takeAddendum(ctx context.Context, tx sdk.Tx, t term, on strin
 	}
 	tx.Say("contracts.addendum.ask_sign_done", map[string]any{"date": from})
 
-	return c.decided(ctx, tx, change{"addendum_signed", "", on})
+	return c.decided(ctx, tx, change{word, "", on})
 }
 
 // progress says how many people signed, for a list and for the facts of a page.

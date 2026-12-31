@@ -45,6 +45,7 @@ const (
 	stepDead  = "dead"
 	stepAsk   = "ask"
 	stepCode  = "code"
+	stepEnter = "enter" // The agency asks for no code.
 )
 
 func asked(r *web.Request) (tenant string, link guest.Asked, step string, err error) {
@@ -63,6 +64,9 @@ func asked(r *web.Request) (tenant string, link guest.Asked, step string, err er
 	step = stepAsk
 	if sent, _ := r.Session().Value[string](sentKey); sent == link.ID {
 		step = stepCode
+	}
+	if err == nil && !link.Code {
+		step = stepEnter
 	}
 
 	return at.TenantID, link, step, err
@@ -90,7 +94,7 @@ func Link(r *web.Request) *web.Response {
 	// Whoever is already in does not need another code, also for another link of theirs.
 	if in, ok := guest.InsideOf(r.Context()); ok {
 		to := in.Module + "/" + in.Kind + "/" + in.Record
-		if step == stepAsk || step == stepCode {
+		if step == stepAsk || step == stepCode || step == stepEnter {
 			if link.Contact != in.ContactID || link.Client != in.PartyID {
 				to = ""
 			} else {
@@ -162,7 +166,7 @@ func EnterLink(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if step != stepAsk && step != stepCode {
+	if step != stepAsk && step != stepCode && step != stepEnter {
 		return web.Redirect(GuestPath)
 	}
 	var fields struct {

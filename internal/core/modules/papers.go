@@ -57,6 +57,10 @@ type PaperSigners struct {
 	Agency  []papers.Signer `json:"agency"`
 	Client  []papers.Signer `json:"client"`
 	Witness []papers.Signer `json:"witness"`
+	// Wants says that the agency has witnesses, and that nobody chose who signs this one.
+	Wants bool `json:"wants"`
+	// AgencySigns says that somebody of the agency signs too, whoever it is.
+	AgencySigns bool `json:"agencySigns"`
 	// Company is with whom the agency signs. Its Colleagues and the Contacts of the client are the choices.
 	Company    string                   `json:"company"`
 	Colleagues []PaperColleague         `json:"colleagues"`
@@ -99,6 +103,8 @@ func (r *Resource) checkPaper() error {
 		return errors.New("Paper needs Tab, Sees, About, Changed, and Briefs")
 	} else if p != nil && p.Signing != nil && (p.Signing.Tab == "" || p.Signing.Lock == nil || p.Signing.Steps == nil || p.Signing.Done == nil) {
 		return errors.New("Signing needs Tab, Lock, Steps, and Done")
+	} else if p != nil && p.Signing != nil && p.Signing.Send != "" && (p.Signing.Hears == nil || !slices.Contains(r.Notices, sdk.NoticeStatus)) {
+		return errors.New("a Signing with Send needs Hears, and Notices with sdk.NoticeStatus")
 	}
 
 	return nil
@@ -208,12 +214,25 @@ func (r *request) sidesOf(ctx context.Context, res *Resource, id string) (s side
 // a client that the record had before, does not sign.
 func (r *request) signers(ctx context.Context, of papers.Of, s sides) (all PaperSigners, err error) {
 	all = PaperSigners{Agency: []papers.Signer{}, Client: []papers.Signer{}, Witness: []papers.Signer{}, Colleagues: []PaperColleague{}, Contacts: []clients.Representative{}}
-	chosen := []papers.Signer{}
+	settings, err := papers.SignSettingsOf(ctx, r.tx, r.tenant())
+	if err != nil {
+		return all, err
+	}
+	chosen, agency := []papers.Signer{}, settings.Agency
+	all.Wants = settings.Witness
 	if of.ID != "" {
 		if chosen, err = of.Signers(ctx, r.tx); err != nil {
 			return all, err
 		}
+		said, signs, err := of.Sides(ctx, r.tx)
+		if err != nil {
+			return all, err
+		}
+		if said {
+			agency, all.Wants = signs, false
+		}
 	}
+	all.AgencySigns = agency
 	colleague := func(one companies.Signer) papers.Signer {
 		return papers.Signer{Side: papers.Agency, Signer: one.ID, Name: one.Name, Job: one.Position, Email: one.Email, Document: one.Document}
 	}
@@ -239,7 +258,7 @@ func (r *request) signers(ctx context.Context, of papers.Of, s sides) (all Paper
 		for _, one := range s.company.Signers {
 			all.Colleagues = append(all.Colleagues, PaperColleague{one.ID, one.Name, one.Position, one.Expired})
 		}
-		if len(all.Agency) == 0 {
+		if len(all.Agency) == 0 && agency {
 			for _, one := range s.company.Signing() {
 				all.Agency = append(all.Agency, colleague(one))
 			}
@@ -343,9 +362,14 @@ func (r *request) paperFields(ctx context.Context, res *Resource, id string, s s
 	if company == nil {
 		company = &companies.Company{Details: companies.Details{Country: home}}
 	}
-	agency, pack := first(who.Agency), r.reg.PackFor(r.who.Principal, company.Country)
+	// Who answers for the agency is in the text also when only the client signs it.
+	agency := first(who.Agency).Signer
+	if signing := company.Signing(); agency == "" && len(signing) > 0 {
+		agency = signing[0].ID
+	}
+	pack := r.reg.PackFor(r.who.Principal, company.Country)
 	seen := map[string]bool{}
-	for _, use := range r.usesOf(company, pack, agency.Signer) {
+	for _, use := range r.usesOf(company, pack, agency) {
 		if seen[use.Name] {
 			continue
 		}

@@ -27,6 +27,9 @@ const (
 	hourlyCodes = 5
 )
 
+// asksCode says whether an agency wants the code of a contact before a piece, which it does until it says otherwise (EM-111).
+const asksCode = `COALESCE((SELECT s.code_piece FROM core.sign_settings s WHERE s.tenant_id = $1), TRUE)`
+
 // ErrTooManyCodes asks for some time before another code.
 var ErrTooManyCodes = errors.New("guest: too many codes for this link")
 
@@ -112,14 +115,16 @@ type Asked struct {
 	Hint, Email string
 	// Contact is whom it is for, and Kind and Record what it opens first.
 	Contact, Client, Module, Kind, Record string
+	// Code says that the agency asks for the code.
+	Code bool
 }
 
 // Find returns the link of a token. It changes nothing.
 func (s *Service) Find(ctx context.Context, tenantID, token string) (asked Asked, err error) {
 	err = rls.WithSystemTx(ctx, s.db, tenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `
-			SELECT l.id::text, l.party_id::text, COALESCE(k.primary_email, ''), l.contact_id::text, l.module_id, l.resource_type, l.resource_id::text`+openLinks+` AND l.token_hash = $2`,
-			tenantID, auth.HashToken(token)).Scan(&asked.ID, &asked.Client, &asked.Email, &asked.Contact, &asked.Module, &asked.Kind, &asked.Record)
+			SELECT l.id::text, l.party_id::text, COALESCE(k.primary_email, ''), l.contact_id::text, l.module_id, l.resource_type, l.resource_id::text, `+asksCode+openLinks+` AND l.token_hash = $2`,
+			tenantID, auth.HashToken(token)).Scan(&asked.ID, &asked.Client, &asked.Email, &asked.Contact, &asked.Module, &asked.Kind, &asked.Record, &asked.Code)
 		asked.Hint = Masked(asked.Email)
 
 		return opens(ctx, tx, tenantID, asked.Client, err)

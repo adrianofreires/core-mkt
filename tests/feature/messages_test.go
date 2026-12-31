@@ -44,9 +44,13 @@ func (a *agencyTeam) write(template string, texts ...written) *webtest.Response 
 }
 
 func (a *agencyTeam) try(template string, text written) *webtest.Response {
+	return a.tryAs(a.owner, template, text)
+}
+
+func (a *agencyTeam) tryAs(who *laraveltest.Client, template string, text written) *webtest.Response {
 	path := a.url(messagesPath + "/" + template)
 
-	return a.owner.From(path).Post(path+"/test", url.Values{"locale": {text.Locale}, "subject": {text.Subject}, "body": {text.Body}})
+	return who.From(path).Post(path+"/test", url.Values{"locale": {text.Locale}, "subject": {text.Subject}, "body": {text.Body}})
 }
 
 func (a *agencyTeam) turnMail(template, on string) *webtest.Response {
@@ -205,16 +209,21 @@ func TestTheTemplatesOfTheAgency(t *testing.T) {
 
 func TestATestGoesOnlyToWhoAsks(t *testing.T) {
 	a := newTeam(t)
-	a.join("bia", "Administrator")
+	// Two people try them, because all of them are more than one person may send in an hour.
+	browsers := map[string]*laraveltest.Client{"owner": a.owner, "bia": a.joinAndSignIn("bia", "Owner")}
 	count := len(a.emails.Emails())
 	for _, template := range messages.Templates {
 		for _, locale := range i18n.Core().Locales() {
+			who := "owner"
+			if locale != "en" {
+				who = "bia"
+			}
 			original := template.Shown(locale, template.Original(locale))
-			a.try(template.ID, written{locale, original.Subject, original.Body + "\n\nMine"}).
-				AssertProp("status", "The test is on its way to owner@"+a.domain+", with the text that is on the screen.")
+			a.tryAs(browsers[who], template.ID, written{locale, original.Subject, original.Body + "\n\nMine"}).
+				AssertProp("status", "The test is on its way to "+who+"@"+a.domain+", with the text that is on the screen.")
 			sent := a.emails.Emails()
 			email := sent[len(sent)-1]
-			if count++; len(sent) != count || !email.HasTo("owner@"+a.domain) || len(email.To) != 1 {
+			if count++; len(sent) != count || !email.HasTo(who+"@"+a.domain) || len(email.To) != 1 {
 				t.Fatalf("%s: %d e-mails, the last one to %v", template.ID, len(sent), email.To)
 			}
 			if all := email.Subject + email.HTML + email.Text; strings.Contains(all, "core.") && strings.Contains(all, "core.m") || strings.ContainsAny(email.Subject+email.Text, "{}") || !strings.Contains(email.Text, "Mine") {
@@ -226,11 +235,11 @@ func TestATestGoesOnlyToWhoAsks(t *testing.T) {
 		t.Error("a test saved the text")
 	}
 	reset := messages.Text{Subject: "A", Body: "B"}
-	for range 10 {
+	for range 30 {
 		a.try("reset", written{"en", reset.Subject, reset.Body})
 	}
 	// Thirty in an hour, with those above.
-	if got := len(a.emails.Emails()); got != count+30-len(messages.Templates)*len(i18n.Core().Locales()) {
+	if got := len(a.emails.Emails()); got != count+30-len(messages.Templates) {
 		t.Errorf("got %d e-mails after the limit", got-count)
 	}
 }

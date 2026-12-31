@@ -116,6 +116,7 @@ func TestTheTextOfAContract(t *testing.T) {
 
 func TestWhoSignsAContract(t *testing.T) {
 	a := newContractTeam(t)
+	a.signs(map[string]any{"agency": true})
 	company := a.newCompany("Aurora Ltd", nil)
 	a.settle(a.owner, http.MethodPost, company+"/signers", signerOf("Ana Prado", map[string]any{"position": "Partner"}))
 	a.settle(a.owner, http.MethodPost, company+"/signers", signerOf("Rui Teles", map[string]any{"signs": false}))

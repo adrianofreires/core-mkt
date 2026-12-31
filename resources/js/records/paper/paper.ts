@@ -22,6 +22,10 @@ export interface PaperSigners {
   agency: Signer[];
   client: Signer[];
   witness: Signer[];
+  /** The agency has witnesses, and nobody chose who signs this one. */
+  wants: boolean;
+  /** Somebody of the agency signs too, whoever it is. */
+  agencySigns: boolean;
   /** The company of the agency, or empty. */
   company: string;
   colleagues: { id: string; name: string; position: string; expired: boolean }[];

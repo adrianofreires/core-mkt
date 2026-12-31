@@ -16,8 +16,11 @@ const (
 	ServicesPath = SettingsPath + "/services"
 	BrandPath    = SettingsPath + "/brand"
 	// PapersPath has the letterhead of the documents.
-	PapersPath   = SettingsPath + "/papers"
-	TagsPath     = SettingsPath + "/tags"
+	PapersPath = SettingsPath + "/papers"
+	TagsPath   = SettingsPath + "/tags"
+	// SigningPath has how people sign documents, and CodesPath where somebody without an account types a code.
+	SigningPath  = SettingsPath + "/signing"
+	CodesPath    = SettingsPath + "/codes"
 	HolidaysPath = SettingsPath + "/holidays"
 	// FieldsPath has the custom fields of every kind of record.
 	FieldsPath = SettingsPath + "/fields"
@@ -80,11 +83,15 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 		}
 	}
 	add(p.CanManageRoles(), RolesPath, "roles", "key", people)
+	add(p.CanManageAgency(), CodesPath, "codes", "lock", people)
 	add(p.CanManageAgency(), ClientGroupsPath, "client_groups", "folder", clients)
 	add(p.CanManageAgency(), ClientsPath, "clients", "form", clients)
 	add(p.CanManagePortal(), PortalPath, "portal", "eye", clients)
 	add(p.CanKeepAccesses(), AccessesPath, "accesses", "lock", clients)
 	for _, resource := range registry.Resources() {
+		if resource.Paper != nil && resource.Paper.Signing != nil && resource.Paper.Signing.Send != "" && resource.Inside == "" && resource.Allows(p) && p.CanManageAgency() {
+			all = append(all, Section{SigningPath, "core.settings.signing", "core.settings.signing_about", "pencil", resource.Module + ".module.name", resource.Module})
+		}
 		if resource.StatusEditor != nil && resource.Allows(p) && p.HasPermission(resource.StatusEditor.Permission) {
 			all = append(all, Section{
 				StatusesPath(resource), resource.Key(resource.Module, "statuses"), resource.Key(resource.Module, "statuses_about"), "list-checks", resource.Module + ".module.name", resource.Module,

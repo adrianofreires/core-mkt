@@ -30,11 +30,13 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/sessions"
 	"github.com/adrianofreires/core-mkt/handlers/settings"
 	"github.com/adrianofreires/core-mkt/handlers/signin"
+	"github.com/adrianofreires/core-mkt/handlers/signing"
 	"github.com/adrianofreires/core-mkt/handlers/team"
 	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/signings"
 	"github.com/adrianofreires/core-mkt/internal/core/staff"
 	"github.com/adrianofreires/core-mkt/middleware"
 )
@@ -94,6 +96,13 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Post(one+"/end/undo", announcements.Resume)
 			route.Get(one+"/readers", announcements.Readers)
 			route.Post(one+"/remind", announcements.Remind)
+		})
+
+		// What waits for the person to sign it for the agency.
+		route.Get(signing.MinePath, signing.Mine)
+		route.Get(signing.MinePath+"/{signing}", signing.Read)
+		route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+			route.Post(signing.MinePath, signing.Sign)
 		})
 
 		route.Get(live.Path, live.Show)
@@ -311,6 +320,10 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			route.Post(page.BrandPath, settings.SaveBrand)
 			route.Get(page.PapersPath, settings.Papers)
 			route.Post(page.PapersPath, settings.SavePapers)
+			route.Get(page.SigningPath, settings.Signing)
+			route.Put(page.SigningPath, settings.SaveSigning)
+			route.Get(page.CodesPath, settings.Codes)
+			route.Put(page.CodesPath, settings.SaveCodes)
 			route.Get(page.TagsPath, settings.Tags)
 			route.Post(page.TagsPath, settings.StoreTag)
 			route.Put(page.TagsPath+"/{tag}", settings.UpdateTag)
@@ -512,6 +525,15 @@ func guestLinks(route *routing.Router) {
 	route.Get(portal.MailsPath, portal.Mails)
 	route.Post(portal.MailsPath+"/open", portal.OpenMails)
 	route.Put(portal.MailsPath, portal.SaveMails)
+	// Whoever signs a document has only its link (EM-111). Each page asks again whether it works, and what it lets them do.
+	route.Get(signings.Path, signing.Guest)
+	route.Post(signings.Path+"/open", signing.Open)
+	route.Post(signings.Path+"/code", signing.SendCode)
+	route.Post(signings.Path+"/prove", signing.Prove)
+	route.Post(signings.Path+"/visits", signing.Visit)
+	route.Post(signings.Path+"/{word}", signing.Say)
+	route.Get(signings.Path+"/file", signing.File)
+	route.Get(signings.Path+"/logo", signing.Logo)
 	route.Middleware(portal.RequireCode{}).Group(func(route *routing.Router) {
 		route.Get(portal.GuestPath+"/{kind}/{record}", portal.ByLink)
 		route.Get(portal.GuestPath+"/{kind}/{record}/files/{file}/open", portal.ApprovalFile)
@@ -526,4 +548,7 @@ func Bare(route *routing.Router, cfg *config.Config) {
 	route.Get(push.IconPath+"/{size}", push.Icon)
 	route.Get(push.ManifestPath, push.Manifest)
 	route.Get(push.PortalManifestPath, push.PortalManifest)
+	route.Middleware(middleware.RequirePortal{}).Group(func(route *routing.Router) {
+		route.Get(signings.ImagePath+"/{image}", signing.Image)
+	})
 }

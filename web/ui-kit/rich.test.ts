@@ -6,8 +6,13 @@ import { EXTENSIONS } from './RichEditor';
 import looks from './testdata/rich.json';
 
 // The editor paints with a style, which the server drops.
-const written = (content: string) =>
-  new Editor({ extensions: EXTENSIONS, content }).getHTML().replace(/ style="[^"]*"/g, '');
+const written = (content: string) => {
+  const editor = new Editor({ extensions: EXTENSIONS, content });
+  const html = editor.getHTML();
+  editor.destroy(); // One that stays reads the page a moment later, when the test has none anymore.
+
+  return html.replace(/ style="[^"]*"/g, '');
+};
 
 test('the editor opens a saved text without losing its looks', () => {
   expect(written(looks.saved)).toBe(looks.saved);

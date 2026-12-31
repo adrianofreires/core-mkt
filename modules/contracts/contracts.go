@@ -21,6 +21,7 @@ const (
 	write     = "contracts.write"
 	erase     = "contracts.delete"
 	configure = "contracts.settings"
+	canSend   = "contracts.send"
 	kind      = "contract"
 
 	// channelsKey is the kind of record whose names are the channels of the pieces. The module works without it.
@@ -90,7 +91,7 @@ func (module) Resources() []sdk.Resource {
 		Delete:     &sdk.Deletion{Permission: erase, Typed: true, Run: remove},
 		ListEditor: typeEditor(),
 		Exports:    exports, Export: export, ExportMany: exportMany,
-		Briefs: briefs, Talk: &sdk.Talk{Tab: "comments", Crowd: crowd},
+		Briefs: briefs, Notices: []sdk.NoticeKind{sdk.NoticeStatus}, Talk: &sdk.Talk{Tab: "comments", Crowd: crowd},
 		// A file of a contract says how much it costs.
 		Files:        &sdk.Files{Tab: "files", Sees: sees, Keeps: keeps, OfClient: ofClient, Clients: clientsOf},
 		ServicesUsed: servicesUsed, CurrenciesUsed: currenciesUsed,

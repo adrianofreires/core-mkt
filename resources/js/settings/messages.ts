@@ -19,11 +19,13 @@ export interface MessageField {
 
 export interface MessageTemplate {
   id: string;
-  group: 'work' | 'reminders' | 'access';
+  group: 'work' | 'reminders' | 'clients' | 'signing' | 'access';
   /** Nobody can turn it off. */
   fixed: boolean;
   /** A code goes in the place of the button. */
   coded?: boolean;
+  /** It has neither a button nor a code. */
+  plain?: boolean;
   /** It goes only to who turned it on for themselves. */
   personal: boolean;
   on: boolean;
@@ -37,7 +39,7 @@ export interface MessageVersion {
   original: MessageText;
   own: MessageText | null;
   items: string[];
-  /** The button, or an example of the code that goes in its place. */
+  /** The button, or an example of the code that goes in its place. A plain one has none of them. */
   action?: string;
   code?: string;
   footnote: string;

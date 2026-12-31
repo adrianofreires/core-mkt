@@ -7,7 +7,8 @@ import type { GuestProps } from '../layouts/GuestLayout';
 const PATH = '/g';
 
 interface GuestLinkProps {
-  step: 'again' | 'dead' | 'ask' | 'code';
+  /** Ask is for a code, and enter for an agency that asks for none. */
+  step: 'again' | 'dead' | 'ask' | 'enter' | 'code';
   /** The e-mail of the contact with most of it hidden. */
   hint?: string;
   /** Where to ask for another link, if the agency wrote it. */
@@ -54,6 +55,22 @@ export default function GuestLink({ step, hint = '', email, minutes, mail }: Gue
         )}
         <Button variant="primary" className="min-h-11 w-full" disabled={!mail} onClick={ask}>
           {t('core.guest.send_code')}
+        </Button>
+      </EntryLayout>
+    );
+  }
+  if (step === 'enter') {
+    return (
+      <EntryLayout title={t('core.guest.enter_title')}>
+        <p className="text-sm">{t('core.guest.enter_help')}</p>
+        {form.errors.code && <Notice tone="danger">{form.errors.code}</Notice>}
+        <Button
+          variant="primary"
+          className="min-h-11 w-full"
+          disabled={form.processing}
+          onClick={() => form.post(`${PATH}/enter`)}
+        >
+          {t('core.guest.continue')}
         </Button>
       </EntryLayout>
     );

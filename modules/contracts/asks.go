@@ -180,7 +180,7 @@ func signContract(ctx context.Context, tx sdk.Tx, c *contract, sent sdk.Values) 
 		return nil, err
 	}
 
-	return nil, c.begin(ctx, tx, sent.Get("signed_on"))
+	return nil, c.begin(ctx, tx, sent.Get("signed_on"), "signed")
 }
 
 func voidContractForm(context.Context, sdk.Tx, contract) (*sdk.AskForm, error) {

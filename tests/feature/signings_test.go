@@ -54,9 +54,21 @@ func (a *agencyTeam) refused(answer *webtest.Response, field, want string) {
 	}
 }
 
+// signs chooses how the agency gets its documents signed, over what is usual.
+func (a *agencyTeam) signs(more map[string]any) *webtest.Response {
+	a.t.Helper()
+	body := map[string]any{"enabled": false, "agency": false, "witness": false, "phrase": "", "remind": 3, "days": 15, "visits": true, "opens": true}
+	for name, value := range more {
+		body[name] = value
+	}
+
+	return a.sendFrom(a.owner, "/app/settings/signing", http.MethodPut, "/app/settings/signing", body)
+}
+
 // agreed is a contract with a text, and with Ana of the agency and Joana of the client to sign it.
 func (a *agencyTeam) agreed(title string, more url.Values) (contract, client string) {
 	a.t.Helper()
+	a.signs(map[string]any{"agency": true})
 	company := a.newCompany("Aurora Media Ltd "+title, map[string]any{"name": "Aurora " + title})
 	a.settle(a.owner, http.MethodPost, company+"/signers", signerOf("Ana Prado", map[string]any{"position": "Partner"}))
 	client = a.newClient(a.owner, "Boreal "+title)
@@ -100,7 +112,7 @@ func TestPeopleSignAContract(t *testing.T) {
 	a.refused(a.step(a.owner, contract, "", map[string]any{"until": "2020-01-01"}), "until", "Choose a day")
 	a.assertSigning(contract, "", 0, "prepare")
 
-	a.step(a.owner, contract, "", map[string]any{"until": sdk.AddDays(today, 15)}).AssertProp("status", "The final PDF is ready. Download it, have people sign it, and record each signature here.")
+	a.step(a.owner, contract, "", map[string]any{"until": sdk.AddDays(today, 15)}).AssertProp("status", "The final PDF is ready. Now people have to sign it.")
 	a.assertSigning(contract, "waiting", 0, "sign", "refuse", "reopen")
 	if got := a.contracts(a.owner, "?tab=waiting"); !slices.Equal(got, []string{"Blog"}) {
 		t.Errorf("the list has %q", got)
@@ -277,6 +289,7 @@ func (a *agencyTeam) companyOf(contract string) (id string) {
 
 func TestALeadIsAClientOnceEveryoneSigns(t *testing.T) {
 	a := newContractTeam(t)
+	a.signs(map[string]any{"agency": true})
 	company := a.newCompany("Aurora Ltd", nil)
 	a.settle(a.owner, http.MethodPost, company+"/signers", signerOf("Ana Prado", nil))
 	fields := contractOf("/x/new", "Site", url.Values{"client": {"new"}, "lead_name": {"Lia Souza"}, "lead_email": {"lia@example.com"}, "company": {idIn(company)}})

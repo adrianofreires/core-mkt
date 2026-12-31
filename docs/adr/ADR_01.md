@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Core (`tenancy`, `identity`, `portal`, `rbac`, `guest_links`)
 - **Related ADRs:** ADR-02, ADR-03, ADR-04, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-98`, `EM-100`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-98`, `EM-100`, `EM-111`
 
 ## Context
 
@@ -26,6 +26,7 @@ O Core não fixa uma URL única por agência. Cada `tenant` possui domínios ver
 
 Regras de borda e roteamento:
 - **Rotas reservadas no Core:** `/auth/*`, `/api/*`, `/vendor/*`, **`/runtime/*`** (`EM-36`), `/preview/*`, **`/g/*`** (`EM-02`), `/up`, **`/ready`**, `/account/*` e `/settings/*`.
+- **Assinar por um link (`EM-111`):** `/g/sign` é de quem assina um documento sem ter conta. O token fica depois do `#`, e cada pedido pergunta de novo ao banco se o link ainda vale. Um link que parou, venceu ou é de outra versão não diz nada sobre o documento. Abrir a página não muda nada. O código por e-mail é escolha da agência, para abrir, para assinar ou para aprovar uma peça.
 - **Domínios canônicos:** cada agência mantém dois ponteiros obrigatórios (`primary_agency_domain` e `primary_portal_domain`) usados para gerar links em e-mails, convites, webhooks e notificações fora do ciclo HTTP.
 - **Anti-spoofing de Host:** qualquer `Host` não ativo/verificado recebe `404` genérico.
 - **Rota fora do escopo:** acessar `/app/*` em um host `portal_only` (ou vice-versa) responde `404 Not Found` imediatamente, antes de qualquer checagem de permissão.
