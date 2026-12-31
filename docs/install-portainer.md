@@ -137,7 +137,7 @@ core-mkt backup:key
 
    **Keep the private key in the password manager, and never on the server.** Without it nobody opens the backups, not even you. The server only has the public one, so whoever invades it cannot read the backups that already left.
 
-2. In Backblaze, create a bucket only for the backups: private, with **Object Lock** on. Then, in its settings, choose the mode Governance and a retention of 14 days: [without a period it protects nothing](https://www.backblaze.com/docs/cloud-storage-enable-and-manage-lock-features). In those days, deleting a backup takes a special permission. The mode Compliance is stronger, but nobody can change it later.
+2. In Backblaze, create a bucket only for the backups: private, with **Object Lock** on. Then, in its settings, choose a retention of 14 days, and the mode Governance if it asks for one: [without a period it protects nothing](https://www.backblaze.com/docs/cloud-storage-enable-and-manage-lock-features). In those days, deleting a backup takes a special permission. The mode Compliance is stronger, but nobody can change it later.
 3. In the lifecycle settings of the bucket, hide the files after 30 days and delete them 1 day after that. The system never deletes a backup there: without this rule they stay, and cost, forever.
 4. Create an application key with read and write access, only to this bucket. [The master key does not work with S3](https://www.backblaze.com/apidocs/introduction-to-the-s3-compatible-api).
 5. Fill in the variables of the stack and update it:
@@ -164,6 +164,8 @@ core-mkt backup:list
 ```
 
 `BACKUP_ALERT_TO` receives an e-mail when a backup fails or does not leave the server, at most once a day. **If the whole server stops, nobody sends this e-mail**, so look at the list from time to time. The files of the clients are not in these backups: they have [their own copy](#6-files).
+
+**Then [keep the keys in two places and test that a backup comes back](./backups.md).** Without that, you only suppose that you have one.
 
 **Never use the settings of a server in another installation**, such as one for tests: the backups of both would mix.
 

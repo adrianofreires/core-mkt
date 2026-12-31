@@ -101,7 +101,7 @@ Faça o primeiro agora com `./core-mkt backup`. Os arquivos ficam em `/opt/core-
 
    **Guarde a chave privada no gerenciador de senhas, e nunca no servidor.** Sem ela ninguém abre os backups, nem você. O servidor só tem a pública, então quem o invadir não consegue ler os backups que já saíram.
 
-2. No Backblaze, crie um bucket só para os backups: privado, com o **Object Lock** ligado. Depois, nas configurações dele, escolha o modo Governance e 14 dias de retenção: [sem um prazo ele não protege nada](https://www.backblaze.com/docs/cloud-storage-enable-and-manage-lock-features). Nesses dias, apagar um backup exige uma permissão especial. O modo Compliance é mais forte, mas ninguém consegue mudá-lo depois.
+2. No Backblaze, crie um bucket só para os backups: privado, com o **Object Lock** ligado. Depois, nas configurações dele, escolha 14 dias de retenção, e o modo Governance se ele perguntar: [sem um prazo ele não protege nada](https://www.backblaze.com/docs/cloud-storage-enable-and-manage-lock-features). Nesses dias, apagar um backup exige uma permissão especial. O modo Compliance é mais forte, mas ninguém consegue mudá-lo depois.
 3. Nas regras de ciclo de vida (Lifecycle Settings) do bucket, esconda os arquivos depois de 30 dias e apague 1 dia depois disso. O sistema nunca apaga um backup de lá: sem essa regra, eles ficam, e custam, para sempre.
 4. Crie uma chave de aplicação (Application Key) com leitura e escrita, só para esse bucket. [A chave mestra não funciona com S3](https://www.backblaze.com/apidocs/introduction-to-the-s3-compatible-api).
 5. Preencha as variáveis em `deploy/.env` e rode `./core-mkt start`:
@@ -128,6 +128,8 @@ BACKUP_ALERT_LOCALE=pt-BR
 ```
 
 `BACKUP_ALERT_TO` recebe um e-mail quando um backup falha ou não sai do servidor, no máximo uma vez por dia. **Se o servidor inteiro parar, ninguém envia esse e-mail**, então olhe a lista de vez em quando. Os arquivos dos clientes não estão nesses backups: eles têm [a própria cópia](#7-arquivos).
+
+**Depois, [guarde as chaves em dois lugares e teste se um backup volta](./backups.pt-BR.md).** Sem isso, você só supõe que tem um.
 
 **Nunca use as configurações de um servidor em outra instalação**, como uma de teste: os backups dos dois se misturariam.
 
