@@ -214,7 +214,7 @@ func partFrom(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) erro
 	var finished bool
 	if err := tx.QueryRow(ctx, `
 		UPDATE mod_projects.checklist_items SET removed_at = NOW()
-		WHERE id = $1 AND removed_at IS NULL`+ofList+`task_id = $2 AND removed_at IS NULL)
+		WHERE id = $1 AND removed_at IS NULL AND checklist_id IN (SELECT id FROM mod_projects.checklists WHERE task_id = $2 AND removed_at IS NULL)
 		RETURNING text, about, done_at IS NOT NULL`, item, id).Scan(&text, &about, &finished); err != nil {
 		return err
 	}

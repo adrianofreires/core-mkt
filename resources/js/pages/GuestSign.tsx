@@ -43,6 +43,8 @@ export interface SignLink {
   visits: boolean;
   /** When they signed. */
   on?: string;
+  ip?: string;
+  browser?: string;
   alone: boolean;
   all: boolean;
   copy: boolean;
@@ -254,6 +256,11 @@ function Reading({ link, paper, minutes, max }: ReadingProps) {
           <Told title={t('core.sign.done')}>
             {link.on && t('core.sign.done_on', { at: formatDateTime(link.on, user.timeZone) })}{' '}
             {t(link.all ? 'core.sign.done_all' : 'core.sign.done_waits')}
+            {link.ip && (
+              <span className={`mt-1 block text-xs ${MUTED}`}>
+                {t('core.sign.done_kept', { name: link.name ?? '', ip: link.ip, browser: link.browser ?? '' })}
+              </span>
+            )}
           </Told>
         )}
         {told && <Told title={t(told[0])}>{t(told[1])}</Told>}
@@ -425,6 +432,7 @@ function SignForm({ link, minutes, onClose, onDone }: FormProps & { link: SignLi
             </Button>
           </div>
         ))}
+      <p className={`text-xs ${MUTED}`}>{t('core.sign.kept')}</p>
       <p className={`text-xs ${MUTED}`}>{t('core.sign.something_wrong')}</p>
     </FormDrawer>
   );

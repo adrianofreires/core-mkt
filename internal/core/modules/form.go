@@ -50,7 +50,7 @@ func check(all, some []sdk.Field, sent map[string][]string) (sdk.Values, []Inval
 		if field.Kind == sdk.FieldShown {
 			continue
 		}
-		if field.When != "" && !slices.Contains(field.Is, chosenIn(all, sent, field.When)) {
+		if !exists(all, field, sent) {
 			continue
 		}
 		field.Options = within(all, field, sent)
@@ -62,6 +62,19 @@ func check(all, some []sdk.Field, sent map[string][]string) (sdk.Values, []Inval
 	}
 
 	return values, invalid
+}
+
+// exists says whether the other values of a form leave a field in it: see When in [sdk.Field].
+func exists(all []sdk.Field, field sdk.Field, sent map[string][]string) bool {
+	if field.When == "" {
+		return true
+	}
+	chosen := chosenIn(all, sent, field.When)
+	if field.Is == nil {
+		return chosen != ""
+	}
+
+	return slices.Contains(field.Is, chosen)
 }
 
 // chosenIn returns what a field has with what a person sent, or what it had if they did not send it.

@@ -123,8 +123,8 @@ type Resource struct {
 	CurrenciesUsed func(ctx context.Context, tx Tx) (map[string]int64, error)
 	// Works lets other modules start these records for what the agency sold, or is nil.
 	Works *Works
-	// Tells puts something of these records on the page of those of another module, or is nil.
-	Tells *Telling
+	// Tells puts something of these records on the pages of other modules.
+	Tells []Telling
 	// Overview is a page with the sums of these records, or is nil.
 	Overview *Overview
 	// Portal shows these records to the clients that they are for, or is nil. It needs Briefs.
@@ -940,8 +940,8 @@ type Field struct {
 	Group string `json:"group,omitempty"`
 	// Half puts two fields side by side.
 	Half bool `json:"half,omitzero"`
-	// When names a FieldSelect or a FieldFlow, and Is the values of it with which this field exists. That of a
-	// FieldFlow is the ID of the workflow.
+	// When names another field, and Is the values of it with which this field exists. That of a FieldFlow is the ID of the
+	// workflow. Without Is, any value will do.
 	When    string   `json:"when,omitempty"`
 	Is      []string `json:"is,omitempty"`
 	Columns []Field  `json:"columns,omitempty"`

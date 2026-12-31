@@ -357,7 +357,7 @@ func TestTheSettingsOfTheLaw(t *testing.T) {
 	a, _ := newIndexTeam(t)
 	a.open(a.owner, brazilPath).AssertProp("on", []any{"cnpj", "cep", "indices"}).AssertProp("laws", []any{"brazil.law_early", "brazil.law_foreign", "brazil.law_signature"})
 	contract := a.newContract(a.newClient(a.owner, "Aurora"), "Social media", nil)
-	unsaid := func() any { return a.open(a.owner, contract+"?tab=signing").Prop[map[string]any]("signing")["unsaid"] }
+	unsaid := func() any { return a.open(a.owner, contract+"?tab=text").Prop[map[string]any]("signing")["unsaid"] }
 	write := func(text string, seen int) {
 		t.Helper()
 		a.writePaper(a.owner, contract, text, seen)

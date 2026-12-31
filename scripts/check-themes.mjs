@@ -180,7 +180,7 @@ try {
     await put(page, services, { ...service, prices }, 'POST');
   }
   const contract = await send(page, '/app/contracts', values({
-    title: 'Social media 2027', client: client.split('/').at(-1), company: company.split('/').at(-1), owner: me, start: '2027-01-15', lasts: '12', at_end: 'warn', currency: 'BRL', fine: '2', interest: '1',
+    title: 'Social media 2027', client: client.split('/').at(-1), company: company.split('/').at(-1), owner: me, start: '2027-01-15', end: '2028-01-14', at_end: 'warn', currency: 'BRL', fine: '2', interest: '1',
     deal: JSON.stringify({
       lines: [social, setup, ads, share].map((one) => ({ service: '', quantity: one.percent ? 0 : 1, price: 0, percent: 0, base: '', least: 0, includes: '', excludes: '', term: '', needs: '', ...one })),
       every: 1, day: 10, when: 'before', part: 'start', split: 1, first: '', parts: [],
@@ -192,7 +192,14 @@ try {
     const form = await page.evaluate(async (path) => (await fetch(path, { headers: { Accept: 'application/json' } })).json(), `${record}/asks/${ask}`);
     await send(page, `${record}/asks/${ask}`, values({ ...Object.fromEntries(form.fields.map(({ name, value }) => [name, value ?? ''])), ...more }));
   };
+  await answer(contract, 'task_new', { name: 'Call the client', due: '2027-01-08' });
+  await send(page, `${contract}/actions/note_save`, values({ title: 'Payment', text: '<p>They like to pay on day 20.</p>' }));
+  const list = crypto.randomUUID();
+  await send(page, `${contract}/actions/checklist`, values({ change: JSON.stringify({ op: 'list_add', list, name: 'Before they sign' }) }));
+  await send(page, `${contract}/actions/checklist`, values({ change: JSON.stringify({ op: 'item_add', list, items: ['Address', 'Who signs'].map((text) => ({ id: crypto.randomUUID(), text })) }) }));
+
   const month = (back) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - back, 1)).toISOString().slice(0, 10);
+  const lastDay = (back) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - back + 1, 0)).toISOString().slice(0, 10);
   const months = Array.from({ length: 12 }, (_, at) => ({ month: month(14 - at).slice(0, 7), rate: at === 3 ? -8 : 33 }));
   const run = (more) => ({ name: 'IPCA', from: months[0].month, to: months[11].month, months, percent: 354, value: '3.54', source: 'IPCA, Banco Central', ...more });
   const late = month(2).slice(0, 7);
@@ -205,15 +212,14 @@ try {
     every: 1, day: 10, when: 'before', part: 'start', split: 1, first: '', parts: [],
   });
   const signed = await send(page, '/app/contracts', values({
-    title: 'Social media 2026', client: client.split('/').at(-1), company: company.split('/').at(-1), owner: me, start: month(11), lasts: '12', at_end: 'warn', currency: 'BRL',
+    title: 'Social media 2026', client: client.split('/').at(-1), company: company.split('/').at(-1), owner: me, start: month(11), end: lastDay(0), at_end: 'warn', currency: 'BRL',
     adjust: 'index', adjust_name: 'IPCA', adjust_months: '12', deal: monthly(500_000),
   }));
   await answer(signed, 'sign', { signed_on: month(11), names: 'Ana Prado\nMaria Bakery' });
   await answer(signed, 'adjust', { percent: '4.55', source: 'IPCA', start: month(2) });
   const addenda = '/app/contracts-addenda';
-  const lasts = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
   const addendum = (start, price) =>
-    send(page, addenda, values({ contract: signed.split('/').at(-1), start, revision: 0, currency: 'BRL', reason: 'Two more posts.', lasts: 'date', end: lasts, deal: monthly(price) }));
+    send(page, addenda, values({ contract: signed.split('/').at(-1), start, revision: 0, currency: 'BRL', reason: 'Two more posts.', end: lastDay(0), deal: monthly(price) }));
   await answer(await addendum(month(1), 600_000), 'sign', { signed_on: month(1), names: 'Ana Prado\nMaria Bakery' });
   await page.goto(`${address}${addenda}/new?contract=${signed.split('/').at(-1)}`);
   await page.getByText('What changes').waitFor();
@@ -238,7 +244,7 @@ try {
   const waits = [];
   for (const title of ['Website', 'Newsletter']) {
     const path = await send(page, '/app/contracts', values({
-      title, client: client.split('/').at(-1), company: company.split('/').at(-1), owner: me, start: month(0), lasts: '12', at_end: 'warn', currency: 'BRL', deal: monthly(400_000),
+      title, client: client.split('/').at(-1), company: company.split('/').at(-1), owner: me, start: month(0), end: lastDay(-11), at_end: 'warn', currency: 'BRL', deal: monthly(400_000),
     }));
     await put(page, `${path}/paper`, { text: `<p>For ${field('client.name')}, ${field('values.monthly')}.</p>${field('paper.signatures', 'div')}`, seen: 0 });
     waits.push(path);
@@ -255,7 +261,7 @@ try {
   };
   const prepare = (more) => step('Prepare to sign', 'Make the final PDF', more, '0 of 2 signed');
   const both = async (dialog) => { for (const box of await dialog.getByRole('checkbox').all()) await box.check(); };
-  await page.goto(`${address}${waiting}?tab=signing`);
+  await page.goto(`${address}${waiting}?tab=text`);
   await check(page, 'light a draft to sign');
   await prepare((dialog) => dialog.getByLabel('Wait until').fill(day(5)));
   await step('Record a refusal', 'Record a refusal', (dialog) => dialog.getByLabel('What they said').fill('Payment on day 20.'), 'did not want to sign');
@@ -263,7 +269,7 @@ try {
   await step('Go back to draft and change', 'Go back to draft', (dialog) => dialog.getByLabel('Why change it').fill('Payment on day 20.'), 'It is a draft again.');
   await prepare();
   await step('Record a signature', 'Record', (dialog) => dialog.getByRole('checkbox').first().check(), '1 of 2 signed');
-  await page.goto(`${address}${complete}?tab=signing`);
+  await page.goto(`${address}${complete}?tab=text`);
   await prepare();
   await step('Record a signature', 'Record', both, 'Everyone signed');
 
@@ -273,10 +279,10 @@ try {
   const other = `${companies}/${await page.evaluate(() => JSON.parse(document.querySelector('script[data-page]').textContent).props.companies.find((one) => one.legalName === 'Demo Media Ltd').id)}`;
   await put(page, `${other}/signers`, { name: 'Lia Prado', position: 'Partner', signs: true, member: me }, 'POST');
   const linked = await send(page, '/app/contracts', values({
-    title: 'Blog', client: client.split('/').at(-1), company: other.split('/').at(-1), owner: me, start: month(0), lasts: '12', at_end: 'warn', currency: 'BRL', deal: monthly(300_000),
+    title: 'Blog', client: client.split('/').at(-1), company: other.split('/').at(-1), owner: me, start: month(0), end: lastDay(-11), at_end: 'warn', currency: 'BRL', deal: monthly(300_000),
   }));
   await put(page, `${linked}/paper`, { text: `<p>For ${field('client.name')}, ${field('values.monthly')}.</p>${field('paper.signatures', 'div')}`, seen: 0 });
-  await page.goto(`${address}${linked}?tab=signing`);
+  await page.goto(`${address}${linked}?tab=text`);
   await prepare();
   await check(page, 'light a document to send');
   await step('Send to sign', 'Send', (dialog) => dialog.getByRole('button', { name: 'See the e-mail' }).click(), 'The document was sent');
@@ -482,8 +488,8 @@ try {
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
     ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
-    '/app/contracts', '/app/contracts/overview', '/app/contracts/new', contract, `${contract}/edit`, ...['charges', 'activity'].map((tab) => `${contract}?tab=${tab}`), `${client}/contracts`, services, '/app/contracts/types',
-    ...['', '?tab=term', '?tab=charges', '?tab=projects', '?tab=activity', '/edit'].map((tab) => signed + tab), change, `${change}?tab=text`, `${change}?tab=signing`, waiting, `${waiting}?tab=signing`, `${waiting}?tab=text`, `${complete}?tab=signing`, `${linked}?tab=signing`, '/app/to-sign', mine, '/app/settings/signing', '/app/settings/codes', '/app/contracts?tab=waiting', `${change}/edit`,
+    '/app/contracts', '/app/contracts/overview', '/app/contracts/new', contract, `${contract}/edit`, ...['charges', 'activity', 'tasks', 'checklist', 'notes'].map((tab) => `${contract}?tab=${tab}`), `${client}/contracts`, services, '/app/contracts/types',
+    ...['', '?tab=term', '?tab=charges', '?tab=projects', '?tab=activity', '/edit'].map((tab) => signed + tab), change, `${change}?tab=text`, waiting, `${waiting}?tab=text`, `${complete}?tab=text`, `${linked}?tab=text`, `${linked}?tab=activity`, '/app/to-sign', mine, '/app/settings/signing', '/app/settings/codes', '/app/contracts?tab=waiting', `${change}/edit`,
     `${contract}?tab=text`, '/app/contracts-templates', template, '/app/settings/papers',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'files', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
@@ -537,25 +543,24 @@ try {
     await page.getByRole('button', { name: /^Social media/ }).click();
     await page.getByRole('dialog').getByLabel('Name').waitFor();
     await check(page, `${theme} a service`);
-    await page.goto(`${address}${contract}?tab=signing`);
+    await page.goto(`${address}${contract}?tab=text`);
     await page.getByRole('button', { name: 'Record it as signed outside' }).click();
     await page.getByRole('dialog').waitFor();
     await check(page, `${theme} a signature made outside`);
-    await page.goto(`${address}${waiting}?tab=signing`);
+    await page.goto(`${address}${waiting}?tab=text`);
     await page.getByRole('button', { name: 'Record a signature' }).click();
     await page.getByRole('dialog').waitFor();
     await check(page, `${theme} a signature`);
     await page.setViewportSize(PHONE);
     await check(page, `${theme} phone a signature`);
     await page.setViewportSize(COMPUTER);
-    await page.goto(`${address}${complete}?tab=signing`);
+    await page.goto(`${address}${complete}?tab=text`);
     for (const more of await page.locator('summary').all()) await more.click();
     await page.getByRole('button', { name: /^Void: / }).first().click();
     await page.getByRole('dialog').waitFor();
     await check(page, `${theme} a signature that was a mistake`);
-    await page.goto(`${address}${linked}?tab=signing`);
-    await page.getByRole('button', { name: 'See the proof' }).click();
-    await page.getByRole('dialog').waitFor();
+    await page.goto(`${address}${linked}?tab=text`);
+    for (const more of await page.locator('summary').all()) await more.click();
     await check(page, `${theme} the proof of a signature`);
     await page.goto(`${address}${signed}?tab=term`);
     for (const line of await page.locator('summary').all()) await line.click();

@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Core (`tenancy`, `identity`, `portal`, `rbac`, `guest_links`)
 - **Related ADRs:** ADR-02, ADR-03, ADR-04, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-98`, `EM-100`, `EM-111`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-98`, `EM-100`, `EM-111`, `EM-112`
 
 ## Context
 

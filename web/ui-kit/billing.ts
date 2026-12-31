@@ -203,11 +203,3 @@ export const charges = (deal: Deal, span: Span, until = ''): Charge[] =>
 /** What the agency receives from the first day to the last one, without commissions. Null without an end. */
 export const totalOf = (deal: Deal, span: Span): number | null =>
   span.end ? monthly(deal, span).reduce((sum, charge) => sum + charge.amount, 0) + sumOf(deal, 'once') : null;
-
-/** The last day of a deal that lasts a number of months, until a date, or without an end: sdk.DealEnd. */
-export function dealEnd(start: string, lasts: string, end: string): string {
-  if (lasts === 'open') return '';
-  if (lasts === 'date') return end;
-
-  return start && Number(lasts) ? plusDays(addMonths(start, Number(lasts)), -1) : '';
-}

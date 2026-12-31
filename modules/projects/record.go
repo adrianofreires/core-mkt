@@ -4,14 +4,11 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
 const (
-	maxNoteTitle = 160
 	// recentActivity is how much of the activity the screen shows. An export has all of it.
 	recentActivity = 100
 )
@@ -210,14 +207,12 @@ func taskNumbers(ctx context.Context, tx sdk.Tx, id, today string) (sdk.Panel, e
 	return sdk.Panel{Kind: sdk.PanelNumbers, Label: "projects.tabs.tasks", Done: finished, Total: total, Numbers: numbers}, err
 }
 
-func notesPanel(ctx context.Context, tx sdk.Tx, of owner) (sdk.Panel, error) {
-	rows, err := tx.Query(ctx, `
-		SELECT id::text, title, body, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-		FROM mod_projects.notes WHERE `+of.column+` = $1 ORDER BY id DESC`, of.id)
-	notes, err := sdk.Collect(rows, err, func(row sdk.Scanner, n *sdk.Entry) error {
-		return row.Scan(&n.ID, &n.Title, &n.Text, &n.At)
-	})
+func (of owner) notebook() sdk.Notebook {
+	return sdk.Notebook{Schema: "mod_projects", Column: of.column}
+}
 
+func notesPanel(ctx context.Context, tx sdk.Tx, of owner) (sdk.Panel, error) {
+	notes, err := of.notebook().Of(ctx, tx, of.id)
 	panel := sdk.Panel{
 		Kind: sdk.PanelNotes, Label: "projects.tabs.notes", Hint: "projects.notes.private", Empty: "projects.notes.empty",
 		Entries: notes, Add: "note_save", Remove: "note_delete",
@@ -348,41 +343,9 @@ func deleteProject(ctx context.Context, tx sdk.Tx, id string) (title, code strin
 
 // saveNote writes a note in a record that the caller has found.
 func saveNote(ctx context.Context, tx sdk.Tx, of owner, values sdk.Values) error {
-	title, text, note := strings.TrimSpace(values.Get("title")), values.Get("text"), values.Get("id")
-	switch {
-	case title == "":
-		return &sdk.FieldError{Field: "title", Key: "projects.errors.note_title"}
-	case utf8.RuneCountInString(title) > maxNoteTitle:
-		return &sdk.FieldError{Field: "title", Key: "projects.errors.too_long"}
-	case len(text) > sdk.MaxRich:
-		return &sdk.FieldError{Field: "text", Key: "projects.errors.too_long"}
-	}
-	text = sdk.Rich(text)
-	if note == "" {
-		_, err := tx.Exec(ctx, `
-			INSERT INTO mod_projects.notes (id, tenant_id, `+of.column+`, author_id, title, body) VALUES ($1, $2, $3, $4, $5, $6)`,
-			sdk.NewID(), tx.Person().TenantID, of.id, tx.Person().MembershipID, title, text)
-
-		return err
-	}
-
-	return onNote(ctx, tx, `
-		UPDATE mod_projects.notes SET title = $3, body = $4, updated_at = NOW() WHERE `+of.column+` = $1 AND id = $2`, of, note, title, text)
+	return of.notebook().Save(ctx, tx, of.id, values)
 }
 
 func deleteNote(ctx context.Context, tx sdk.Tx, of owner, values sdk.Values) error {
-	return onNote(ctx, tx, `DELETE FROM mod_projects.notes WHERE `+of.column+` = $1 AND id = $2`, of, values.Get("id"))
-}
-
-// onNote changes a note of the person. That of someone else does not exist for them.
-func onNote(ctx context.Context, tx sdk.Tx, query string, of owner, noteID string, args ...any) error {
-	if !sdk.IsID(noteID) {
-		return sdk.ErrNotFound
-	}
-	changed, err := tx.Exec(ctx, query, append([]any{of.id, noteID}, args...)...)
-	if err == nil && changed == 0 {
-		return sdk.ErrNotFound
-	}
-
-	return err
+	return of.notebook().Delete(ctx, tx, of.id, values)
 }

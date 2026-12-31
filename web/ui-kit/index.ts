@@ -74,7 +74,6 @@ export {
   MAX_QUANTITY,
   addMonths,
   charges,
-  dealEnd,
   divide,
   lineAmount,
   monthly,

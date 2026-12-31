@@ -29,7 +29,14 @@ const ruleWaiting = "contracts.contract.waiting"
 func (a *agencyTeam) signing(browser *laraveltest.Client, record string) signings.Page {
 	a.t.Helper()
 
-	return a.open(browser, record+"?tab=signing").AssertInertia("Record").AssertProp("record.tab", "signing").Prop[signings.Page]("signing")
+	return a.open(browser, record+"?tab=text").AssertInertia("Record").AssertProp("record.tab", "text").Prop[signings.Page]("signing")
+}
+
+// versions are those that the history of a contract has, the newest first.
+func (a *agencyTeam) versions(contract string) []signings.Version {
+	a.t.Helper()
+
+	return a.open(a.owner, contract+"?tab=activity").AssertPropMissing("signing").Prop[[]signings.Version]("versions")
 }
 
 // step takes one, over what the page says now unless the body says otherwise.
@@ -44,7 +51,7 @@ func (a *agencyTeam) step(browser *laraveltest.Client, record, path string, more
 		body[name] = value
 	}
 
-	return a.sendFrom(browser, record+"?tab=signing", http.MethodPost, record+"/signing"+path, body)
+	return a.sendFrom(browser, record+"?tab=text", http.MethodPost, record+"/signing"+path, body)
 }
 
 func (a *agencyTeam) refused(answer *webtest.Response, field, want string) {
@@ -101,7 +108,7 @@ func TestPeopleSignAContract(t *testing.T) {
 
 	// Nothing goes out with something missing, nor something that nobody read.
 	a.writePaper(a.owner, contract, `<p><span data-field="client.address"></span></p>`, 1)
-	if page := a.signing(a.owner, contract); page.Missing == nil || len(page.Missing.Fields) != 1 || len(page.People) != 2 || page.Sides == nil {
+	if page := a.signing(a.owner, contract); page.Missing == nil || len(page.Missing.Fields) != 1 || len(page.People) != 2 {
 		t.Errorf("the page has %+v", page)
 	}
 	a.refused(a.step(a.owner, contract, "", nil), "signing", "Something is missing")
@@ -154,7 +161,7 @@ func TestPeopleSignAContract(t *testing.T) {
 	a.open(a.owner, contract+"?tab=activity").AssertProp("record.panels.0.entries.0.label", "contracts.activity.sign_back").AssertProp("record.panels.0.entries.0.values.number", "1")
 	a.writePaper(a.owner, contract, `<p>New day. <span data-field="values.monthly"></span></p>`, 3).AssertProp("text.revision", 4)
 	a.step(a.owner, contract, "", nil)
-	if page := a.signing(a.owner, contract); page.Now.Number != 2 || len(page.Old) != 1 || page.Old[0].Number != 1 || pdf("1") != first || pdf("2") == first {
+	if page := a.signing(a.owner, contract); page.Now.Number != 2 || len(a.versions(contract)) != 2 || a.versions(contract)[1].Current || pdf("1") != first || pdf("2") == first {
 		t.Errorf("the page has %+v", page)
 	}
 
@@ -296,7 +303,7 @@ func TestALeadIsAClientOnceEveryoneSigns(t *testing.T) {
 	contract := contractsPath + "/" + a.sendContract(a.owner, http.MethodPost, contractsPath, fields).AssertInertia("Record").Prop[string]("id")
 	a.writePaper(a.owner, contract, "<p>Hello</p>", 0)
 	who := a.paper(a.owner, contract).Signers.Agency
-	a.sendFrom(a.owner, contract+"?tab=signing", http.MethodPut, contract+"/paper/signers", map[string]any{"signers": append(who, papers.Signer{Side: papers.Client, Name: "Lia Souza"})}).AssertProp("record.tab", "signing")
+	a.sendFrom(a.owner, contract+"?tab=text", http.MethodPut, contract+"/paper/signers", map[string]any{"signers": append(who, papers.Signer{Side: papers.Client, Name: "Lia Souza"})}).AssertProp("record.tab", "text")
 	a.step(a.owner, contract, "", nil).AssertProp("signing.state", "waiting")
 	a.step(a.owner, contract, "/signatures", map[string]any{"people": []int{0}})
 	a.open(a.owner, clientsPath).AssertDontSee("Lia Souza")
@@ -304,22 +311,20 @@ func TestALeadIsAClientOnceEveryoneSigns(t *testing.T) {
 	a.open(a.owner, clientsPath).AssertSee("Lia Souza")
 }
 
-// Whoever does not see the values learns who signed, and nothing that somebody wrote.
+// Whoever does not see the values learns how the signature is going, and nothing else about it.
 func TestTheSignatureForWhoDoesNotSeeTheValues(t *testing.T) {
 	a := newContractTeam(t)
 	a.allow("Team member", "core.parties.read", "contracts.read")
 	bia := a.limited("bia", "all")
 	contract, _ := a.agreed("Blog", nil)
-	a.open(bia, contract+"?tab=signing").AssertProp("record.tab", "overview").AssertPropMissing("signing")
+	a.open(bia, contract+"?tab=text").AssertProp("record.tab", "overview").AssertPropMissing("signing")
 	a.step(a.owner, contract, "", nil)
 	a.step(a.owner, contract, "/signatures", map[string]any{"people": []int{0}})
 	a.step(a.owner, contract, "/refusals", map[string]any{"people": []int{1}, "why": "It costs 5000 a month"})
-	page := a.signing(bia, contract)
-	if page.Full || page.State != "refused" || len(page.Steps) > 0 || page.Now.Count != 1 || page.Now.Sum != "" || page.Now.Refusal != nil || len(page.Now.Log) > 0 || !page.Now.People[1].Refused {
-		t.Errorf("the page has %+v", page.Now)
+	page := a.open(bia, contract).AssertProp("record.facts.1.cell.label", "contracts.state.refused")
+	for _, tab := range page.Prop[[]sdk.Tab]("record.tabs") {
+		a.open(bia, contract+"?tab="+tab.Name).AssertPropMissing("text").AssertPropMissing("signing").AssertPropMissing("versions").AssertDontSee("5000 a month")
 	}
-	a.open(bia, contract+"?tab=signing").AssertDontSee("5000 a month")
-	a.open(bia, contract+"?tab=activity").AssertDontSee("5000 a month")
 	a.open(bia, contract+"/signing/1/pdf").AssertNotFound()
 	for _, path := range []string{"", "/signatures", "/voids", "/refusals", "/waiting", "/draft", "/files"} {
 		a.step(bia, contract, path, map[string]any{"people": []int{1}, "why": "x"}).AssertNotFound()
@@ -328,7 +333,7 @@ func TestTheSignatureForWhoDoesNotSeeTheValues(t *testing.T) {
 
 	// Whoever sees them without changing contracts takes no step.
 	a.allow("Team member", "core.parties.read", "contracts.read", "contracts.values")
-	if page := a.signing(bia, contract); !page.Full || len(page.Steps) > 0 || page.Now.Sum == "" || page.Tray != nil {
+	if page := a.signing(bia, contract); len(page.Steps) > 0 || page.Now.Sum == "" || page.Tray != nil {
 		t.Errorf("the page has %+v", page)
 	}
 	a.open(bia, contract+"/signing/1/pdf").AssertOK()
@@ -350,7 +355,7 @@ func TestPeopleSignAnAddendum(t *testing.T) {
 	a.step(a.owner, contract, "/signatures", map[string]any{"people": []int{0, 1}}).AssertProp("status", "Everyone signed. The contract counts now.")
 
 	add := func() string {
-		answer := a.form(a.owner, http.MethodPost, addendaPath, url.Values{"contract": {idIn(contract)}, "revision": {"0"}, "currency": {"BRL"}, "start": {today[:8] + "02"}, "lasts": {"date"},
+		answer := a.form(a.owner, http.MethodPost, addendaPath, url.Values{"contract": {idIn(contract)}, "revision": {"0"}, "currency": {"BRL"}, "start": {today[:8] + "02"},
 			"end": {a.lastDay(contract)}, "deal": {dealOf(nil, monthlyLine("Social media", 6000_00))}})
 
 		return addendaPath + "/" + answer.AssertInertia("Record").Prop[string]("id")
@@ -402,7 +407,7 @@ func (a *agencyTeam) lastDay(contract string) string {
 		start = sdk.AddMonths(time.Now().UTC().Format(time.DateOnly)[:8]+"01", -3, 0)
 	}
 
-	return sdk.DealEnd(start, "12", "")
+	return sdk.DealEnd(start, 12)
 }
 
 // An agency keeps what people signed for as long as it says, and then only an owner lets go of one.

@@ -332,6 +332,20 @@ Na stack, abra **Editor**, ligue a opção de baixar a imagem de novo e clique e
 
 Acrescente o domínio dela nas duas linhas com `Host(...)` da stack, como mostra o comentário que está lá, e atualize a stack. Depois crie a agência no console.
 
+## O endereço real de quem assina
+
+Um contrato guarda o endereço IP de quem assinou. Quando a prova mostra um endereço como `10.0.0.2`, o Docker Swarm o trocou antes de chegar ao Traefik, e o Core MKT não tem como descobrir o real depois. Peça a quem cuida da stack do Traefik para publicar as portas em modo `host`:
+
+```yaml
+    ports:
+      - target: 443
+        published: 443
+        protocol: tcp
+        mode: host
+```
+
+Faça o mesmo com a porta 80. Nesse modo só respondem os servidores que rodam o Traefik, então o DNS precisa apontar para um deles, e cada um roda um Traefik só. Todos os sites do servidor saem do ar por alguns segundos durante essa mudança. Depois assine um documento de teste e olhe o endereço: os que já foram guardados não mudam.
+
 ## Quando algo dá errado
 
 | O que você vê | O que fazer |

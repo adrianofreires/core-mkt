@@ -47,7 +47,7 @@ func (c contract) periods() []period {
 func (c contract) turns() (all []sdk.Turn) {
 	if c.maySign() {
 		return []sdk.Turn{
-			{Kind: kind, ID: c.ID, Tab: tabSigning, Label: "contracts.signing.turn", About: "contracts.signing.turn_about"},
+			{Kind: kind, ID: c.ID, Tab: tabText, Label: "contracts.signing.turn", About: "contracts.signing.turn_about"},
 			{Ask: "sign", Label: "contracts.contract.ask_sign", About: "contracts.sign.turn"},
 		}
 	}
@@ -138,7 +138,7 @@ func (l lookup) about(c contract, say func(key, day string, tone sdk.Tone, turns
 	if c.Draft != nil {
 		key, tab := "contracts.banner.draft", ""
 		if c.Draft.State != draft {
-			key, tab = "contracts.banner."+c.Draft.State, tabSigning
+			key, tab = "contracts.banner."+c.Draft.State, tabText
 		}
 		say(key, c.Draft.Start, sdk.ToneNeutral, sdk.Turn{Label: "contracts.addendum.open", Kind: kindAddendum, ID: c.Draft.ID, Tab: tab})
 	}
@@ -228,9 +228,6 @@ func (l lookup) life(ctx context.Context, tx sdk.Tx, c contract) ([]sdk.Panel, e
 
 // told has the signatures that the Core knows nothing about, and those of the addenda.
 func (l lookup) told(ctx context.Context, tx sdk.Tx, c contract) ([]sdk.Panel, error) {
-	if !l.sees {
-		return nil, nil
-	}
 	all, err := signaturesOf(ctx, tx, c.ID)
 	if err != nil {
 		return nil, err

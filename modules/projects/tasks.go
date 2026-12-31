@@ -75,7 +75,7 @@ func tasks() sdk.Resource {
 		Notices: []sdk.NoticeKind{sdk.NoticeAssigned, sdk.NoticeRepeat, sdk.NoticeStatus, sdk.NoticeDue, sdk.NoticeDone},
 		List:    listTasks, Board: taskBoard, Show: showTask, Form: taskForm, Save: saveTask, SetStatus: setTaskStatus, Copy: copyTask, Portal: taskPortal(),
 		Matching: matchingTasks, Search: searchTasks, SearchTexts: searchInTasks, Bulk: taskBulk(), ExportMany: exportTasks, ExportHelp: "projects.bulk.export_help",
-		Wholes: findWholes, Import: importTasks(),
+		Wholes: findWholes, Import: importTasks(), Works: taskWorks(),
 	}
 }
 

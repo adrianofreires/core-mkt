@@ -101,8 +101,8 @@ type PaperParty struct {
 func (r *Resource) checkPaper() error {
 	if p := r.Paper; p != nil && (p.Tab == "" || p.Sees == nil || p.About == nil || p.Changed == nil || r.Briefs == nil) {
 		return errors.New("Paper needs Tab, Sees, About, Changed, and Briefs")
-	} else if p != nil && p.Signing != nil && (p.Signing.Tab == "" || p.Signing.Lock == nil || p.Signing.Steps == nil || p.Signing.Done == nil) {
-		return errors.New("Signing needs Tab, Lock, Steps, and Done")
+	} else if p != nil && p.Signing != nil && (p.Signing.Lock == nil || p.Signing.Steps == nil || p.Signing.Done == nil) {
+		return errors.New("Signing needs Lock, Steps, and Done")
 	} else if p != nil && p.Signing != nil && p.Signing.Send != "" && (p.Signing.Hears == nil || !slices.Contains(r.Notices, sdk.NoticeStatus)) {
 		return errors.New("a Signing with Send needs Hears, and Notices with sdk.NoticeStatus")
 	}

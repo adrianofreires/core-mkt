@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
 import {
   Button,
@@ -34,10 +34,12 @@ interface PaperTabProps {
   page: PaperPage;
   /** What a template takes from the record, for whoever may keep it as one. */
   keeping?: string;
+  /** What goes above the text, such as who signs it. dirty says that nobody saved what is on the page. */
+  above?: (dirty: boolean) => ReactNode;
 }
 
 /** The text of a record that becomes a document, such as a contract. */
-export function PaperTab({ address, page, keeping }: PaperTabProps) {
+export function PaperTab({ address, page, keeping, above }: PaperTabProps) {
   const [way, setWay] = useState<Way>(page.edits ? 'write' : 'preview');
   const [open, setOpen] = useState<'' | 'signers' | 'complete' | 'paste' | 'models' | 'versions' | 'keep' | 'fields'>(
     '',
@@ -190,6 +192,7 @@ export function PaperTab({ address, page, keeping }: PaperTabProps) {
   if (!now && !dirty && !blank) {
     return (
       <div className="space-y-4">
+        {above?.(false)}
         {problem}
         {page.edits ? (
           <Starts
@@ -215,6 +218,7 @@ export function PaperTab({ address, page, keeping }: PaperTabProps) {
 
   return (
     <div className="space-y-4 text-start">
+      {above?.(dirty)}
       <div className="flex flex-wrap items-center gap-2">
         {page.edits && <WayButtons way={way} onChange={setWay} />}
         {dirty ? (

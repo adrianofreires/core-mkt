@@ -214,6 +214,7 @@ What is different from the rest of this guide:
 
 - **Traefik gets the certificate**, and needs to know each domain. Before you create another agency, add its domain to `DOMAINS` in `deploy/.env`, after a comma, and run `./core-mkt start`. Traefik takes up to 30 seconds to notice.
 - **In Portainer** you see the stack `core-mkt-edge`, which is only the door to Traefik, and the containers `core-mkt-server`. Change them only through `./core-mkt`.
+- **The address of who signs a contract** arrives only when Traefik publishes its ports in `host` mode. See [the real address of who signs](./install-portainer.md#the-real-address-of-who-signs).
 - **Core MKT has its own database.** It does not use the PostgreSQL that the server already has, and your other systems cannot reach it.
 - Building the image takes processor and memory from your other systems for some minutes. Install and update outside busy hours, with at least 2 GB of free memory.
 - When a page does not open, look at `docker service logs core-mkt-edge_proxy` and at the log of your Traefik, instead of `./core-mkt logs caddy`.

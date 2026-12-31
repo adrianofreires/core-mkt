@@ -56,8 +56,9 @@ import { Workspace } from '../records/reviews/Workspace';
 import { Conversations } from '../records/showing/Conversations';
 import { PortalCard } from '../records/showing/PortalCard';
 import type { Desk } from '../records/showing/types';
-import { SigningTab } from '../records/signing/SigningTab';
-import type { SigningPage } from '../records/signing/signing';
+import { SigningCards } from '../records/signing/SigningCards';
+import { Versions } from '../records/signing/Versions';
+import type { SigningPage, Version } from '../records/signing/signing';
 import { StagesTab } from '../records/stages/StagesTab';
 import {
   optionText,
@@ -112,8 +113,9 @@ interface RecordProps extends Kind {
   paper: boolean;
   /** The text that becomes a document, on the tab that has it: sdk.Paper. */
   text?: PaperPage;
-  /** Who signs it, on the tab that says so: sdk.Signing. */
+  /** Who signs it, on the same tab, and on another one what happened to each version: sdk.Signing. */
   signing?: SigningPage;
+  versions?: Version[];
   /** The fields that the page changes, for a kind that is inline. */
   fields?: Field[];
   /** The records that belong to this one. The list comes only on its tab. */
@@ -148,6 +150,7 @@ export default function RecordPage({
   paper,
   text,
   signing,
+  versions,
   fields = [],
   children,
   stages,
@@ -182,6 +185,7 @@ export default function RecordPage({
       'exports',
       'text',
       'signing',
+      'versions',
       'about',
       'talk',
       'files',
@@ -351,16 +355,21 @@ export default function RecordPage({
       : undefined;
 
   const already = record.turns?.find(({ ask }) => ask === 'sign');
+  const shownPanels = panels.map((panel) => (
+    <RecordPanel
+      key={`${record.tab}-${panel.label}`}
+      panel={panel}
+      actions={`${address}/actions`}
+      kind={kind}
+      own={actions}
+      whole={record.title}
+      start={turning.start}
+      titled={panels.length > 1}
+    />
+  ));
   const main = (
     <>
-      {signing && (
-        <SigningTab
-          key={`signing-${id}`}
-          address={address}
-          page={signing}
-          onAlready={already && signing.steps.includes('prepare') ? () => turning.start(already) : undefined}
-        />
-      )}
+      {versions && <Versions list={versions} home={`${address}/signing`} />}
       {record.step && !now?.final && <StepCard step={record.step} title={record.title} run={editor.run} />}
       {fields
         .filter((field) => field.kind === 'rich')
@@ -383,18 +392,7 @@ export default function RecordPage({
           }
         />
       )}
-      {panels.map((panel) => (
-        <RecordPanel
-          key={`${record.tab}-${panel.label}`}
-          panel={panel}
-          actions={`${address}/actions`}
-          kind={kind}
-          own={actions}
-          whole={record.title}
-          start={turning.start}
-          titled={panels.length > 1}
-        />
-      ))}
+      {shownPanels}
       {record.custom && <CustomCard values={record.custom} />}
       {children?.list && (
         <RecordListing
@@ -447,6 +445,19 @@ export default function RecordPage({
         address={address}
         page={text}
         keeping={record.keeping && moduleText(record.keeping.about.key, record.keeping.about.values)}
+        above={(dirty) => (
+          <>
+            {signing && (
+              <SigningCards
+                address={address}
+                page={signing}
+                dirty={dirty}
+                onAlready={already && signing.steps.includes('prepare') ? () => turning.start(already) : undefined}
+              />
+            )}
+            {shownPanels}
+          </>
+        )}
       />
     );
   } else if (fields.length > 0) {

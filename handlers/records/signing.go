@@ -42,10 +42,15 @@ func (p pages) signingRoutes(route *routing.Router) {
 
 // signingIn adds the signing to the page of a record, on its tab.
 func (p pages) signingIn(ctx context.Context, tx sdk.Tx, r *web.Request, id, tab string, props inertia.Props) (err error) {
-	if p.Paper == nil || p.Paper.Signing == nil || p.Paper.Signing.Tab != tab {
+	if p.Paper == nil || p.Paper.Signing == nil || !p.Paper.Sees(tx) {
 		return nil
 	}
-	props["signing"], err = Signings(r).PageOf(ctx, tx, p.Resource, id)
+	switch tab {
+	case p.Paper.Tab:
+		props["signing"], err = Signings(r).PageOf(ctx, tx, p.Resource, id)
+	case p.Paper.Signing.History:
+		props["versions"], err = Signings(r).VersionsOf(ctx, tx, p.Resource, id)
+	}
 
 	return err
 }

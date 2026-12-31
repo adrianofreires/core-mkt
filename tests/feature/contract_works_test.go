@@ -184,7 +184,7 @@ func TestTheServicesOfAContractStartAProject(t *testing.T) {
 
 	// An addendum takes a service away, and its tasks still show.
 	first.ID = services[0]
-	addendum := addendaPath + "/" + a.form(a.owner, http.MethodPost, addendaPath, url.Values{"contract": {idIn(contract)}, "revision": {"0"}, "currency": {"BRL"}, "start": {today}, "lasts": {"open"}, "reason": {"Without ads"},
+	addendum := addendaPath + "/" + a.form(a.owner, http.MethodPost, addendaPath, url.Values{"contract": {idIn(contract)}, "revision": {"0"}, "currency": {"BRL"}, "start": {today}, "end": {""}, "reason": {"Without ads"},
 		"deal": {dealOf(nil, first, monthlyLine("E-mail", 400_00))}}).AssertInertia("Record").AssertProp("record.title", "Addendum 1").Prop[string]("id")
 	a.resolve(a.owner, addendum, "sign", url.Values{"names": {"Ana"}}).AssertProp("record.tab", "term")
 	a.assertDeliveries(a.owner, contract, "Social media: Marketing, Aurora, 0 of 4", "E-mail: nobody", "Shooting: Shooting, Aurora, 0 of 1", "Paid ads (gone): Marketing, Aurora, 0 of 4, 2 open")

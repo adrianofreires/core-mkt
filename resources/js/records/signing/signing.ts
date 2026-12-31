@@ -1,5 +1,5 @@
 import { formatDate, moduleText, t, type MessageKey, type PaperField } from '../../../../web/ui-kit';
-import type { Party, PaperSigners, Side } from '../paper/paper';
+import type { Side } from '../paper/paper';
 import type { Option } from '../types';
 
 // Who signs the text of a record, as internal/core/signings/page.go sends it.
@@ -136,6 +136,8 @@ export interface Version {
   log: Happened[];
   /** There is a PDF with the page of the signatures. */
   copy?: boolean;
+  /** Nobody took it back. */
+  current?: boolean;
 }
 
 export interface Missing {
@@ -167,17 +169,15 @@ export interface Tray {
 export interface SigningPage {
   /** What a Country Pack does not find in a text that nobody closed. They are keys of texts, and only warn. */
   unsaid?: string[];
-  /** The person may read the document. */
-  full: boolean;
   state: '' | 'waiting' | 'refused' | 'complete';
   steps: Step[];
   seen: number;
   stamp?: string;
   people: Person[];
   missing?: Missing;
-  sides?: { signers: PaperSigners; client: Party | null; manages: boolean };
   now: Version | null;
-  old: Version[];
+  /** Every version, for a kind of record without a tab that has them. */
+  past?: Version[];
   places: Option[];
   today: string;
   keep: number;

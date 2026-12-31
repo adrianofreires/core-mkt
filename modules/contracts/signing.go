@@ -14,10 +14,9 @@ import (
 // first signature keeps the contract as it is, and only the last one makes it count.
 
 const (
-	tabSigning = "signing"
-	awaiting   = "waiting"
-	refused    = "refused"
-	joined     = "signed" // the state of a change that counts
+	awaiting = "waiting"
+	refused  = "refused"
+	joined   = "signed" // the state of a change that counts
 )
 
 // isSigned chooses the contracts that count, in a query.
@@ -80,7 +79,7 @@ func stepsOf(state string, r round, mayVoid bool) (all []string) {
 
 func signContracts() *sdk.Signing {
 	return &sdk.Signing{
-		Tab: tabSigning, Done: signedContract, Send: canSend,
+		History: tabHistory, Done: signedContract, Send: canSend,
 		Hears: func(ctx context.Context, tx sdk.Tx, id string) ([]string, error) {
 			c, err := find(ctx, tx, id)
 
@@ -101,7 +100,7 @@ func signContracts() *sdk.Signing {
 
 func signAddenda() *sdk.Signing {
 	return &sdk.Signing{
-		Tab: tabSigning, Done: signedAddendum, Send: canSend,
+		Done: signedAddendum, Send: canSend,
 		Hears: func(ctx context.Context, tx sdk.Tx, id string) ([]string, error) {
 			c, _, err := findAddendum(ctx, tx, id)
 

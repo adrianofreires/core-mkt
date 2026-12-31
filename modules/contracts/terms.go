@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strconv"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -360,7 +359,7 @@ func fits(lines []sdk.DealLine) bool {
 // monthsOf is how many whole months a period has, or 0.
 func monthsOf(start, end string) int {
 	for months := 1; end != "" && months <= 12*sdk.MaxDealYears; months++ {
-		switch last := sdk.DealEnd(start, strconv.Itoa(months), ""); {
+		switch last := sdk.DealEnd(start, months); {
 		case last == end:
 			return months
 		case last > end:
@@ -376,7 +375,7 @@ func (c contract) renewed(months int) term {
 	t := term{Kind: termRenew, Deal: c.last()}
 	t.Lines, t.Parts, t.Split, t.First, t.Later = standing(t.Lines), nil, 1, "", nil
 	t.Start = sdk.AddDays(c.End, 1)
-	t.End = sdk.DealEnd(t.Start, strconv.Itoa(months), "")
+	t.End = sdk.DealEnd(t.Start, months)
 
 	return t
 }
@@ -392,7 +391,7 @@ func (c contract) sameAgain() term {
 		start, end = c.last().Start, c.End
 	}
 	if months := monthsOf(start, end); months > 0 {
-		t.End = sdk.DealEnd(t.Start, strconv.Itoa(months), "")
+		t.End = sdk.DealEnd(t.Start, months)
 
 		return t
 	}

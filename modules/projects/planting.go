@@ -641,14 +641,8 @@ func checklistFrom(ctx context.Context, tx sdk.Tx, of owner, values sdk.Values) 
 	if len(lists) == 0 {
 		return &sdk.FieldError{Field: "list", Key: "projects.errors.template_gone"}
 	}
-	var has, items int
-	if err := tx.QueryRow(ctx, `
-		SELECT count(DISTINCT c.id), count(i.id) FROM mod_projects.checklists c
-		LEFT JOIN mod_projects.checklist_items i ON i.checklist_id = c.id WHERE c.`+of.column+` = $1`, of.id).Scan(&has, &items); err != nil {
+	if err := of.lists().Room(ctx, tx, of.id, 1, len(lists[0].Items)); err != nil {
 		return err
-	}
-	if has >= maxLists || items+len(lists[0].Items) > maxItems {
-		return sdk.ErrChecklist
 	}
 	if err := addChecklists(ctx, tx, of, lists); err != nil {
 		return err

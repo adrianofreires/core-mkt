@@ -502,7 +502,9 @@ func (c contract) leftOpen(ctx context.Context, tx sdk.Tx, today string) (notes 
 	return notes, err
 }
 
-func telling() *sdk.Telling { return &sdk.Telling{Of: projectKey, Read: agreedFor} }
+func telling() []sdk.Telling {
+	return []sdk.Telling{{Of: projectKey, Read: agreedFor}, {Of: taskKey, Read: contractsOf}}
+}
 
 // agreedFor says to everybody of a project what the contract has about its services, and never what they cost. Only who sees
 // the contract gets its name.

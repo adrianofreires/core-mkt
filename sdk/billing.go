@@ -445,51 +445,22 @@ func (d Deal) Charges(until string) []Charge {
 	return all
 }
 
-// How long a deal lasts, as a person chooses it: a number of months, a date, or none.
-const (
-	LastsDate = "date"
-	LastsOpen = "open"
-)
-
 // DealMonths are the numbers of months that a form offers.
 var DealMonths = []int{6, 12, 24, 36}
 
-// DealEnd is the last day of a deal that lasts that long.
-func DealEnd(start, lasts, end string) string {
-	switch lasts {
-	case LastsOpen:
-		return ""
-	case LastsDate:
-		return end
-	}
-	var months int
-	if _, err := fmt.Sscan(lasts, &months); err != nil || start == "" {
+// DealEnd is the last day of a deal that lasts a number of months.
+func DealEnd(start string, months int) string {
+	if start == "" || months < 1 {
 		return ""
 	}
 
 	return AddDays(AddMonths(start, months, 0), -1)
 }
 
-// DealLasts is the choice that gives a last day.
-func DealLasts(start, end string) string {
-	if end == "" {
-		return LastsOpen
-	}
-	for _, months := range DealMonths {
-		if lasts := fmt.Sprint(months); DealEnd(start, lasts, "") == end {
-			return lasts
-		}
-	}
-
-	return LastsDate
-}
-
 // DealForm is what a [FieldDeal] needs besides its value.
 type DealForm struct {
-	// Start, Lasts, End, and Currency name other fields of the form. Lasts is a FieldSelect with the values of
-	// [DealLasts], and End a FieldDate for LastsDate.
+	// Start, End, and Currency name other fields of the form. Without a day in End, the deal has none.
 	Start    string `json:"start"`
-	Lasts    string `json:"lasts"`
 	End      string `json:"end"`
 	Currency string `json:"currency"`
 	// Services are those of the catalog, and Keeps lets the person add a line to it.

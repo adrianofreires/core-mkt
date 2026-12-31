@@ -15,6 +15,7 @@ import type { SharedProps } from '../../layouts/AgencyLayout';
 import { CARD, H2, MUTED, PRIMARY_LINK } from '../look';
 import { inTurn } from '../queue';
 import { linkOf } from './links';
+import { ProofFacts } from './ProofFacts';
 import { TO_SIGN, roleOf, whereAndWhen, type Links, type Mail, type Person, type SigningPage } from './signing';
 
 interface TrackCardProps {
@@ -24,7 +25,6 @@ interface TrackCardProps {
   person: Person;
   at: number;
   onMove: () => void;
-  onProof: () => void;
   onRegister: () => void;
   onVoid?: () => void;
 }
@@ -49,7 +49,7 @@ function states<K extends Mail['kind']>(kind: K) {
 }
 
 /** Somebody who signs, with what they did since the agency sent the document. */
-export function TrackCard({ home, page, links, person, at, onMove, onProof, onRegister, onVoid }: TrackCardProps) {
+export function TrackCard({ home, page, links, person, at, onMove, onRegister, onVoid }: TrackCardProps) {
   const { user } = usePage<SharedProps>().props;
   const [said, setSaid] = useState<{ text: string; bad?: boolean }>();
   const [shown, setShown] = useState('');
@@ -153,12 +153,7 @@ export function TrackCard({ home, page, links, person, at, onMove, onProof, onRe
             when={person.proof && when(person.proof.at)}
           >
             {person.proof ? (
-              <>
-                {!person.proof.secondFactor && (
-                  <>{t(person.proof.code ? 'core.sign.with_code' : 'core.sign.without_code')} </>
-                )}
-                <TextButton onClick={onProof}>{t('core.sign.proof_see')}</TextButton>
-              </>
+              !person.proof.secondFactor && t(person.proof.code ? 'core.sign.with_code' : 'core.sign.without_code')
             ) : (
               <>
                 {person.place && `${moduleText(person.place)}. `}
@@ -185,6 +180,16 @@ export function TrackCard({ home, page, links, person, at, onMove, onProof, onRe
           </Fact>
         )}
       </ul>
+      {person.proof && (
+        <div className="border-t border-[var(--border-subtle)] pt-3">
+          <ProofFacts
+            person={person}
+            proof={person.proof}
+            version={page.now!.number}
+            document={page.document ? moduleText(page.document) : ''}
+          />
+        </div>
+      )}
       {(open || (waits && !track && !person.here)) && (
         <div className="flex flex-wrap gap-2">
           {person.mine && (
