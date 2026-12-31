@@ -42,8 +42,28 @@ func (a *agencyTeam) finances(browser *laraveltest.Client, query url.Values) sdk
 			}
 		}
 	}
+	a.divides(sums)
 
 	return sums
+}
+
+// divides checks that the areas have together what the agency spent, or that part of it without the team.
+func (a *agencyTeam) divides(sums sdk.Sums) {
+	a.t.Helper()
+	for _, shares := range sums.Shares {
+		var spent, divided int64
+		for _, line := range sums.Statements[0].Lines {
+			if line.Less && (line.About.Key != "finance.sums.team_total" || shares.Note.Key != "finance.sums.areas_team") {
+				spent += line.Amount
+			}
+		}
+		for _, part := range shares.Parts {
+			divided += part.Amount
+		}
+		if divided != spent {
+			a.t.Errorf("the areas have %d, and the agency spent %d", divided, spent)
+		}
+	}
 }
 
 // adds checks that the lines of a statement give its last one, and that the parts give the line that they detail.
