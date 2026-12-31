@@ -14,15 +14,35 @@ interface UndoProps {
 }
 
 /** Asks before it takes an import back, and then shows what stayed because someone changed it. */
-export function Undo({ past, onClose, onDone }: UndoProps) {
+export const Undo = ({ past, ...props }: UndoProps) => (
+  <TakeBack
+    question={t('core.import.undo_question')}
+    help={t('core.import.undo_help', { records: countsText(past.counts) })}
+    confirm={t('core.import.undo_import')}
+    done={t('core.import.undone')}
+    run={() => undo(past.path, past.id)}
+    {...props}
+  />
+);
+
+interface TakeBackProps extends Pick<UndoProps, 'onClose' | 'onDone'> {
+  question: string;
+  help: string;
+  confirm: string;
+  /** The title of what stayed. */
+  done: string;
+  run: () => Promise<{ left: Left[] }>;
+}
+
+export function TakeBack({ question, help, confirm, done, run, onClose, onDone }: TakeBackProps) {
   const [left, setLeft] = useState<Left[]>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const run = () => {
+  const start = () => {
     setBusy(true);
     setFailed(false);
-    undo(past.path, past.id)
+    run()
       .then((answer) => {
         onDone(answer.left);
         if (answer.left.length) setLeft(answer.left);
@@ -33,7 +53,7 @@ export function Undo({ past, onClose, onDone }: UndoProps) {
   };
 
   return (
-    <Dialog title={left ? t('core.import.undone') : t('core.import.undo_question')} onClose={onClose}>
+    <Dialog title={left ? done : question} onClose={onClose}>
       <div className="space-y-4 text-sm">
         {left ? (
           <>
@@ -41,21 +61,23 @@ export function Undo({ past, onClose, onDone }: UndoProps) {
             <LeftOut
               left={left}
               open
-              title={t('core.import.stayed', { count: left.reduce((sum, one) => sum + one.count, 0) })}
+              title={t('core.import.stayed', {
+                count: left.reduce((sum, one) => sum + one.count, 0),
+              })}
             />
             <Button onClick={onClose}>{t('core.import.close')}</Button>
           </>
         ) : (
           <>
-            <p>{t('core.import.undo_help', { records: countsText(past.counts) })}</p>
+            <p>{help}</p>
             {failed && (
               <p role="alert" className="text-[var(--status-danger)]">
                 {t('core.bulk.failed')}
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button variant="danger" disabled={busy} onClick={run}>
-                {t('core.import.undo_import')}
+              <Button variant="danger" disabled={busy} onClick={start}>
+                {confirm}
               </Button>
               <Button variant="ghost" onClick={onClose}>
                 {t('core.form.cancel')}

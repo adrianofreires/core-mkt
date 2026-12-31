@@ -43,7 +43,7 @@ export const plain = (text: string) =>
     .replace(/\s+/g, ' ');
 
 /** Excel in Windows still writes CSV files that are not UTF-8. */
-function decode(bytes: Uint8Array): string {
+export function decode(bytes: Uint8Array): string {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
@@ -153,7 +153,7 @@ async function inflate(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-const unescape = (text: string) =>
+export const unescape = (text: string) =>
   text.replace(/&(#x?)?(\w+);/g, (all, mark: string | undefined, code: string) => {
     if (!mark) return ENTITIES[code] ?? all;
     const point = parseInt(code, mark === '#x' ? 16 : 10);

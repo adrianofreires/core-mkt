@@ -366,6 +366,15 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 	if res.Overview != nil {
 		all = append(all, attempt{"Overview", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Overview.Read(ctx, tx, sdk.SumsQuery{}) }})
 	}
+	if res.Statement != nil {
+		all = append(all, attempt{"Statement.Past", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			if !res.Statement.Sees(tx) {
+				return nil, sdk.ErrNotFound
+			}
+
+			return res.Statement.Past(ctx, tx)
+		}})
+	}
 	if res.Works != nil {
 		all = append(all, attempt{"Works.OfClient", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Works.OfClient(ctx, tx, l.client) }},
 			attempt{"Works.States", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Works.States(ctx, tx, []string{id}) }})

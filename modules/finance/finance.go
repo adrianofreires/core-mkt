@@ -51,6 +51,9 @@ var createRepeats string
 //go:embed migrations/0004_areas.sql
 var createAreas string
 
+//go:embed migrations/0005_statements.sql
+var createStatements string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -73,6 +76,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0002", Name: "cards", UpSQL: createCards},
 		{ModuleID: "finance", Version: "0003", Name: "repeats", UpSQL: createRepeats},
 		{ModuleID: "finance", Version: "0004", Name: "areas", UpSQL: createAreas},
+		{ModuleID: "finance", Version: "0005", Name: "statements", UpSQL: createStatements},
 	}
 }
 
@@ -102,7 +106,8 @@ func (module) Resources() []sdk.Resource {
 			Delete:  &sdk.Deletion{Permission: erase, Run: removeOne},
 			Actions: []sdk.Action{{Name: repeatFrom, Permission: write, Run: follow}},
 			Asks:    []sdk.Ask{settling()}, Bulk: bulk(), ExportMany: exportMany,
-			Overview: &sdk.Overview{Sees: sees, Read: overview, First: results},
+			Overview:  &sdk.Overview{Sees: sees, Read: overview, First: results},
+			Statement: statement(),
 		},
 	}
 }

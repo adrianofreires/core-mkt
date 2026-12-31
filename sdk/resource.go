@@ -151,6 +151,8 @@ type Resource struct {
 	Rules  []Rule
 	// Import brings records of this kind from a file, or is nil. It needs the permission Write.
 	Import *Import
+	// Statement compares these records with what a bank says, or is nil. It needs the permission Write.
+	Statement *BankStatement
 	// Export returns the chosen parts of a record, and a name for the file.
 	Export func(ctx context.Context, tx Tx, id string, parts []string) (name string, tables []Table, err error)
 	// Document returns the same parts to read on paper, or is nil. The Core makes the PDF.
@@ -1407,6 +1409,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Import != nil && r.Import.Into != "" {
 		names = append(names, "import_into_client", "import_into_existing", "import_into_file", "import_into_help", "import_into_name", "import_into_new", "import_into_none")
+	}
+	if r.Statement != nil {
+		names = append(names, "statement", "statement_about")
 	}
 	if r.Copy != nil {
 		names = append(names, "copied")
