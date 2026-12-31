@@ -119,7 +119,7 @@ ANTIVIRUS=1
 CLAMAV_ADDRESS=clamav:3310
 ```
 
-It takes some minutes to be ready, and until then the files wait. No antivirus finds everything: it does not replace the care with files from strangers.
+It takes some minutes to be ready, and until then the files wait. The list of viruses changes by itself, usually every day. `storage:check` fails when it is more than 7 days old, and the lines of `freshclam` in the log of the service `clamav` say why. No antivirus finds everything: it does not replace the care with files from strangers.
 
 ## Backups
 

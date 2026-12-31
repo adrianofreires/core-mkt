@@ -70,6 +70,17 @@ func (a *Antivirus) Version(ctx context.Context) (string, error) {
 	return a.read(conn)
 }
 
+// ListDate reads in the answer of Version when its list of viruses was made. False means that it does not say.
+func ListDate(version string) (time.Time, bool) {
+	parts := strings.SplitN(version, "/", 3)
+	if len(parts) < 3 {
+		return time.Time{}, false
+	}
+	made, err := time.Parse(time.ANSIC, strings.TrimSpace(parts[2]))
+
+	return made, err == nil
+}
+
 // Scan sends a file in pieces and returns the verdict. An error says nothing about the file.
 func (a *Antivirus) Scan(ctx context.Context, file io.Reader) (Verdict, error) {
 	conn, err := a.dial(ctx)
