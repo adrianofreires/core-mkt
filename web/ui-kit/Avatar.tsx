@@ -1,7 +1,14 @@
+import { createContext, useContext } from 'react';
+
+/** The addresses of the photos of the team, by name. Outside of the agency there are none. */
+export const Faces = createContext<Record<string, string>>({});
+
 export interface AvatarProps {
   name: string;
   /** The address of an image. The initials take its place without one. */
   image?: string;
+  /** Someone of the team, whose photo is in Faces. Never for a contact, who may have the same name. */
+  team?: boolean;
   /** People are round, and organizations are square. */
   square?: boolean;
   /** Beside a block of several lines. */
@@ -13,9 +20,11 @@ export interface AvatarProps {
 const FACE = 'shrink-0 border border-[var(--border-subtle)] bg-[var(--surface-subtle)]';
 
 /** A face beside a name, which must be on the screen too: screen readers skip the face. */
-export function Avatar({ name, image, square = false, large = false, huge = false }: AvatarProps) {
+export function Avatar({ name, image, team = false, square = false, large = false, huge = false }: AvatarProps) {
+  const faces = useContext(Faces);
+  const face = image || (team && Object.hasOwn(faces, name) ? faces[name] : '');
   const shape = `${huge ? 'size-12' : large ? 'size-8' : 'size-7'} ${square ? 'rounded-[6px]' : 'rounded-full'}`;
-  if (image) return <img src={image} alt="" className={`${FACE} ${shape} object-contain`} />;
+  if (face) return <img src={face} alt="" className={`${FACE} ${shape} object-contain`} />;
 
   return (
     <span

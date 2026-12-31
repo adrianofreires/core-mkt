@@ -3,8 +3,11 @@
 package push
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"errors"
+	"image/color"
 	"net/http"
 	"strconv"
 	"strings"
@@ -36,6 +39,8 @@ const (
 
 	WorkerPath         = "/push.js"
 	IconPath           = "/icon"
+	FaviconPath        = "/favicon.ico"
+	tab                = "tab"
 	ManifestPath       = "/app/manifest.webmanifest"
 	PortalManifestPath = "/portal/manifest.webmanifest"
 )
@@ -269,18 +274,35 @@ func manifest(r *web.Request, start string) *web.Response {
 
 // Icon draws the one of the agency, which whoever opens its sign-in page sees too.
 func Icon(r *web.Request) *web.Response {
+	if r.PathValue("size") == tab {
+		return draw(r, 24*time.Hour, picture.TabIcon)
+	}
+	for _, size := range picture.IconSizes {
+		if strconv.Itoa(size) == r.PathValue("size") {
+			return draw(r, 24*time.Hour, func(name string, logo []byte, from, to color.NRGBA, ink color.Color, letters []byte) ([]byte, error) {
+				return picture.Icon(size, name, logo, from, to, ink, letters)
+			})
+		}
+	}
+
+	return web.Abort(http.StatusNotFound)
+}
+
+// Favicon is the icon of the tab for what asks for it without reading a page, such as a list of favorites.
+func Favicon(r *web.Request) *web.Response { return draw(r, time.Hour, picture.TabIcon) }
+
+// TabIcon is the address of the icon of an agency in the tab of a browser. It changes with the brand, because browsers
+// keep an icon for a long time (EM-120).
+func TabIcon(tenant *tenancy.ResolvedTenant) string {
+	sum := sha256.Sum256(append([]byte(tenant.DisplayName+"\n"), tenant.BrandingJSON...))
+
+	return IconPath + "/" + tab + "?v=" + hex.EncodeToString(sum[:6])
+}
+
+func draw(r *web.Request, keep time.Duration, with func(name string, logo []byte, from, to color.NRGBA, ink color.Color, letters []byte) ([]byte, error)) *web.Response {
 	tenant, err := tenancy.MustFromContext(r.Context())
 	if err != nil {
 		return web.Fail(err)
-	}
-	size := 0
-	for _, one := range picture.IconSizes {
-		if strconv.Itoa(one) == r.PathValue("size") {
-			size = one
-		}
-	}
-	if size == 0 {
-		return web.Abort(http.StatusNotFound)
 	}
 	brand := branding.Parse(tenant.BrandingJSON)
 	var logo []byte
@@ -290,10 +312,10 @@ func Icon(r *web.Request) *web.Response {
 		}
 	}
 	from, to, on := brand.Colors()
-	drawn, err := picture.Icon(size, strings.TrimSpace(tenant.DisplayName), logo, from, to, on, paper.SemiBold())
+	drawn, err := with(strings.TrimSpace(tenant.DisplayName), logo, from, to, on, paper.SemiBold())
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return plain("image/png", "public, max-age="+strconv.Itoa(int((24*time.Hour).Seconds())), drawn)
+	return plain("image/png", "public, max-age="+strconv.Itoa(int(keep.Seconds())), drawn)
 }

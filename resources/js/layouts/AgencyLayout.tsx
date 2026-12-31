@@ -4,6 +4,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import {
   AgencyShell,
   AppVersion,
+  Faces,
   IconPalette,
   IconUser,
   moduleText,
@@ -45,7 +46,11 @@ export interface SharedProps {
     currencies: string[];
     timeZone: string;
     logo: string;
+    /** The icon of the tab. Its address changes with the brand. */
+    icon: string;
   };
+  /** The photos of the team: the one of the person, or empty, and all of them by name. */
+  faces: { own: string; team: Record<string, string> };
   user: {
     name: string;
     email: string;
@@ -177,44 +182,47 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
   ];
 
   return (
-    <HoursProvider>
-      {({ timer, running, said }) => (
-        <AgencyShell
-          create={<Create running={running} />}
-          timer={timer}
-          running={running}
-          agencyName={props.agency.name}
-          agencyLogo={props.agency.logo}
-          workspaceDomain={props.agency.domain}
-          pageTitle={title}
-          pageSubtitle={subtitle}
-          actions={actions}
-          linkComponent={Link}
-          bell={<Bell />}
-          navItems={pages}
-          footer={<AppVersion version={props.version} />}
-          person={{
-            name: props.user.name,
-            links: [
-              { href: '/app/account', label: t('core.account.title'), icon: <IconUser /> },
-              {
-                href: '/app/account/appearance',
-                label: t('core.account.appearance'),
-                icon: <IconPalette />,
-              },
-            ],
-            onSignOut: () => router.post('/auth/agency/logout'),
-          }}
-          search={{ hint: hintOf(props.searched), open: () => setSearching(true) }}
-        >
-          {!hasList(path) && (
-            <Loud one={props.announcement ?? null} base="/app/announcements" timeZone={props.user.timeZone} />
-          )}
-          {children}
-          {said && <div className="mt-4">{said}</div>}
-          {searching && <Search pages={pages} onClose={() => setSearching(false)} />}
-        </AgencyShell>
-      )}
-    </HoursProvider>
+    <Faces value={props.faces.team}>
+      <HoursProvider>
+        {({ timer, running, said }) => (
+          <AgencyShell
+            create={<Create running={running} />}
+            timer={timer}
+            running={running}
+            agencyName={props.agency.name}
+            agencyLogo={props.agency.logo}
+            workspaceDomain={props.agency.domain}
+            pageTitle={title}
+            pageSubtitle={subtitle}
+            actions={actions}
+            linkComponent={Link}
+            bell={<Bell />}
+            navItems={pages}
+            footer={<AppVersion version={props.version} />}
+            person={{
+              name: props.user.name,
+              image: props.faces.own,
+              links: [
+                { href: '/app/account', label: t('core.account.title'), icon: <IconUser /> },
+                {
+                  href: '/app/account/appearance',
+                  label: t('core.account.appearance'),
+                  icon: <IconPalette />,
+                },
+              ],
+              onSignOut: () => router.post('/auth/agency/logout'),
+            }}
+            search={{ hint: hintOf(props.searched), open: () => setSearching(true) }}
+          >
+            {!hasList(path) && (
+              <Loud one={props.announcement ?? null} base="/app/announcements" timeZone={props.user.timeZone} />
+            )}
+            {children}
+            {said && <div className="mt-4">{said}</div>}
+            {searching && <Search pages={pages} onClose={() => setSearching(false)} />}
+          </AgencyShell>
+        )}
+      </HoursProvider>
+    </Faces>
   );
 }

@@ -172,7 +172,7 @@ export function Composer({ talk, talking, version, place, ready, onCancel, onSen
       )}
       <div className="flex items-start gap-3">
         <span className="pt-1.5 max-lg:hidden">
-          <Avatar name={user.name} />
+          <Avatar name={user.name} team />
         </span>
         <div className="min-w-0 flex-1">
           <TalkField

@@ -12,16 +12,22 @@ import (
 	_ "image/jpeg" // Decodes what people send.
 	"image/png"
 	"io"
+	"sync"
 )
 
 const (
 	// MaxBytes is the largest file that Draw reads.
 	MaxBytes = 2 << 20
-	// A small file can hold an enormous image, which would fill the memory of the server.
-	maxPixels = 16 << 20
+	// maxMemory is what an image may take while it is drawn: 40 megapixels, or half of them with 16 bits for each color. A
+	// small file can hold an enormous image, and a logo often leaves the program of a designer with 4,000 pixels or more
+	// on each side (EM-120).
+	maxMemory = 160 << 20
 	// size is twice the largest place where an image appears.
 	size = 128
 )
+
+// drawing lets one image at a time take that memory.
+var drawing sync.Mutex
 
 // ErrInvalid refuses a file that is not a PNG or a JPEG within the limits.
 var ErrInvalid = errors.New("picture: not a PNG or a JPEG, or too large")
@@ -62,9 +68,11 @@ func draw(file io.Reader, fit func(image.Image) image.Image) (drawn []byte, chec
 		return nil, "", fmt.Errorf("picture: read: %w", err)
 	}
 	config, _, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || len(raw) > MaxBytes || config.Width < 1 || config.Height < 1 || config.Width > maxPixels/config.Height {
+	if err != nil || len(raw) > MaxBytes || config.Width < 1 || config.Height < 1 || config.Width > maxMemory/bytesOf(config.ColorModel)/config.Height {
 		return nil, "", ErrInvalid
 	}
+	drawing.Lock()
+	defer drawing.Unlock()
 	from, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, "", ErrInvalid
@@ -77,6 +85,16 @@ func draw(file io.Reader, fit func(image.Image) image.Image) (drawn []byte, chec
 	sum := sha256.Sum256(out.Bytes())
 
 	return out.Bytes(), hex.EncodeToString(sum[:]), nil
+}
+
+// bytesOf is the most that a pixel takes in memory.
+func bytesOf(model color.Model) int {
+	switch model {
+	case color.RGBA64Model, color.NRGBA64Model:
+		return 8
+	}
+
+	return 4
 }
 
 // shrink fits an image in mostWide by mostTall, and never makes it larger. Each pixel is the average of those that it stands for.

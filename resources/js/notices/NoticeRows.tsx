@@ -111,7 +111,7 @@ function Row({ one, when, run, onLeave }: { one: Told; when: string; run: Run; o
   return (
     <li className="relative flex items-start gap-3 px-4 py-3 text-start hover:bg-[var(--surface-subtle)]">
       <span className="mt-0.5 shrink-0">
-        {names ? <Avatar name={one.who[0]} /> : <Sign kind={one.kind} rule={one.rule?.name} />}
+        {names ? <Avatar name={one.who[0]} team /> : <Sign kind={one.kind} rule={one.rule?.name} />}
       </span>
       <div className="min-w-0 flex-1 text-sm">
         <button

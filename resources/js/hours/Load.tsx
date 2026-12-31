@@ -131,7 +131,7 @@ export function Load({ load }: { load: LoadOf }) {
             <li key={row.id} className={`items-stretch px-3 py-2.5 text-sm ${grid}`}>
               <span className="flex min-w-0 items-center gap-2.5 max-md:col-span-full max-md:pb-1">
                 {row.id ? (
-                  <Avatar name={row.name} />
+                  <Avatar name={row.name} team />
                 ) : (
                   <span className={`inline-flex size-6 shrink-0 items-center justify-center ${MUTED}`}>
                     <IconUser />

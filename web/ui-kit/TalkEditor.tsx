@@ -347,7 +347,7 @@ function Person({ one, on, hint, onTake, onPoint }: PersonProps) {
           <IconUsers className="size-3.5" />
         </span>
       ) : (
-        <Avatar name={one.name} />
+        <Avatar name={one.name} team />
       )}
       <span className="min-w-0 flex-1">
         <bdi className={`block truncate ${one.hidden ? '' : 'font-medium'}`}>{one.name}</bdi>

@@ -50,6 +50,9 @@ services:
   # It takes more than 1 GB of memory and some minutes to start: docker compose --profile antivirus up -d
   clamav:
     image: clamav/clamav:1.4
+    # Its own start loads the list while it downloads a new one, and may keep the old one until the next day.
+    # So the new list comes first. Without a connection, it starts with the one that it has.
+    entrypoint: ["/bin/sh", "-c", "freshclam --foreground --stdout || true; exec /init"]
     container_name: core-mkt-clamav
     restart: unless-stopped
     profiles: [antivirus]

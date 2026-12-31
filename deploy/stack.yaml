@@ -169,6 +169,9 @@ services:
   # Runs only with ANTIVIRUS=1. It downloads the list of viruses by itself.
   clamav:
     image: clamav/clamav:1.4
+    # Its own start loads the list while it downloads a new one, and may keep the old one until the next day.
+    # So the new list comes first. Without a connection, it starts with the one that it has.
+    entrypoint: ["/bin/sh", "-c", "freshclam --foreground --stdout || true; exec /init"]
     logging: *logging
     environment:
       CLAMD_CONF_StreamMaxLength: 1100M

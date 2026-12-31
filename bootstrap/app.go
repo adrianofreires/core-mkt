@@ -105,6 +105,7 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 				"translationURL": func() string { return translations.URL(ctx) },
 				"theme":          func() string { return themeOf(ctx) },
 				"manifest":       func() string { return manifestOf(ctx) },
+				"tabIcon":        func() string { return tabIconOf(ctx) },
 				"brandStyle":     func() template.CSS { return template.CSS(brandOf(ctx).CSS()) }, // It only has what the server calculated.
 			}
 		},
@@ -178,6 +179,7 @@ func share(r *web.Request) (inertia.Props, error) {
 			"timeZone":   tenant.DefaultTimezone,
 			"domain":     tenant.Hostname,
 			"logo":       brandOf(r.Context()).LogoURL(),
+			"icon":       push.TabIcon(tenant),
 		}
 	}
 	principal, ok := auth.PrincipalFromContext(r.Context())
@@ -232,6 +234,10 @@ func share(r *web.Request) (inertia.Props, error) {
 		props["searched"] = registry.Searched(principal)
 		props["makes"] = records.Makes(registry, principal)
 		props["menu"] = records.Menu(services.From(r.Context()).Modules, principal)
+		// A part of a page that comes again does not ask for them.
+		props["faces"] = inertia.Lazy(func(ctx context.Context) (staff.Faces, error) {
+			return staff.NewStore(db.From(r).Pool()).Faces(ctx, principal)
+		})
 		props["user"] = map[string]any{
 			"name":            principal.FullName,
 			"email":           principal.Email,
@@ -281,6 +287,15 @@ func manifestOf(ctx context.Context) string {
 		return push.PortalManifestPath
 	} else if surface == tenancy.SurfaceAgency {
 		return push.ManifestPath
+	}
+
+	return ""
+}
+
+// tabIconOf is the address of the icon of the agency in the tab of a browser, or empty outside of the domains of agencies.
+func tabIconOf(ctx context.Context) string {
+	if tenant, ok := tenancy.FromContext(ctx); ok {
+		return push.TabIcon(tenant)
 	}
 
 	return ""

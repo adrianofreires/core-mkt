@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"strings"
 	"time"
 
@@ -16,6 +17,9 @@ import (
 	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/services"
 )
+
+// oldList is the age from which a list of viruses is a problem. A new one usually comes every day.
+const oldList = 7 * 24 * time.Hour
 
 // StorageCheck tries the storage, the second one, and the antivirus, so that the operator sees at once what is wrong.
 type StorageCheck struct{ origin string }
@@ -66,6 +70,13 @@ func (s *StorageCheck) Run(ctx context.Context, c *console.Console) error {
 		return err
 	}
 	c.Successf("The antivirus answers: %s.", version)
+	made, known := storage.ListDate(version)
+	if !known {
+		return errors.New("the antivirus does not say the date of its list of viruses: the log of the service clamav says why")
+	}
+	if age := time.Since(made); age > oldList {
+		return fmt.Errorf("the list of viruses is %d days old, so the antivirus misses the newest ones: it should change by itself, and the lines of freshclam in the log of the service clamav say why it does not", int(age.Hours()/24))
+	}
 
 	return nil
 }

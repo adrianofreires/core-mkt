@@ -113,7 +113,7 @@ func Update(r *web.Request) *web.Response {
 	return form.Done(r, Path+"/"+id, done, nil)
 }
 
-// Photo serves the image of someone, to themselves and to whoever manages the team.
+// Photo serves the image of someone, to anyone of the team.
 func Photo(r *web.Request) *web.Response {
 	principal, err := auth.MustPrincipalFromContext(r.Context())
 	if err != nil {

@@ -243,7 +243,7 @@ func listClients(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, er
 		picture := sdk.ClientCell(show.known[c.ID])
 		main, groups := sdk.NoValue("core.records.none"), sdk.NoValue("core.records.none")
 		if person, ok := show.main[c.ID]; ok {
-			main = sdk.Cell{Kind: "person", Text: person.Name, Image: person.Face}
+			main = sdk.Cell{Kind: "contact", Text: person.Name, Image: person.Face}
 		}
 		if names := groupNames(show.groups[c.ID]); len(names) > 0 {
 			groups = sdk.TextCell(strings.Join(names, ", "))

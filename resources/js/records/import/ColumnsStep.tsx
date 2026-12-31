@@ -315,7 +315,7 @@ export function ColumnsStep(props: ColumnsStepProps) {
             mark={(value) => {
               const person = people.options?.find((one) => one.value === value);
 
-              return person && <Avatar name={optionText(person)} image={person.image} />;
+              return person && <Avatar name={optionText(person)} image={person.image} team />;
             }}
           />
         </Section>

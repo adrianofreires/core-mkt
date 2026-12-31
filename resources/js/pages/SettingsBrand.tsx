@@ -47,6 +47,9 @@ export default function SettingsBrand({ color, color2, brandStyle, maxMegabytes 
     const style = document.getElementById('brand');
     if (style && style.textContent !== brandStyle) style.textContent = brandStyle;
   }, [brandStyle]);
+  useEffect(() => {
+    document.querySelector('link[rel="icon"]')?.setAttribute('href', agency.icon);
+  }, [agency.icon]);
 
   const cancel = () => {
     reset();
