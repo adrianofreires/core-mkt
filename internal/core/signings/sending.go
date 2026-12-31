@@ -287,20 +287,21 @@ func (s *Store) Copy(ctx context.Context, tx sdk.Tx, res *modules.Resource, id s
 		if to == nil || d.closed {
 			return changed()
 		}
-		token, err := issue(ctx, raw, who.Principal.TenantID, to.id)
+		token, err := issue(ctx, raw, who.Principal.TenantID, to.id, true)
 		path = Path + "#" + token
 
 		return err
 	})
 }
 
-// issue makes a link for a recipient. The database keeps only what it takes to know it again.
-func issue(ctx context.Context, tx *sql.Tx, tenant, recipient string) (string, error) {
+// issue makes a link for a recipient. The database keeps only what it takes to know it again. copied
+// says that a member of the agency receives it, and not only the e-mail of the person: the proof of the signature says so.
+func issue(ctx context.Context, tx *sql.Tx, tenant, recipient string, copied bool) (string, error) {
 	token, hash, err := auth.GenerateOpaqueToken(32)
 	if err != nil {
 		return "", err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO core.sign_tokens (token_hash, tenant_id, recipient_id) VALUES ($1, $2, $3)`, hash, tenant, recipient)
+	_, err = tx.ExecContext(ctx, `INSERT INTO core.sign_tokens (token_hash, tenant_id, recipient_id, copied) VALUES ($1, $2, $3, $4)`, hash, tenant, recipient, copied)
 
 	return token, err
 }

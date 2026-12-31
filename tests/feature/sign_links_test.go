@@ -226,7 +226,7 @@ func TestAClientSignsByALink(t *testing.T) {
 	a.assertSigning(contract, "complete", 1, "file")
 	page = a.signing(a.owner, contract)
 	proof := page.Now.People[0].Proof
-	if proof == nil || proof.Name != "joana REIS" || proof.Email != "joana@example.com" || proof.Code || proof.Sum != page.Now.Sum || proof.IP == "" || proof.Phrase != sees.Phrase || proof.At == "" || page.Now.People[0].Place != "core.signing.place_link" {
+	if proof == nil || proof.Name != "joana REIS" || proof.Email != "joana@example.com" || proof.Code || proof.Copied || proof.Sum != page.Now.Sum || proof.IP == "" || proof.Phrase != sees.Phrase || proof.At == "" || page.Now.People[0].Place != "core.signing.place_link" {
 		t.Errorf("the proof is %+v", proof)
 	}
 
@@ -248,6 +248,21 @@ func TestAClientSignsByALink(t *testing.T) {
 	}
 	a.open(a.owner, contract+"?tab=activity").AssertSee("contracts.activity.by_link_person").AssertSee("contracts.activity.signed_all")
 	a.assertHeard("sign: Joana Reis, Blog")
+}
+
+// A link that the team copied signs as any other, and the proof says that more people had it.
+func TestTheProofSaysWhoCopiedTheLink(t *testing.T) {
+	a := newSigning(t)
+	contract := a.drafted("Blog")
+	a.sendsLinks(contract, links(0, "joana@example.com"))
+	mailed := tokenOf(a.letter("sign_invite").Path)
+	joana := a.guest(a.copied(contract, 0))
+	a.says(joana, "signatures", nil).AssertProp("link.state", "signed")
+	if proof := a.signing(a.owner, contract).Now.People[0].Proof; proof == nil || !proof.Copied || proof.Code {
+		t.Errorf("the proof is %+v", proof)
+	}
+	// The link of the e-mail is of the same person, and signs nothing more.
+	a.assertAt(a.guest(mailed), "signed")
 }
 
 // Everything that an attack on a link may try.

@@ -54,7 +54,9 @@ export function ProofFacts({ person, proof, version, document }: ProofFactsProps
               ? 'core.sign.proof_means_portal'
               : proof.code
                 ? 'core.sign.proof_means_code'
-                : 'core.sign.proof_means_link',
+                : proof.copied
+                  ? 'core.sign.proof_means_copied'
+                  : 'core.sign.proof_means_link',
         )}{' '}
         {t('core.sign.proof_stays')}
       </p>

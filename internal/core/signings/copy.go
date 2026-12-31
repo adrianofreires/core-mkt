@@ -147,6 +147,8 @@ func (s *Store) sheet(ctx context.Context, tx sdk.Tx, of papers.Of, now *papers.
 				how = "core.sign.how_portal"
 			case proof.Code:
 				how = "core.sign.how_code"
+			case proof.Copied:
+				how = "core.sign.how_copied"
 			}
 			lines = append(lines, fact("core.sign.email", proof.Email), fact("core.sign.sheet_when", moment(when)), fact("core.sign.network", proof.IP), fact("core.sign.browser", proof.Browser), fact("core.sign.sheet_how", text(how, nil)))
 			if !slices.Contains(phrases, proof.Phrase) {

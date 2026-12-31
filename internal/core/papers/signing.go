@@ -64,6 +64,8 @@ type Proof struct {
 	SecondFactor bool `json:"secondFactor,omitempty"`
 	// Portal says that the person was signed in to the portal, with Email (EM-113).
 	Portal bool `json:"portal,omitempty"`
+	// Copied says that a member of the agency copied the link that they used, instead of it going to Email (EM-114).
+	Copied bool `json:"copied,omitempty"`
 	// Phrase is what they accepted, and Sum the fingerprint of the file that they signed.
 	Phrase  string `json:"phrase"`
 	Sum     string `json:"sum"`

@@ -1,7 +1,9 @@
 package feature_test
 
 import (
+	"bytes"
 	"database/sql"
+	"os"
 	"strings"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 
+	"github.com/adrianofreires/core-mkt/internal/core/migrator"
 	"github.com/adrianofreires/core-mkt/internal/core/schema"
 	"github.com/adrianofreires/core-mkt/tests"
 )
@@ -80,6 +83,54 @@ func TestMigrateDropsTheStarterUsersTable(t *testing.T) {
 	}
 	if exists {
 		t.Error("framework.users still exists, want only core.users")
+	}
+}
+
+// What ./core-mkt rehearse says about an update from the last release: whoever sees another answer does not update.
+func TestTheRehearsalOfAnUpdate(t *testing.T) {
+	const released = 45 // The Core migrations of 0.4.0-alpha.
+	database := tests.EmptyDatabase(t)
+	all, err := schema.Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (migrator.Runner{}).Apply(t.Context(), openAs(t, database.MigratorURL), []migrator.ModuleNode{schema.ModuleNode()}, all[:released]); err != nil {
+		t.Fatal(err)
+	}
+	script, err := os.ReadFile("../../deploy/rehearse.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only psql reads these three lines.
+	_, script, _ = bytes.Cut(script, []byte("\\else\n"))
+	script, _, _ = bytes.Cut(script, []byte("\\endif"))
+	admin := openAs(t, database.AdminURL)
+	for _, statement := range []string{
+		`INSERT INTO core.tenants (id, slug, display_name, mails_off) VALUES (gen_random_uuid(), 'one', 'One', '{morning}'), (gen_random_uuid(), 'two', 'Two', '{}')`,
+		`INSERT INTO core.users (id, full_name, email) VALUES (gen_random_uuid(), 'Ana', 'ana@example.com')`,
+		string(script),
+	} {
+		if _, err := admin.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lost := func() (rows, lost int) {
+		if err := admin.QueryRow(`SELECT sum(rows), sum(lost) FROM rehearsal.compare()`).Scan(&rows, &lost); err != nil {
+			t.Fatal(err)
+		}
+
+		return rows, lost
+	}
+
+	tests.NewOn(t, database).Command("erp:migrate").AssertSuccessful()
+	if rows, lost := lost(); rows < 3 || lost != 0 {
+		t.Errorf("the update changed %d of %d rows", lost, rows)
+	}
+	if _, err := admin.Exec(`UPDATE core.tenants SET mails_off = '{client_ending}' WHERE slug = 'one'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, lost := lost(); lost != 1 {
+		t.Errorf("it found %d changed rows, and not the one that lost a choice", lost)
 	}
 }
 

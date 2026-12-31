@@ -265,7 +265,7 @@ func (s *Store) write(ctx context.Context, tenant, id, recipient, kind, said, co
 			}
 			letter.FileName = in.page.Code + "-v" + strconv.Itoa(in.now.Version) + ".pdf"
 		} else {
-			token, err := issue(ctx, tx, tenant, recipient)
+			token, err := issue(ctx, tx, tenant, recipient, false)
 			if err != nil {
 				return err
 			}
