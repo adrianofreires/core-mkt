@@ -7,14 +7,14 @@
 #
 # Each part takes every fourth test, so that they stay even as the suite grows.
 #
-# CI also divides the suite among machines: PART=2/3 runs the second third of the tests. Without it, all of them run.
+# CI also divides the suite among machines: PART=2/5 runs the second fifth of the tests. Without it, all of them run.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 PART="${PART:-1/1}"
 if ! [[ "$PART" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
-  echo "PART is the number of the part and how many there are, such as 2/3, not '$PART'." >&2
+  echo "PART is the number of the part and how many there are, such as 2/5, not '$PART'." >&2
   exit 1
 fi
 machine="${BASH_REMATCH[1]}"

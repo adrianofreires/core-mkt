@@ -109,11 +109,11 @@ jobs:
 
   # Each part is a machine of its own: in a single one the suite came too close to its limit of time.
   feature-tests:
-    name: Feature Tests (${{ matrix.part }} of 3)
+    name: Feature Tests (${{ matrix.part }} of 5)
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -150,7 +150,7 @@ jobs:
       - name: Run Feature Tests as erp_app
         env:
           CI: "true"
-          PART: ${{ matrix.part }}/3
+          PART: ${{ matrix.part }}/5
           TEST_ADMIN_URL: "postgres://postgres:postgres_dev_only@127.0.0.1:5432/core_mkt?sslmode=disable"
         run: |
           bash scripts/test-feature.sh

@@ -79,7 +79,14 @@ func (r *Registry) share() error {
 		if len(lists) == 1 {
 			continue
 		}
+		sums := first.Overview
+		if sums != nil && sums.First == "" {
+			sums = nil
+		}
 		pages := func(p *auth.Principal) (seen []Page) {
+			if sums != nil && first.Allows(p) && p.HasPermission(sums.First) && sdk.DataScope(p.DataScope) == sdk.DataScopeAll {
+				seen = append(seen, Page{Path: first.OverviewPath(), Label: first.Key(first.Module, "overview_title")})
+			}
 			for _, one := range lists {
 				if one.Allows(p) {
 					seen = append(seen, Page{Path: "/app/" + one.Path, Label: one.Key(one.Module, "title")})
@@ -98,6 +105,9 @@ func (r *Registry) share() error {
 
 	return nil
 }
+
+// OverviewPath is the address of the page of [Resource.Overview].
+func (r *Resource) OverviewPath() string { return "/app/" + r.Path + "/overview" }
 
 // CoreID takes the place of the module for the records of the Core. Their other pages, besides the list,
 // have handlers of their own.
@@ -399,6 +409,9 @@ func (r *Resource) checkReview() error {
 func (r *Resource) checkOverview() error {
 	if r.Overview != nil && (r.Overview.Sees == nil || r.Overview.Read == nil || r.Inside != "") {
 		return errors.New("Overview needs Sees, Read, and a list that leads to it")
+	}
+	if r.Overview != nil && r.Overview.First != "" && r.Under != "" {
+		return errors.New("Overview.First is for the kind that has the place in the menu")
 	}
 
 	return nil

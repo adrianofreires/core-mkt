@@ -75,7 +75,7 @@ func monthEnds(today string) (days []string) {
 	return append(days, today)
 }
 
-func overview(ctx context.Context, tx sdk.Tx, currency string) (*sdk.Sums, error) {
+func overview(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Sums, error) {
 	if !sees(tx) {
 		return nil, sdk.ErrNotFound
 	}
@@ -96,7 +96,7 @@ func overview(ctx context.Context, tx sdk.Tx, currency string) (*sdk.Sums, error
 		return nil, err
 	}
 	sums := &sdk.Sums{Currencies: currenciesOf(all, money.Currency)}
-	if sums.Currency = currency; !slices.Contains(sums.Currencies, currency) {
+	if sums.Currency = q.Currency; !slices.Contains(sums.Currencies, q.Currency) {
 		sums.Currency = sums.Currencies[0]
 	}
 	some := slices.DeleteFunc(slices.Clone(all), func(c contract) bool { return c.Currency != sums.Currency })

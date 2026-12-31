@@ -228,10 +228,10 @@ func TestWhoSeesTheFinances(t *testing.T) {
 
 		return labels
 	}
-	if got := menu(a.owner); !slices.Equal(got, []string{financePath + " finance.module.name"}) {
+	if got := menu(a.owner); !slices.Equal(got, []string{financeSums + " finance.module.name"}) {
 		t.Errorf("the menu of the owner has %v", got)
 	}
-	a.open(a.owner, accountsPath).AssertPropCount("pages", 2).AssertProp("pages.0.path", financePath).AssertProp("heading", "finance.module.name")
+	a.open(a.owner, accountsPath).AssertPropCount("pages", 3).AssertProp("pages.0.path", financeSums).AssertProp("pages.1.path", financePath).AssertProp("heading", "finance.module.name")
 
 	a.join("bia", "Team member")
 	bia := a.client.NewBrowser()
@@ -239,7 +239,7 @@ func TestWhoSeesTheFinances(t *testing.T) {
 	a.open(bia, financePath).AssertNotFound()
 	// Whoever only writes entries finds no balance, not even in the tabs.
 	a.allow("Team member", "finance.read", "finance.write")
-	a.open(bia, financePath).AssertOK().AssertPropCount("pages", 0)
+	a.open(bia, financePath).AssertOK().AssertPropMissing("pages").AssertProp("heading", "finance.module.name")
 	for _, path := range []string{accountsPath, itau, categoriesPath} {
 		a.open(bia, path).AssertNotFound()
 	}
