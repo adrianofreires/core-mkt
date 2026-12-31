@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { IconCheck, t } from '../../../../web/ui-kit';
+import { useState, type ReactNode, type RefObject } from 'react';
+import { Button, IconCheck, IconUpload, t } from '../../../../web/ui-kit';
 import { CARD, H2, MUTED } from '../look';
 
 /** A link in the middle of a text that is a button. */
@@ -14,6 +14,69 @@ export function Section({ title, about, children }: { title: string; about?: Rea
       </div>
       {children}
     </section>
+  );
+}
+
+interface DropFileProps {
+  about: ReactNode;
+  accept: string;
+  /** For another button to open it too. */
+  input: RefObject<HTMLInputElement | null>;
+  busy: boolean;
+  error: string;
+  onFile: (file: File) => void;
+}
+
+/** Where a file of the person enters, which the browser reads. */
+export function DropFile({ about, accept, input, busy, error, onFile }: DropFileProps) {
+  const [over, setOver] = useState(false);
+
+  return (
+    <div
+      onDragOver={(event) => {
+        event.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setOver(false);
+        const [file] = event.dataTransfer.files;
+        if (file && !busy) onFile(file);
+      }}
+      className={`rounded-lg border border-dashed px-4 py-8 text-center ${
+        over
+          ? 'border-[var(--accent-solid)] bg-[var(--surface-subtle)]'
+          : 'border-[var(--border-strong)] bg-[var(--surface-base)]'
+      }`}
+    >
+      <IconUpload className={`mx-auto size-6 ${MUTED}`} />
+      <p className="mt-3 text-[15px] font-medium">
+        <span className="max-md:hidden">{t('core.import.drop')}</span>
+        <span className="md:hidden">{t('core.import.choose_help')}</span>
+      </p>
+      <p className={`mx-auto mt-1 max-w-[56ch] text-sm ${MUTED}`}>{about}</p>
+      <Button variant="primary" className="mt-4" disabled={busy} onClick={() => input.current?.click()}>
+        {busy ? t('core.import.reading') : t('core.import.choose')}
+      </Button>
+      <input
+        ref={input}
+        type="file"
+        hidden
+        aria-label={t('core.import.choose')}
+        accept={accept}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) onFile(file);
+        }}
+      />
+      {error && (
+        <p role="alert" className="mx-auto mt-4 max-w-[60ch] text-sm text-[var(--status-danger)]">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 

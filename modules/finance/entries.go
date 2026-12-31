@@ -27,6 +27,7 @@ type entry struct {
 	Bill                                       string // The month in which the bill of a card is due, or empty.
 	Series                                     string // The repetition that it is a part of, or empty.
 	AreaID                                     string // Of an expense, or empty.
+	Brought                                    bool   // A statement creates it now. The database does not say it.
 }
 
 const entryColumns = `
@@ -261,6 +262,11 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 		}
 		record.Facts = append(record.Facts, more...)
 	}
+	told, err := statementFacts(ctx, tx, e)
+	if err != nil {
+		return nil, err
+	}
+	record.Facts = append(record.Facts, told...)
 	if e.Paid != "" && e.Paid < from.OpenedOn {
 		record.Hint = "finance.entry.before_opening"
 	}
@@ -654,6 +660,8 @@ func (e entry) insert(ctx context.Context, tx sdk.Tx) error {
 	action := "created"
 	if e.Series != "" {
 		action = "repeated"
+	} else if e.Brought {
+		action = "brought"
 	}
 
 	return changes{{action: action}}.log(ctx, tx, "entry_id", e.ID)

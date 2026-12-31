@@ -1,7 +1,7 @@
 {
     "id": "brazil",
     "version": "0.2.0",
-    "core_sdk_version": "0.33.0",
+    "core_sdk_version": "0.34.0",
     "kind": "country_pack",
     "license": "LicenseRef-Core-MKT",
     "db_schema": "pack_brazil",

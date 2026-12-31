@@ -24,7 +24,7 @@ export interface Past {
   counts: Count[];
 }
 
-async function post<Answer>(address: string, body: unknown): Promise<Answer> {
+export async function post<Answer>(address: string, body: unknown): Promise<Answer> {
   const response = await fetch(address, {
     method: 'POST',
     headers: { 'content-type': 'application/json', Accept: 'application/json' },
