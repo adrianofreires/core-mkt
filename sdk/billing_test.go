@@ -67,21 +67,15 @@ func TestTheChargesOfADeal(t *testing.T) {
 	}
 }
 
-func TestHowLongADealLasts(t *testing.T) {
-	for _, c := range [][3]string{
-		{"2027-01-15", "12", "2028-01-14"},
-		{"2027-08-31", "6", "2028-02-28"},
-		{"2027-01-01", "24", "2028-12-31"},
-	} {
-		if end := DealEnd(c[0], c[1], ""); end != c[2] || DealLasts(c[0], end) != c[1] {
-			t.Errorf("%v: ends on %s, and lasts %s", c, end, DealLasts(c[0], end))
+func TestTheLastDayOfADeal(t *testing.T) {
+	for _, c := range []struct {
+		start  string
+		months int
+		want   string
+	}{{"2027-01-15", 12, "2028-01-14"}, {"2027-08-31", 6, "2028-02-28"}, {"2027-01-01", 24, "2028-12-31"}, {"", 12, ""}, {"2027-01-01", 0, ""}} {
+		if end := DealEnd(c.start, c.months); end != c.want {
+			t.Errorf("%d months from %s end on %s", c.months, c.start, end)
 		}
-	}
-	if DealEnd("2027-01-15", LastsOpen, "2027-03-01") != "" || DealLasts("2027-01-15", "") != LastsOpen {
-		t.Error("without an end")
-	}
-	if DealEnd("2027-01-15", LastsDate, "2027-03-01") != "2027-03-01" || DealLasts("2027-01-15", "2027-03-01") != LastsDate {
-		t.Error("until a date")
 	}
 }
 

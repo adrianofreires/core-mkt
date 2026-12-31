@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, router } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 import {
   Button,
   Drawer,
@@ -14,7 +14,7 @@ import {
   t,
 } from '../../../../web/ui-kit';
 import { FormDrawer } from '../FormDrawer';
-import { MUTED, PRIMARY_LINK } from '../look';
+import { MUTED } from '../look';
 import { inTurn } from '../queue';
 import { optionText } from '../types';
 import { FileField, usePicked } from './FileField';
@@ -84,7 +84,7 @@ export function MissingList({ missing }: { missing: Missing }) {
 }
 
 /** Closes the text: the system makes the PDF, and nothing in it changes anymore. */
-export function PrepareDrawer({ home, page, textAt, onClose }: DrawerProps & { textAt: string }) {
+export function PrepareDrawer({ home, page, onClose }: DrawerProps) {
   const [until, setUntil] = useState('');
   const { errors, busy, send } = useSend(home, onClose);
 
@@ -94,14 +94,9 @@ export function PrepareDrawer({ home, page, textAt, onClose }: DrawerProps & { t
         title={t('core.signing.prepare')}
         onClose={onClose}
         footer={
-          <>
-            <Link href={textAt} className={PRIMARY_LINK}>
-              {t('core.signing.resolve')}
-            </Link>
-            <Button variant="ghost" onClick={onClose}>
-              {t('core.records.close')}
-            </Button>
-          </>
+          <Button variant="primary" onClick={onClose}>
+            {t('core.signing.resolve')}
+          </Button>
         }
       >
         <p className="text-sm">{t('core.signing.lacks_first')}</p>

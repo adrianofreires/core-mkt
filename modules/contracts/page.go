@@ -10,6 +10,7 @@ import (
 const (
 	tabCharges = "charges"
 	tabTerm    = "term"
+	tabHistory = "activity"
 )
 
 func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
@@ -27,12 +28,8 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			record.Keeping = &sdk.Keeping{About: sdk.Notice{Key: "contracts.template.keep_about"}}
 		}
 		record.Tabs = append(record.Tabs, sdk.Tab{Name: tabText, Label: "contracts.tabs.text"}, sdk.Tab{Name: tabTerm, Label: "contracts.tabs.term"}, sdk.Tab{Name: tabCharges, Label: "contracts.tabs.charges"}, sdk.Tab{Name: "files", Label: "contracts.tabs.files"})
-		record.Tabs = slices.Insert(record.Tabs, 2, sdk.Tab{Name: tabSigning, Label: "contracts.tabs.signing"})
 	} else {
 		record.Note, record.Withheld = "contracts.contract.hidden_values", []string{"charges", "changes"}
-		if c.Round.Version > 0 {
-			record.Tabs = append(record.Tabs, sdk.Tab{Name: tabSigning, Label: "contracts.tabs.signing"})
-		}
 		if c.counts() {
 			record.Tabs = append(record.Tabs, sdk.Tab{Name: tabTerm, Label: "contracts.tabs.term"})
 		}
@@ -40,7 +37,10 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	if hasWorks(tx) {
 		record.Tabs = append(record.Tabs, sdk.Tab{Name: tabWorks, Label: "contracts.tabs.projects"})
 	}
-	record.Tabs = append(record.Tabs, sdk.Tab{Name: "comments", Label: "contracts.tabs.comments"}, sdk.Tab{Name: "activity", Label: "contracts.tabs.activity"})
+	if hasTasks(tx) {
+		record.Tabs = append(record.Tabs, sdk.Tab{Name: tabTasks, Label: "contracts.tabs.tasks"})
+	}
+	record.Tabs = append(record.Tabs, sdk.Tab{Name: tabChecklist, Label: "contracts.tabs.checklist"}, sdk.Tab{Name: "comments", Label: "contracts.tabs.comments"}, sdk.Tab{Name: tabNotes, Label: "contracts.tabs.notes"}, sdk.Tab{Name: tabHistory, Label: "contracts.tabs.activity"})
 	if l.sees && tx.Can(write) {
 		record.Turns = c.turns()
 	}
@@ -56,6 +56,11 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			return nil, err
 		}
 		record.Stays = !may
+	}
+	for i := range record.Tabs {
+		if record.Tabs[i].Count, err = countOf(ctx, tx, c, record.Tabs[i].Name); err != nil {
+			return nil, err
+		}
 	}
 	record.Tab = "overview"
 	if slices.ContainsFunc(record.Tabs, func(t sdk.Tab) bool { return t.Name == tab }) {
@@ -75,7 +80,7 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			return nil, err
 		}
 		record.Panels = append(record.Panels, panels...)
-	case tabSigning:
+	case tabText:
 		panels, err := l.told(ctx, tx, c)
 		if err != nil {
 			return nil, err
@@ -93,7 +98,25 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			return nil, err
 		}
 		record.Panels = append(record.Panels, panel, l.late(c))
-	case "activity":
+	case tabTasks:
+		panel, err := l.tasks(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
+		record.Panels = append(record.Panels, panel)
+	case tabChecklist:
+		panel, err := checklistsOf(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
+		record.Panels = append(record.Panels, panel)
+	case tabNotes:
+		panel, err := notesOf(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
+		record.Panels = append(record.Panels, panel)
+	case tabHistory:
 		panel, err := history(ctx, tx, c)
 		if err != nil {
 			return nil, err

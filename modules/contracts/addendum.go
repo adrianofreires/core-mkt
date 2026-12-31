@@ -146,10 +146,6 @@ func addendumForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Fiel
 	if err != nil {
 		return nil, err
 	}
-	lasts := sdk.LastsOpen
-	if t.End != "" {
-		lasts = sdk.LastsDate
-	}
 
 	return []sdk.Field{
 		{Name: "contract", Kind: sdk.FieldHidden, Value: []string{c.ID}},
@@ -157,10 +153,9 @@ func addendumForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Fiel
 		{Name: "currency", Kind: sdk.FieldHidden, Value: []string{c.Currency}},
 		{Name: "start", Kind: sdk.FieldDate, Label: "contracts.addendum.start", Hint: "contracts.addendum.start_help", Required: true, Value: []string{t.Start}, Group: "contracts.addendum.when", Half: true},
 		{Name: "reason", Kind: sdk.FieldText, Label: "contracts.addendum.reason", Hint: "contracts.addendum.reason_help", Max: maxReason, Value: []string{t.Reason}, Group: "contracts.addendum.when", Half: true},
-		{Name: "lasts", Kind: sdk.FieldSelect, Label: "contracts.addendum.lasts", Required: true, Options: []sdk.Option{{Value: sdk.LastsDate, Label: "contracts.lasts.date"}, {Value: sdk.LastsOpen, Label: "contracts.lasts.open"}}, Value: []string{lasts}, Group: "contracts.addendum.when", Half: true},
-		{Name: "end", Kind: sdk.FieldDate, Label: "contracts.contract.last_day", Required: true, Value: []string{t.End}, Group: "contracts.addendum.when", Half: true, When: "lasts", Is: []string{sdk.LastsDate}},
+		{Name: "end", Kind: sdk.FieldDate, Label: "contracts.contract.end", Hint: "contracts.contract.end_help", Value: []string{t.End}, Group: "contracts.addendum.when", Half: true},
 		{Name: "deal", Kind: sdk.FieldDeal, Label: "contracts.contract.services", Hint: "contracts.addendum.services_help", Required: true, Value: []string{t.Value()}, Group: "contracts.contract.services", Deal: &sdk.DealForm{
-			Start: "start", Lasts: "lasts", End: "end", Currency: "currency", Services: services, Channels: channels, Keeps: tx.Can(sdk.PermissionServices), Changes: true, Home: terms.Home, Foreign: terms.Foreign,
+			Start: "start", End: "end", Currency: "currency", Services: services, Channels: channels, Keeps: tx.Can(sdk.PermissionServices), Changes: true, Home: terms.Home, Foreign: terms.Foreign,
 		}},
 	}, nil
 }
@@ -177,10 +172,7 @@ func readAddendum(c contract, before term, sent sdk.Values) (term, error) {
 	}
 	deal.Every, deal.When, deal.Part = c.Every, c.When, c.Part
 	t.Deal, t.Reason = deal, sent.Get("reason")
-	t.Start, t.End = sent.Get("start"), ""
-	if sent.Get("lasts") == sdk.LastsDate {
-		t.End = sent.Get("end")
-	}
+	t.Start, t.End = sent.Get("start"), sent.Get("end")
 
 	return t, c.accepts(t)
 }
@@ -516,7 +508,7 @@ func lookAddendum(ctx context.Context, tx sdk.Tx, target sdk.Target, sent sdk.Va
 	if err != nil {
 		return nil, err
 	}
-	if sent.Get("start") == "" || sent.Get("deal") == "" || sent.Get("lasts") == sdk.LastsDate && sent.Get("end") == "" {
+	if sent.Get("start") == "" || sent.Get("deal") == "" {
 		return &sdk.Outlook{Empty: "contracts.addendum.wait", Blocked: true}, nil
 	}
 	t, err := readAddendum(c, before, sent)
@@ -545,11 +537,11 @@ func showAddendum(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, 
 	}
 	record := &sdk.Record{
 		Title: title, Code: c.codeOf(t), Parent: &sdk.Parent{Kind: kind, ID: c.ID, Tab: tabTerm, Title: c.Title}, Panels: []sdk.Panel{}, Tab: "overview",
-		Tabs:   []sdk.Tab{{Name: "overview", Label: "contracts.addendum.changes"}, {Name: tabText, Label: "contracts.tabs.text"}, {Name: tabSigning, Label: "contracts.tabs.signing"}},
+		Tabs:   []sdk.Tab{{Name: "overview", Label: "contracts.addendum.changes"}, {Name: tabText, Label: "contracts.addendum.text"}},
 		Locked: t.State != draft,
 		Stays:  t.State != draft || t.Kept || slices.ContainsFunc(all, func(s signature) bool { return s.term == id }),
 	}
-	if tab == tabText || tab == tabSigning {
+	if tab == tabText {
 		record.Tab = tab
 	}
 	record.Facts = []sdk.Fact{
@@ -564,12 +556,12 @@ func showAddendum(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, 
 		if t.Follows != c.lastID() {
 			record.Banners = append(record.Banners, sdk.Banner{Note: sdk.Note{Notice: sdk.Notice{Key: "contracts.errors.look_again"}, Tone: sdk.ToneWarning}})
 		}
-		record.Turns = append(record.Turns, sdk.Turn{Kind: kindAddendum, ID: id, Tab: tabSigning, Label: "contracts.signing.turn", About: "contracts.signing.turn_about"},
+		record.Turns = append(record.Turns, sdk.Turn{Kind: kindAddendum, ID: id, Tab: tabText, Label: "contracts.signing.turn", About: "contracts.signing.turn_about"},
 			sdk.Turn{Ask: "sign", Label: "contracts.contract.ask_sign", About: "contracts.sign.turn"})
 	case c.mayVoidAddendum(t) && t.Round.Version == 0:
 		record.Turns = append(record.Turns, sdk.Turn{Ask: "void", Label: "contracts.contract.ask_void", About: "contracts.void.turn"})
 	}
-	if record.Tab == tabSigning {
+	if record.Tab == tabText {
 		if mine := slices.DeleteFunc(all, func(s signature) bool { return s.term != id || s.signing > 0 }); len(mine) > 0 {
 			panel, err := signaturesPanel(tx, c, mine)
 			if err != nil {

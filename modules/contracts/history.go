@@ -175,7 +175,7 @@ func history(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
 	if len(events) > recent {
 		events, panel.Hint = events[:recent], "contracts.activity.recent"
 	}
-	people, clients := []string{}, []string{}
+	people, clients, tasks := []string{}, []string{}, []string{}
 	for _, e := range events {
 		people = append(people, e.person)
 		switch e.action {
@@ -183,6 +183,9 @@ func history(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
 			people = append(people, e.from, e.to)
 		case "client", "payer":
 			clients = append(clients, e.from, e.to)
+		}
+		if aboutTask(e.action) {
+			tasks = append(tasks, e.to)
 		}
 	}
 	missing := func(id string) bool { return id == "" }
@@ -198,6 +201,12 @@ func history(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
 	}
 	if names.types, err = typesOf(ctx, tx); err != nil {
 		return panel, err
+	}
+	known := map[string]sdk.WorkState{}
+	if works := tx.Works(taskKey); works != nil {
+		if known, err = works.States(ctx, tx, tasks); err != nil {
+			return panel, err
+		}
 	}
 	for i, e := range events {
 		if e.action == "values" && i > 0 && events[i-1].action == "values" && events[i-1].at == e.at && events[i-1].person == e.person {
@@ -215,6 +224,17 @@ func history(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
 				return panel, err
 			}
 			entry.Values = map[string]any{"date": day}
+		case aboutTask(e.action): // Its name, for who sees it.
+			if state, seen := known[e.to]; seen {
+				entry.Values = map[string]any{"name": state.Title}
+			} else {
+				entry.Label = "contracts.activity.hidden_" + e.action
+			}
+		case slices.Contains(withText, e.action):
+			entry.Values = map[string]any{"text": e.to}
+		case e.action == "items_add":
+			count, _ := strconv.Atoi(e.to) // Checklists wrote it.
+			entry.Values = map[string]any{"count": count}
 		case slices.Contains(withNumber, e.action):
 			entry.Values = map[string]any{"number": e.to}
 		case e.from != e.to:

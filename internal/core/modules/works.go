@@ -15,11 +15,13 @@ import (
 // role, in the transaction of the person.
 
 func (r *Resource) checkWorks() error {
-	if w := r.Works; w != nil && (w.Templates == nil || w.Place == nil || w.OfClient == nil || w.States == nil || w.Exist == nil || r.Write == "") {
-		return errors.New("Works needs Templates, Place, OfClient, States, Exist, and Write")
+	if w := r.Works; w != nil && (w.Place == nil || w.OfClient == nil || w.States == nil || w.Exist == nil || r.Write == "") {
+		return errors.New("Works needs Place, OfClient, States, Exist, and Write")
 	}
-	if r.Tells != nil && (r.Tells.Of == "" || r.Tells.Read == nil) {
-		return errors.New("Tells needs Of and Read")
+	for _, one := range r.Tells {
+		if one.Of == "" || one.Read == nil {
+			return errors.New("Tells needs Of and Read")
+		}
 	}
 
 	return nil
@@ -32,7 +34,13 @@ func (r *request) Works(key string) *sdk.Works {
 	}
 	of, in, reads := *res.Works, r.as(res), res.Allows(r.who.Principal)
 	works := &sdk.Works{
-		Templates: func(ctx context.Context, _ sdk.Tx) ([]sdk.Option, error) { return of.Templates(ctx, in) },
+		Templates: func(ctx context.Context, _ sdk.Tx) ([]sdk.Option, error) {
+			if of.Templates == nil {
+				return nil, nil
+			}
+
+			return of.Templates(ctx, in)
+		},
 		OfClient: func(ctx context.Context, _ sdk.Tx, client string) ([]sdk.Option, error) {
 			if !reads || !sdk.IsID(client) {
 				return nil, nil
@@ -108,14 +116,19 @@ func (r *Registry) ServiceTemplates(ctx context.Context, db *sql.DB, who Who) ([
 func (r *Registry) ToldOn(ctx context.Context, tx sdk.Tx, res *Resource, id string) (all []sdk.Panel, err error) {
 	run := tx.(*request)
 	for _, other := range r.resources {
-		if other.Tells == nil || other.Tells.Of != res.ListKey() || !r.inUse(run.who.Principal, other.Module) {
+		if len(other.Tells) == 0 || !r.inUse(run.who.Principal, other.Module) {
 			continue
 		}
-		panels, err := other.Tells.Read(ctx, run.as(other), id)
-		if err != nil {
-			return nil, err
+		for _, one := range other.Tells {
+			if one.Of != res.ListKey() {
+				continue
+			}
+			panels, err := one.Read(ctx, run.as(other), id)
+			if err != nil {
+				return nil, err
+			}
+			all = append(all, panels...)
 		}
-		all = append(all, panels...)
 	}
 
 	return all, nil

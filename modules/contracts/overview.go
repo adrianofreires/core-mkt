@@ -260,7 +260,7 @@ func decisions(ctx context.Context, tx sdk.Tx, all []contract, l lookup) ([]sdk.
 			}
 		}
 		if slices.Contains(missing, c.ID) {
-			put(c, "no_pdf", nil, "send", tabSigning)
+			put(c, "no_pdf", nil, "send", tabText)
 		}
 	}
 
@@ -282,7 +282,7 @@ func decisions(ctx context.Context, tx sdk.Tx, all []contract, l lookup) ([]sdk.
 	}
 	for _, c := range asked {
 		if !c.Kept || c.State == awaiting { // A refusal after a signature is the end, and asks nothing.
-			signs(c, c.State, c.Round, "", tabSigning)
+			signs(c, c.State, c.Round, "", tabText)
 		}
 	}
 	for _, c := range all {

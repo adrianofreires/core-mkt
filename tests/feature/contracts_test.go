@@ -2,12 +2,14 @@ package feature_test
 
 import (
 	"archive/zip"
+	"cmp"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -46,14 +48,23 @@ func dealOf(change func(*sdk.Deal), lines ...sdk.DealLine) string {
 	return deal.Value()
 }
 
+// contractOf fills in the form of a contract. It has 12 months, or those of lasts, unless more says the last day.
 func contractOf(client, title string, more url.Values) url.Values {
 	fields := url.Values{
-		"title": {title}, "client": {idIn(client)}, "start": {"2027-01-15"}, "lasts": {"12"}, "at_end": {"warn"}, "currency": {"BRL"},
+		"title": {title}, "client": {idIn(client)}, "start": {"2027-01-15"}, "at_end": {"warn"}, "currency": {"BRL"},
 		"deal": {dealOf(nil, monthlyLine("Social media", 5000_00), onceLine("Setup", 2500_00))},
 	}
 	for name, value := range more {
 		fields[name] = value
 	}
+	if !fields.Has("end") {
+		months, err := strconv.Atoi(cmp.Or(fields.Get("lasts"), "12"))
+		if err != nil {
+			panic(err)
+		}
+		fields.Set("end", sdk.DealEnd(fields.Get("start"), months))
+	}
+	delete(fields, "lasts")
 
 	return fields
 }
@@ -209,9 +220,9 @@ func TestTheChargesOfAContractAddUp(t *testing.T) {
 		"a negative price":   {"deal", url.Values{"deal": {dealOf(nil, monthlyLine("Social media", -1))}}},
 		"no name":            {"deal", url.Values{"deal": {dealOf(nil, monthlyLine(" ", 1))}}},
 		"not a deal":         {"deal", url.Values{"deal": {"{"}}},
-		"the end first":      {"end", url.Values{"lasts": {"date"}, "end": {"2027-01-14"}}},
-		"no end":             {"end", url.Values{"lasts": {"date"}}},
-		"too many years":     {"end", url.Values{"lasts": {"date"}, "end": {"2060-01-14"}}},
+		"the end first":      {"end", url.Values{"end": {"2027-01-14"}}},
+		"no real day":        {"end", url.Values{"end": {"2027-02-30"}}},
+		"too many years":     {"end", url.Values{"end": {"2060-01-14"}}},
 		"a fine of 200%":     {"fine", url.Values{"fine": {"200"}}},
 		"another currency":   {"currency", url.Values{"currency": {"XXX"}}},
 		"a client of nobody": {"client", url.Values{"client": {sdk.NewID()}}},
@@ -225,7 +236,7 @@ func TestTheChargesOfAContractAddUp(t *testing.T) {
 	}
 
 	// Without an end there is no total, and the page has the next 12 months. A commission has no charge.
-	open := a.newContract(client, "Open", url.Values{"start": {time.Now().UTC().Format(time.DateOnly)}, "lasts": {"open"}, "deal": {dealOf(nil,
+	open := a.newContract(client, "Open", url.Values{"start": {time.Now().UTC().Format(time.DateOnly)}, "end": {""}, "deal": {dealOf(nil,
 		monthlyLine("Social media", 1000_00), sdk.DealLine{Name: "Sales", Money: sdk.MoneyAgency, Bill: sdk.BillShare, Percent: 1250, Base: "sales of the shop"},
 		sdk.DealLine{Name: "Ads", Money: sdk.MoneyOthers, Bill: sdk.BillMonthly, Quantity: 1, Price: 9000_00})}})
 	page := a.open(a.owner, open+"?tab=charges").AssertProp("record.panels.0.hint", "contracts.charge.next")
@@ -298,7 +309,7 @@ func TestTheValuesOfAContractAreNowhereElse(t *testing.T) {
 
 		return page.AssertPropMissing("files").Body
 	}
-	for _, tab := range []string{"overview", "projects", "comments", "activity"} {
+	for _, tab := range []string{"overview", "projects", "tasks", "checklist", "comments", "notes", "activity"} {
 		hides("the tab "+tab, record(tab))
 	}
 	for _, tab := range []string{"charges", "files", "text"} {
@@ -306,7 +317,7 @@ func TestTheValuesOfAContractAreNowhereElse(t *testing.T) {
 		a.open(bia, contract+"?tab="+tab).AssertPropMissing("text").AssertDontSee("secret text")
 		a.open(bia, contract+"?tab="+tab).AssertProp("record.tab", "overview").AssertPropMissing("files")
 	}
-	page := a.open(bia, contract).AssertProp("record.note", "contracts.contract.hidden_values").AssertProp("record.tabs.1.name", "projects").AssertPropCount("record.tabs", 4)
+	page := a.open(bia, contract).AssertProp("record.note", "contracts.contract.hidden_values").AssertProp("record.tabs.1.name", "projects").AssertPropCount("record.tabs", 7)
 	rows, foot := grid(page)
 	if want := []string{"Social media bill.month 1", "Setup bill.once 1", "Sales bill.share "}; !slices.Equal(rows, want) || len(foot) > 0 {
 		t.Errorf("the services are %q, with %q", rows, foot)

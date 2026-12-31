@@ -6,9 +6,9 @@ import "context"
 // the PDF once, keeps it with its fingerprint, and has the pages. From the first signature on, nothing about it changes: the
 // database refuses it. The module says when each step may happen, and what it means for the record.
 type Signing struct {
-	// Tab is the one of the record that the Core fills in. Whoever does not pass [Paper.Sees] may have it too, and then reads
-	// only who signs and who already did.
-	Tab string
+	// History names the tab of the record that says what happened to each version. Empty puts it below the text. Everything
+	// else about who signs is with the text, in [Paper.Tab].
+	History string
 	// Lock is the turn of whoever changes the record, before any step.
 	Lock func(ctx context.Context, tx Tx, id string) error
 	// Steps are those that may happen now, such as [SignPrepare], for who may change the record.

@@ -180,15 +180,18 @@ type Guest struct {
 	Job  string `json:"job,omitempty"`
 	For  string `json:"for,omitempty"`
 	// Document is the key of the name of a document that the person has to write as it is in the text, or empty.
-	Document string      `json:"document,omitempty"`
-	Code     bool        `json:"code"`
-	Phrase   string      `json:"phrase,omitempty"`
-	Visits   bool        `json:"visits"`
-	On       string      `json:"on,omitempty"`
-	Alone    bool        `json:"alone"`
-	All      bool        `json:"all"`
-	Copy     bool        `json:"copy"`
-	Paper    *GuestPaper `json:"paper,omitempty"`
+	Document string `json:"document,omitempty"`
+	Code     bool   `json:"code"`
+	Phrase   string `json:"phrase,omitempty"`
+	Visits   bool   `json:"visits"`
+	On       string `json:"on,omitempty"`
+	// IP and Browser are those that the proof of their signature has.
+	IP      string      `json:"ip,omitempty"`
+	Browser string      `json:"browser,omitempty"`
+	Alone   bool        `json:"alone"`
+	All     bool        `json:"all"`
+	Copy    bool        `json:"copy"`
+	Paper   *GuestPaper `json:"paper,omitempty"`
 }
 
 // GuestPaper is the text of a version, with nothing about who else is in it beyond what it says.
@@ -252,6 +255,9 @@ func (l *link) fill(ctx context.Context, tx *sql.Tx, g *Guest, settings papers.S
 	}
 	if signed := l.now.Standing(l.place); signed != nil {
 		g.On = signed.At.UTC().Format(time.RFC3339)
+		if signed.Proof != nil {
+			g.IP, g.Browser = signed.Proof.IP, signed.Proof.Browser
+		}
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM core.signed_copies WHERE tenant_id = $1 AND signing_id = $2)`, l.tenant, l.now.ID).Scan(&g.Copy); err != nil {
 		return err

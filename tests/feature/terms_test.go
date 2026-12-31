@@ -182,7 +182,7 @@ func TestAnAdjustmentAndARenewal(t *testing.T) {
 	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	contract, first, today := a.signedContract(client, "Social media", nil)
-	month, end := today[:8]+"01", sdk.DealEnd(first, "12", "")
+	month, end := today[:8]+"01", sdk.DealEnd(first, 12)
 	yesterday := sdk.AddDays(month, -1)
 
 	seen, shifts := a.looks(a.owner, contract+"/asks/adjust/look", url.Values{"percent": {"4.55"}, "start": {month}, "lines": {"0"}})
@@ -214,11 +214,11 @@ func TestAnAdjustmentAndARenewal(t *testing.T) {
 
 	// The text allows a renewal, so it is there at once. It can be undone too.
 	next := sdk.AddDays(end, 1)
-	if _, shifts := a.looks(a.owner, contract+"/asks/renew/look", url.Values{"lasts": {"6"}, "percent": {"10"}}); !slices.Equal(shifts, []string{"renew.period - " + next + ".." + sdk.DealEnd(next, "6", ""), "sum.month 522750 575025"}) {
+	if _, shifts := a.looks(a.owner, contract+"/asks/renew/look", url.Values{"lasts": {"6"}, "percent": {"10"}}); !slices.Equal(shifts, []string{"renew.period - " + next + ".." + sdk.DealEnd(next, 6), "sum.month 522750 575025"}) {
 		t.Errorf("it would do %q", shifts)
 	}
 	a.resolve(a.owner, contract, "renew", url.Values{"lasts": {"6"}, "percent": {"10"}})
-	a.assertTerms(contract, "term.renew "+next+".."+sdk.DealEnd(next, "6", "")+" 575025", "term.adjust_by "+month+".."+end+" 522750", "term.start "+first+".."+yesterday+" 500000")
+	a.assertTerms(contract, "term.renew "+next+".."+sdk.DealEnd(next, 6)+" 575025", "term.adjust_by "+month+".."+end+" 522750", "term.start "+first+".."+yesterday+" 500000")
 	a.resolve(a.owner, contract, "undo", nil)
 
 	// Somebody may stop it, and let it go on again. Nothing renews a contract that stops.
@@ -231,7 +231,7 @@ func TestAnAdjustmentAndARenewal(t *testing.T) {
 	// The day after the last one, it renews on its own, for the same time, once.
 	a.agenda(after)
 	a.agenda(after)
-	until := sdk.DealEnd(next, "12", "")
+	until := sdk.DealEnd(next, 12)
 	a.assertTerms(contract, "term.renew "+next+".."+until+" 522750", "term.adjust_by "+month+".."+end+" 522750", "term.start "+first+".."+yesterday+" 500000")
 	entry := a.open(a.owner, contract+"?tab=activity").AssertProp("record.panels.0.entries.0.label", "contracts.activity.renewed").Prop[sdk.Entry]("record.panels.0.entries.0")
 	if entry.Person != "" || entry.Mine {
@@ -251,12 +251,12 @@ func TestAnAddendum(t *testing.T) {
 	a := newContractTeam(t)
 	client := a.newClient(a.owner, "Aurora")
 	contract, first, today := a.signedContract(client, "Social media", nil)
-	month, end := today[:8]+"01", sdk.DealEnd(first, "12", "")
+	month, end := today[:8]+"01", sdk.DealEnd(first, 12)
 	// In the middle of the period of last month, whose charge has both values.
 	last := sdk.AddMonths(month, -1, 0)
 	middle := last[:8] + "11"
 	fields := func(price int64, more url.Values) url.Values {
-		sent := url.Values{"contract": {idIn(contract)}, "revision": {"0"}, "currency": {"BRL"}, "start": {middle}, "reason": {"More posts"}, "lasts": {"date"}, "end": {end},
+		sent := url.Values{"contract": {idIn(contract)}, "revision": {"0"}, "currency": {"BRL"}, "start": {middle}, "reason": {"More posts"}, "end": {end},
 			"deal": {dealOf(nil, monthlyLine("Social media", price), monthlyLine("Ads", 1000_00), onceLine("Shooting", 900_00))}}
 		for name, value := range more {
 			sent[name] = value
@@ -355,7 +355,7 @@ func TestTheEndOfAContract(t *testing.T) {
 	a.agenda(after) // It does not renew.
 	a.assertTerms(contract, "term.closed "+last, "term.start "+first+".."+last+" 500000")
 	a.resolve(a.owner, contract, "reopen", nil).AssertProp("status", "The closing was undone.")
-	a.assertTerms(contract, "term.start "+first+".."+sdk.DealEnd(first, "24", "")+" 500000")
+	a.assertTerms(contract, "term.start "+first+".."+sdk.DealEnd(first, 24)+" 500000")
 }
 
 // The list and the page choose the situation in two ways, which have to agree.
@@ -365,8 +365,8 @@ func TestTheSituationsOfTheList(t *testing.T) {
 	today := time.Now().UTC().Format(time.DateOnly)
 	a.newContract(client, "draft", nil)
 	for title, more := range map[string]url.Values{
-		"coming": {"start": {sdk.AddDays(today, 10)}}, "running": {"start": {today}, "lasts": {"open"}}, "ending": {"start": {sdk.AddDays(today, -100)}, "lasts": {"date"}, "end": {sdk.AddDays(today, 60)}},
-		"over": {"start": {sdk.AddDays(today, -100)}, "lasts": {"date"}, "end": {sdk.AddDays(today, -3)}}, "running later": {"start": {today}, "lasts": {"date"}, "end": {sdk.AddDays(today, 63)}},
+		"coming": {"start": {sdk.AddDays(today, 10)}}, "running": {"start": {today}, "end": {""}}, "ending": {"start": {sdk.AddDays(today, -100)}, "end": {sdk.AddDays(today, 60)}},
+		"over": {"start": {sdk.AddDays(today, -100)}, "end": {sdk.AddDays(today, -3)}}, "running later": {"start": {today}, "end": {sdk.AddDays(today, 63)}},
 	} {
 		contract := a.newContract(client, title, more)
 		a.resolve(a.owner, contract, "sign", url.Values{"names": {"Ana"}}).AssertProp("status", "Signature registered.")
@@ -391,7 +391,7 @@ func TestTheValuesOfASignedContractAreNowhereElse(t *testing.T) {
 	month := today[:8] + "01"
 	a.resolve(a.owner, contract, "adjust", url.Values{"percent": {"17.43"}, "start": {month}, "source": {"IPCA 7777"}})
 	addendum := addendaPath + "/" + a.form(a.owner, http.MethodPost, addendaPath, url.Values{"contract": {idIn(contract)}, "revision": {"0"}, "currency": {"BRL"}, "start": {sdk.AddDays(month, 1)},
-		"reason": {"Pays 8888 now"}, "lasts": {"open"}, "deal": {dealOf(nil, monthlyLine("Social media", 8888_88))}}).AssertInertia("Record").Prop[string]("id")
+		"reason": {"Pays 8888 now"}, "end": {""}, "deal": {dealOf(nil, monthlyLine("Social media", 8888_88))}}).AssertInertia("Record").Prop[string]("id")
 
 	// 3,219.87 + 17.43% = 3,781.09
 	hides := func(where, body string) {

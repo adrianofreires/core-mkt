@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -32,7 +33,10 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	}
 	c := contract{ClientID: target.With["client"], OwnerID: tx.Person().MembershipID, Currency: terms.Currency, AtEnd: endsWithWarning, AdjustMonths: 12, Fine: terms.Fine, Interest: terms.Interest, Deal: sdk.NewDeal()}
 	c.Start = today
-	c.End = sdk.DealEnd(today, "12", "")
+	if day, err := time.Parse(time.DateOnly, target.With["start"]); err == nil {
+		c.Start = day.Format(time.DateOnly)
+	}
+	c.End = sdk.DealEnd(c.Start, 12)
 	if target.Operation != sdk.Create {
 		if c, err = find(ctx, tx, target.ID); err != nil {
 			return nil, err
@@ -133,22 +137,13 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	if company := l.companyField(c.CompanyID); company != nil {
 		fields = append(fields, *company)
 	}
-	lasts := []sdk.Option{}
-	for _, months := range sdk.DealMonths {
-		lasts = append(lasts, sdk.Option{Value: strconv.Itoa(months), Label: "contracts.lasts.months_" + strconv.Itoa(months)})
-	}
-	lasts = append(lasts, sdk.Option{Value: sdk.LastsDate, Label: "contracts.lasts.date"}, sdk.Option{Value: sdk.LastsOpen, Label: "contracts.lasts.open"})
-	chosen, end := sdk.DealLasts(c.Start, c.End), ""
-	if chosen == sdk.LastsDate {
-		end = c.End
-	}
-	dated := []string{sdk.LastsDate}
-	for _, months := range sdk.DealMonths {
-		dated = append(dated, strconv.Itoa(months))
-	}
 	channels, err := channelOptions(ctx, tx, c.Lines)
 	if err != nil {
 		return nil, err
+	}
+	hint := "contracts.contract.end_help"
+	if target.Operation == sdk.Create {
+		hint = "contracts.contract.end_new"
 	}
 	atEnd := []sdk.Option{}
 	for _, one := range []string{endsWithWarning, endsInRenewal, endsOpen} {
@@ -156,12 +151,11 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	}
 	fields = append(fields,
 		sdk.Field{Name: "start", Kind: sdk.FieldDate, Label: "contracts.contract.start", Required: true, Value: []string{c.Start}, Group: groupTerm, Half: true},
-		sdk.Field{Name: "lasts", Kind: sdk.FieldSelect, Label: "contracts.contract.lasts", Required: true, Options: lasts, Value: []string{chosen}, Group: groupTerm, Half: true},
-		sdk.Field{Name: "end", Kind: sdk.FieldDate, Label: "contracts.contract.last_day", Required: true, Value: []string{end}, Group: groupTerm, Half: true, When: "lasts", Is: []string{sdk.LastsDate}},
-		sdk.Field{Name: "at_end", Kind: sdk.FieldSelect, Label: "contracts.contract.at_end", Required: true, Options: atEnd, Value: []string{c.AtEnd}, Group: groupTerm, Half: true, When: "lasts", Is: dated},
+		sdk.Field{Name: "end", Kind: sdk.FieldDate, Label: "contracts.contract.end", Hint: hint, Value: []string{c.End}, Group: groupTerm, Half: true},
+		sdk.Field{Name: "at_end", Kind: sdk.FieldSelect, Label: "contracts.contract.at_end", Required: true, Options: atEnd, Value: []string{c.AtEnd}, Group: groupTerm, Half: true, When: "end"},
 		currencyField(terms, mine, c),
 		sdk.Field{Name: "deal", Kind: sdk.FieldDeal, Label: "contracts.contract.services", Required: true, Value: []string{c.Value()}, Group: groupMoney, Deal: &sdk.DealForm{
-			Start: "start", Lasts: "lasts", End: "end", Currency: "currency", Services: services, Channels: channels, Keeps: tx.Can(sdk.PermissionServices), Home: terms.Home, Foreign: terms.Foreign,
+			Start: "start", End: "end", Currency: "currency", Services: services, Channels: channels, Keeps: tx.Can(sdk.PermissionServices), Home: terms.Home, Foreign: terms.Foreign,
 		}},
 		sdk.Field{Name: "payer", Kind: sdk.FieldSelect, Label: "contracts.contract.payer", Hint: "contracts.contract.payer_help", Options: append([]sdk.Option{{Label: "contracts.contract.payer_same"}}, clients(c.PayerID)...), Value: []string{c.PayerID}, Group: groupLate, Half: true},
 		sdk.Field{Name: "grace", Kind: sdk.FieldNumber, Label: "contracts.contract.grace", Hint: "contracts.contract.grace_help", Max: maxGrace, Value: []string{plain(int64(c.Grace), strconv.FormatInt(int64(c.Grace), 10))}, Group: groupLate, Half: true},
@@ -341,7 +335,7 @@ func readForm(sent sdk.Values, before contract) (contract, error) {
 	}
 	c.Deal, c.Currency = deal, sent.Get("currency")
 	c.Start, c.AtEnd = sent.Get("start"), sent.Get("at_end")
-	c.End = sdk.DealEnd(c.Start, sent.Get("lasts"), sent.Get("end"))
+	c.End = sent.Get("end")
 	if c.AtEnd == "" {
 		c.AtEnd = endsWithWarning
 	}

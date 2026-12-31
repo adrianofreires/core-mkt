@@ -143,3 +143,84 @@ func workStates(ctx context.Context, tx sdk.Tx, ids []string) (map[string]sdk.Wo
 func existing(ctx context.Context, tx sdk.Tx, ids []string) ([]string, error) {
 	return idsIn(ctx, tx, `SELECT p.id::text FROM mod_projects.projects p WHERE p.tenant_id = core.rls_tenant_id() AND p.id = ANY($1::uuid[])`, ids)
 }
+
+// taskWorks lets another module start one task, such as a contract with something to do before anybody signs it (EM-112).
+func taskWorks() *sdk.Works {
+	return &sdk.Works{Place: placeTask, OfClient: tasksToOffer, States: taskStates, Exist: existingTasks}
+}
+
+func placeTask(ctx context.Context, tx sdk.Tx, order sdk.Order) (string, error) {
+	if order.Name = strings.TrimSpace(order.Name); order.Name == "" || utf8.RuneCountInString(order.Name) > maxName {
+		return "", &sdk.FieldError{Field: "name", Key: "projects.errors.work_task_name"}
+	}
+	active, err := inTeam(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	if !active(order.LeadID) {
+		return "", &sdk.FieldError{Field: "lead", Key: "projects.errors.not_in_team"}
+	}
+	one := task{Title: order.Name, ClientID: order.ClientID, Status: todo, Priority: "normal", StartsOn: order.Start, DueOn: order.Due, People: []string{order.LeadID}}
+
+	err = insertTask(ctx, tx, &one, nil)
+
+	return one.ID, err
+}
+
+// tasksToOffer has the main tasks of a client, also those of its projects, and the open ones first.
+func tasksToOffer(ctx context.Context, tx sdk.Tx, client string) ([]sdk.Option, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT t.id::text, t.title, COALESCE((SELECT p.name FROM mod_projects.projects p WHERE p.id = t.project_id), '')
+		FROM mod_projects.tasks t WHERE t.parent_id IS NULL AND t.status <> 'cancelled' AND `+clientOfTask+` = $1
+		ORDER BY t.done_at IS NOT NULL, t.id DESC LIMIT $2`, client, maxOffered)
+
+	return sdk.Collect(rows, err, func(row sdk.Scanner, o *sdk.Option) error {
+		var project string
+		if err := row.Scan(&o.Value, &o.Text, &project); err != nil {
+			return err
+		}
+		if project != "" {
+			o.Text += " (" + project + ")"
+		}
+
+		return nil
+	})
+}
+
+func taskStates(ctx context.Context, tx sdk.Tx, ids []string) (map[string]sdk.WorkState, error) {
+	rows, err := tx.Query(ctx, selectTasks+` WHERE t.id = ANY($1::uuid[])`, ids)
+	found, err := sdk.Collect(rows, err, scanTask)
+	if err != nil {
+		return nil, err
+	}
+	doers := []string{}
+	for _, t := range found {
+		doers = append(doers, t.People...)
+	}
+	people, err := tx.People(ctx, doers...)
+	if err != nil {
+		return nil, err
+	}
+	set, err := statusesOf(ctx, tx)
+	states := map[string]sdk.WorkState{}
+	for _, t := range found {
+		status, _ := set.find(t.Status)
+		state := sdk.WorkState{Title: t.Title, Status: sdk.Cell{Kind: "text", Text: status.Text, Label: status.Label}, People: namesOf(people, t.People), Due: t.DueOn}
+		if t.Status != cancelled {
+			state.Total = 1
+		}
+		if t.Status == done {
+			state.Done = 1
+		}
+		if isOpen(t) {
+			state.OpenAll = 1
+		}
+		states[t.ID] = state
+	}
+
+	return states, err
+}
+
+func existingTasks(ctx context.Context, tx sdk.Tx, ids []string) ([]string, error) {
+	return idsIn(ctx, tx, `SELECT t.id::text FROM mod_projects.tasks t WHERE t.tenant_id = core.rls_tenant_id() AND t.id = ANY($1::uuid[])`, ids)
+}

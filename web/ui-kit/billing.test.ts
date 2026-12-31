@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vite-plus/test';
-import { charges, dealEnd, monthly, once, totalOf, type Deal, type DealLine } from './billing';
+import { charges, monthly, once, totalOf, type Deal, type DealLine } from './billing';
 
 interface Case {
   why: string;
@@ -55,11 +55,4 @@ test.each(cases)('$why', ({ start, end, until, deal: { month, once: sum, ...abou
   const some = monthly(deal, span, until).slice(0, want.monthly.length);
   expect(some.map((one) => [one.due, one.amount, one.from, one.to])).toEqual(want.monthly);
   expect(once(deal, span).map((one) => [one.due, one.amount])).toEqual(want.installments);
-});
-
-test('how long a deal lasts', () => {
-  expect(dealEnd('2027-01-15', '12', '')).toBe('2028-01-14');
-  expect(dealEnd('2027-08-31', '6', '')).toBe('2028-02-28');
-  expect(dealEnd('2027-01-15', 'date', '2027-03-01')).toBe('2027-03-01');
-  expect(dealEnd('2027-01-15', 'open', '2027-03-01')).toBe('');
 });

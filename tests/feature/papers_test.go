@@ -95,7 +95,7 @@ func TestTheTextOfAContract(t *testing.T) {
 	a.writePaper(a.owner, contract, strings.Repeat("a", sdk.MaxPaper+1), 2).AssertProp("errors.text", "This text is too long.")
 
 	// Without a last day there is no total, and the text says why.
-	open := a.newContract(client, "Open", url.Values{"lasts": {"open"}, "end": {""}})
+	open := a.newContract(client, "Open", url.Values{"end": {""}})
 	a.assertPaper(open, map[string]string{"contract.end": "unused: contracts.paper.without_end", "values.total": "unused: contracts.paper.without_end"})
 
 	file := a.open(a.owner, contract+"/paper/pdf").AssertOK()

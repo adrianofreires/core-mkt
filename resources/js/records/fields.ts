@@ -21,6 +21,7 @@ export const shown = (fields: Field[], values: Values): Field[] =>
   fields.filter((field) => {
     if (!field.when) return true;
     const value = values[field.when]?.[0] ?? '';
+    if (!field.is) return value !== '';
     const flow = value && fields.find(({ name }) => name === field.when)?.kind === 'flow';
 
     return !!field.is?.includes(flow ? ((JSON.parse(value) as Flow).from ?? '') : value);

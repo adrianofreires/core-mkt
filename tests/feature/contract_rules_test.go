@@ -24,7 +24,7 @@ const (
 // lasting is a signed contract with these days.
 func (a *agencyTeam) lasting(client, title, start, end string, more url.Values) string {
 	a.t.Helper()
-	fields := url.Values{"start": {start}, "lasts": {"date"}, "end": {end}}
+	fields := url.Values{"start": {start}, "end": {end}}
 	for name, value := range more {
 		fields[name] = value
 	}

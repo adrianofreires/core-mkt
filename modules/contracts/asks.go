@@ -135,6 +135,9 @@ func asks() []sdk.Ask {
 		{name: "project_new", allowed: contract.inForce, form: projectForm, run: createProjects},
 		{name: "project_link", allowed: contract.inForce, form: linkForm, run: linkProject},
 		{name: "project_unlink", allowed: contract.inForce, form: unlinkForm, run: unlinkProject},
+		{name: "task_new", allowed: always, form: newTaskForm, run: createTask},
+		{name: "task_link", allowed: always, form: linkTaskForm, run: linkTask},
+		{name: "task_unlink", allowed: always, form: unlinkTaskForm, run: unlinkTasks},
 		{name: "worth", allowed: contract.counts, form: worthForm, look: worthLook},
 	} {
 		all = append(all, one.ask())

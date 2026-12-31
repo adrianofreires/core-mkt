@@ -1,18 +1,14 @@
-import { useState, type ReactNode } from 'react';
-import { usePage } from '@inertiajs/react';
+import { useState } from 'react';
 import {
   Button,
   CheckboxField,
-  Drawer,
   Notice,
   SelectField,
   TextAreaField,
   TextField,
   formatDate,
-  formatDateTime,
   t,
 } from '../../../../web/ui-kit';
-import type { SharedProps } from '../../layouts/AgencyLayout';
 import { FormDrawer } from '../FormDrawer';
 import { CARD, MUTED } from '../look';
 import { WhyDrawer, useSend, wrong, type DrawerProps } from './drawers';
@@ -233,77 +229,6 @@ export function AnswerDrawer({ home, page, name, at, onClose }: DrawerProps & { 
       hint={t('core.sign.answer_help')}
       onClose={onClose}
     />
-  );
-}
-
-/** What the system knows of a signature, and what that does not prove. */
-export function ProofDrawer({
-  person,
-  version,
-  document,
-  onClose,
-}: {
-  person: Person;
-  version: number;
-  document: string;
-  onClose: () => void;
-}) {
-  const { user } = usePage<SharedProps>().props;
-  const proof = person.proof!;
-  const facts: [string, ReactNode][] = [
-    [
-      t('core.sign.proof_who'),
-      [proof.name, proof.document && `${document} ${proof.document}`].filter(Boolean).join(', '),
-    ],
-    [t('core.sign.proof_when'), formatDateTime(proof.at, user.timeZone)],
-    [t(proof.secondFactor ? 'core.sign.proof_account' : 'core.sign.proof_email'), <bdi dir="ltr">{proof.email}</bdi>],
-    [
-      t(proof.secondFactor ? 'core.sign.proof_factor' : 'core.sign.proof_code'),
-      t(proof.secondFactor || proof.code ? 'core.sign.proof_code_yes' : 'core.sign.proof_code_no'),
-    ],
-    [t('core.sign.network'), <bdi dir="ltr">{proof.ip}</bdi>],
-    [t('core.sign.browser'), proof.browser],
-    [t('core.sign.proof_phrase'), proof.phrase],
-    [
-      t('core.signing.document'),
-      <>
-        {t('core.signing.version', { number: version })}
-        <span dir="ltr" className="block font-mono text-xs break-all">
-          {t('core.signing.mark_is', { sum: proof.sum })}
-        </span>
-      </>,
-    ],
-  ];
-
-  return (
-    <Drawer
-      title={t('core.sign.proof')}
-      onClose={onClose}
-      footer={<Button onClick={onClose}>{t('core.records.close')}</Button>}
-    >
-      <div className="space-y-5">
-        <dl className="space-y-3 text-sm">
-          {facts
-            .filter(([, value]) => value)
-            .map(([label, value]) => (
-              <div key={label}>
-                <dt className={`text-xs ${MUTED}`}>{label}</dt>
-                <dd className="mt-0.5 break-words tabular-nums">{value}</dd>
-              </div>
-            ))}
-        </dl>
-        <p className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-sm">
-          {t(
-            proof.secondFactor
-              ? 'core.sign.proof_means_account'
-              : proof.code
-                ? 'core.sign.proof_means_code'
-                : 'core.sign.proof_means_link',
-          )}
-        </p>
-        <p className={`text-sm ${MUTED}`}>{t('core.sign.proof_stays')}</p>
-      </div>
-    </Drawer>
   );
 }
 

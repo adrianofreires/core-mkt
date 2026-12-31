@@ -199,7 +199,7 @@ func (w *writer) length() string {
 		return ""
 	}
 	for months := 1; months <= 12*sdk.MaxDealYears; months++ {
-		switch end := sdk.DealEnd(c.Start, strconv.Itoa(months), ""); {
+		switch end := sdk.DealEnd(c.Start, months); {
 		case end == c.End:
 			return w.text("contracts.paper.months", map[string]any{"count": months})
 		case end > c.End:

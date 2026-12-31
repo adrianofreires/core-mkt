@@ -1,5 +1,4 @@
 import {
-  dealEnd,
   type Bill,
   type Deal,
   type DealLine,
@@ -12,10 +11,9 @@ import type { Values } from '../records/fields';
 import type { Option } from '../records/types';
 import { decimalOf, decimalText } from '../records/numbers';
 
-/** What the server says about the field: sdk.DealForm. The first four name other fields of the form. */
+/** What the server says about the field: sdk.DealForm. The first three name other fields of the form. */
 export interface DealForm {
   start: string;
-  lasts: string;
   end: string;
   currency: string;
   services: Service[] | null;
@@ -37,11 +35,10 @@ export const BILLS: Bill[] = ['month', 'once', 'share'];
 
 export const readDeal = (value: string | undefined): Deal => JSON.parse(value || '{"lines":[]}') as Deal;
 
-export const spanOf = (form: DealForm, values: Values): Span => {
-  const start = values[form.start]?.[0] ?? '';
-
-  return { start, end: dealEnd(start, values[form.lasts]?.[0] ?? '', values[form.end]?.[0] ?? '') };
-};
+export const spanOf = (form: DealForm, values: Values): Span => ({
+  start: values[form.start]?.[0] ?? '',
+  end: values[form.end]?.[0] ?? '',
+});
 
 /** How many pieces per month the services have in all. */
 export const piecesOf = (deal: Deal) =>

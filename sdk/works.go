@@ -5,7 +5,8 @@ import "context"
 // Works lets another module start records of this kind as the work that an agency sold, and follow them (EM-106): a contract
 // has the services, and a project delivers them. Neither module reads a table of the other one. See [Tx.Works].
 type Works struct {
-	// Templates are those that a service of the catalog may bring, by name.
+	// Templates are those that a service of the catalog may bring, by name. It is nil for a kind that no service brings, such as
+	// a single task.
 	Templates func(ctx context.Context, tx Tx) ([]Option, error)
 	// Place creates a record with the work of some services, and returns its ID. It is nil for who may not.
 	Place func(ctx context.Context, tx Tx, order Order) (string, error)
@@ -29,11 +30,14 @@ type Order struct {
 // its tasks. Without a template, or with one that is gone, it becomes one task with its name.
 type OrderPart struct{ ID, Name, Template string }
 
-// WorkState is how a record of a [Works] is. Open are its open tasks, by the ID of the service, and OpenAll all of them.
+// WorkState is how a record of a [Works] is. Open are its open tasks, by the ID of the service, and OpenAll all of them. A record
+// that is itself a task counts as one. Due is a civil date, or empty.
 type WorkState struct {
 	Title, Href string
 	Status      Cell
 	Lead        Person
+	People      []string
+	Due         string
 	Done, Total int64
 	Open        map[string]int
 	OpenAll     int

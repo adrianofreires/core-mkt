@@ -332,6 +332,20 @@ In the stack, open **Editor**, turn on the option to pull the image again, and c
 
 Add its domain to the two lines with `Host(...)` of the stack, as the comment there shows, and update the stack. Then create the agency in the console.
 
+## The real address of who signs
+
+A contract keeps the IP address of who signed it. When a proof shows an address such as `10.0.0.2`, Docker Swarm changed it before it reached Traefik, and Core MKT cannot find the real one out later. Ask whoever takes care of the stack of Traefik to publish its ports in `host` mode:
+
+```yaml
+    ports:
+      - target: 443
+        published: 443
+        protocol: tcp
+        mode: host
+```
+
+Do the same with port 80. In this mode only the servers that run Traefik answer, so the DNS has to point to one of them, and each one runs a single Traefik. Every site of the server goes offline for some seconds during this change. Then sign a test document and look at the address: the ones that are already kept do not change.
+
 ## When something goes wrong
 
 | What you see | What to do |
