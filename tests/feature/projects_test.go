@@ -504,7 +504,7 @@ func TestTheLogoOfAClient(t *testing.T) {
 		return browser.From(a.url(client)).Upload(a.url(client+"/logo"), url.Values{}, file)
 	}
 
-	upload(a.owner, webtest.FakeFile("logo", "logo.png", 100)).AssertProp("errors.logo", "Choose a PNG or JPEG image of up to 2 MB.")
+	upload(a.owner, webtest.FakeFile("logo", "logo.png", 100)).AssertProp("errors.logo", "Choose a PNG or JPEG image of up to 2 MB and 40 megapixels.")
 	logo := upload(a.owner, webtest.FakeImage("logo", "logo.png", 400, 200)).AssertInertia("Client").
 		AssertProp("status", "The logo was saved.").Prop[string]("client.logo")
 	a.open(a.owner, logo).AssertOK().AssertHeader("Content-Type", "image/png").

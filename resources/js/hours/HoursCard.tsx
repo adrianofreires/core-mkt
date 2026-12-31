@@ -127,7 +127,7 @@ function Line({ entry, on, onEdit }: { entry: Entry; on: string; onEdit: () => v
 
   return (
     <li className="flex items-start gap-2.5 py-1.5 text-sm">
-      <Avatar name={entry.name} />
+      <Avatar name={entry.name} team />
       <span className="min-w-0 flex-1">
         <span className="flex justify-between gap-2">
           <bdi className="truncate">{entry.name}</bdi>

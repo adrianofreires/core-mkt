@@ -13,7 +13,7 @@ export type { GuestViewShellProps } from './shells/GuestViewShell';
 export { AgencyMark } from './AgencyMark';
 export type { AgencyMarkProps } from './AgencyMark';
 
-export { Avatar } from './Avatar';
+export { Avatar, Faces } from './Avatar';
 export type { AvatarProps } from './Avatar';
 
 export { Button } from './Button';

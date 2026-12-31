@@ -301,7 +301,7 @@ export function Comments({ talk, titled, head, partsAt }: CommentsProps) {
         )}
         <div className="flex items-start gap-3">
           <span className="pt-1.5 max-md:hidden">
-            <Avatar name={user.name} />
+            <Avatar name={user.name} team />
           </span>
           <div className="min-w-0 flex-1">
             <TalkField

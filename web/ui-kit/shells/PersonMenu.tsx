@@ -6,6 +6,8 @@ import { useDismiss } from '../useDismiss';
 
 export interface AgencyPerson {
   name: string;
+  /** Their photo, or empty. */
+  image?: string;
   /** The pages that are only about them. */
   links: { href: string; label: string; icon: ReactNode }[];
   onSignOut: () => void;
@@ -23,7 +25,7 @@ const ROW =
   'flex min-h-9 w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-start text-sm hover:bg-[var(--surface-subtle)] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--accent-solid)] max-md:min-h-11';
 
 /** Whoever is signed in, at the end of the sidebar. It opens upwards. */
-export function PersonMenu({ name, links, onSignOut, linkComponent: Item, small, footer }: PersonMenuProps) {
+export function PersonMenu({ name, image, links, onSignOut, linkComponent: Item, small, footer }: PersonMenuProps) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useDismiss(box, open, () => setOpen(false));
@@ -38,7 +40,7 @@ export function PersonMenu({ name, links, onSignOut, linkComponent: Item, small,
         onClick={() => setOpen(!open)}
         className={`flex min-h-11 w-full items-center gap-2.5 rounded-md text-start hover:bg-[var(--surface-subtle)] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--accent-solid)] ${small ? 'justify-center' : 'px-2'}`}
       >
-        <Avatar name={name} />
+        <Avatar name={name} image={image} />
         {!small && (
           <>
             <bdi className="min-w-0 flex-1 truncate text-sm font-medium">{name}</bdi>

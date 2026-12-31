@@ -104,7 +104,7 @@ export function Entry({
       aria-label={t('core.comments.of', { name: one.name })}
       className={`-mx-2 flex items-start gap-3 rounded-md px-2 py-1.5 transition-colors duration-700 motion-reduce:transition-none ${lit ? 'bg-[var(--accent-soft)]' : ''}`}
     >
-      <span className="pt-0.5">{badge ?? <Avatar name={one.name} />}</span>
+      <span className="pt-0.5">{badge ?? <Avatar name={one.name} team />}</span>
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
           <p className="min-w-0 flex-1 pt-1 text-sm break-words">

@@ -315,7 +315,7 @@ function Line({ row, kind, parts, onOut }: LineProps) {
         {people.length > 0 && (
           <span title={formatList(people.map(optionText))} className="flex -space-x-1">
             {people.slice(0, 4).map((one) => (
-              <Avatar key={one.value} name={optionText(one)} image={one.image} />
+              <Avatar key={one.value} name={optionText(one)} image={one.image} team />
             ))}
             <span className="sr-only">{formatList(people.map(optionText))}</span>
           </span>

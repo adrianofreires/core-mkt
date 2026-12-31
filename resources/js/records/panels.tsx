@@ -129,7 +129,7 @@ function PeoplePanel({ panel, actions }: PanelProps) {
       <ul className="divide-y divide-[var(--border-subtle)]">
         {panel.people?.map((member) => (
           <li key={member.id} className="flex min-h-12 items-center gap-3 py-2 text-sm">
-            <Avatar name={member.name} />
+            <Avatar name={member.name} team />
             <span className="min-w-0 flex-1 break-words">
               <bdi className="block font-medium">{member.name}</bdi>
               {member.role_name && <bdi className={`block text-xs ${MUTED}`}>{member.role_name}</bdi>}
@@ -467,7 +467,7 @@ function EventsPanel({ panel, kind, titled }: PanelProps) {
           {entries.slice(0, all ? undefined : RECENT).map((entry) => (
             <li key={entry.id} className="flex items-start gap-3 px-5 py-3 text-sm">
               {entry.person ? (
-                <Avatar name={entry.person} />
+                <Avatar name={entry.person} team />
               ) : (
                 <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-subtle)]">
                   <IconClock className="size-3.5 text-[var(--text-secondary)]" />

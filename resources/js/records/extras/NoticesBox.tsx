@@ -36,7 +36,7 @@ export function NoticesBox({ about, address, following, muted }: NoticesBoxProps
           {t('core.notices.who_follows')}
           <span className="flex -space-x-1.5 rtl:space-x-reverse" title={formatList(followers)}>
             {followers.slice(0, 5).map((name) => (
-              <Avatar key={name} name={name} />
+              <Avatar key={name} name={name} team />
             ))}
           </span>
           <span className="sr-only">{formatList(followers)}</span>

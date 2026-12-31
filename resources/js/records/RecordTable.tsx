@@ -396,7 +396,7 @@ function Picture({ row, covers }: { row: Row; covers?: boolean }) {
   const cell = row.for ?? row.picture;
   if (!cell) return null;
   if (cell.kind === 'client') return <Avatar name={cell.text ?? ''} image={cell.image} square large />;
-  if (cell.kind === 'person') return <Avatar name={cell.text ?? ''} image={cell.image} large />;
+  if (cell.kind === 'person') return <Avatar name={cell.text ?? ''} image={cell.image} team large />;
 
   return (
     <span

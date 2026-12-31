@@ -71,7 +71,7 @@ function Bubble({ one, agency, timeZone, about, onErase }: BubbleProps) {
 
   return (
     <li className="flex gap-3">
-      {team ? <AgencyMark name={agency.name} image={agency.logo} /> : <Avatar name={name} />}
+      {team ? <AgencyMark name={agency.name} image={agency.logo} /> : <Avatar name={name} team={!one.client} />}
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
           <bdi className="font-medium break-words">{name}</bdi>

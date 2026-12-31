@@ -19,15 +19,29 @@ import (
 // IconSizes are those of [Icon], in pixels.
 var IconSizes = []int{180, 192, 512}
 
+// TabSize is that of [TabIcon].
+const TabSize = 64
+
 // Icon draws the square that a phone or a notification shows for an agency: its logo on white, or the first letter of
 // its name on its color, or on the gradient between two. Phones cut the corners, so what matters stays in the middle.
 func Icon(size int, name string, logo []byte, from, to color.NRGBA, ink color.Color, letters []byte) ([]byte, error) {
+	return square(size, size*62/100, image.White, name, logo, from, to, ink, letters)
+}
+
+// TabIcon is [Icon] for the tab of a browser, where nothing cuts the corners: the logo takes the whole square, and
+// keeps what is transparent.
+func TabIcon(name string, logo []byte, from, to color.NRGBA, ink color.Color, letters []byte) ([]byte, error) {
+	return square(TabSize, TabSize, image.Transparent, name, logo, from, to, ink, letters)
+}
+
+// square puts the logo in the middle of a square, with its longest side as long as side.
+func square(size, side int, behind image.Image, name string, logo []byte, from, to color.NRGBA, ink color.Color, letters []byte) ([]byte, error) {
 	icon := image.NewNRGBA(image.Rect(0, 0, size, size))
 	if drawn, err := png.Decode(bytes.NewReader(logo)); err == nil {
-		scale.Draw(icon, icon.Bounds(), image.White, image.Point{}, scale.Src)
-		side, all := size*62/100, drawn.Bounds()
+		scale.Draw(icon, icon.Bounds(), behind, image.Point{}, scale.Src)
+		all := drawn.Bounds()
 		longest := max(all.Dx(), all.Dy(), 1)
-		width, height := all.Dx()*side/longest, all.Dy()*side/longest
+		width, height := max(1, all.Dx()*side/longest), max(1, all.Dy()*side/longest)
 		corner := image.Pt((size-width)/2, (size-height)/2)
 		scale.CatmullRom.Scale(icon, image.Rectangle{Min: corner, Max: corner.Add(image.Pt(width, height))}, drawn, all, scale.Over, nil)
 	} else {

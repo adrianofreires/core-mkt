@@ -59,6 +59,8 @@ export interface Cell {
     | 'text'
     | 'number'
     | 'person'
+    /** Someone of a client, who is not of the team. */
+    | 'contact'
     | 'people'
     | 'client'
     | 'status'

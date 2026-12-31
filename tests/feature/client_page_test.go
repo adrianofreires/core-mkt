@@ -319,7 +319,7 @@ func TestThePhotoOfAContact(t *testing.T) {
 	a.open(a.owner, photo).AssertOK().AssertHeader("Content-Type", "image/png")
 	a.open(a.owner, client).AssertProp("main.photo", photo)
 	for _, wrong := range []string{"data:image/png;base64,eHh4", "hello", "data:image/svg+xml;base64,PHN2Zy8+", "data:image/png;base64,***"} {
-		a.sendJSON(a.owner, http.MethodPut, contact, map[string]any{"name": "Taken", "photo": wrong}).AssertProp("errors.photo", "Choose a PNG or JPEG image of up to 2 MB.")
+		a.sendJSON(a.owner, http.MethodPut, contact, map[string]any{"name": "Taken", "photo": wrong}).AssertProp("errors.photo", "Choose a PNG or JPEG image of up to 2 MB and 40 megapixels.")
 	}
 	// A change to the rest keeps it.
 	a.put(a.owner, contact, url.Values{"name": {"Ana"}, "locale": {"pt-BR"}}).AssertProp("contacts.0.photo", photo).AssertProp("contacts.0.locale", "pt-BR")

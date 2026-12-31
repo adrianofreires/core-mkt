@@ -59,6 +59,45 @@ func TestAPictureIsDrawnAgainInASmallSize(t *testing.T) {
 	}
 }
 
+// A logo of a designer is small in bytes and has many pixels: this one is that of a real client.
+func TestALogoWithManyPixelsIsDrawn(t *testing.T) {
+	var file bytes.Buffer
+	if err := png.Encode(&file, image.NewNRGBA(image.Rect(0, 0, 4167, 4167))); err != nil {
+		t.Fatal(err)
+	}
+	drawn, _, err := Draw(&file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if logo, err := png.Decode(bytes.NewReader(drawn)); err != nil || logo.Bounds().Dx() != 128 {
+		t.Errorf("got %v, %v", logo.Bounds(), err)
+	}
+}
+
+func TestTheIconOfTheTabIsTheLogo(t *testing.T) {
+	var file bytes.Buffer
+	logo := image.NewNRGBA(image.Rect(0, 0, 128, 64))
+	for i := range logo.Pix {
+		logo.Pix[i] = 255
+	}
+	if err := png.Encode(&file, logo); err != nil {
+		t.Fatal(err)
+	}
+	drawn, err := TabIcon("Acme", file.Bytes(), color.NRGBA{}, color.NRGBA{}, color.Black, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	icon, err := png.Decode(bytes.NewReader(drawn))
+	if err != nil || icon.Bounds().Dx() != TabSize || icon.Bounds().Dy() != TabSize {
+		t.Fatalf("got %v, %v", icon, err)
+	}
+	_, _, _, above := icon.At(32, 4).RGBA()
+	_, _, _, side := icon.At(1, 32).RGBA()
+	if above != 0 || side != 0xffff {
+		t.Errorf("a wide logo does not take the whole width over nothing: %d above, %d at the side", above, side)
+	}
+}
+
 func TestAFileThatIsNotAPictureIsRefused(t *testing.T) {
 	var valid bytes.Buffer
 	if err := png.Encode(&valid, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
