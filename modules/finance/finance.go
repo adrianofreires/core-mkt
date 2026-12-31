@@ -1,0 +1,90 @@
+// Package finance is the module of the money of the agency (EM-118): its accounts, the categories, and the entries, which
+// are what came in, what went out, and what moved between two accounts.
+//
+// Two rules are everywhere. An amount is always in the currency of its account, and nothing converts it or adds up two
+// currencies. And an entry in a category of the team, such as a salary, does not exist for who lacks the permission: every
+// query about entries goes through [hiding], and every read of one through [find] or [lock].
+package finance
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+const (
+	read      = "finance.read"
+	write     = "finance.write"
+	erase     = "finance.delete"
+	results   = "finance.results"
+	salaries  = "finance.salaries"
+	configure = "finance.settings"
+
+	accountKind = "account"
+	entryKind   = "entry"
+
+	maxTitle = 160
+	// maxAmount keeps every sum far from the limits of a BIGINT.
+	maxAmount = 1_000_000_000_000_00
+	recent    = 100
+)
+
+//go:embed module.json
+var manifest []byte
+
+//go:embed lang/*.json
+var texts embed.FS
+
+//go:embed migrations/0001_finance.sql
+var createFinance string
+
+type module struct{ manifest sdk.Manifest }
+
+// New returns the module.
+func New() sdk.Module {
+	m := module{}
+	if err := json.Unmarshal(manifest, &m.manifest); err != nil {
+		panic(fmt.Errorf("finance: module.json: %w", err)) // The file is part of the program.
+	}
+
+	return m
+}
+
+func (m module) Manifest() sdk.Manifest { return m.manifest }
+
+func (module) Migrations() []sdk.Migration {
+	return []sdk.Migration{{ModuleID: "finance", Version: "0001", Name: "finance", UpSQL: createFinance}}
+}
+
+func (module) Translations() fs.FS { return texts }
+
+func (module) OnTenantEnable(context.Context, string) error { return nil }
+
+// sees reports whether the person may know balances. With a smaller data scope a sum would leave out what they do not see,
+// and a wrong balance is worse than none.
+func sees(tx sdk.Tx) bool {
+	return tx.Can(results) && tx.Person().DataScope == sdk.DataScopeAll
+}
+
+func (module) Resources() []sdk.Resource {
+	return []sdk.Resource{
+		{
+			Kind: accountKind, Path: "finance-accounts", Icon: sdk.IconMoney, Read: results, Write: configure, Under: entryKind,
+			Statuses: accountStates, SetStatus: setState,
+			List: listAccounts, Show: showAccount, Form: accountForm, Save: saveAccount,
+			Delete:         &sdk.Deletion{Permission: configure, Run: removeAccount},
+			CurrenciesUsed: currenciesUsed,
+		},
+		{
+			Kind: entryKind, Path: "finance", Icon: sdk.IconMoney, Read: read, Write: write, OfClient: true, Refills: []string{"account", "to"},
+			ListEditor: categoryEditor(),
+			List:       list, Matching: matching, Search: search, Show: show, Form: form, Save: save,
+			Delete: &sdk.Deletion{Permission: erase, Run: remove},
+			Asks:   []sdk.Ask{settling()}, Bulk: bulk(), ExportMany: exportMany,
+		},
+	}
+}

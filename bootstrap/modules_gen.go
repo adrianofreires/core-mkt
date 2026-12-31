@@ -7,6 +7,7 @@ import (
 	module3 "github.com/adrianofreires/core-mkt/modules/approvals"
 	module2 "github.com/adrianofreires/core-mkt/modules/brazil"
 	module4 "github.com/adrianofreires/core-mkt/modules/contracts"
+	module5 "github.com/adrianofreires/core-mkt/modules/finance"
 	module1 "github.com/adrianofreires/core-mkt/modules/projects"
 )
 
@@ -15,4 +16,5 @@ var declared = []modules.Entry{
 	{ID: "brazil", Version: "0.2.0", Module: module2.New()},
 	{ID: "approvals", Version: "0.2.0", Module: module3.New()},
 	{ID: "contracts", Version: "0.1.0", Module: module4.New(), Fixed: true},
+	{ID: "finance", Version: "0.1.0", Module: module5.New()},
 }

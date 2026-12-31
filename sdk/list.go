@@ -14,6 +14,10 @@ type ListEditor struct {
 	// Items has them in order, each one with how many records use it, also those that the person does not see.
 	Items func(ctx context.Context, tx Tx) ([]ListItem, error)
 	Save  func(ctx context.Context, tx Tx, change ListChange) error
+	// Groups split the names into parts with a meaning of their own, such as fixed and variable expenses, in the order of the
+	// screen, or there are none. Each one has a Value, a Label, and in Hint the key of what it is for. A name that exists never
+	// changes of group, because the records that have it would mean something else.
+	Groups []Option
 	// Switches are rules that go with the names, on the same page, or nil. Each one has the texts <name> and <name>_about.
 	Switches func(ctx context.Context, tx Tx) ([]Switch, error)
 }
@@ -32,6 +36,8 @@ type ListItem struct {
 	Off bool `json:"off"`
 	// Used is how many records have it, or -1 when the module does not know: the page then says nothing about it.
 	Used int `json:"used"`
+	// Group is the Value of one of [ListEditor.Groups], or empty without them.
+	Group string `json:"group,omitempty"`
 }
 
 // Same reports that a person sees the same in both, whatever the records that use them.

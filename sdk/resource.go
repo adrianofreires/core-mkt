@@ -55,6 +55,9 @@ type Resource struct {
 	// no list, no place on the menu, no copy, and no custom fields: a [Turn] of that record opens them, and [Record.Parent]
 	// leads back to it. The form of a new one finds the ID of that record in [Target.With], by its kind, which Refills names.
 	Inside string
+	// Under is the kind of the module on whose place of the menu these records are, or empty. Both lists then share a page, with
+	// a tab for each one that the person reads, whose name is that of the module.
+	Under string
 	// Look returns what the form of a record would do, while somebody writes it, or is nil. It goes with a [FieldDeal] that
 	// Changes a deal, and writes nothing.
 	Look func(ctx context.Context, tx Tx, target Target, values Values) (*Outlook, error)
