@@ -68,6 +68,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.Import != nil {
 				p.importRoutes(route)
 			}
+			if resource.Statement != nil {
+				p.statementRoutes(route)
+			}
 			if resource.Module == modules.CoreID {
 				return
 			}
@@ -349,6 +352,9 @@ func (p pages) index(r *web.Request) *web.Response {
 		}
 		if props, err = p.listing(ctx, tx, r, nil, true); err == nil && p.Overview != nil && p.Overview.First == "" && p.Overview.Sees(tx) {
 			props["overview"] = p.OverviewPath()
+		}
+		if who, failed := whoOf(r); err == nil && failed == nil && p.Compares(who.Principal) && p.Statement.Sees(tx) {
+			props["statement"] = p.statementPath()
 		}
 
 		return err

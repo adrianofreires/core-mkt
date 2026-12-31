@@ -538,7 +538,7 @@ try {
 
   const paths = [
     card, `${card}/edit`, `/app/finance/new?account=${id(card)}`, purchase, `${purchase}/edit`, bill, `${bill}/edit`,
-    '/app/finance/overview', '/app/finance/overview?by=money', '/app/finance', '/app/finance?repeat=yes', '/app/finance/new', unpaid, `${unpaid}/edit`, `${unpaid}?tab=activity`, '/app/finance/categories', '/app/finance-accounts/areas', '/app/finance-accounts', '/app/finance-accounts/new', bank, `${client}/finance`,
+    '/app/finance/overview', '/app/finance/overview?by=money', '/app/finance/statement', '/app/finance', '/app/finance?repeat=yes', '/app/finance/new', unpaid, `${unpaid}/edit`, `${unpaid}?tab=activity`, '/app/finance/categories', '/app/finance-accounts/areas', '/app/finance-accounts', '/app/finance-accounts/new', bank, `${client}/finance`,
     '/app/settings/portal', '/app/approvals', '/app/approvals?tab=all', '/app/approvals?new=1', '/app/approvals/reasons', piece, `${client}/approvals`,
     '/app/announcements', '/app/announcements/all', '/app/announcements/new',
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',

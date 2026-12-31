@@ -4,7 +4,6 @@ import {
   Button,
   Dialog,
   Drawer,
-  IconUpload,
   IconChevronRight,
   SelectField,
   formatDateTime,
@@ -14,7 +13,7 @@ import {
 } from '../../../../web/ui-kit';
 import { LINK, MUTED } from '../look';
 import type { Kind } from './convert';
-import { Section, Steps } from './parts';
+import { DropFile, Section, Steps } from './parts';
 import { Undo, countsText } from './Undo';
 import type { Past } from './server';
 import { TOOLS, type Tool } from './tools';
@@ -34,7 +33,6 @@ interface SendStepProps {
 /** The first step: the file, and where to get one. */
 export function SendStep({ kinds, asked, past, max, days, zone, error, busy, onFile }: SendStepProps) {
   const input = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
   const [tool, setTool] = useState<Tool>();
   const [plan, setPlan] = useState(false);
   const [model, setModel] = useState(false);
@@ -43,53 +41,14 @@ export function SendStep({ kinds, asked, past, max, days, zone, error, busy, onF
   return (
     <div className="max-w-5xl space-y-5 text-start">
       <Steps at={0} />
-      <div
-        onDragOver={(event) => {
-          event.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(event) => {
-          event.preventDefault();
-          setOver(false);
-          const [file] = event.dataTransfer.files;
-          if (file && !busy) onFile(file);
-        }}
-        className={`rounded-lg border border-dashed px-4 py-8 text-center ${
-          over
-            ? 'border-[var(--accent-solid)] bg-[var(--surface-subtle)]'
-            : 'border-[var(--border-strong)] bg-[var(--surface-base)]'
-        }`}
-      >
-        <IconUpload className={`mx-auto size-6 ${MUTED}`} />
-        <p className="mt-3 text-[15px] font-medium">
-          <span className="max-md:hidden">{t('core.import.drop')}</span>
-          <span className="md:hidden">{t('core.import.choose_help')}</span>
-        </p>
-        <p className={`mx-auto mt-1 max-w-[56ch] text-sm ${MUTED}`}>
-          {t('core.import.formats', { max: formatNumber(max) })}
-        </p>
-        <Button variant="primary" className="mt-4" disabled={busy} onClick={() => input.current?.click()}>
-          {busy ? t('core.import.reading') : t('core.import.choose')}
-        </Button>
-        <input
-          ref={input}
-          type="file"
-          hidden
-          aria-label={t('core.import.choose')}
-          accept=".csv,.tsv,.txt,.xlsx,.xls,.json,.zip"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (file) onFile(file);
-          }}
-        />
-        {error && (
-          <p role="alert" className="mx-auto mt-4 max-w-[60ch] text-sm text-[var(--status-danger)]">
-            {error}
-          </p>
-        )}
-      </div>
+      <DropFile
+        about={t('core.import.formats', { max: formatNumber(max) })}
+        accept=".csv,.tsv,.txt,.xlsx,.xls,.json,.zip"
+        input={input}
+        busy={busy}
+        error={error}
+        onFile={onFile}
+      />
 
       <Section title={t('core.import.tools')} about={t('core.import.tools_help')}>
         <ul className="grid gap-px overflow-hidden rounded-b-lg bg-[var(--border-subtle)] sm:grid-cols-2 lg:grid-cols-3">
