@@ -45,6 +45,8 @@ func (c channel) label() string {
 	return "projects.channel." + strings.ReplaceAll(c.id, "-", "_")
 }
 
+func (c channel) icon() sdk.Icon { return sdk.ChannelIcon(c.id, c.name) }
+
 func (c channel) called(tx sdk.Tx) (string, error) {
 	if c.name != "" {
 		return c.name, nil
@@ -75,7 +77,7 @@ func (s channelSet) options(has []piece) []sdk.Option {
 	options := []sdk.Option{}
 	for _, c := range s {
 		if !c.off || slices.ContainsFunc(has, func(p piece) bool { return p.Channel == c.id }) {
-			options = append(options, sdk.Option{Value: c.id, Label: c.label(), Text: c.name})
+			options = append(options, sdk.Option{Value: c.id, Label: c.label(), Text: c.name, Icon: c.icon()})
 		}
 	}
 
@@ -86,7 +88,7 @@ func (s channelSet) amounts(pieces []piece) []sdk.Amount {
 	amounts := []sdk.Amount{}
 	for _, p := range pieces {
 		if at := s.at(p.Channel); at >= 0 {
-			amounts = append(amounts, sdk.Amount{Label: s[at].label(), Text: s[at].name, Count: p.Count})
+			amounts = append(amounts, sdk.Amount{Label: s[at].label(), Text: s[at].name, Icon: s[at].icon(), Count: p.Count})
 		}
 	}
 
@@ -244,7 +246,7 @@ func listChannels(ctx context.Context, tx sdk.Tx) ([]sdk.ListItem, error) {
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, sdk.ListItem{Value: c.id, Name: name, Off: c.off, Used: used[c.id]})
+		items = append(items, sdk.ListItem{Value: c.id, Name: name, Off: c.off, Used: used[c.id], Icon: c.icon()})
 	}
 
 	return items, nil

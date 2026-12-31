@@ -181,7 +181,7 @@ type ResourceProvider interface {
 	Resources() []Resource
 }
 
-// Icon is one of the icons that the Core draws (Lucide).
+// Icon is one of the icons that the Core draws: those of Lucide, and the marks of [ChannelIcon].
 type Icon string
 
 const (
@@ -224,7 +224,9 @@ const (
 // Icons lists every icon, for the Core to refuse one that it cannot draw.
 var Icons = []Icon{IconFolder, IconPlanned, IconActive, IconPaused, IconDone, IconCancelled, IconTasks, IconTodo, IconReview, IconWaiting,
 	IconHigh, IconUrgent, IconChecklist, IconLink, IconPeople, IconPerson, IconDate, IconTag, IconDelete, IconArchive, IconRestore,
-	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare, IconTemplate, IconFlow, IconImage, IconShow, IconHide, IconContract}
+	IconLow, IconNormal, IconExport, IconPart, IconRepeat, IconMoney, IconShare, IconTemplate, IconFlow, IconImage, IconShow, IconHide, IconContract,
+	IconInstagram, IconFacebook, IconTikTok, IconYouTube, IconLinkedIn, IconWhatsApp, IconPinterest, IconThreads, IconTelegram, IconSpotify, IconX,
+	IconGoogleAds, IconGoogle, IconMeta, IconBlog, IconSite, IconMail, IconPrint}
 
 // Tone gives a status its color. Most have none (docs/design-system.md, attention budget).
 type Tone string
@@ -270,7 +272,7 @@ type Option struct {
 	// Members are the only choices that a field with [Field.Within] offers while this one is chosen.
 	// Without any, it offers all.
 	Members []string `json:"members,omitempty"`
-	// Icon, with its Tone, Image, and Color show the choice in a filter and in a FieldChoices. As says that
+	// Icon, with its Tone, Image, and Color show the choice in a filter and in a FieldChoices, and Icon in a FieldAmounts too. As says that
 	// it is a "person", a "client", or a "tag". Use the functions below. A "country" and a "currency" have
 	// a code, which the browser names.
 	Icon  Icon     `json:"icon,omitempty"`
@@ -342,6 +344,8 @@ type Cell struct {
 	People  []string       `json:"people,omitempty"`
 	Amounts []Amount       `json:"amounts,omitempty"`
 	Worth   []Worth        `json:"worth,omitempty"`
+	// Icon goes before a [TextCell] or a [LabelCell], and may be empty.
+	Icon Icon `json:"icon,omitempty"`
 	// Mark goes below the value, such as the priority below a date.
 	Mark *Mark `json:"mark,omitempty"`
 }
@@ -426,7 +430,9 @@ func ProgressCell(done, total int64) Cell { return Cell{Kind: "progress", Number
 type Amount struct {
 	Label string `json:"label,omitempty"`
 	Text  string `json:"text,omitempty"`
-	Count int    `json:"count"`
+	// Icon goes before the name, and may be empty.
+	Icon  Icon `json:"icon,omitempty"`
+	Count int  `json:"count"`
 }
 
 // AmountsCell shows amounts, and their total below when there are several.
@@ -540,6 +546,8 @@ type Row struct {
 	// goes before the name, and its own name above. Within goes below, such as the project of a task.
 	For    *Cell  `json:"for,omitempty"`
 	Within string `json:"within,omitempty"`
+	// WithinIcon goes before Within, and may be empty.
+	WithinIcon Icon `json:"within_icon,omitempty"`
 	// Picture is the client or the person that the record itself is, as a [ClientCell] or a [PersonCell]. Only its
 	// picture shows.
 	Picture *Cell  `json:"picture,omitempty"`

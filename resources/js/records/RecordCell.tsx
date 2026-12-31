@@ -18,6 +18,7 @@ import {
   t,
 } from '../../../web/ui-kit';
 import { clock } from '../hours/time';
+import { IconName } from './IconName';
 import { decimalText } from './numbers';
 import { optionText, type Amount, type Cell, type Mark, type Status, type TimeMark } from './types';
 
@@ -213,7 +214,7 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
     case 'text':
       return (
         <bdi className={`break-words ${compact ? '' : 'whitespace-pre-line'}`}>
-          {cell.text || (cell.label ? moduleText(cell.label, cell.values) : '')}
+          <IconName icon={cell.icon}>{cell.text || (cell.label ? moduleText(cell.label, cell.values) : '')}</IconName>
           {cell.mark && (
             <span className="text-[var(--text-secondary)]">
               <CellMark mark={cell.mark} />
@@ -300,7 +301,9 @@ function Amounts({ list }: { list: Amount[] }) {
     <ul className="space-y-1">
       {list.map((one, at) => (
         <li key={at} className={line}>
-          <bdi className="min-w-0 break-words">{one.text || moduleText(one.label ?? '')}</bdi>
+          <IconName icon={one.icon}>
+            <bdi className="min-w-0 break-words">{one.text || moduleText(one.label ?? '')}</bdi>
+          </IconName>
           <span>{formatNumber(one.count)}</span>
         </li>
       ))}

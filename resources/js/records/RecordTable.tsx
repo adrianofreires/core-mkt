@@ -18,6 +18,7 @@ import {
   t,
   type MenuChoice,
 } from '../../../web/ui-kit';
+import { IconName } from './IconName';
 import { hourChoices, useHours } from '../hours/Hours';
 import { WaitsFor } from './flow/Waiting';
 import { PartOf, Share } from './PartOf';
@@ -240,7 +241,8 @@ export function RecordTable({
                     <Link
                       href={address}
                       onClick={(event) => {
-                        if (picking) event.preventDefault(); // The line itself takes it.
+                        if (picking)
+                          event.preventDefault(); // The line itself takes it.
                         else event.stopPropagation();
                         if (line?.open && !picking) {
                           event.preventDefault();
@@ -253,7 +255,11 @@ export function RecordTable({
                     </Link>
                     {(row.within || row.stage) && (
                       <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs break-words text-[var(--text-secondary)]">
-                        {row.within && <bdi>{row.within}</bdi>}
+                        {row.within && (
+                          <IconName icon={row.within_icon} small>
+                            <bdi>{row.within}</bdi>
+                          </IconName>
+                        )}
                         {row.stage && <Tag name={row.stage.name} color={row.stage.color} />}
                       </span>
                     )}

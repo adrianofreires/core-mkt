@@ -40,6 +40,8 @@ type ListItem struct {
 	Used int `json:"used"`
 	// Group is the Value of one of [ListEditor.Groups], or empty without them.
 	Group string `json:"group,omitempty"`
+	// Icon goes before the name, and may be empty. Nobody chooses it: [ListEditor.Items] says it.
+	Icon Icon `json:"icon,omitempty"`
 }
 
 // Same reports that a person sees the same in both, whatever the records that use them.

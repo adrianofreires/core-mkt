@@ -144,7 +144,7 @@ func TestTheChannelsOfATask(t *testing.T) {
 	caio := a.limited("caio", "assigned_accounts")
 	a.allowMembers("projects.read")
 	open := a.find(caio, "Aberta")
-	if cell := a.fact(caio, open, "projects.task.pieces"); len(cell.Amounts) != 1 || cell.Amounts[0].Count != 2 {
+	if cell := a.fact(caio, open, "projects.task.pieces"); len(cell.Amounts) != 1 || cell.Amounts[0].Count != 2 || cell.Amounts[0].Icon == "" {
 		t.Errorf("got %+v", cell)
 	}
 	if cell := a.fact(caio, open, "projects.task.airs"); cell.Text != "2030-01-20T09:00" {
@@ -178,6 +178,11 @@ func TestTheAgencyChoosesItsChannels(t *testing.T) {
 	}
 	task := a.newTask(a.owner, "Post", url.Values{"pieces": pieces("facebook", "2")})
 	first = a.channels()
+	for _, one := range first {
+		if one.Icon != sdk.ChannelIcon(one.Value, one.Name) {
+			t.Errorf("%s has the icon %q in the settings", one.Name, one.Icon)
+		}
+	}
 	if first[1].Used != 1 || first[0].Used != 0 {
 		t.Errorf("got %+v", first)
 	}

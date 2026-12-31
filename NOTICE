@@ -22,7 +22,11 @@ This project incorporates open-source dependencies governed by their respective 
 including:
 - Laravel Go (go.laravel.com)
 - Lucide Icons (ISC License)
+- Simple Icons (CC0 1.0 Universal), for the marks of the channels
 - Tiptap (MIT License)
 - fpdf (codeberg.org/go-pdf/fpdf, MIT License)
 - age (filippo.io/age, BSD 3-Clause License)
 - Inter & JetBrains Mono fonts (SIL Open Font License 1.1)
+
+The marks of the channels, such as those of Instagram, Google Ads, and LinkedIn, are trademarks of their owners.
+The software shows them only to say which channel a name is about. They imply no partnership or endorsement.

@@ -67,6 +67,7 @@ func forClient(ctx context.Context, tx sdk.Tx, ids []string) (map[string]sdk.Cli
 			if brief.About, err = tx.Text("approvals.channel."+one.channel, nil); err != nil {
 				return nil, err
 			}
+			brief.Icon = sdk.ChannelIcon(one.channel, "")
 		}
 		all[one.id] = brief
 	}

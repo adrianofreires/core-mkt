@@ -74,7 +74,7 @@ var channels = []string{
 func channelOptions() []sdk.Option {
 	options := []sdk.Option{}
 	for _, one := range channels {
-		options = append(options, sdk.Option{Value: one, Label: "approvals.channel." + one})
+		options = append(options, sdk.Option{Value: one, Label: "approvals.channel." + one, Icon: sdk.ChannelIcon(one, "")})
 	}
 
 	return options
@@ -85,7 +85,14 @@ func (p piece) channelCell() sdk.Cell {
 		return sdk.NoValue("approvals.piece.no_channel")
 	}
 
-	return sdk.LabelCell("approvals.channel." + p.Channel)
+	return channelCell(p.Channel)
+}
+
+func channelCell(channel string) sdk.Cell {
+	cell := sdk.LabelCell("approvals.channel." + channel)
+	cell.Icon = sdk.ChannelIcon(channel, "")
+
+	return cell
 }
 
 func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error) {
@@ -429,7 +436,7 @@ func historyOf(ctx context.Context, tx sdk.Tx, id string) (sdk.Panel, error) {
 		case field == "due":
 			cell = sdk.DateCell(value)
 		case field == "channel":
-			cell = sdk.LabelCell("approvals.channel." + value)
+			cell = channelCell(value)
 		case field == "client":
 			cell = sdk.TextCell(byClient[value].Name)
 		case field == "task":
