@@ -144,7 +144,7 @@ Todos os Shells adotam posicionamento lógico (`inline-start` / `inline-end`), p
 
 ### 6.1 Iconografia e Avatares
 - **Biblioteca oficial:** **Lucide** (`stroke-width: 1.5`, licença ISC/MIT). Escala fixa: `14px` (inline), `16px` (UI padrão), `20px` (topbar), `24px` (estados vazios), herdando `currentColor`.
-- **Marcas de canais (`EM-124`):** Instagram, Google Ads e outras são a única exceção ao Lucide. Vêm do Simple Icons, inteiras, na cor do texto (nunca nas cores da marca), e só ao lado do nome do canal que identificam.
+- **Marcas de canais (`EM-124`, `EM-126`):** Instagram, Google Ads e outras são a única exceção ao Lucide. Aparecem inteiras, nas cores oficiais de cada marca, e só ao lado do nome do canal que identificam. As cores são os tokens `--channel-*`, que nada mais pode usar. TikTok, Threads e X são pretos no tema claro e brancos no escuro.
 - **Avatares:** círculo (`9999px`) para pessoas; quadrado arredondado (`6px–8px`) para empresas (`core.parties`). Fallback neutro em `--surface-subtle` + `--text-secondary`, só sem imagem: um logo não tem fundo nem borda por trás, e o transparente mostra a superfície onde está (pilhas limitadas a 3 + `+N`).
 
 ### 6.2 Tags e Paleta de Gráficos

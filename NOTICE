@@ -22,7 +22,7 @@ This project incorporates open-source dependencies governed by their respective 
 including:
 - Laravel Go (go.laravel.com)
 - Lucide Icons (ISC License)
-- Simple Icons (CC0 1.0 Universal), for the marks of the channels
+- Simple Icons and Gil Barbara's logos (CC0 1.0 Universal), for the marks of the channels
 - Tiptap (MIT License)
 - fpdf (codeberg.org/go-pdf/fpdf, MIT License)
 - age (filippo.io/age, BSD 3-Clause License)
