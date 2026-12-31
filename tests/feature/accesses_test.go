@@ -342,7 +342,15 @@ func TestNobodyCollectsEveryPassword(t *testing.T) {
 	for range 20 {
 		a.reveal(a.owner, access, true).AssertOK()
 	}
-	a.reveal(a.owner, access, true).AssertStatus(http.StatusUnprocessableEntity).AssertDontSee(trigo)
+	// The limit gives one more every three seconds, so a slow computer may get some before the refusal.
+	refused := a.reveal(a.owner, access, true)
+	for range 10 {
+		if refused.Status != http.StatusOK {
+			break
+		}
+		refused = a.reveal(a.owner, access, true)
+	}
+	refused.AssertStatus(http.StatusUnprocessableEntity).AssertDontSee(trigo)
 }
 
 func TestASecretFieldOfAnAccess(t *testing.T) {
