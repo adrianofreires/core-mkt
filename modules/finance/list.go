@@ -35,6 +35,10 @@ func around(tx sdk.Tx, q sdk.ListQuery, set categorySet) *sdk.Where {
 		where.And(`e.account_id = ?::uuid OR e.to_account_id = ?::uuid`, account, account)
 	}
 
+	if bill := q.With["bill"]; bill != "" {
+		where.And(`e.id IN (SELECT c.entry_id FROM mod_finance.charges c WHERE c.tenant_id = core.rls_tenant_id() AND c.bill_id = ?::uuid)`, bill)
+	}
+
 	return where
 }
 
@@ -63,6 +67,16 @@ func which(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet) (*s
 		where.And(`e.currency::text = ANY(?::text[]) OR e.to_currency::text = ANY(?::text[])`, chosen, chosen)
 	}
 	where.Day("e.day", sdk.DayChoice(q.Filters["day"]), today, "e.paid_on IS NULL")
+	// The money of a purchase with a card moves when somebody pays each bill.
+	if choice := sdk.DayChoice(q.Filters["money"]); choice != "" {
+		if from, to := span(choice, today); from == "" {
+			where.And(`FALSE`)
+		} else {
+			where.And(`e.parts IS NULL AND e.paid_on BETWEEN ?::date AND ?::date OR EXISTS (
+				SELECT 1 FROM mod_finance.charges c JOIN mod_finance.entries b ON b.tenant_id = c.tenant_id AND b.id = c.bill_id
+				WHERE c.tenant_id = e.tenant_id AND c.entry_id = e.id AND b.paid_on BETWEEN ?::date AND ?::date)`, from, to, from, to)
+		}
+	}
 	where.Day("e.belongs_on", sdk.DayChoice(q.Filters["belongs"]), today, "FALSE")
 	where.Narrow(q, "e.id", "")
 	if search := strings.TrimSpace(q.Search); search != "" {
@@ -157,10 +171,24 @@ func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 	if len(found) > 0 {
 		page.Hint = ""
 	}
+	parts := map[string]charge{}
+	if bill := q.With["bill"]; bill != "" {
+		if parts, err = chargesIn(ctx, tx, bill); err != nil {
+			return nil, err
+		}
+	}
 	for _, e := range found {
 		row, err := e.row(tx, q.With, today, set, accounts)
 		if err != nil {
 			return nil, err
+		}
+		if part, ok := parts[e.ID]; ok { // Only what this bill has of it.
+			row.Cells[0] = sdk.MoneyCell(-part.amount, e.Currency)
+			if e.Parts > 1 {
+				if row.Within, err = tx.Text("finance.entry.part_of", map[string]any{"category": row.Within, "part": part.part, "count": e.Parts}); err != nil {
+					return nil, err
+				}
+			}
 		}
 		if e.ClientID != "" && q.With["client"] == "" {
 			client := sdk.ClientCell(clients[e.ClientID])
@@ -275,6 +303,14 @@ func filters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet, a
 		{Name: "belongs", Label: "finance.entry.belongs", Dates: true, Options: []sdk.Option{}},
 	} {
 		if choice := sdk.DayChoice(q.Filters[one.Name]); choice != "" {
+			one.Value = []string{choice}
+		}
+		all = append(all, one)
+	}
+
+	if len(accounts.cards()) > 0 {
+		one := sdk.Filter{Name: "money", Label: "finance.entry.money", Dates: true, Options: []sdk.Option{}}
+		if choice := sdk.DayChoice(q.Filters["money"]); choice != "" {
 			one.Value = []string{choice}
 		}
 		all = append(all, one)

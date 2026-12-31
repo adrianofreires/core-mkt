@@ -3,6 +3,7 @@ package finance
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -30,12 +31,24 @@ func settling() sdk.Ask {
 			}
 			options := []sdk.Option{}
 			for _, a := range accounts {
-				if a.ID == e.AccountID || a.State == stateActive && a.Currency == e.Currency {
+				if !a.isCard() && (a.ID == e.AccountID || a.State == stateActive && a.Currency == e.Currency) {
 					options = append(options, sdk.Option{Value: a.ID, Text: a.Name})
 				}
 			}
 
-			return &sdk.AskForm{Fields: append(fields, sdk.Field{Name: "account", Kind: sdk.FieldSelect, Label: "finance.entry.account", Required: true, Options: options, Value: []string{e.AccountID}, Half: true})}, nil
+			fields = append(fields, sdk.Field{Name: "account", Kind: sdk.FieldSelect, Label: "finance.entry.account", Required: true, Options: options, Value: []string{e.AccountID}, Half: true})
+			if e.isBill() {
+				set, err := categoriesOf(ctx, tx)
+				if err != nil {
+					return nil, err
+				}
+				fields = append(fields,
+					sdk.Field{Name: "charged", Kind: sdk.FieldDecimal, Label: "finance.entry.charged", Hint: "finance.entry.charged_help", Required: true, Unit: e.Currency, Decimals: sdk.CurrencyPlaces(e.Currency), Value: []string{sdk.AmountText(e.Amount, e.Currency)}, Half: true},
+					sdk.Field{Name: "difference", Kind: sdk.FieldSelect, Label: "finance.entry.difference", Hint: "finance.entry.difference_help", Options: append([]sdk.Option{{Label: "finance.entry.no_difference"}}, set.options(tx, kindOut, "")...), Value: []string{""}, Half: true},
+				)
+			}
+
+			return &sdk.AskForm{Fields: fields}, nil
 		},
 		Run: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (*sdk.Goes, error) {
 			_, err := settle(ctx, tx, id, values)
@@ -70,6 +83,15 @@ func settle(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (strin
 	}
 	if values.Has("account") {
 		e.AccountID = values.Get("account")
+	}
+	if e.isBill() && values.Has("charged") {
+		accounts, err := accountsOf(ctx, tx)
+		if err != nil {
+			return e.Title, err
+		}
+		if err := e.reckon(ctx, tx, accounts.find(e.ToAccountID), values); err != nil {
+			return e.Title, err
+		}
 	}
 
 	return e.Title, e.update(ctx, tx, before)
@@ -126,7 +148,7 @@ func exportMany(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*sdk.
 
 		return out, err
 	}
-	table := sdk.Table{Name: "entries", Columns: []string{"kind", "description", "amount", "currency", "account", "to_account", "to_amount", "to_currency", "part", "category", "client", "work_month", "due_on", "paid_on"}}
+	table := sdk.Table{Name: "entries", Columns: []string{"kind", "description", "amount", "currency", "account", "to_account", "to_amount", "to_currency", "part", "category", "client", "work_month", "due_on", "paid_on", "card_parts"}}
 	for _, e := range found {
 		c, _ := set.find(e.CategoryID)
 		category := ""
@@ -139,10 +161,14 @@ func exportMany(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*sdk.
 		if e.Kind == kindMove {
 			arrived = sdk.AmountText(e.ToAmount, e.ToCurrency)
 		}
+		cardParts := ""
+		if e.isPurchase() {
+			cardParts = strconv.Itoa(e.Parts)
+		}
 		table.IDs = append(table.IDs, e.ID)
 		table.Rows = append(table.Rows, []string{
 			e.Kind, e.Title, sdk.AmountText(e.Amount, e.Currency), e.Currency, accounts.find(e.AccountID).Name, accounts.find(e.ToAccountID).Name, arrived, e.ToCurrency,
-			c.part, category, clients[e.ClientID].Name, e.Belongs[:len("2027-03")], e.Due, e.Paid,
+			c.part, category, clients[e.ClientID].Name, e.Belongs[:len("2027-03")], e.Due, e.Paid, cardParts,
 		})
 	}
 	out.Tables = []sdk.Table{table}

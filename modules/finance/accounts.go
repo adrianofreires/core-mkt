@@ -22,6 +22,15 @@ const (
 // kindsOfAccount are where an agency keeps money. A credit card is none of them: it is a debt, with a day to pay it.
 var kindsOfAccount = []string{"checking", "digital", "savings", "abroad", "cash"}
 
+// cardsBegan is the first day of a card, which has no opening amount: every purchase counts.
+const cardsBegan = "2000-01-01"
+
+// A new card starts with days that most bills are close to, for the person to change.
+const (
+	usualClosing = 25
+	usualDue     = 5
+)
+
 var accountStates = []sdk.Status{
 	{Value: stateActive, Label: "finance.account.active", Icon: sdk.IconActive},
 	{Value: stateClosed, Label: "finance.account.closed", Icon: sdk.IconArchive},
@@ -31,14 +40,17 @@ type account struct {
 	ID, Name, Kind, CompanyID, Currency string
 	Opening                             int64
 	OpenedOn, State                     string
+	ClosesDay, DueDay                   int    // Of a credit card, such as those below.
+	PaysFrom                            string // The account that pays the bills.
 }
 
 const selectAccounts = `
-	SELECT a.id::text, a.name, a.kind, COALESCE(a.company_id::text, ''), a.currency, a.opening, a.opened_on::text, a.state
+	SELECT a.id::text, a.name, a.kind, COALESCE(a.company_id::text, ''), a.currency, a.opening, a.opened_on::text, a.state,
+		COALESCE(a.closes_day, 0), COALESCE(a.due_day, 0), COALESCE(a.pays_from::text, '')
 	FROM mod_finance.accounts a WHERE a.tenant_id = core.rls_tenant_id()`
 
 func scanAccount(row sdk.Scanner, a *account) error {
-	return row.Scan(&a.ID, &a.Name, &a.Kind, &a.CompanyID, &a.Currency, &a.Opening, &a.OpenedOn, &a.State)
+	return row.Scan(&a.ID, &a.Name, &a.Kind, &a.CompanyID, &a.Currency, &a.Opening, &a.OpenedOn, &a.State, &a.ClosesDay, &a.DueDay, &a.PaysFrom)
 }
 
 func (a account) opening() string { return amountText(a.Opening, a.Currency) }
@@ -203,6 +215,11 @@ func showAccount(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 		Children: &sdk.Children{Kind: entryKind, Tab: tabEntries, With: map[string]string{"account": id}},
 		Note:     "finance.account.balance_help",
 	}
+	if a.isCard() {
+		if err := a.cardFacts(ctx, tx, record, has[a.ID]); err != nil {
+			return nil, err
+		}
+	}
 	if name := companyName(companies, a.CompanyID); name != "" {
 		record.Facts = slices.Insert(record.Facts, 2, sdk.Fact{Label: "finance.account.company", Cell: sdk.TextCell(name)})
 	}
@@ -228,6 +245,47 @@ func showAccount(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 	}
 
 	return record, nil
+}
+
+// cardFacts say what a card asks for, in place of what an account with money has.
+func (a account) cardFacts(ctx context.Context, tx sdk.Tx, record *sdk.Record, balance int64) error {
+	accounts, err := accountsOf(ctx, tx)
+	if err != nil {
+		return err
+	}
+	set, err := categoriesOf(ctx, tx)
+	if err != nil {
+		return err
+	}
+	where := hiding(tx, set)
+	where.And(`e.to_account_id = ?::uuid AND e.bill_on IS NOT NULL AND e.paid_on IS NULL`, a.ID)
+	rows, err := tx.Query(ctx, selectEntries+where.String()+` ORDER BY e.due_on, e.id LIMIT 1`, where.Args...)
+	next, err := sdk.Collect(rows, err, scan)
+	if err != nil {
+		return err
+	}
+	record.Note = "finance.account.card_help"
+	record.Facts = []sdk.Fact{
+		{Label: "finance.account.owed", Cell: a.balanceCell(tx, map[string]int64{a.ID: -balance})},
+		{Label: "finance.account.kind", Cell: sdk.LabelCell("finance.account.kind_" + a.Kind)},
+	}
+	if len(next) > 0 {
+		record.Facts = append(record.Facts, sdk.Fact{Label: "finance.account.next_bill", Cell: sdk.MoneyCell(next[0].Amount, next[0].Currency)}, sdk.Fact{Label: "finance.account.next_due", Cell: sdk.DateCell(next[0].Due)})
+	}
+	record.Facts = append(record.Facts,
+		sdk.Fact{Label: "finance.account.closes_day", Cell: sdk.TextCell(strconv.Itoa(a.ClosesDay))},
+		sdk.Fact{Label: "finance.account.due_day", Cell: sdk.TextCell(strconv.Itoa(a.DueDay))},
+		sdk.Fact{Label: "finance.account.pays_from", Cell: sdk.TextCell(accounts.find(a.PaysFrom).Name)},
+	)
+
+	return nil
+}
+
+// pays reports whether a card has its bills paid by an account.
+func pays(ctx context.Context, tx sdk.Tx, id string) (bool, error) {
+	all, err := accountsOf(ctx, tx)
+
+	return slices.ContainsFunc(all, func(a account) bool { return a.PaysFrom == id }), err
 }
 
 func used(ctx context.Context, tx sdk.Tx, id string) (some bool, err error) {
@@ -266,17 +324,39 @@ func accountForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 			currencies = append(slices.Clone(currencies), a.Currency)
 		}
 	}
+	every, err := accountsOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	payers := slices.DeleteFunc(every.banks(), func(b account) bool {
+		return b.ID == a.ID || b.State != stateActive && b.ID != a.PaysFrom
+	})
+	kindsNow := append(slices.Clone(kindsOfAccount), cardKind)
 	if target.Operation == sdk.Edit {
 		busy, err := used(ctx, tx, a.ID)
 		if err != nil {
 			return nil, err
+		}
+		bank, err := pays(ctx, tx, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		busy = busy || bank
+		if busy && a.isCard() { // What a card owes is not money that an account has, and the other way around.
+			kindsNow = []string{cardKind}
+			payers = slices.DeleteFunc(payers, func(b account) bool { return b.Currency != a.Currency })
+		} else if busy {
+			kindsNow = kindsOfAccount
 		}
 		if busy && len(currencies) > 1 {
 			currencies, hint = []string{a.Currency}, "finance.account.currency_stays"
 		}
 	}
 	kinds := []sdk.Option{}
-	for _, one := range kindsOfAccount {
+	if len(payers) == 0 { // Nothing would pay its bills.
+		kindsNow = kindsOfAccount
+	}
+	for _, one := range kindsNow {
 		kinds = append(kinds, sdk.Option{Value: one, Label: "finance.account.kind_" + one})
 	}
 	fields := []sdk.Field{
@@ -293,9 +373,34 @@ func accountForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 		fields = append(fields, sdk.Field{Name: "company", Kind: sdk.FieldSelect, Label: "finance.account.company", Required: true, Options: options, Value: []string{a.CompanyID}, Half: true})
 	}
 
+	if a.isCard() {
+		a.OpenedOn = today // For the form of who turns it into an account.
+	}
+	if len(payers) > 0 && slices.Contains(kindsNow, cardKind) {
+		if !a.isCard() {
+			a.ClosesDay, a.DueDay, a.PaysFrom = usualClosing, usualDue, payers[0].ID
+		}
+		days, banks := []sdk.Option{}, []sdk.Option{}
+		for day := 1; day <= lastDays; day++ {
+			days = append(days, sdk.Option{Value: strconv.Itoa(day), Text: strconv.Itoa(day)})
+		}
+		for _, one := range payers {
+			banks = append(banks, sdk.Option{Value: one.ID, Text: one.Name})
+		}
+		for _, field := range []sdk.Field{
+			{Name: "closes_day", Hint: "finance.account.closes_day_help", Options: days, Value: []string{strconv.Itoa(a.ClosesDay)}},
+			{Name: "due_day", Hint: "finance.account.due_day_help", Options: days, Value: []string{strconv.Itoa(a.DueDay)}},
+			{Name: "pays_from", Hint: "finance.account.pays_from_help", Options: banks, Value: []string{a.PaysFrom}},
+		} {
+			field.Kind, field.Label, field.Required, field.Half = sdk.FieldSelect, "finance.account."+field.Name, true, true
+			field.When, field.Is = "kind", []string{cardKind}
+			fields = append(fields, field)
+		}
+	}
+
 	return append(fields,
-		sdk.Field{Name: "opened_on", Kind: sdk.FieldDate, Label: "finance.account.opened_on", Hint: "finance.account.opened_on_help", Required: true, Value: []string{a.OpenedOn}, Half: true},
-		sdk.Field{Name: "opening", Kind: sdk.FieldMoney, Label: "finance.account.opening", Hint: hint, Required: true, Currencies: currencies, Value: []string{sdk.MoneyText(sdk.Money{AmountMinor: a.Opening, Currency: a.Currency})}, Half: true},
+		sdk.Field{Name: "opened_on", Kind: sdk.FieldDate, Label: "finance.account.opened_on", Hint: "finance.account.opened_on_help", Required: true, Value: []string{a.OpenedOn}, Half: true, When: "kind", Is: kindsOfAccount},
+		sdk.Field{Name: "opening", Kind: sdk.FieldMoney, Label: "finance.account.opening", Hint: hint, Required: true, Currencies: currencies, Value: []string{sdk.MoneyText(sdk.Money{AmountMinor: a.Opening, Currency: a.Currency})}, Half: true, When: "kind", Is: kindsOfAccount},
 	), nil
 }
 
@@ -314,6 +419,7 @@ func saveAccount(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 	}
 	a := before
 	a.Name, a.Kind, a.OpenedOn = values.Get("name"), values.Get("kind"), values.Get("opened_on")
+	a.ClosesDay, a.DueDay, a.PaysFrom = 0, 0, ""
 	if values.Has("company") {
 		a.CompanyID = values.Get("company")
 	} else if a.CompanyID == "" { // The only company needs no question.
@@ -327,11 +433,25 @@ func saveAccount(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 			}
 		}
 	}
-	opening, ok := sdk.ReadMoney(values.Get("opening"))
-	if !ok || opening.AmountMinor > maxAmount || opening.AmountMinor < -maxAmount {
-		return "", &sdk.FieldError{Field: "opening", Key: "finance.errors.amount"}
+	if a.isCard() { // The form gave only days of a month and an account, whose currency is that of the card.
+		accounts, err := accountsOf(ctx, tx)
+		if err != nil {
+			return "", err
+		}
+		from := accounts.find(values.Get("pays_from"))
+		a.ClosesDay, _ = strconv.Atoi(values.Get("closes_day"))
+		a.DueDay, _ = strconv.Atoi(values.Get("due_day"))
+		a.PaysFrom, a.Currency, a.Opening, a.OpenedOn = from.ID, from.Currency, 0, cardsBegan
+		if a.ClosesDay == a.DueDay {
+			return "", &sdk.FieldError{Field: "due_day", Key: "finance.errors.same_day"}
+		}
+	} else {
+		opening, ok := sdk.ReadMoney(values.Get("opening"))
+		if !ok || opening.AmountMinor > maxAmount || opening.AmountMinor < -maxAmount {
+			return "", &sdk.FieldError{Field: "opening", Key: "finance.errors.amount"}
+		}
+		a.Opening, a.Currency = opening.AmountMinor, opening.Currency
 	}
-	a.Opening, a.Currency = opening.AmountMinor, opening.Currency
 	if target.Operation == sdk.Edit {
 		if a.Currency != before.Currency {
 			busy, err := used(ctx, tx, a.ID)
@@ -343,23 +463,36 @@ func saveAccount(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 			}
 		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE mod_finance.accounts SET name = $2, kind = $3, company_id = NULLIF($4, '')::uuid, currency = $5, opening = $6, opened_on = $7, updated_at = NOW(), updated_by = $8
-			WHERE id = $1`, a.ID, a.Name, a.Kind, a.CompanyID, a.Currency, a.Opening, a.OpenedOn, who.UserID); err != nil {
+			UPDATE mod_finance.accounts SET name = $2, kind = $3, company_id = NULLIF($4, '')::uuid, currency = $5, opening = $6, opened_on = $7, updated_at = NOW(), updated_by = $8,
+				closes_day = NULLIF($9, 0), due_day = NULLIF($10, 0), pays_from = NULLIF($11, '')::uuid
+			WHERE id = $1`, a.ID, a.Name, a.Kind, a.CompanyID, a.Currency, a.Opening, a.OpenedOn, who.UserID, a.ClosesDay, a.DueDay, a.PaysFrom); err != nil {
 			return "", err
 		}
 		var all changes
 		all.add("name", before.Name, a.Name)
 		all.add("kind", before.Kind, a.Kind)
 		all.add("company", before.CompanyID, a.CompanyID)
-		all.add("opening", before.opening(), a.opening())
-		all.add("opened_on", before.OpenedOn, a.OpenedOn)
+		if !a.isCard() && !before.isCard() {
+			all.add("opening", before.opening(), a.opening())
+			all.add("opened_on", before.OpenedOn, a.OpenedOn)
+		}
+		if a.isCard() && before.isCard() {
+			all.add("closes_day", strconv.Itoa(before.ClosesDay), strconv.Itoa(a.ClosesDay))
+			all.add("due_day", strconv.Itoa(before.DueDay), strconv.Itoa(a.DueDay))
+			all.add("pays_from", before.PaysFrom, a.PaysFrom)
+			if before.DueDay != a.DueDay || before.PaysFrom != a.PaysFrom {
+				if err := moveBills(ctx, tx, a); err != nil {
+					return "", err
+				}
+			}
+		}
 
 		return a.ID, all.log(ctx, tx, "account_id", a.ID)
 	}
 	a.ID = sdk.NewID()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.accounts (id, tenant_id, name, kind, company_id, currency, opening, opened_on, created_by, updated_by)
-		VALUES ($1, $2, $3, $4, NULLIF($5, '')::uuid, $6, $7, $8, $9, $9)`, a.ID, who.TenantID, a.Name, a.Kind, a.CompanyID, a.Currency, a.Opening, a.OpenedOn, who.UserID); err != nil {
+		INSERT INTO mod_finance.accounts (id, tenant_id, name, kind, company_id, currency, opening, opened_on, created_by, updated_by, closes_day, due_day, pays_from)
+		VALUES ($1, $2, $3, $4, NULLIF($5, '')::uuid, $6, $7, $8, $9, $9, NULLIF($10, 0), NULLIF($11, 0), NULLIF($12, '')::uuid)`, a.ID, who.TenantID, a.Name, a.Kind, a.CompanyID, a.Currency, a.Opening, a.OpenedOn, who.UserID, a.ClosesDay, a.DueDay, a.PaysFrom); err != nil {
 		return "", err
 	}
 
@@ -389,6 +522,11 @@ func removeAccount(ctx context.Context, tx sdk.Tx, id string) (title, code strin
 	}
 	if busy {
 		return "", "", &sdk.FieldError{Field: "form", Key: "finance.errors.account_in_use"}
+	}
+	if bank, err := pays(ctx, tx, id); err != nil {
+		return "", "", err
+	} else if bank {
+		return "", "", &sdk.FieldError{Field: "form", Key: "finance.errors.account_pays"}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM mod_finance.accounts WHERE id = $1`, id); err != nil {
 		return "", "", err

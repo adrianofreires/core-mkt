@@ -97,7 +97,7 @@ type names struct {
 func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 	cell := sdk.TextCell(value)
 	switch action {
-	case "due", "paid", "opened_on":
+	case "due", "paid", "opened_on", "bill":
 		cell = sdk.DateCell(value)
 	case "belongs":
 		cell = sdk.TextCell(monthName(tx, value))
@@ -105,7 +105,7 @@ func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 		number, currency, _ := strings.Cut(value, " ")
 		amount, _ := strconv.ParseInt(number, 10, 64) // amountText wrote it.
 		cell = sdk.MoneyCell(amount, currency)
-	case "account", "to":
+	case "account", "to", "pays_from":
 		cell = sdk.TextCell(n.accounts.find(value).Name)
 	case "client":
 		cell = sdk.TextCell(n.clients[value].Name)
