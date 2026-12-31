@@ -65,6 +65,32 @@
   --logo-on-light: #FFFFFF;
   --logo-on-dark: #1C1C1C;
 
+  /* The marks of the channels, in the colors of their companies and nowhere else (sdk/channels.go). */
+  --channel-white: #FFFFFF;
+  --channel-instagram-yellow: #FFDD55;
+  --channel-instagram-orange: #FF543E;
+  --channel-instagram-pink: #C837AB;
+  --channel-instagram-blue: #3771C8;
+  --channel-instagram-violet: #6600FF;
+  --channel-facebook: #0866FF;
+  --channel-tiktok: #000000;
+  --channel-tiktok-red: #FE2C55;
+  --channel-tiktok-cyan: #25F4EE;
+  --channel-youtube: #FF0033;
+  --channel-linkedin: #0A66C2;
+  --channel-whatsapp: #25D366;
+  --channel-pinterest: #E60023;
+  --channel-threads: #000000;
+  --channel-telegram: #26A5E4;
+  --channel-spotify: #1ED760;
+  --channel-x: #000000;
+  --channel-google-blue: #4285F4;
+  --channel-google-green: #34A853;
+  --channel-google-yellow: #FBBC04;
+  --channel-google-red: #EA4335;
+  --channel-meta: #0082FB;
+  --channel-meta-dark: #0064E0;
+
   /* A tag without a color of its own. The others calculate their tones from the color (brand.ts, tag.css). */
   --tag-color: #737373;
   --tag-ink-day: #616161;
@@ -174,6 +200,10 @@
   --tag-green-fg: #86EFAC;
   --tag-brown-bg: #2E241E;
   --tag-brown-fg: #D6BBA6;
+
+  --channel-tiktok: #FFFFFF;
+  --channel-threads: #FFFFFF;
+  --channel-x: #FFFFFF;
 
   --ink-from: 0.7;
   --ink-to: 1;
