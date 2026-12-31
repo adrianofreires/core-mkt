@@ -45,7 +45,12 @@ var createFinance string
 //go:embed migrations/0002_cards.sql
 var createCards string
 
+//go:embed migrations/0003_repeats.sql
+var createRepeats string
+
 type module struct{ manifest sdk.Manifest }
+
+var _ sdk.ChoreRunner = module{}
 
 // New returns the module.
 func New() sdk.Module {
@@ -63,6 +68,7 @@ func (module) Migrations() []sdk.Migration {
 	return []sdk.Migration{
 		{ModuleID: "finance", Version: "0001", Name: "finance", UpSQL: createFinance},
 		{ModuleID: "finance", Version: "0002", Name: "cards", UpSQL: createCards},
+		{ModuleID: "finance", Version: "0003", Name: "repeats", UpSQL: createRepeats},
 	}
 }
 
@@ -89,8 +95,9 @@ func (module) Resources() []sdk.Resource {
 			Kind: entryKind, Path: "finance", Icon: sdk.IconMoney, Read: read, Write: write, OfClient: true, Refills: []string{"account", "to"},
 			ListEditor: categoryEditor(),
 			List:       list, Matching: matching, Search: search, Show: show, Form: form, Save: save,
-			Delete: &sdk.Deletion{Permission: erase, Run: remove},
-			Asks:   []sdk.Ask{settling()}, Bulk: bulk(), ExportMany: exportMany,
+			Delete:  &sdk.Deletion{Permission: erase, Run: removeOne},
+			Actions: []sdk.Action{{Name: repeatFrom, Permission: write, Run: follow}},
+			Asks:    []sdk.Ask{settling()}, Bulk: bulk(), ExportMany: exportMany,
 			Overview: &sdk.Overview{Sees: sees, Read: overview, First: results},
 		},
 	}

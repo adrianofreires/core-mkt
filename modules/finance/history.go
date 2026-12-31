@@ -1,6 +1,7 @@
 package finance
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -97,7 +98,7 @@ type names struct {
 func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 	cell := sdk.TextCell(value)
 	switch action {
-	case "due", "paid", "opened_on", "bill":
+	case "due", "paid", "opened_on", "bill", "repeat_until":
 		cell = sdk.DateCell(value)
 	case "belongs":
 		cell = sdk.TextCell(monthName(tx, value))
@@ -115,12 +116,14 @@ func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 		}
 	case "kind":
 		cell = sdk.LabelCell("finance.account.kind_" + value)
+	case "repeat":
+		cell = sdk.LabelCell("finance.entry.repeat_" + cmp.Or(value, "no"))
 	case "category":
 		if c, known := n.categories.find(value); known {
 			cell = c.cell()
 		}
 	}
-	if value == "" {
+	if value == "" && action != "repeat" {
 		cell = sdk.NoValue("finance.activity.nothing")
 	}
 

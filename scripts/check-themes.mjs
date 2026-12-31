@@ -520,7 +520,7 @@ try {
   const abroad = await send(page, '/app/finance-accounts', values({ name: 'Abroad', kind: 'abroad', company: id(company), opened_on: month(1), opening: '800 USD' }));
   await send(page, '/app/finance', values({ kind: 'in', title: 'Monthly fee', account: id(bank), amount: '4500', category_in: 'retainers', client: id(client), paid: 'yes', paid_on: month(0) }));
   await send(page, '/app/finance', values({ kind: 'move', title: 'Exchange', account: id(abroad), to: id(bank), amount: '100', to_amount: '540.20', paid: 'yes', paid_on: month(0) }));
-  const unpaid = await send(page, '/app/finance', values({ kind: 'out', title: 'Accountant', account: id(bank), amount: '650', category_out: 'accountant', paid: 'no', due_on: month(1) }));
+  const unpaid = await send(page, '/app/finance', values({ kind: 'out', title: 'Accountant', account: id(bank), amount: '650', category_out: 'accountant', paid: 'no', due_on: month(1), repeat: 'month' }));
   assert.match(unpaid, /^\/app\/finance\/[0-9a-f-]{36}$/, 'the finances refused what the form sends');
 
   const card = await send(page, '/app/finance-accounts', values({ name: 'Card', kind: 'card', company: id(company), closes_day: '25', due_day: '5', pays_from: id(bank) }));
@@ -530,7 +530,7 @@ try {
 
   const paths = [
     card, `${card}/edit`, `/app/finance/new?account=${id(card)}`, purchase, `${purchase}/edit`, bill, `${bill}/edit`,
-    '/app/finance/overview', '/app/finance/overview?by=money', '/app/finance', '/app/finance/new', unpaid, `${unpaid}/edit`, `${unpaid}?tab=activity`, '/app/finance/categories', '/app/finance-accounts', '/app/finance-accounts/new', bank, `${client}/finance`,
+    '/app/finance/overview', '/app/finance/overview?by=money', '/app/finance', '/app/finance?repeat=yes', '/app/finance/new', unpaid, `${unpaid}/edit`, `${unpaid}?tab=activity`, '/app/finance/categories', '/app/finance-accounts', '/app/finance-accounts/new', bank, `${client}/finance`,
     '/app/settings/portal', '/app/approvals', '/app/approvals?tab=all', '/app/approvals?new=1', '/app/approvals/reasons', piece, `${client}/approvals`,
     '/app/announcements', '/app/announcements/all', '/app/announcements/new',
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',

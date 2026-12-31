@@ -66,6 +66,9 @@ func which(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet) (*s
 	if chosen := q.Chosen("currency"); len(chosen) > 0 {
 		where.And(`e.currency::text = ANY(?::text[]) OR e.to_currency::text = ANY(?::text[])`, chosen, chosen)
 	}
+	if slices.Contains(q.Chosen("repeat"), "yes") { // Each expense once, and not each of its months.
+		where.And(`e.id IN (SELECT r.entry_id FROM mod_finance.repeats r WHERE r.tenant_id = core.rls_tenant_id() AND r.born_on IS NOT NULL)`)
+	}
 	where.Day("e.day", sdk.DayChoice(q.Filters["day"]), today, "e.paid_on IS NULL")
 	// The money of a purchase with a card moves when somebody pays each bill.
 	if choice := sdk.DayChoice(q.Filters["money"]); choice != "" {
@@ -291,6 +294,7 @@ func filters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet, a
 		})
 		all = append(all, sdk.Filter{Name: "client", Label: "finance.entry.client", Options: options, Value: q.Chosen("client")})
 	}
+	all = append(all, sdk.Filter{Name: "repeat", Label: "finance.entry.repeat_filter", Options: []sdk.Option{{Value: "yes", Label: "finance.entry.repeat_only"}}, Value: q.Chosen("repeat")})
 	if len(currencies) > 1 || len(q.Chosen("currency")) > 0 {
 		options := []sdk.Option{}
 		for _, one := range currencies {
