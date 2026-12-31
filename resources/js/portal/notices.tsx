@@ -49,7 +49,8 @@ export interface Told {
     | 'given'
     | 'signs'
     | 'amount'
-    | 'ending';
+    | 'ending'
+    | 'checked';
   title: string;
   /** The project of a task. */
   within?: string;

@@ -34,7 +34,7 @@ export const Radios = ({ label, children }: { label: string; children: ReactNode
 interface RadioProps {
   name: string;
   checked: boolean;
-  label: string;
+  label: ReactNode;
   help?: string;
   onPick: () => void;
 }
@@ -49,7 +49,7 @@ export function Radio({ name, checked, label, help, onPick }: RadioProps) {
         onChange={onPick}
         className="mt-0.5 size-4 accent-[var(--accent-solid)]"
       />
-      <span>
+      <span className="min-w-0 break-words">
         {label}
         {help && <span className={`block text-xs ${MUTED}`}>{help}</span>}
       </span>

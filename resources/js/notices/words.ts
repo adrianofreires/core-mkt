@@ -28,7 +28,8 @@ export function noticeText(one: Told): string {
     one.kind === 'client_sent' ||
     one.kind === 'access_sent' ||
     one.kind === 'access_changed' ||
-    one.kind === 'access_erased'
+    one.kind === 'access_erased' ||
+    one.kind === 'company_asked'
   )
     return t(`core.notices.said_${one.kind}`, { count: one.changes || 1 });
   if (one.kind === 'comment') {

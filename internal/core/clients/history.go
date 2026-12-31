@@ -55,6 +55,11 @@ const (
 	PortalSuspended   Deed = "portal_suspended"
 	PortalRestored    Deed = "portal_restored"
 	PortalFactorReset Deed = "portal_factor_reset"
+
+	CompanyAsked     Deed = "company_asked"
+	CompanyCanceled  Deed = "company_canceled"
+	CompanyAnswered  Deed = "company_answered"
+	CompanyConfirmed Deed = "company_confirmed"
 )
 
 // deeds are the entries of the audit trail that the history tells. Changes to fields are not here, because
@@ -90,6 +95,11 @@ var deeds = map[string]Deed{
 	"core.portal.contact_suspended":   PortalSuspended,
 	"core.portal.contact_restored":    PortalRestored,
 	"core.portal.second_factor_reset": PortalFactorReset,
+
+	"core.company.asked":     CompanyAsked,
+	"core.company.canceled":  CompanyCanceled,
+	"core.company.answered":  CompanyAnswered,
+	"core.company.confirmed": CompanyConfirmed,
 
 	"core.contacts.main_changed":  MainChanged,
 	"core.contacts.photo_changed": PhotoChanged,

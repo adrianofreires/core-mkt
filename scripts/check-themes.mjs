@@ -406,7 +406,7 @@ try {
   await page.getByText('Version 2 sent.').waitFor();
 
   // The portal, as one of the contacts sees it.
-  for (const area of ['brand', 'projects', 'approvals', 'accesses', 'contracts']) await put(page, `/app/settings/portal/areas/${area}`, { on: true });
+  for (const area of ['company', 'brand', 'projects', 'approvals', 'accesses', 'contracts']) await put(page, `/app/settings/portal/areas/${area}`, { on: true });
   await put(page, '/app/settings/portal/welcome', { message: 'Everything about your brand is here.', email: 'hello@demo.test', phone: '+55 11 99999-0000' });
   await page.goto(`${address}${client}/contacts`);
   await page.getByRole('button', { name: 'Invite to the portal' }).first().click();
@@ -480,7 +480,7 @@ try {
   await page.waitForURL(/\/portal$/);
   for (const theme of ['light', 'dark']) {
     for (const path of [
-      '/portal', '/portal/projects', project.replace('/app/', '/portal/'), '/portal/tasks', `/portal/tasks/${hits[0].id}`, '/portal/brand', '/portal/files', '/portal/account',
+      '/portal', '/portal/projects', project.replace('/app/', '/portal/'), '/portal/tasks', `/portal/tasks/${hits[0].id}`, '/portal/company', '/portal/brand', '/portal/files', '/portal/account',
       '/portal/approvals', piece.replace('/app/', '/portal/'), '/portal/accesses', '/portal/announcements',
       '/portal/contracts', signed.replace('/app/', '/portal/'), linked.replace('/app/', '/portal/'),
     ]) {

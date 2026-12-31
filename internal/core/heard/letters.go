@@ -12,6 +12,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/corrections"
 	"github.com/adrianofreires/core-mkt/internal/core/guest"
 	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
@@ -98,7 +99,7 @@ func (s *Store) Tidy(ctx context.Context, now time.Time) error {
 	agencies, err := everyAgency(ctx, s.DB)
 	for _, tenant := range agencies {
 		err = errors.Join(err, s.system(ctx, tenant, func(ctx context.Context, tx *sql.Tx) error {
-			return errors.Join(portal.TidyNotices(ctx, tx, tenant, now), accesses.Tidy(ctx, tx, tenant, now))
+			return errors.Join(portal.TidyNotices(ctx, tx, tenant, now), accesses.Tidy(ctx, tx, tenant, now), corrections.Tidy(ctx, tx, tenant, now))
 		}))
 	}
 

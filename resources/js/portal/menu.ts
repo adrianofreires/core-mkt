@@ -1,5 +1,5 @@
 import { moduleText, t, type PortalNavItem } from '../../../web/ui-kit';
-import { PORTAL, PORTAL_ACCESSES, PORTAL_BRAND } from './look';
+import { PORTAL, PORTAL_ACCESSES, PORTAL_BRAND, PORTAL_COMPANY } from './look';
 import type { Works } from './works';
 
 /** A group of the menu, before the page says which one is open. */
@@ -27,6 +27,7 @@ export function menuOf(works: Works[], areas: string[]): MenuGroup[] {
     {
       label: t('core.portal.group_company'),
       items: [
+        ...(areas.includes('company') ? [page(PORTAL_COMPANY, t('core.company.title'))] : []),
         ...(areas.includes('brand') ? [page(PORTAL_BRAND, t('core.client_brand.tab'))] : []),
         ...(areas.includes('accesses') ? [page(PORTAL_ACCESSES, t('core.portal_accesses.title'))] : []),
       ],

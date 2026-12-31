@@ -96,7 +96,11 @@ export interface Past {
     | 'portal_mails'
     | 'portal_suspended'
     | 'portal_restored'
-    | 'portal_factor_reset';
+    | 'portal_factor_reset'
+    | 'company_asked'
+    | 'company_canceled'
+    | 'company_answered'
+    | 'company_confirmed';
   /** Of the contact, which has none once it left, of who works with the client, or of the access. */
   names?: string[];
   fields?: PastField[];
@@ -295,6 +299,14 @@ export function sentence({ deed, names }: Past): string {
       return t('core.history.brand_voice');
     case 'brand_more':
       return t('core.history.brand_more');
+    case 'company_asked':
+      return t('core.history.company_asked');
+    case 'company_canceled':
+      return t('core.history.company_canceled');
+    case 'company_answered':
+      return t('core.history.company_answered');
+    case 'company_confirmed':
+      return t('core.history.company_confirmed');
     default:
       return names?.length ? t(`core.history.${deed}`, values) : t('core.history.portal_gone');
   }

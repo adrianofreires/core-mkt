@@ -1,7 +1,7 @@
 import { formatDate, formatDateTime, formatList, t } from '../../../web/ui-kit';
 import type { MailChoice } from '../portal/notices';
 
-export type Area = 'brand' | 'projects' | 'approvals' | 'accesses' | 'contracts';
+export type Area = 'company' | 'brand' | 'projects' | 'approvals' | 'accesses' | 'contracts';
 
 /** What a contact has of the portal: auth.PortalContact. */
 export interface PortalAccess {

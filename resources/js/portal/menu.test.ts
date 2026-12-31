@@ -20,12 +20,12 @@ const pathsOf = (works: Works[], areas: string[]) =>
 
 describe('menuOf', () => {
   it('keeps what waits for the person out of the groups', () => {
-    expect(pathsOf(all, ['brand', 'accesses'])).toEqual([
+    expect(pathsOf(all, ['company', 'brand', 'accesses'])).toEqual([
       ['/portal'],
       ['/portal/approvals'],
       ['/portal/projects', '/portal/tasks'],
       ['/portal/contracts'],
-      ['/portal/brand', '/portal/accesses'],
+      ['/portal/company', '/portal/brand', '/portal/accesses'],
     ]);
     expect(menuOf(all, [])[1]?.items[0]?.count).toBe(2);
   });

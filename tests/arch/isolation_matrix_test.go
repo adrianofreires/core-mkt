@@ -924,6 +924,22 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.client_access_asks (tenant_id, access_id, what, contacts) VALUES ($1, $2, 'send', ARRAY[$3::uuid])`, []any{f.tenant(), f.id(98), f.party1()}
 		},
 	},
+	"client_corrections": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `note = 'Hi'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_corrections (tenant_id, party_id, id, note) VALUES ($1, $2, $3, 'New')`, []any{f.tenant(), f.party2(), f.fresh()}
+		},
+	},
+	"client_confirmations": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `fingerprint = 'x'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_confirmations (tenant_id, party_id, fingerprint) VALUES ($1, $2, 'x')`, []any{f.tenant(), f.party2()}
+		},
+	},
 	"client_access_log": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "I"}, // Nobody rewrites who saw a password.
@@ -1384,6 +1400,8 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				VALUES ($1, $2, $3, 'projects.task', $4, '{}', '{Round}')`, f.id(88), tid, f.id(87), f.resource())
 			exec(tx, `INSERT INTO core.client_accesses (id, tenant_id, party_id, name, kind, way, password_since) VALUES ($1, $2, $3, 'Site', 'site', 'password', NOW())`, f.id(91), tid, f.party1())
 			exec(tx, `INSERT INTO core.client_accesses (id, tenant_id, party_id, name, kind, way, state, in_portal) VALUES ($1, $2, $3, 'Host', 'hosting', 'password', 'waiting', TRUE)`, f.id(98), tid, f.party1())
+			exec(tx, `INSERT INTO core.client_corrections (tenant_id, party_id, id, contact_id, note) VALUES ($1, $2, $3, $4, 'Hi')`, tid, f.party1(), f.fresh(), f.contact1())
+			exec(tx, `INSERT INTO core.client_confirmations (tenant_id, party_id, contact_id, fingerprint) VALUES ($1, $2, $3, 'x')`, tid, f.party1(), f.contact1())
 			exec(tx, `INSERT INTO core.client_access_asks (tenant_id, access_id, what, contacts) VALUES ($1, $2, 'change', ARRAY[$3::uuid])`, tid, f.id(91), f.party1())
 			exec(tx, `INSERT INTO core.announcements (id, tenant_id, title, html, for_team, starts_at, draft) VALUES ($1, $2, 'Break', '<p>Hi</p>', 'all', NOW(), FALSE)`, f.id(9), tid)
 			exec(tx, `INSERT INTO core.announcement_people (tenant_id, announcement_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(9), f.memberAdmin())

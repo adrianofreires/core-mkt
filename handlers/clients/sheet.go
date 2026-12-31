@@ -63,7 +63,7 @@ func Show(r *web.Request) *web.Response {
 		return web.Redirect(Path + "/" + r.PathValue("client") + "/" + tabComments + "?" + query.Encode())
 	}
 
-	return show(r, tabProfile, func(s *sheet) error { return s.profile(r) })
+	return show(r, tabProfile, func(s *sheet) error { return errors.Join(s.profile(r), s.company(r)) })
 }
 
 // Tab has another tab of a client. It answers 404 for one that does not exist, and also for one that the person may not
