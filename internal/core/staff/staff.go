@@ -222,9 +222,54 @@ func (s *Store) Of(ctx context.Context, p *auth.Principal, member string) (profi
 	return profile, err
 }
 
-// Photo returns an image as a PNG, to the person themselves and to whoever manages the team, even with its address.
+// Faces are the photos of the team, which every colleague sees beside a name (EM-119).
+type Faces struct {
+	// Own is the address of the photo of the person, or empty.
+	Own string `json:"own"`
+	// Team has the others and it, by name: most of what the screens show about a person is only the name. A name that two
+	// people of the agency or of its clients have is not here, because nobody could say whose photo it is.
+	Team map[string]string `json:"team"`
+}
+
+// Faces returns those that p may see.
+func (s *Store) Faces(ctx context.Context, p *auth.Principal) (Faces, error) {
+	faces := Faces{Team: map[string]string{}}
+	if p.ActorType != sdk.ActorAgencyMember {
+		return faces, nil
+	}
+	type face struct {
+		id, name, checksum string
+		shared             bool
+	}
+	err := rls.WithSystemTx(ctx, s.db, p.TenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			WITH names AS (
+				SELECT u.full_name FROM core.memberships m JOIN core.users u ON u.id = m.user_id
+				WHERE m.tenant_id = $1 GROUP BY u.full_name HAVING COUNT(DISTINCT u.id) > 1)
+			SELECT m.id::text, u.full_name, f.checksum, u.full_name IN (SELECT n.full_name FROM names n)
+			FROM core.member_photos f
+			JOIN core.memberships m ON m.tenant_id = f.tenant_id AND m.id = f.membership_id
+			JOIN core.users u ON u.id = m.user_id
+			WHERE f.tenant_id = $1 AND m.actor_type = 'agency_member' AND m.status = 'active' AND m.deleted_at IS NULL`, p.TenantID)
+		all, err := sdk.Collect(rows, err, func(row sdk.Scanner, f *face) error { return row.Scan(&f.id, &f.name, &f.checksum, &f.shared) })
+		for _, f := range all {
+			if f.id == p.MembershipID {
+				faces.Own = photoPath(f.id, f.checksum)
+			}
+			if !f.shared {
+				faces.Team[f.name] = photoPath(f.id, f.checksum)
+			}
+		}
+
+		return err
+	})
+
+	return faces, err
+}
+
+// Photo returns an image as a PNG, to anyone of the team who has its address (EM-119). A contact of a client never gets one.
 func (s *Store) Photo(ctx context.Context, p *auth.Principal, member, checksum string) (drawn []byte, err error) {
-	if !sdk.IsID(member) || member != p.MembershipID && !p.CanManageTeam() {
+	if !sdk.IsID(member) || p.ActorType != sdk.ActorAgencyMember {
 		return nil, auth.ErrNotFound
 	}
 	err = rls.WithSystemTx(ctx, s.db, p.TenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {

@@ -10,7 +10,7 @@ function People({ list, count, className = '' }: { list: Person[]; count: string
     <ul className={`space-y-2 text-sm ${className}`}>
       {list.map((person, index) => (
         <li key={index} className="flex items-center gap-2">
-          <Avatar name={person.name} />
+          <Avatar name={person.name} team />
           <bdi className="min-w-0 flex-1 break-words">{person.name}</bdi>
           {count && (
             <span className={`text-xs tabular-nums ${MUTED}`}>{moduleText(count, { count: person.count })}</span>

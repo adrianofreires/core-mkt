@@ -541,6 +541,12 @@ func TestTheAddressesOfTheNotifications(t *testing.T) {
 		t.Errorf("the icon is not one: %v", err)
 	}
 	a.open(nobody, "/icon/193").AssertNotFound()
+	// The tab of the browser shows the agency too, and never the framework.
+	for _, path := range []string{"/icon/tab", "/favicon.ico"} {
+		if drawn, err := png.Decode(strings.NewReader(a.open(nobody, path).AssertOK().Body)); err != nil || drawn.Bounds().Dx() != 64 {
+			t.Errorf("%s is not an icon: %v", path, err)
+		}
+	}
 	a.open(nobody, "/portal/manifest.webmanifest").AssertNotFound() // The portal is closed.
 }
 

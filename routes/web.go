@@ -566,6 +566,7 @@ func Bare(route *routing.Router, cfg *config.Config) {
 	route.Get("/i18n/{version}/{file}", translations.Show)
 	route.Get(push.WorkerPath, push.Worker)
 	route.Get(push.IconPath+"/{size}", push.Icon)
+	route.Get(push.FaviconPath, push.Favicon)
 	route.Get(push.ManifestPath, push.Manifest)
 	route.Get(push.PortalManifestPath, push.PortalManifest)
 	route.Middleware(middleware.RequirePortal{}).Group(func(route *routing.Router) {

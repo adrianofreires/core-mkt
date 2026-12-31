@@ -166,7 +166,7 @@ function Row({ past, timeZone }: { past: Past; timeZone: string }) {
 
   return (
     <li className="flex gap-3 px-5 py-3">
-      <Avatar name={person} />
+      <Avatar name={person} team />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">
           <p className="min-w-0 text-sm break-words">

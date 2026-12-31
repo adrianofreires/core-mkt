@@ -164,7 +164,7 @@ export function Profile(props: ProfileProps) {
           <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
             {workers.map((name, index) => (
               <li key={index} className="flex min-w-0 items-center gap-2">
-                <Avatar name={name} />
+                <Avatar name={name} team />
                 <bdi className="min-w-0 break-words">{name}</bdi>
               </li>
             ))}

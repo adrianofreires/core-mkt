@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"encoding/base64"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -199,7 +200,7 @@ func TestTheProfileOfAPerson(t *testing.T) {
 	a.open(a.owner, teamPath+"/"+ana).AssertProp("member.jobTitle", "")
 	a.open(a.owner, path).AssertProp("member.jobTitle", "Designer")
 
-	// The photo is for the person and for whoever manages the team, and the custom fields only for the last.
+	// The photo is for the whole team, beside the name, and the custom fields only for whoever manages it.
 	browser := a.client.NewBrowser()
 	signIn(browser, a.domain, a.email("caio"), newPassword)
 	a.join("davi", "Team member")
@@ -207,7 +208,16 @@ func TestTheProfileOfAPerson(t *testing.T) {
 	signIn(davi, a.domain, a.email("davi"), newPassword)
 	a.open(admin, image).AssertOK().AssertHeader("Content-Type", "image/png")
 	a.open(browser, image).AssertOK()
-	a.open(davi, image).AssertNotFound()
+	a.open(davi, image).AssertOK()
+	a.open(browser, "/app").AssertProp("faces.own", image)
+	if faces := a.open(davi, "/app").AssertProp("faces.own", "").Prop[map[string]string]("faces.team"); len(faces) != 1 || !slices.Contains(slices.Collect(maps.Values(faces)), image) {
+		t.Errorf("got the photos %v", faces)
+	}
+	// Two people with the same name: nobody could say whose photo it is.
+	a.sendJSON(davi, http.MethodPut, "/app/account/profile", map[string]any{
+		"name": a.open(browser, "/app").Prop[string]("user.name"), "locale": "en", "timeZone": "UTC", "own": map[string]any{"jobTitle": "", "phone": "", "links": nil, "signature": ""},
+	})
+	a.open(browser, "/app").AssertProp("faces.own", image).AssertPropCount("faces.team", 0)
 	if own := a.open(browser, "/app/account/profile").AssertInertia("Account").AssertProp("own.jobTitle", "Designer").Body; strings.Contains(own, "CLT") {
 		t.Error("the person sees a custom field about them")
 	}

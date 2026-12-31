@@ -16,7 +16,7 @@ export function AccessLines({ lines, told = false }: { lines: Line[]; told?: boo
 
         return (
           <li key={line.id} className={`flex items-start gap-3 py-3 ${told ? 'px-5' : ''}`}>
-            <Avatar name={person} />
+            <Avatar name={person} team={!line.ofClient} />
             <p className="min-w-0 break-words">
               <bdi className="font-medium">{person}</bdi>
               {line.ofClient && <span className={MUTED}>{t('core.access.of_the_client')}</span>}{' '}

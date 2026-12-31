@@ -62,7 +62,7 @@ export function People({ names, compact }: { names: string[]; compact: boolean }
       <span className="flex flex-col gap-1.5">
         {names.map((name, index) => (
           <span key={index} className="inline-flex min-w-0 items-center gap-2">
-            <Avatar name={name} />
+            <Avatar name={name} team />
             <bdi className="min-w-0 break-words">{name}</bdi>
           </span>
         ))}
@@ -77,7 +77,7 @@ export function People({ names, compact }: { names: string[]; compact: boolean }
       <span className="sr-only">{names.join(', ')}</span>
       <span aria-hidden="true" className="flex -space-x-1 rtl:space-x-reverse">
         {names.slice(0, FACES).map((name, index) => (
-          <Avatar key={index} name={name} />
+          <Avatar key={index} name={name} team />
         ))}
       </span>
       {names.length > FACES && (
@@ -94,11 +94,12 @@ export function RecordCell({ cell, statuses, compact = false }: { cell: Cell; st
   const status = statuses.find(({ value }) => value === cell.text);
   switch (cell.kind) {
     case 'person':
+    case 'contact':
     case 'client': {
       const name = cell.text ?? '';
       const content = (
         <span className="inline-flex min-w-0 max-w-full items-center gap-2 align-middle">
-          <Avatar name={name} image={cell.image} square={cell.kind === 'client'} />
+          <Avatar name={name} image={cell.image} team={cell.kind === 'person'} square={cell.kind === 'client'} />
           <bdi className="min-w-0 break-words">{name}</bdi>
         </span>
       );

@@ -93,10 +93,10 @@ func TestTheBrandOfTheAgency(t *testing.T) {
 	save := func(fields url.Values, files ...webtest.File) *webtest.Response {
 		return a.owner.From(a.url(brandPath)).Upload(a.url(brandPath), fields, files...)
 	}
-	signInPage().AssertDontSee("--accent-solid").AssertProp("agency.logo", "")
+	icon := signInPage().AssertDontSee("--accent-solid").AssertProp("agency.logo", "").Prop[string]("agency.icon")
 
 	save(url.Values{"color": {"red"}}).AssertProp("errors.color", "The code has # and 6 more letters or numbers, such as #0F6B5C.")
-	const refused = "Use a PNG or JPG image of up to 2 MB."
+	const refused = "Use a PNG or JPG image of up to 2 MB and 40 megapixels."
 	save(url.Values{"color": {""}}, webtest.FakeFile("logo", "logo.png", 100)).AssertProp("errors.logo", refused)
 
 	page := save(url.Values{"color": {"#0F6B5C"}}, webtest.FakeImage("logo", "logo.png", 400, 200)).AssertInertia("SettingsBrand").
@@ -107,6 +107,12 @@ func TestTheBrandOfTheAgency(t *testing.T) {
 	logo := page.Prop[string]("agency.logo")
 	// Everyone sees both, also before signing in.
 	signInPage().AssertSee("--accent-solid:#0F6B5C").AssertProp("agency.logo", logo)
+	// Browsers keep the icon of the tab for long, so a new brand gives it another address.
+	if now := page.Prop[string]("agency.icon"); now == icon {
+		t.Errorf("the icon is still at %s", now)
+	} else {
+		signInPage().AssertSee(`<link rel="icon" type="image/png" href="` + now + `">`)
+	}
 	a.client.NewBrowser().Do(tests.Request(a.domain, logo)).AssertOK().AssertHeader("Content-Type", "image/png")
 	a.client.NewBrowser().Do(tests.Request(a.domain, logo[:len(logo)-64]+strings.Repeat("0", 64))).AssertNotFound()
 	b := newTeam(t)

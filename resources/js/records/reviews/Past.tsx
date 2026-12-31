@@ -22,7 +22,7 @@ export function Past({ review, entries, timeZone }: { review: Review; entries: E
 
         return (
           <li key={key} className="flex gap-2.5">
-            <Avatar name={who} />
+            <Avatar name={who} team={!(one && 'via' in one)} />
             <div className="min-w-0 flex-1">
               <p className="break-words">
                 <bdi className="font-medium">{who}</bdi>{' '}

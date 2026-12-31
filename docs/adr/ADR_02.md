@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Database (`PostgreSQL 16+`), Core Schemas, RLS, Migrations, Outbox, Attachments, Notifications
 - **Related ADRs:** ADR-01, ADR-03, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-74`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-96`, `EM-97`, `EM-98`, `EM-99`, `EM-102`, `EM-103`, `EM-104`, `EM-105`, `EM-106`, `EM-108`, `EM-109`, `EM-110`, `EM-111`, `EM-112`, `EM-113`, `EM-114`, `EM-117`, `EM-118`
+- **Incorporated Amendments:** `EM-01`, `EM-02`, `EM-06`, `EM-10`, `EM-11`, `EM-14`, `EM-15`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-34`, `EM-35`, `EM-57`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-67`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-74`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-96`, `EM-97`, `EM-98`, `EM-99`, `EM-102`, `EM-103`, `EM-104`, `EM-105`, `EM-106`, `EM-108`, `EM-109`, `EM-110`, `EM-111`, `EM-112`, `EM-113`, `EM-114`, `EM-117`, `EM-118`, `EM-119`
 
 ## Context
 
@@ -63,7 +63,7 @@ O ERP precisa de uma fundação relacional limpa, internacional (sem acoplamento
 - `core.party_addresses` (`EM-82`): `label`, `street`, `number`, `extra`, `district`, `city`, `region`, `postal_code`. O país é o do cliente. Tão visível quanto ele.
 - `core.client_groups` e `core.client_group_links` (`EM-82`): os grupos que a agência cria e os clientes de cada um. A equipe os lê, e só quem vê a agência inteira muda a lista.
 - `core.client_notes` (`EM-82`): as notas de cada pessoa sobre um cliente. Só quem escreveu as lê.
-- `core.member_profiles` e `core.member_photos` (`EM-83`): `job_title`, `phone`, `links`, `signature` e a foto de cada pessoa da equipe, naquela agência. Só o sistema os lê e grava, depois de o Core conferir quem alcança quem.
+- `core.member_profiles` e `core.member_photos` (`EM-83`): `job_title`, `phone`, `links`, `signature` e a foto de cada pessoa da equipe, naquela agência. Só o sistema os lê e grava, depois de o Core conferir quem alcança quem. A foto é a exceção: toda a equipe a vê ao lado do nome (`EM-119`), e um contato de um cliente, nunca.
 - `core.member_notes` (`EM-83`): as notas de cada pessoa sobre alguém da equipe. Só quem escreveu as lê.
 - `core.catalog_items`: `code`, `kind` (`service`, `retainer`, `expense`, `product`), `name`, `unit_code`, `default_price_amount`, `currency`, `visibility`.
 - `core.tags` e `core.tag_links`: classificação transversal com `color`, um hexadecimal livre (`EM-65`), e `visibility`. A tela calibra o contraste. `color_token` só existe para a versão anterior e sai em uma migration futura.
