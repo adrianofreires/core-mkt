@@ -492,6 +492,17 @@ try {
       await check(page, `${theme} phone ${path.replaceAll(/[0-9a-f-]{36}/g, 'x')}`);
       await page.setViewportSize(COMPUTER);
     }
+    // The menu of the portal: a group of the bar, and every page at once on a phone.
+    await page.getByRole('button', { name: 'Work', exact: true }).click();
+    await page.getByRole('link', { name: 'Projects', exact: true }).waitFor();
+    await check(page, `${theme} a group of the menu of the portal`);
+    await page.keyboard.press('Escape');
+    await page.setViewportSize(PHONE);
+    await page.getByRole('button', { name: /^Menu/ }).first().click();
+    await page.getByRole('dialog', { name: 'Menu' }).waitFor();
+    await check(page, `${theme} the menu of the portal on a phone`);
+    await page.keyboard.press('Escape');
+    await page.setViewportSize(COMPUTER);
   }
   await page.getByRole('button', { name: 'Exit' }).click();
   await page.waitForURL(/\/app\/clients\//);

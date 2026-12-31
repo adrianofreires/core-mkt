@@ -50,10 +50,25 @@ type works struct {
 	Holds bool   `json:"holds"`
 	// Papers says that they are documents, with a page of their own.
 	Papers bool `json:"papers,omitzero"`
+	// Group is where the menu has them, and Waiting how many wait for the person.
+	Group   string `json:"group"`
+	Waiting int    `json:"waiting,omitzero"`
 }
 
+// The groups of the menu that have records of modules (EM-115). What waits for an answer is never inside a group.
+const (
+	groupAnswers = "answers"
+	groupWork    = "work"
+	groupMoney   = "money"
+)
+
 func worksOf(res *modules.Resource) works {
-	return works{Path + "/" + res.Portal.Path, res.Key(res.Module, ""), res.Portal.Holds != "", res.Portal.Papers}
+	one := works{Path: Path + "/" + res.Portal.Path, Texts: res.Key(res.Module, ""), Holds: res.Portal.Holds != "", Papers: res.Portal.Papers, Group: groupWork}
+	if one.Papers {
+		one.Group = groupMoney
+	}
+
+	return one
 }
 
 func registry(r *web.Request) *modules.Registry { return services.From(r.Context()).Modules }
@@ -95,7 +110,13 @@ func menuOf(r *web.Request, p *auth.Principal) (menu []works, err error) {
 			return err
 		}
 		for _, res := range approvals {
-			menu = append(menu, approvalsOf(r, res))
+			turns, err := turnsOf(ctx, tx, r, who, res)
+			if err != nil {
+				return err
+			}
+			one := approvalsOf(r, res)
+			one.Waiting = len(turns)
+			menu = append(menu, one)
 		}
 		all, err := registry(r).InPortal(ctx, tx, who)
 		for _, res := range all {

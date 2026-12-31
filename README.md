@@ -33,7 +33,7 @@ Multi-tenant ERP for marketing agencies with a white-label Client Portal and mod
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-114`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-115`)](./docs/adr/amendments-log.md)
 - **How to create a module:** [`docs/modules.md`](./docs/modules.md) ([em português](./docs/modules.pt-BR.md))
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 

@@ -1,9 +1,10 @@
 import '../../../web/ui-kit/tokens.css';
 import type { ReactNode } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
-import { ClientPortalShell, Notice, moduleText, t, type PortalClient } from '../../../web/ui-kit';
+import { ClientPortalShell, Notice, type PortalClient } from '../../../web/ui-kit';
 import { Loud, hasList, type Strip } from '../announcements/read';
-import { PORTAL, PORTAL_ACCESSES, PORTAL_ACCOUNT, PORTAL_ANNOUNCEMENTS, PORTAL_BRAND } from '../portal/look';
+import { PORTAL, PORTAL_ACCOUNT, PORTAL_ANNOUNCEMENTS } from '../portal/look';
+import { menuOf } from '../portal/menu';
 import { PortalBell } from '../portal/notices';
 import type { Works } from '../portal/works';
 import { usePresence } from '../push/push';
@@ -32,12 +33,6 @@ export function PortalLayout({ children }: { children: ReactNode }) {
   const { agency, user, portal, status } = props;
   const path = url.split('?')[0];
   usePresence(props.entrance);
-  const pages = [
-    { href: PORTAL, label: t('core.nav.home') },
-    ...portal.works.map((kind) => ({ href: kind.path, label: moduleText(`${kind.texts}portal_title`) })),
-    ...(portal.areas.includes('brand') ? [{ href: PORTAL_BRAND, label: t('core.client_brand.tab') }] : []),
-    ...(portal.areas.includes('accesses') ? [{ href: PORTAL_ACCESSES, label: t('core.portal_accesses.title') }] : []),
-  ];
 
   return (
     <ClientPortalShell
@@ -45,9 +40,12 @@ export function PortalLayout({ children }: { children: ReactNode }) {
       agencyLogo={agency.logo}
       homeHref={PORTAL}
       linkComponent={Link}
-      navItems={pages.map((page) => ({
-        ...page,
-        active: page.href === path || (page.href !== PORTAL && path.startsWith(`${page.href}/`)),
+      nav={menuOf(portal.works, portal.areas).map(({ label, items }) => ({
+        label,
+        items: items.map((page) => ({
+          ...page,
+          active: page.href === path || (page.href !== PORTAL && path.startsWith(`${page.href}/`)),
+        })),
       }))}
       client={portal.client}
       others={portal.others}

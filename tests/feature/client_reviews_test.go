@@ -199,6 +199,8 @@ func TestAnAnswerOfTheClientNeverChanges(t *testing.T) {
 		t.Fatalf("got %+v", page)
 	}
 	a.open(marina, portalPath).AssertProp("approvals.0.list.0.title", "Post").AssertProp("approvals.0.kind.path", portalPieces)
+	// The menu says how many wait, on every page.
+	a.open(marina, portalPath+"/account").AssertProp("portal.works.0.path", portalPieces).AssertProp("portal.works.0.group", "answers").AssertProp("portal.works.0.waiting", 1)
 	if answer := a.open(marina, inPieces(piece)+"/files/"+file+"/open"); answer.Status != http.StatusFound && answer.Status != http.StatusSeeOther {
 		t.Errorf("the file answers %d", answer.Status)
 	}
