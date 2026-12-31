@@ -107,6 +107,7 @@ func bulk() []sdk.Bulk {
 			Name: "settle", Label: "finance.bulk.settle", Title: "finance.bulk.settle_title", Help: "finance.bulk.settle_help", Icon: sdk.IconDone, Permission: write,
 			Fields: settleFields, Each: settle, Done: said("finance.bulk.settle_done"),
 		},
+		assigning(),
 		{
 			Name: "delete", Label: "core.records.delete", Title: "finance.bulk.delete", Help: "finance.bulk.delete_help", Button: "core.bulk.delete",
 			Icon: sdk.IconDelete, Permission: erase, Danger: true, Done: said("core.bulk.deleted"),
@@ -148,7 +149,11 @@ func exportMany(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*sdk.
 
 		return out, err
 	}
-	table := sdk.Table{Name: "entries", Columns: []string{"kind", "description", "amount", "currency", "account", "to_account", "to_amount", "to_currency", "part", "category", "client", "work_month", "due_on", "paid_on", "card_parts"}}
+	areas, err := areasOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	table := sdk.Table{Name: "entries", Columns: []string{"kind", "description", "amount", "currency", "account", "to_account", "to_amount", "to_currency", "part", "category", "client", "work_month", "due_on", "paid_on", "card_parts", "area"}}
 	for _, e := range found {
 		c, _ := set.find(e.CategoryID)
 		category := ""
@@ -165,10 +170,11 @@ func exportMany(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*sdk.
 		if e.isPurchase() {
 			cardParts = strconv.Itoa(e.Parts)
 		}
+		area, _ := areas.find(e.AreaID)
 		table.IDs = append(table.IDs, e.ID)
 		table.Rows = append(table.Rows, []string{
 			e.Kind, e.Title, sdk.AmountText(e.Amount, e.Currency), e.Currency, accounts.find(e.AccountID).Name, accounts.find(e.ToAccountID).Name, arrived, e.ToCurrency,
-			c.part, category, clients[e.ClientID].Name, e.Belongs[:len("2027-03")], e.Due, e.Paid, cardParts,
+			c.part, category, clients[e.ClientID].Name, e.Belongs[:len("2027-03")], e.Due, e.Paid, cardParts, area.name,
 		})
 	}
 	out.Tables = []sdk.Table{table}

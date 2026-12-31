@@ -66,6 +66,9 @@ func which(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet) (*s
 	if chosen := q.Chosen("currency"); len(chosen) > 0 {
 		where.And(`e.currency::text = ANY(?::text[]) OR e.to_currency::text = ANY(?::text[])`, chosen, chosen)
 	}
+	if chosen := q.Chosen("area"); len(chosen) > 0 {
+		where.And(`COALESCE(e.area_id::text, CASE WHEN e.kind = 'out' THEN '`+noArea+`' END) = ANY(?::text[])`, chosen)
+	}
 	if slices.Contains(q.Chosen("repeat"), "yes") { // Each expense once, and not each of its months.
 		where.And(`e.id IN (SELECT r.entry_id FROM mod_finance.repeats r WHERE r.tenant_id = core.rls_tenant_id() AND r.born_on IS NOT NULL)`)
 	}
@@ -180,10 +183,17 @@ func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 			return nil, err
 		}
 	}
+	areas, err := areasOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	for _, e := range found {
 		row, err := e.row(tx, q.With, today, set, accounts)
 		if err != nil {
 			return nil, err
+		}
+		if e.Kind == kindOut && areas.used() {
+			row.State = stateSpent
 		}
 		if part, ok := parts[e.ID]; ok { // Only what this bill has of it.
 			row.Cells[0] = sdk.MoneyCell(-part.amount, e.Currency)
@@ -249,9 +259,9 @@ func dueCell(e entry, today string) sdk.Cell {
 // filters offer only what the entries that the person sees have.
 func filters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet, accounts accountSet) ([]sdk.Filter, error) {
 	some := around(tx, q, set)
-	var ofClients, ofCategories, ofAccounts, currencies []string
+	var ofClients, ofCategories, ofAccounts, ofAreas, currencies []string
 	for column, into := range map[string]*[]string{
-		"e.client_id::text": &ofClients, "e.category_id": &ofCategories, "UNNEST(ARRAY[e.account_id, e.to_account_id])::text": &ofAccounts, "UNNEST(ARRAY[e.currency, e.to_currency])::text": &currencies,
+		"e.client_id::text": &ofClients, "e.category_id": &ofCategories, "e.area_id::text": &ofAreas, "UNNEST(ARRAY[e.account_id, e.to_account_id])::text": &ofAccounts, "UNNEST(ARRAY[e.currency, e.to_currency])::text": &currencies,
 	} {
 		rows, err := tx.Query(ctx, `SELECT v FROM (SELECT DISTINCT `+column+` AS v FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id()`+some.String()+`) f WHERE v IS NOT NULL ORDER BY v`, some.Args...)
 		if *into, err = sdk.Collect(rows, err, scanID); err != nil {
@@ -293,6 +303,19 @@ func filters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet, a
 			return cmp.Or(strings.Compare(strings.ToLower(a.Text), strings.ToLower(b.Text)), strings.Compare(a.Value, b.Value))
 		})
 		all = append(all, sdk.Filter{Name: "client", Label: "finance.entry.client", Options: options, Value: q.Chosen("client")})
+	}
+	areas, err := areasOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if areas.used() || len(ofAreas) > 0 || len(q.Chosen("area")) > 0 {
+		options := []sdk.Option{{Value: noArea, Label: "finance.entry.no_area"}}
+		for _, a := range areas {
+			if slices.Contains(ofAreas, a.id) {
+				options = append(options, sdk.Option{Value: a.id, Text: a.name})
+			}
+		}
+		all = append(all, sdk.Filter{Name: "area", Label: "finance.entry.area", Options: options, Value: q.Chosen("area")})
 	}
 	all = append(all, sdk.Filter{Name: "repeat", Label: "finance.entry.repeat_filter", Options: []sdk.Option{{Value: "yes", Label: "finance.entry.repeat_only"}}, Value: q.Chosen("repeat")})
 	if len(currencies) > 1 || len(q.Chosen("currency")) > 0 {

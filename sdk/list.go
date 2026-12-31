@@ -11,6 +11,8 @@ type ListEditor struct {
 	Permission string
 	// Max is how many names an agency may have.
 	Max int
+	// Optional lets the list be empty, which is how an agency does not use it.
+	Optional bool
 	// Items has them in order, each one with how many records use it, also those that the person does not see.
 	Items func(ctx context.Context, tx Tx) ([]ListItem, error)
 	Save  func(ctx context.Context, tx Tx, change ListChange) error

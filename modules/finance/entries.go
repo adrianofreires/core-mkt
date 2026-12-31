@@ -26,12 +26,13 @@ type entry struct {
 	Parts                                      int    // Of a purchase with a card, or 0.
 	Bill                                       string // The month in which the bill of a card is due, or empty.
 	Series                                     string // The repetition that it is a part of, or empty.
+	AreaID                                     string // Of an expense, or empty.
 }
 
 const entryColumns = `
 	e.id::text, e.kind, e.title, e.note, e.account_id::text, e.currency, e.amount, COALESCE(e.to_account_id::text, ''), COALESCE(e.to_currency, ''), COALESCE(e.to_amount, 0),
 		COALESCE(e.category_id, ''), COALESCE(e.client_id::text, ''), e.belongs_on::text, COALESCE(e.due_on::text, ''), COALESCE(e.paid_on::text, ''),
-		COALESCE(e.parts, 0), COALESCE(e.bill_on::text, ''), COALESCE(e.series_id::text, '')`
+		COALESCE(e.parts, 0), COALESCE(e.bill_on::text, ''), COALESCE(e.series_id::text, ''), COALESCE(e.area_id::text, '')`
 
 const selectEntries = `SELECT ` + entryColumns + ` FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id()`
 
@@ -40,7 +41,7 @@ func scan(row sdk.Scanner, e *entry) error { return row.Scan(e.places()...) }
 // places are where the columns of an entry go.
 func (e *entry) places() []any {
 	return []any{&e.ID, &e.Kind, &e.Title, &e.Note, &e.AccountID, &e.Currency, &e.Amount, &e.ToAccountID, &e.ToCurrency, &e.ToAmount,
-		&e.CategoryID, &e.ClientID, &e.Belongs, &e.Due, &e.Paid, &e.Parts, &e.Bill, &e.Series}
+		&e.CategoryID, &e.ClientID, &e.Belongs, &e.Due, &e.Paid, &e.Parts, &e.Bill, &e.Series, &e.AreaID}
 }
 
 // hiding leaves out the entries of the team for who may not know about them. Every query that finds entries has it. A bill of a
@@ -141,6 +142,7 @@ func changesOf(from, to entry) (all changes) {
 	}
 	all.add("category", from.CategoryID, to.CategoryID)
 	all.add("client", from.ClientID, to.ClientID)
+	all.add("area", from.AreaID, to.AreaID)
 	all.add("due", from.Due, to.Due)
 	all.add("paid", from.Paid, to.Paid)
 	all.add("belongs", from.Belongs, to.Belongs)
@@ -222,6 +224,14 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 				return nil, err
 			}
 			fact("client", sdk.ClientCell(clients[e.ClientID]))
+		}
+		if e.AreaID != "" {
+			areas, err := areasOf(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			a, _ := areas.find(e.AreaID)
+			fact("area", sdk.TextCell(a.name))
 		}
 		if e.Due != "" {
 			cell := sdk.DateCell(e.Due)
@@ -409,6 +419,13 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		clients[0], client = sdk.Option{Label: "finance.entry.choose"}, "finance.entry.client_only"
 	}
 	kinds(sdk.Field{Name: "client", Kind: sdk.FieldSelect, Label: "finance.entry.client", Hint: client, Required: onlyClients, Options: clients, Value: []string{e.ClientID}, Half: true}, kindIn, kindOut)
+	areas, err := areasOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if options := areas.options(e.AreaID); options != nil {
+		kinds(areaField(options, e.AreaID), kindOut)
+	}
 
 	paid := sdk.Field{Name: "paid", Kind: sdk.FieldSelect, Label: "finance.entry.paid", Required: true, Value: []string{"yes"}, Half: true, Options: []sdk.Option{
 		{Value: "yes", Label: "finance.entry.paid_yes"}, {Value: "no", Label: "finance.entry.paid_no"},
@@ -565,6 +582,9 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 		}
 	} else {
 		e.CategoryID, e.ClientID = values.Get("category_"+e.Kind), values.Get("client")
+		if e.Kind == kindOut && values.Has("area") {
+			e.AreaID = values.Get("area")
+		}
 		if from.isCard() { // Every purchase is done, and its money leaves with the bills.
 			e.Paid = values.Get("paid_on")
 			e.Parts, _ = strconv.Atoi(values.Get("parts"))
@@ -625,9 +645,9 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 func (e entry) insert(ctx context.Context, tx sdk.Tx) error {
 	who := tx.Person()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.entries (id, tenant_id, kind, title, note, account_id, currency, amount, to_account_id, to_currency, to_amount, category_id, client_id, belongs_on, due_on, paid_on, parts, series_id, created_by, updated_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, ''), NULLIF($11::bigint, 0), NULLIF($12, ''), NULLIF($13, '')::uuid, $14, NULLIF($15, '')::date, NULLIF($16, '')::date, NULLIF($17, 0), NULLIF($18, '')::uuid, $19, $19)`,
-		e.ID, who.TenantID, e.Kind, e.Title, e.Note, e.AccountID, e.Currency, e.Amount, e.ToAccountID, e.ToCurrency, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.Series, who.UserID); err != nil {
+		INSERT INTO mod_finance.entries (id, tenant_id, kind, title, note, account_id, currency, amount, to_account_id, to_currency, to_amount, category_id, client_id, belongs_on, due_on, paid_on, parts, series_id, area_id, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, ''), NULLIF($11::bigint, 0), NULLIF($12, ''), NULLIF($13, '')::uuid, $14, NULLIF($15, '')::date, NULLIF($16, '')::date, NULLIF($17, 0), NULLIF($18, '')::uuid, NULLIF($19, '')::uuid, $20, $20)`,
+		e.ID, who.TenantID, e.Kind, e.Title, e.Note, e.AccountID, e.Currency, e.Amount, e.ToAccountID, e.ToCurrency, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.Series, e.AreaID, who.UserID); err != nil {
 		return err
 	}
 
@@ -661,8 +681,8 @@ func (e entry) update(ctx context.Context, tx sdk.Tx, before entry) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE mod_finance.entries SET title = $2, note = $3, account_id = $4, amount = $5, to_account_id = NULLIF($6, '')::uuid, to_amount = NULLIF($7::bigint, 0),
-			category_id = NULLIF($8, ''), client_id = NULLIF($9, '')::uuid, belongs_on = $10, due_on = NULLIF($11, '')::date, paid_on = NULLIF($12, '')::date, parts = NULLIF($13, 0), updated_at = NOW(), updated_by = $14
-		WHERE id = $1`, e.ID, e.Title, e.Note, e.AccountID, e.Amount, e.ToAccountID, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, tx.Person().UserID); err != nil {
+			category_id = NULLIF($8, ''), client_id = NULLIF($9, '')::uuid, belongs_on = $10, due_on = NULLIF($11, '')::date, paid_on = NULLIF($12, '')::date, parts = NULLIF($13, 0), area_id = NULLIF($14, '')::uuid, updated_at = NOW(), updated_by = $15
+		WHERE id = $1`, e.ID, e.Title, e.Note, e.AccountID, e.Amount, e.ToAccountID, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.AreaID, tx.Person().UserID); err != nil {
 		return err
 	}
 

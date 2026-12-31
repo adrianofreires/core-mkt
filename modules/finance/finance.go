@@ -48,6 +48,9 @@ var createCards string
 //go:embed migrations/0003_repeats.sql
 var createRepeats string
 
+//go:embed migrations/0004_areas.sql
+var createAreas string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -69,6 +72,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0001", Name: "finance", UpSQL: createFinance},
 		{ModuleID: "finance", Version: "0002", Name: "cards", UpSQL: createCards},
 		{ModuleID: "finance", Version: "0003", Name: "repeats", UpSQL: createRepeats},
+		{ModuleID: "finance", Version: "0004", Name: "areas", UpSQL: createAreas},
 	}
 }
 
@@ -86,7 +90,7 @@ func (module) Resources() []sdk.Resource {
 	return []sdk.Resource{
 		{
 			Kind: accountKind, Path: "finance-accounts", Icon: sdk.IconMoney, Read: results, Write: configure, Under: entryKind,
-			Statuses: accountStates, SetStatus: setState,
+			Statuses: accountStates, SetStatus: setState, ListEditor: areaEditor(),
 			List: listAccounts, Show: showAccount, Form: accountForm, Save: saveAccount,
 			Delete:         &sdk.Deletion{Permission: configure, Run: removeAccount},
 			CurrenciesUsed: currenciesUsed,

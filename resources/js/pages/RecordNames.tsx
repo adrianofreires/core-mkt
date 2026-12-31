@@ -34,6 +34,8 @@ interface NamesProps {
   switches?: Switching[];
   /** The parts of the list, such as fixed and variable expenses. A name stays in its own. */
   groups?: Part[] | null;
+  /** Whether the list may be empty. */
+  optional?: boolean;
 }
 
 type Switching = {
@@ -46,7 +48,7 @@ const plain = (name: string) => name.trim().toLocaleLowerCase();
 
 /** The names that a field offers, such as the channels of tasks: sdk.ListEditor. */
 export default function RecordNames(props: NamesProps) {
-  const { list: saved, most, address, about, switches: turned = [], groups } = props;
+  const { list: saved, most, address, about, switches: turned = [], groups, optional } = props;
   const [list, setList] = useState(saved);
   const [switches, setSwitches] = useState(turned);
   const [stopping, setStopping] = useState<One>();
@@ -62,7 +64,7 @@ export default function RecordNames(props: NamesProps) {
 
     return taken ? moduleText(`${about}_taken`) : undefined;
   };
-  const none = !list.some((one) => !one.off);
+  const none = !optional && !list.some((one) => !one.off);
   const full = list.length >= most;
   const add = (name: string, group?: string) =>
     setList([...list, { value: `new-${Date.now()}`, name, off: false, used: 0, group }]);
@@ -160,7 +162,7 @@ export default function RecordNames(props: NamesProps) {
             ))}
           </div>
         )}
-        {(groups ?? [undefined]).map((group) => {
+        {(groups?.length ? groups : [undefined]).map((group) => {
           const mine = group ? list.filter((one) => one.group === group.value) : list;
           const title = group?.label && moduleText(group.label);
 

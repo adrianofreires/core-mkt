@@ -10,7 +10,7 @@ import (
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-// change is what somebody did, with what there was before and after. Clients, companies, accounts, and categories are IDs.
+// change is what somebody did, with what there was before and after. Clients, companies, accounts, areas, and categories are IDs.
 type change struct{ action, from, to string }
 
 type changes []change
@@ -76,6 +76,9 @@ func history(ctx context.Context, tx sdk.Tx, column, id string) (sdk.Panel, erro
 	if n.categories, err = categoriesOf(ctx, tx); err != nil {
 		return panel, err
 	}
+	if n.areas, err = areasOf(ctx, tx); err != nil {
+		return panel, err
+	}
 	for _, e := range events {
 		entry := sdk.Entry{ID: e.id, Person: n.people[e.person].Name, Label: "finance.activity." + e.action, At: e.at, Mine: e.person == tx.Person().MembershipID}
 		if e.from != e.to {
@@ -93,6 +96,7 @@ type names struct {
 	companies  []sdk.Company
 	accounts   accountSet
 	categories categorySet
+	areas      areaSet
 }
 
 func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
@@ -118,6 +122,9 @@ func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 		cell = sdk.LabelCell("finance.account.kind_" + value)
 	case "repeat":
 		cell = sdk.LabelCell("finance.entry.repeat_" + cmp.Or(value, "no"))
+	case "area":
+		a, _ := n.areas.find(value)
+		cell = sdk.TextCell(a.name)
 	case "category":
 		if c, known := n.categories.find(value); known {
 			cell = c.cell()

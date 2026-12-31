@@ -105,7 +105,7 @@ func overview(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Sums, error
 	if company != nil {
 		sums.Choices = append(sums.Choices, *company)
 	}
-	for _, step := range []func(context.Context, *sdk.Sums) error{b.now, b.profit(q.Values["by"] == byMoney), b.flow, b.waiting, b.sentences} {
+	for _, step := range []func(context.Context, *sdk.Sums) error{b.now, b.profit(q.Values["by"] == byMoney), b.areas(q.Values["by"] == byMoney), b.flow, b.waiting, b.sentences} {
 		if err := step(ctx, sums); err != nil {
 			return nil, err
 		}
@@ -276,17 +276,20 @@ func scanWorked(row sdk.Scanner, w *worked) error {
 	return row.Scan(&w.category, &w.kind, &w.amount, &w.count)
 }
 
-// moved adds up the money that came in and went out in the month. That of a purchase with a card goes with each bill.
+// movedEntries are the entries whose money came in or went out in the month. That of a purchase with a card goes with each bill.
+const movedEntries = `
+	SELECT e.id, e.category_id, e.area_id, e.kind, e.amount FROM mod_finance.entries e
+	WHERE e.tenant_id = core.rls_tenant_id() AND e.kind <> 'move' AND e.account_id = ANY($1::uuid[]) AND ` + inMoney + `
+	UNION ALL
+	SELECT e.id, e.category_id, e.area_id, e.kind, c.amount FROM mod_finance.charges c
+	JOIN mod_finance.entries e ON e.tenant_id = c.tenant_id AND e.id = c.entry_id
+	JOIN mod_finance.entries b ON b.tenant_id = c.tenant_id AND b.id = c.bill_id
+	WHERE c.tenant_id = core.rls_tenant_id() AND e.account_id = ANY($4::uuid[]) AND b.paid_on BETWEEN $2::date AND $3::date`
+
+// moved adds up that money by category.
 func (b *books) moved(ctx context.Context) ([]worked, error) {
 	rows, err := b.tx.Query(ctx, `
-		SELECT m.category_id, m.kind, SUM(m.amount)::bigint, COUNT(DISTINCT m.id)::int FROM (
-			SELECT e.id, e.category_id, e.kind, e.amount FROM mod_finance.entries e
-			WHERE e.tenant_id = core.rls_tenant_id() AND e.kind <> 'move' AND e.account_id = ANY($1::uuid[]) AND `+inMoney+`
-			UNION ALL
-			SELECT e.id, e.category_id, e.kind, c.amount FROM mod_finance.charges c
-			JOIN mod_finance.entries e ON e.tenant_id = c.tenant_id AND e.id = c.entry_id
-			JOIN mod_finance.entries b ON b.tenant_id = c.tenant_id AND b.id = c.bill_id
-			WHERE c.tenant_id = core.rls_tenant_id() AND e.account_id = ANY($4::uuid[]) AND b.paid_on BETWEEN $2::date AND $3::date) m
+		SELECT m.category_id, m.kind, SUM(m.amount)::bigint, COUNT(DISTINCT m.id)::int FROM (`+movedEntries+`) m
 		GROUP BY m.category_id, m.kind`, b.ids, b.month, b.end, b.cards)
 
 	return sdk.Collect(rows, err, scanWorked)
