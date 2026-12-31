@@ -208,7 +208,7 @@ func (c *comparison) find(ctx context.Context) error {
 	where := hiding(c.tx, c.categories)
 	where.And(`e.paid_on BETWEEN ?::date AND ?::date AND (e.account_id = ?::uuid AND e.amount = ANY(?::bigint[]) OR e.to_account_id = ?::uuid AND e.to_amount = ANY(?::bigint[]))
 			AND NOT EXISTS (SELECT 1 FROM mod_finance.statement_lines l WHERE l.tenant_id = e.tenant_id AND l.entry_id = e.id AND l.account_id = ?::uuid)
-		OR e.paid_on IS NULL AND e.currency = ? AND e.amount = ANY(?::bigint[]) AND e.due_on BETWEEN ?::date AND ?::date`,
+		OR e.paid_on IS NULL AND e.invoice_id IS NULL AND e.currency = ? AND e.amount = ANY(?::bigint[]) AND e.due_on BETWEEN ?::date AND ?::date`,
 		sdk.AddDays(c.first, -nearDays), sdk.AddDays(c.last, nearDays), c.account.ID, slices.Compact(amounts), c.account.ID, slices.Compact(amounts), c.account.ID,
 		c.account.Currency, slices.Compact(amounts), sdk.AddDays(c.first, -duePast), sdk.AddDays(c.last, dueAhead))
 	rows, err := c.tx.Query(ctx, selectEntries+where.String()+` ORDER BY e.day, e.id LIMIT 10000`, where.Args...)

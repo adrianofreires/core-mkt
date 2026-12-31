@@ -36,13 +36,13 @@ type category struct {
 // usual are those of an agency that never changed them. They are what most marketing agencies pay and receive, and the taxes
 // have a single one, because their names are of each country.
 var usual = categorySet{
-	{id: "retainers", part: partRevenue}, {id: "projects", part: partRevenue}, {id: "other-revenue", part: partRevenue},
-	{id: "sales-taxes", part: partTax},
+	{id: "retainers", part: partRevenue}, {id: "projects", part: partRevenue}, {id: "other-revenue", part: partRevenue}, {id: lateCategory, part: partRevenue},
+	{id: "sales-taxes", part: partTax}, {id: taxCategory, part: partTax},
 	{id: "freelancers", part: partJob}, {id: "production", part: partJob}, {id: "client-tools", part: partJob},
 	{id: "salaries", part: partTeam}, {id: "partners-pay", part: partTeam},
 	{id: "rent", part: partFixed}, {id: "utilities", part: partFixed}, {id: "software", part: partFixed}, {id: "equipment", part: partFixed}, {id: "accountant", part: partFixed}, {id: "other-fixed", part: partFixed},
-	{id: "bank-fees", part: partBank}, {id: "interest", part: partBank},
-	{id: "client-ads", part: partOutside}, {id: "client-costs", part: partOutside}, {id: "partners-money", part: partOutside}, {id: "loans", part: partOutside},
+	{id: feeCategory, part: partBank}, {id: "interest", part: partBank},
+	{id: adsCategory, part: partOutside}, {id: "client-costs", part: partOutside}, {id: "partners-money", part: partOutside}, {id: "loans", part: partOutside},
 }
 
 func (c category) label() string {
@@ -65,11 +65,20 @@ func (c category) cell() sdk.Cell { return sdk.Cell{Kind: "text", Text: c.name, 
 
 type categorySet []category
 
+// categoriesOf are those of the agency, with the ones that the invoices need. An agency that took one of these away has it out of
+// use, and nobody else chooses it.
 func categoriesOf(ctx context.Context, tx sdk.Tx) (categorySet, error) {
 	rows, err := tx.Query(ctx, `SELECT id, COALESCE(name, ''), part, off FROM mod_finance.categories WHERE tenant_id = core.rls_tenant_id() ORDER BY position, id`)
-	set, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *category) error { return row.Scan(&c.id, &c.name, &c.part, &c.off) })
+	found, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *category) error { return row.Scan(&c.id, &c.name, &c.part, &c.off) })
+	set := categorySet(found)
 	if len(set) == 0 {
 		return usual, err
+	}
+	for _, c := range usual {
+		if _, known := set.find(c.id); !known && slices.Contains([]string{lateCategory, taxCategory, feeCategory, adsCategory}, c.id) {
+			c.off = true
+			set = append(set, c)
+		}
 	}
 
 	return set, err
@@ -149,7 +158,11 @@ func listCategories(ctx context.Context, tx sdk.Tx) ([]sdk.ListItem, error) {
 			id    string
 			times int
 		}
-		rows, err := tx.Query(ctx, `SELECT category_id, count(*) FROM mod_finance.entries WHERE tenant_id = core.rls_tenant_id() AND category_id IS NOT NULL GROUP BY 1`)
+		rows, err := tx.Query(ctx, `
+			SELECT category_id, count(*) FROM (
+				SELECT category_id FROM mod_finance.entries WHERE tenant_id = core.rls_tenant_id() AND category_id IS NOT NULL
+				UNION ALL SELECT UNNEST(ARRAY[category_id, theirs_category_id]) FROM mod_finance.invoices WHERE tenant_id = core.rls_tenant_id() AND void_reason IS NOT NULL
+			) used WHERE category_id IS NOT NULL GROUP BY 1`)
 		counts, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *count) error { return row.Scan(&c.id, &c.times) })
 		for _, one := range counts {
 			used[one.id] = one.times

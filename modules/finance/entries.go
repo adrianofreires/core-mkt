@@ -27,13 +27,15 @@ type entry struct {
 	Bill                                       string // The month in which the bill of a card is due, or empty.
 	Series                                     string // The repetition that it is a part of, or empty.
 	AreaID                                     string // Of an expense, or empty.
+	InvoiceID, ReceiptID, Piece                string // Of an entry that an invoice owns, or empty.
 	Brought                                    bool   // A statement creates it now. The database does not say it.
 }
 
 const entryColumns = `
 	e.id::text, e.kind, e.title, e.note, e.account_id::text, e.currency, e.amount, COALESCE(e.to_account_id::text, ''), COALESCE(e.to_currency, ''), COALESCE(e.to_amount, 0),
 		COALESCE(e.category_id, ''), COALESCE(e.client_id::text, ''), e.belongs_on::text, COALESCE(e.due_on::text, ''), COALESCE(e.paid_on::text, ''),
-		COALESCE(e.parts, 0), COALESCE(e.bill_on::text, ''), COALESCE(e.series_id::text, ''), COALESCE(e.area_id::text, '')`
+		COALESCE(e.parts, 0), COALESCE(e.bill_on::text, ''), COALESCE(e.series_id::text, ''), COALESCE(e.area_id::text, ''),
+		COALESCE(e.invoice_id::text, ''), COALESCE(e.receipt_id::text, ''), COALESCE(e.piece, '')`
 
 const selectEntries = `SELECT ` + entryColumns + ` FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id()`
 
@@ -42,7 +44,8 @@ func scan(row sdk.Scanner, e *entry) error { return row.Scan(e.places()...) }
 // places are where the columns of an entry go.
 func (e *entry) places() []any {
 	return []any{&e.ID, &e.Kind, &e.Title, &e.Note, &e.AccountID, &e.Currency, &e.Amount, &e.ToAccountID, &e.ToCurrency, &e.ToAmount,
-		&e.CategoryID, &e.ClientID, &e.Belongs, &e.Due, &e.Paid, &e.Parts, &e.Bill, &e.Series, &e.AreaID}
+		&e.CategoryID, &e.ClientID, &e.Belongs, &e.Due, &e.Paid, &e.Parts, &e.Bill, &e.Series, &e.AreaID,
+		&e.InvoiceID, &e.ReceiptID, &e.Piece}
 }
 
 // hiding leaves out the entries of the team for who may not know about them. Every query that finds entries has it. A bill of a
@@ -76,11 +79,15 @@ func one(ctx context.Context, tx sdk.Tx, id, how string) (e entry, err error) {
 // find returns sdk.ErrNotFound also for an entry that exists and that the person may not know about.
 func find(ctx context.Context, tx sdk.Tx, id string) (entry, error) { return one(ctx, tx, id, "") }
 
-// lock is find for a change. Whoever changes the same entry waits, and so does whoever changes the bills of the same card.
+// lock is find for a change. Whoever changes the same entry waits, and so does whoever changes the bills of the same card. Those
+// of an invoice change only with it.
 func lock(ctx context.Context, tx sdk.Tx, id string) (entry, error) {
 	e, err := find(ctx, tx, id)
 	if err != nil {
 		return e, err
+	}
+	if e.InvoiceID != "" {
+		return e, &sdk.FieldError{Field: "form", Key: "finance.errors.of_invoice"}
 	}
 	if e.isBill() {
 		err = lockCard(ctx, tx, e.ToAccountID)
@@ -101,6 +108,10 @@ func (e entry) day() string { return cmp.Or(e.Paid, e.Due) }
 // situation is the end of the key of a text, such as finance.entry.is_paid_out.
 func (e entry) situation() string {
 	switch {
+	case e.isHeld() && e.Paid == "":
+		return "will_hold"
+	case e.isHeld(), e.Piece == pieceFee:
+		return "held"
 	case e.isBill() && e.Paid != "":
 		return "paid_bill"
 	case e.isBill():
@@ -115,6 +126,9 @@ func (e entry) situation() string {
 
 	return "open_" + e.Kind
 }
+
+// isHeld reports that a client pays this tax in place of the agency, so that its money never comes to an account.
+func (e entry) isHeld() bool { return e.Piece == pieceTax }
 
 // worth is the amount as it changes an account, or without a sign for a transfer that nobody looks at from one side.
 func (e entry) worth(from string) sdk.Cell {
@@ -270,7 +284,11 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 	if e.Paid != "" && e.Paid < from.OpenedOn {
 		record.Hint = "finance.entry.before_opening"
 	}
-	if e.Paid == "" && tx.Can(write) {
+	if e.InvoiceID != "" {
+		record.Locked, record.Stays, record.Tabs = true, true, record.Tabs[:1]
+		record.Banners = []sdk.Banner{{Note: sdk.Note{Notice: sdk.Notice{Key: "finance.entry.of_invoice"}}, Turns: []sdk.Turn{{Kind: invoiceKind, ID: e.InvoiceID, Label: "finance.entry.open_invoice"}}}}
+		tab = tabOverview
+	} else if e.Paid == "" && tx.Can(write) {
 		kind := e.Kind
 		if e.isBill() {
 			kind = "bill"
@@ -324,7 +342,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 			return nil, err
 		}
 		if target.Operation == sdk.Copy { // The next one of the same expense, which nobody paid yet.
-			e.Belongs, e.Series = "", ""
+			e.Belongs, e.Series, e.InvoiceID, e.ReceiptID, e.Piece = "", "", "", "", ""
 			switch {
 			case e.isPurchase():
 				e.Paid = today
@@ -336,6 +354,9 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		}
 	}
 	edits := target.Operation == sdk.Edit
+	if edits && e.InvoiceID != "" {
+		return nil, sdk.ErrNotFound
+	}
 	if edits && e.isBill() {
 		return billForm(e, accounts, today), nil
 	}
@@ -415,6 +436,11 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		}
 		field.Options = append([]sdk.Option{{Label: "finance.entry.choose"}}, set.options(tx, kind, e.CategoryID)...)
 		kinds(field, kind)
+	}
+	if target.Operation == sdk.Create {
+		if e.ClientID, err = seenClient(ctx, tx, e.ClientID); err != nil {
+			return nil, err
+		}
 	}
 	clients, err := clientOptions(ctx, tx, e.ClientID)
 	if err != nil {
@@ -503,6 +529,19 @@ func months(tx sdk.Tx, e entry, today string) []sdk.Option {
 	}
 
 	return options
+}
+
+// seenClient keeps the client that an address asked for only if the person sees it, so that no form tells its name.
+func seenClient(ctx context.Context, tx sdk.Tx, id string) (string, error) {
+	if id == "" {
+		return "", nil
+	}
+	mine, err := tx.Clients(ctx)
+	if err != nil || !slices.ContainsFunc(mine, func(c sdk.Client) bool { return c.ID == id }) {
+		return "", err
+	}
+
+	return id, nil
 }
 
 func clientOptions(ctx context.Context, tx sdk.Tx, now string) ([]sdk.Option, error) {

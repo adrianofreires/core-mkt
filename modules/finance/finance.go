@@ -1,6 +1,8 @@
 // Package finance is the module of the money of the agency (EM-118): its accounts, the categories, and the entries, which
 // are what came in, what went out, and what moved between two accounts.
 //
+// The invoices own some of the entries (EM-127), so that every sum reads only entries.
+//
 // Two rules are everywhere. An amount is always in the currency of its account, and nothing converts it or adds up two
 // currencies. And an entry in a category of the team, such as a salary, does not exist for who lacks the permission: every
 // query about entries goes through [hiding], and every read of one through [find] or [lock].
@@ -54,6 +56,9 @@ var createAreas string
 //go:embed migrations/0005_statements.sql
 var createStatements string
 
+//go:embed migrations/0006_invoices.sql
+var createInvoicing string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -77,6 +82,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0003", Name: "repeats", UpSQL: createRepeats},
 		{ModuleID: "finance", Version: "0004", Name: "areas", UpSQL: createAreas},
 		{ModuleID: "finance", Version: "0005", Name: "statements", UpSQL: createStatements},
+		{ModuleID: "finance", Version: "0006", Name: "invoices", UpSQL: createInvoicing},
 	}
 }
 
@@ -92,6 +98,7 @@ func sees(tx sdk.Tx) bool {
 
 func (module) Resources() []sdk.Resource {
 	return []sdk.Resource{
+		invoiceResource(), // Before the accounts, in the order of the tabs.
 		{
 			Kind: accountKind, Path: "finance-accounts", Icon: sdk.IconMoney, Read: results, Write: configure, Under: entryKind,
 			Statuses: accountStates, SetStatus: setState, ListEditor: areaEditor(),

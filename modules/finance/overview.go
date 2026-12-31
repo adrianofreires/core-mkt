@@ -192,16 +192,41 @@ func (b *books) months(ctx context.Context, wanted string) (choice sdk.SumsChoic
 	return choice, nil
 }
 
-// open are the entries that nobody paid yet, without those that the person may not know about.
+// open are the entries that nobody paid yet, without those that the person may not know about. An invoice is a single one, with
+// what should arrive.
 func (b *books) open(ctx context.Context) ([]entry, error) {
 	where := hiding(b.tx, b.set)
 	where.And(`e.paid_on IS NULL AND e.account_id = ANY(?::uuid[])`, b.ids)
 	rows, err := b.tx.Query(ctx, selectEntries+where.String()+` ORDER BY e.due_on, e.id`, where.Args...)
 
-	return sdk.Collect(rows, err, scan)
+	found, err := sdk.Collect(rows, err, scan)
+	all, at := []entry{}, map[string]int{}
+	for _, e := range found {
+		if e.InvoiceID == "" {
+			all = append(all, e)
+
+			continue
+		}
+		place, seen := at[e.InvoiceID]
+		if !seen {
+			place = len(all)
+			at[e.InvoiceID] = place
+			all = append(all, entry{ID: e.ID, Kind: kindIn, AccountID: e.AccountID, Currency: e.Currency, ClientID: e.ClientID, Due: e.Due, InvoiceID: e.InvoiceID})
+		}
+		if e.Kind == kindOut {
+			all[place].Amount -= e.Amount
+		} else {
+			all[place].Amount += e.Amount
+		}
+		if e.Piece == pieceWork || all[place].Title == "" {
+			all[place].Title = e.Title
+		}
+	}
+
+	return all, err
 }
 
-// now adds up what there is today and what still has to come in and go out.
+// now adds up what there is today and what still has to come in and go out. The tax that a client withholds is neither: less comes.
 func (b *books) now(ctx context.Context, sums *sdk.Sums) error {
 	all, err := balances(ctx, b.tx, b.ids...)
 	if err != nil {
@@ -215,10 +240,11 @@ func (b *books) now(ctx context.Context, sums *sdk.Sums) error {
 		}
 	}
 	if err := b.tx.QueryRow(ctx, `
-		SELECT COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'in'), 0)::bigint, COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'out' OR e.bill_on IS NOT NULL), 0)::bigint,
-			COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'in' AND e.due_on < $2), 0)::bigint, COALESCE(SUM(e.amount) FILTER (WHERE (e.kind = 'out' OR e.bill_on IS NOT NULL) AND e.due_on < $2), 0)::bigint,
-			COALESCE(SUM(e.amount) FILTER (WHERE e.category_id = ANY($3::text[])), 0)::bigint
-		FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id() AND e.paid_on IS NULL AND e.account_id = ANY($1::uuid[])`,
+		SELECT COALESCE(SUM(w.amount) FILTER (WHERE w.comes), 0)::bigint, COALESCE(SUM(w.amount) FILTER (WHERE NOT w.comes), 0)::bigint,
+			COALESCE(SUM(w.amount) FILTER (WHERE w.comes AND w.due_on < $2), 0)::bigint, COALESCE(SUM(w.amount) FILTER (WHERE NOT w.comes AND w.due_on < $2), 0)::bigint,
+			COALESCE(SUM(w.amount) FILTER (WHERE w.category_id = ANY($3::text[])), 0)::bigint
+		FROM (SELECT e.kind = 'in' OR e.invoice_id IS NOT NULL AS comes, CASE WHEN e.invoice_id IS NOT NULL AND e.kind = 'out' THEN -e.amount ELSE e.amount END AS amount, e.due_on, e.category_id
+			FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id() AND e.paid_on IS NULL AND e.account_id = ANY($1::uuid[])) w`,
 		b.ids, b.today, b.set.hidden(b.tx)).Scan(&b.receive, &b.pay, &b.lateIn, &b.lateOut, &b.hidden); err != nil {
 		return err
 	}
@@ -528,6 +554,11 @@ func (b *books) flow(ctx context.Context, sums *sdk.Sums) error {
 	if err != nil {
 		return err
 	}
+	kept, err := b.kept(ctx)
+	if err != nil {
+		return err
+	}
+	all = append(all, kept...)
 	// A transfer between two of these accounts changes nothing, unless one of them had not started yet.
 	var movedIn, movedOut, bills int64
 	if err := b.tx.QueryRow(ctx, `
@@ -567,6 +598,20 @@ func (b *books) flow(ctx context.Context, sums *sdk.Sums) error {
 	return nil
 }
 
+// kept takes from what the clients paid what never came to an account: the taxes that they withheld, and the fees of who brought
+// the money. For each one it returns the expense and the revenue without it, so that both sides show what the bank shows.
+func (b *books) kept(ctx context.Context) ([]worked, error) {
+	rows, err := b.tx.Query(ctx, `
+		SELECT v.category, v.kind, -SUM(e.amount)::bigint, COUNT(*)::int FROM mod_finance.entries e
+		JOIN mod_finance.accounts a ON a.tenant_id = e.tenant_id AND a.id = e.account_id
+		JOIN mod_finance.invoices i ON i.tenant_id = e.tenant_id AND i.id = e.invoice_id
+		CROSS JOIN LATERAL (VALUES (e.category_id, 'out'), (i.category_id, 'in')) AS v (category, kind)
+		WHERE e.tenant_id = core.rls_tenant_id() AND e.receipt_id IS NOT NULL AND e.kind = 'out' AND e.account_id = ANY($1::uuid[]) AND `+inMoney+` AND e.paid_on >= a.opened_on
+		GROUP BY v.category, v.kind`, b.ids, b.month, b.end)
+
+	return sdk.Collect(rows, err, scanWorked)
+}
+
 // side details what came in or went out: by part, and by category what is outside of the profit, where each one says more.
 func (b *books) side(all []worked, kind string, moved, bills int64) (lines []sdk.SumLine, sum int64) {
 	amounts, names := map[string]int64{}, map[string]sdk.SumLine{}
@@ -595,7 +640,12 @@ func (b *books) side(all []worked, kind string, moved, bills int64) (lines []sdk
 		sum += bills
 	}
 	for key, line := range names {
-		line.Amount, line.Part = amounts[key], true
+		if amounts[key] == 0 { // All of it was kept on the way.
+			delete(names, key)
+
+			continue
+		}
+		line.Amount, line.Part, line.Signed = amounts[key], true, amounts[key] < 0
 		names[key] = line
 	}
 	keys := make([]string, 0, len(names))
@@ -635,6 +685,9 @@ func (b *books) waiting(ctx context.Context, sums *sdk.Sums) error {
 			amount = -amount
 		}
 		one := sdk.Waiting{ID: e.ID, Title: e.Title, Of: clients[e.ClientID].Name, Amount: &amount, To: "finance.sums.settle_" + e.side(), Why: sdk.Notice{Key: "finance.sums.due_" + e.side(), Values: map[string]any{"date": day}}}
+		if e.InvoiceID != "" {
+			one.Kind, one.ID = invoiceKind, e.InvoiceID
+		}
 		if e.Due < b.today {
 			one.Tone = sdk.ToneDanger
 			one.Why = sdk.Notice{Key: "finance.sums.late", Values: map[string]any{"date": day, "days": daysBetween(e.Due, b.today)}}
@@ -701,7 +754,12 @@ func (b *books) owed(ctx context.Context) ([]sdk.Say, error) {
 		key, values["client"] = "finance.say.late_client", known[client].Name
 	}
 
-	return []sdk.Say{{Text: sdk.Notice{Key: key, Values: values}, Tone: sdk.ToneDanger, Go: b.toLate(kindIn)}}, nil
+	where := b.toLate(kindIn)
+	if !slices.ContainsFunc(late, func(e entry) bool { return e.InvoiceID == "" }) {
+		where.Kind, where.Query = invoiceKind, b.narrowed(url.Values{"tab": {tabLate}, "currency": {b.currency}}, b.ids)
+	}
+
+	return []sdk.Say{{Text: sdk.Notice{Key: key, Values: values}, Tone: sdk.ToneDanger, Go: where}}, nil
 }
 
 // owes is about what the agency did not pay on the day.

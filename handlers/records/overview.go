@@ -1,6 +1,7 @@
 package records
 
 import (
+	"cmp"
 	"context"
 	"regexp"
 
@@ -50,7 +51,7 @@ func (p pages) overview(r *web.Request) *web.Response {
 func (p pages) lead(r *web.Request, sums *sdk.Sums) {
 	for i := range sums.Waiting {
 		one := &sums.Waiting[i]
-		one.Href = p.address(r, p.Kind, one.ID, one.Tab)
+		one.Href = p.address(r, cmp.Or(one.Kind, p.Kind), one.ID, one.Tab)
 	}
 	to := func(link *sdk.Go) {
 		if link == nil {
