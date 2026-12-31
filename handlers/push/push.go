@@ -292,7 +292,7 @@ func Icon(r *web.Request) *web.Response {
 func Favicon(r *web.Request) *web.Response { return draw(r, time.Hour, picture.TabIcon) }
 
 // TabIcon is the address of the icon of an agency in the tab of a browser. It changes with the brand, because browsers
-// keep an icon for a long time (EM-119).
+// keep an icon for a long time (EM-120).
 func TabIcon(tenant *tenancy.ResolvedTenant) string {
 	sum := sha256.Sum256(append([]byte(tenant.DisplayName+"\n"), tenant.BrandingJSON...))
 

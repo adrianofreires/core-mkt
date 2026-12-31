@@ -20,7 +20,7 @@ const (
 	MaxBytes = 2 << 20
 	// maxMemory is what an image may take while it is drawn: 40 megapixels, or half of them with 16 bits for each color. A
 	// small file can hold an enormous image, and a logo often leaves the program of a designer with 4,000 pixels or more
-	// on each side (EM-119).
+	// on each side (EM-120).
 	maxMemory = 160 << 20
 	// size is twice the largest place where an image appears.
 	size = 128

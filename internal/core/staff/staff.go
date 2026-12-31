@@ -222,7 +222,7 @@ func (s *Store) Of(ctx context.Context, p *auth.Principal, member string) (profi
 	return profile, err
 }
 
-// Faces are the photos of the team, which every colleague sees beside a name (EM-119).
+// Faces are the photos of the team, which every colleague sees beside a name (EM-120).
 type Faces struct {
 	// Own is the address of the photo of the person, or empty.
 	Own string `json:"own"`
@@ -267,7 +267,7 @@ func (s *Store) Faces(ctx context.Context, p *auth.Principal) (Faces, error) {
 	return faces, err
 }
 
-// Photo returns an image as a PNG, to anyone of the team who has its address (EM-119). A contact of a client never gets one.
+// Photo returns an image as a PNG, to anyone of the team who has its address (EM-120). A contact of a client never gets one.
 func (s *Store) Photo(ctx context.Context, p *auth.Principal, member, checksum string) (drawn []byte, err error) {
 	if !sdk.IsID(member) || p.ActorType != sdk.ActorAgencyMember {
 		return nil, auth.ErrNotFound
