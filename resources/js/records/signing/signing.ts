@@ -27,6 +27,8 @@ export interface Proof {
   secondFactor?: boolean;
   /** They were signed in to the portal, with this e-mail. */
   portal?: boolean;
+  /** Somebody of the agency copied the link that they used. */
+  copied?: boolean;
   phrase: string;
   sum: string;
   ip?: string;

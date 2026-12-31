@@ -583,6 +583,11 @@ func (s *Store) Say(ctx context.Context, came Came, word Word) error {
 				}
 				event.Kind, event.On, event.Place = papers.Signed, l.day, papers.ByLink
 				event.Proof = &papers.Proof{Name: strings.Join(strings.Fields(word.Name), " "), Document: l.person().Document, Email: l.email, Code: l.sending.code, Portal: came.Recipient != "", IP: came.IP, Browser: browserOf(came.Agent)}
+				if came.Recipient == "" {
+					if err := tx.QueryRowContext(ctx, `SELECT copied FROM core.sign_tokens WHERE tenant_id = $1 AND token_hash = $2`, l.tenant, auth.HashToken(came.Token)).Scan(&event.Proof.Copied); err != nil {
+						return nil, err
+					}
+				}
 				if err := l.prove(ctx, tx, event.Proof); err != nil {
 					return nil, err
 				}
