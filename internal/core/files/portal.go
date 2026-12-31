@@ -21,7 +21,7 @@ import (
 const hourly = 30
 
 func (s *Store) views(ctx context.Context, tx *sql.Tx, who modules.Who, res *modules.Resource, ids []string) (map[string]sdk.PortalView, error) {
-	if res == nil || res.Portal == nil || res.Portal.Crowd == nil {
+	if res == nil || res.Portal == nil || !res.Portal.Exchanges() {
 		return nil, nil
 	}
 
@@ -40,7 +40,7 @@ func (s *Store) Reveal(ctx context.Context, who modules.Who, id string, shown bo
 			return err
 		}
 		res := s.Reg.Find(f.key)
-		if res == nil || res.Portal == nil || res.Portal.Crowd == nil || !who.Principal.HasPermission(res.Portal.Permission) || f.Client || f.Kind == "link" && shown {
+		if res == nil || res.Portal == nil || !res.Portal.Exchanges() || !who.Principal.HasPermission(res.Portal.Permission) || f.Client || f.Kind == "link" && shown {
 			return sdk.ErrNotFound
 		}
 		if _, err := notices.Seen(ctx, tx, s.Reg, who, f.key, f.record); err != nil {
@@ -118,7 +118,7 @@ func (s *Store) LimitsOut(ctx context.Context, tx *sql.Tx, who modules.Who) (lim
 
 // asContact runs a change of a contact to the files of a record that they see, as the system.
 func (s *Store) asContact(ctx context.Context, tx *sql.Tx, who modules.Who, res *modules.Resource, record string, fn func() error) error {
-	if who.Principal.IsPreview || res == nil || res.Portal == nil || res.Portal.Crowd == nil {
+	if who.Principal.IsPreview || res == nil || res.Portal == nil || !res.Portal.Exchanges() {
 		return sdk.ErrNotFound
 	}
 	if _, err := s.Reg.OpenOut(ctx, tx, who, res, record); err != nil {

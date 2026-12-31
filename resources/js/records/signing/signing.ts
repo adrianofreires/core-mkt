@@ -25,6 +25,8 @@ export interface Proof {
   email: string;
   code: boolean;
   secondFactor?: boolean;
+  /** They were signed in to the portal, with this e-mail. */
+  portal?: boolean;
   phrase: string;
   sum: string;
   ip?: string;

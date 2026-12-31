@@ -25,6 +25,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/papers"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/internal/core/showing"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -165,6 +166,8 @@ type Came struct {
 	Tenant, Token, IP, Agent string
 	// Proved says that the browser typed the code that opens the document. It is about the link in ID.
 	Proved string
+	// Recipient is the link of a contact who is signed in to the portal, as Member, and has no token: see [Store.AsContact].
+	Recipient, Member string
 }
 
 // Guest is the page of a link.
@@ -192,6 +195,8 @@ type Guest struct {
 	All     bool        `json:"all"`
 	Copy    bool        `json:"copy"`
 	Paper   *GuestPaper `json:"paper,omitempty"`
+	// Talk is the conversation with the agency, or nil for who does not take part.
+	Talk *showing.Talk `json:"talk,omitempty"`
 }
 
 // GuestPaper is the text of a version, with nothing about who else is in it beyond what it says.
@@ -212,7 +217,12 @@ func (s *Store) byToken(ctx context.Context, tx *sql.Tx, came Came) (*link, pape
 	if err != nil {
 		return nil, settings, err
 	}
-	l, err := s.find(ctx, tx, came.Tenant, `r.id = (SELECT k.recipient_id FROM core.sign_tokens k WHERE k.tenant_id = $1 AND k.token_hash = $2)`, auth.HashToken(came.Token))
+	var l *link
+	if came.Recipient != "" {
+		l, err = s.find(ctx, tx, came.Tenant, `r.id = $2::uuid`, came.Recipient)
+	} else {
+		l, err = s.find(ctx, tx, came.Tenant, `r.id = (SELECT k.recipient_id FROM core.sign_tokens k WHERE k.tenant_id = $1 AND k.token_hash = $2)`, auth.HashToken(came.Token))
+	}
 	if err == nil && (!settings.Enabled || !s.Door.Lets(l.email)) {
 		err = sdk.ErrNotFound
 	}
@@ -240,7 +250,11 @@ func (s *Store) Read(ctx context.Context, came Came) (g *Guest, err error) {
 		if g.Locked = settings.Open && came.Proved != l.id; g.Locked {
 			return nil
 		}
-		return l.fill(ctx, tx, g, settings)
+		if err := l.fill(ctx, tx, g, settings); err != nil {
+			return err
+		}
+
+		return s.withTalk(ctx, tx, l, came, g)
 	})
 
 	return g, err
@@ -263,24 +277,31 @@ func (l *link) fill(ctx context.Context, tx *sql.Tx, g *Guest, settings papers.S
 		return err
 	}
 	g.Copy = g.Copy && g.All
-	look, err := papers.LookOf(ctx, tx, l.tenant)
+	var err error
+	g.Paper, err = drawn(ctx, tx, l.tenant, l.page, l.now.Version)
+
+	return err
+}
+
+// drawn is the text of a version for who does not work at the agency. The caller changes the address of the logo to theirs.
+func drawn(ctx context.Context, tx *sql.Tx, tenant string, page modules.PaperPage, version int) (*GuestPaper, error) {
+	look, err := papers.LookOf(ctx, tx, tenant)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	p := &GuestPaper{Title: l.page.Title, Code: l.page.Code, Body: l.page.Body, Version: l.now.Version, Locale: l.page.Locale, Agency: l.page.Agency, Clause: l.page.Clause, Fields: []sdk.PaperField{}, Look: l.page.Look}
+	p := &GuestPaper{Title: page.Title, Code: page.Code, Body: page.Body, Version: version, Locale: page.Locale, Agency: page.Agency, Clause: page.Clause, Fields: []sdk.PaperField{}, Look: page.Look}
+	p.Look.Keep, p.Look.Logo = 0, ""
 	if look.Logo != "" {
 		p.Look.Logo = Path + "/logo"
 	}
-	p.Look.Keep = 0
 	used := sdk.PaperFields(p.Body)
-	for _, field := range l.page.Fields {
+	for _, field := range page.Fields {
 		if slices.Contains(used, field.Name) {
 			p.Fields = append(p.Fields, field)
 		}
 	}
-	g.Paper = p
 
-	return nil
+	return p, nil
 }
 
 // reading returns the link of a browser that may read the document.
@@ -549,6 +570,9 @@ func (s *Store) Say(ctx context.Context, came Came, word Word) error {
 			switch word.Kind {
 			case sdk.SignAsk:
 				event.Kind = papers.Asked
+				if err := s.keep(ctx, tx, l, came.Member, showing.MarkAsks, word.Why); err != nil {
+					return nil, err
+				}
 			case sdk.SignRefuse:
 				event.Kind = papers.Refused
 			default:
@@ -558,7 +582,7 @@ func (s *Store) Say(ctx context.Context, came Came, word Word) error {
 					}
 				}
 				event.Kind, event.On, event.Place = papers.Signed, l.day, papers.ByLink
-				event.Proof = &papers.Proof{Name: strings.Join(strings.Fields(word.Name), " "), Document: l.person().Document, Email: l.email, Code: l.sending.code, IP: came.IP, Browser: browserOf(came.Agent)}
+				event.Proof = &papers.Proof{Name: strings.Join(strings.Fields(word.Name), " "), Document: l.person().Document, Email: l.email, Code: l.sending.code, Portal: came.Recipient != "", IP: came.IP, Browser: browserOf(came.Agent)}
 				if err := l.prove(ctx, tx, event.Proof); err != nil {
 					return nil, err
 				}
@@ -573,6 +597,9 @@ func (s *Store) Say(ctx context.Context, came Came, word Word) error {
 func (l *link) hears(word Word) error {
 	if l.state() != StateSign {
 		return refuse("signing", "core.sign.changed", nil)
+	}
+	if word.Kind == sdk.SignAsk && !l.converses() {
+		return sdk.ErrNotFound
 	}
 	if word.Kind != sdk.SignPerson {
 		return nil

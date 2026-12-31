@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -409,12 +410,24 @@ const isDueToRenew = `c.ends_on < $1::date AND ` + isSigned + ` AND c.closed_why
 // the answers about an addendum, which was written over what it has now.
 func (module) Chores(ctx context.Context, tx sdk.Tx, today string) ([]sdk.Chore, error) {
 	rows, err := tx.Query(ctx, `SELECT c.id::text, c.owner_id::text FROM mod_contracts.contracts c WHERE c.tenant_id = core.rls_tenant_id() AND `+isDueToRenew+` ORDER BY c.ends_on, c.id LIMIT 200`, today)
+	all, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *sdk.Chore) error { return row.Scan(&c.ID, &c.By) })
+	if err != nil {
+		return nil, err
+	}
+	more, err := endings(ctx, tx, today)
 
-	return sdk.Collect(rows, err, func(row sdk.Scanner, c *sdk.Chore) error { return row.Scan(&c.ID, &c.By) })
+	return append(all, more...), err
 }
 
 // RunChore renews one contract, once: a contract that ended long ago renews again the next time.
 func (module) RunChore(ctx context.Context, tx sdk.Tx, today, id string) error {
+	if of, ends := strings.CutPrefix(id, endsFor); ends {
+		if err := tellEnding(ctx, tx, today, of); !errors.Is(err, sdk.ErrNotFound) {
+			return err
+		}
+
+		return nil
+	}
 	var due string
 	err := tx.QueryRow(ctx, `SELECT c.id::text FROM mod_contracts.contracts c WHERE `+isDueToRenew+` AND c.id = $2 FOR UPDATE SKIP LOCKED`, today, id).Scan(&due)
 	if errors.Is(err, sdk.ErrNotFound) {

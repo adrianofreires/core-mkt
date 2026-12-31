@@ -11,7 +11,7 @@ import {
 } from '../../../../web/ui-kit';
 import { FormDrawer } from '../FormDrawer';
 import { CARD, MUTED } from '../look';
-import { WhyDrawer, useSend, wrong, type DrawerProps } from './drawers';
+import { useSend, wrong, type DrawerProps } from './drawers';
 import { roleOf, type Order, type Person, type Send, type Version } from './signing';
 
 /** The clients and the witnesses before the agency, as they usually sign. */
@@ -213,22 +213,6 @@ export function MoveDrawer({ home, page, person, at, onClose }: DrawerProps & { 
       />
       <p className={`text-xs ${MUTED}`}>{t('core.sign.move_kept')}</p>
     </FormDrawer>
-  );
-}
-
-/** Keeps the text as it is, and says why to who asked for another one. */
-export function AnswerDrawer({ home, page, name, at, onClose }: DrawerProps & { name: string; at: number }) {
-  return (
-    <WhyDrawer
-      home={home}
-      path="/answers"
-      body={{ seen: page.seen, people: [at] }}
-      title={t('core.sign.answer')}
-      run={t('core.sign.send_run')}
-      label={t('core.sign.answer_to', { name })}
-      hint={t('core.sign.answer_help')}
-      onClose={onClose}
-    />
   );
 }
 

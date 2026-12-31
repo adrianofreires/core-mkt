@@ -35,7 +35,7 @@ func approvalsOf(r *web.Request, res *modules.Resource) works {
 		base = GuestPath
 	}
 
-	return works{base + "/" + res.Review.Client.Path, res.Key(res.Module, ""), false}
+	return works{base + "/" + res.Review.Client.Path, res.Key(res.Module, ""), false, false}
 }
 
 func answered(r *web.Request) (res *modules.Resource, id string) {

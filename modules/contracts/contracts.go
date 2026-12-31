@@ -55,6 +55,9 @@ var addIndices string
 //go:embed migrations/0007_page.sql
 var addPage string
 
+//go:embed migrations/0008_portal.sql
+var addPortal string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -78,6 +81,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "contracts", Version: "0005", Name: "signing", UpSQL: addSigning},
 		{ModuleID: "contracts", Version: "0006", Name: "indices", UpSQL: addIndices},
 		{ModuleID: "contracts", Version: "0007", Name: "page", UpSQL: addPage},
+		{ModuleID: "contracts", Version: "0008", Name: "portal", UpSQL: addPortal},
 	}
 }
 
@@ -99,7 +103,8 @@ func (module) Resources() []sdk.Resource {
 		// A file of a contract says how much it costs.
 		Files:        &sdk.Files{Tab: "files", Sees: sees, Keeps: keeps, OfClient: ofClient, Clients: clientsOf},
 		ServicesUsed: servicesUsed, CurrenciesUsed: currenciesUsed,
-		Paper: text(), Library: templates(), Refills: []string{sdk.TemplateField, "client", "currency", "start"},
+		Portal: portal(),
+		Paper:  text(), Library: templates(), Refills: []string{sdk.TemplateField, "client", "currency", "start"},
 		Actions: append(extras(), sdk.Action{Name: sdk.TemplateKeep, Permission: configure, Run: keepTemplate}),
 		Bulk:    bulk(),
 		Rules:   rules(), Day: day,

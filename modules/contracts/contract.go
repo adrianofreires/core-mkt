@@ -52,6 +52,8 @@ type contract struct {
 	Draft   *term
 	Refused []term
 	Skips   []skip
+	// ShownTo is the client who sees it in the portal since ShownOn, or empty: see shown.
+	ShownTo, ShownOn string
 }
 
 const selectContracts = `
@@ -61,7 +63,7 @@ const selectContracts = `
 		c.adjust, c.adjust_name, c.adjust_rate, c.adjust_months, c.notice_days, COALESCE(c.adjust_on::text, ''), c.kept,
 		COALESCE((SELECT s.signed_on::text FROM mod_contracts.signatures s WHERE s.contract_id = c.id AND s.term_id IS NULL AND s.voids IS NULL
 			AND NOT EXISTS (SELECT 1 FROM mod_contracts.signatures v WHERE v.voids = s.id) ORDER BY s.id DESC LIMIT 1), ''),
-		c.stops, c.stops_note, c.closed_why, c.closed_note, COALESCE(c.asked_on::text, ''), COALESCE(c.ended_before::text, ''), c.penalty, ` + roundColumns + `
+		c.stops, c.stops_note, c.closed_why, c.closed_note, COALESCE(c.asked_on::text, ''), COALESCE(c.ended_before::text, ''), c.penalty, COALESCE(c.shown_to::text, ''), COALESCE(c.shown_on::text, ''), ` + roundColumns + `
 	FROM mod_contracts.contracts c WHERE c.tenant_id = core.rls_tenant_id()`
 
 func scan(row sdk.Scanner, c *contract) error {
@@ -69,7 +71,7 @@ func scan(row sdk.Scanner, c *contract) error {
 		&c.Currency, &c.Start, &c.End, &c.AtEnd, &c.Every, &c.Day, &c.When, &c.Part, &c.Split, &c.First,
 		&c.Fine, &c.Interest, &c.Grace, &c.Discount, &c.State, &c.Revision,
 		&c.Adjust, &c.AdjustName, &c.AdjustRate, &c.AdjustMonths, &c.Notice, &c.AdjustOn, &c.Kept, &c.SignedOn,
-		&c.Stops, &c.StopsNote, &c.ClosedWhy, &c.ClosedNote, &c.AskedOn, &c.EndedBefore, &c.Penalty}, c.Round.into()...)...)
+		&c.Stops, &c.StopsNote, &c.ClosedWhy, &c.ClosedNote, &c.AskedOn, &c.EndedBefore, &c.Penalty, &c.ShownTo, &c.ShownOn}, c.Round.into()...)...)
 }
 
 func scanID(row sdk.Scanner, id *string) error { return row.Scan(id) }

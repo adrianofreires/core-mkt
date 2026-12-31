@@ -29,6 +29,8 @@ interface SettingsPortalProps {
   allAreas?: Area[];
   limits?: { message: number; phone: number; invite: number };
   fields?: PortalField[];
+  /** The e-mails about contracts that go. */
+  mails?: Record<ContractMail, boolean>;
 }
 
 interface PortalField {
@@ -42,6 +44,8 @@ interface PortalField {
   secret: boolean;
 }
 
+const CONTRACT_MAILS = ['client_document', 'client_amount', 'client_ending'] as const;
+type ContractMail = (typeof CONTRACT_MAILS)[number];
 type Rules = { replies: boolean; uploads: boolean; names: boolean };
 
 /** What the clients of the agency see in their portal. */
@@ -52,6 +56,7 @@ export default function SettingsPortal({
   allAreas = [],
   limits,
   fields = [],
+  mails,
 }: SettingsPortalProps) {
   return (
     <SettingsLayout>
@@ -68,16 +73,18 @@ export default function SettingsPortal({
           </dl>
         )}
       </section>
-      {portal && limits && <Choices portal={portal} allAreas={allAreas} limits={limits} fields={fields} />}
+      {portal && limits && mails && (
+        <Choices portal={portal} allAreas={allAreas} limits={limits} fields={fields} mails={mails} />
+      )}
     </SettingsLayout>
   );
 }
 
-type ChoicesProps = Required<Pick<SettingsPortalProps, 'allAreas' | 'limits' | 'fields'>> & {
+type ChoicesProps = Required<Pick<SettingsPortalProps, 'allAreas' | 'limits' | 'fields' | 'mails'>> & {
   portal: NonNullable<SettingsPortalProps['portal']>;
 };
 
-function Choices({ portal, allAreas, limits, fields }: ChoicesProps) {
+function Choices({ portal, allAreas, limits, fields, mails }: ChoicesProps) {
   const { errors, agency } = usePage<SharedProps & { errors: Record<string, string> }>().props;
   const { message, email, phone, replies, uploads, names } = portal;
   const { value, dirty, set, reset } = useDraft({ message, email, phone });
@@ -119,6 +126,30 @@ function Choices({ portal, allAreas, limits, fields }: ChoicesProps) {
                     />
                   ))}
                 </div>
+              )}
+              {area === 'contracts' && !portal.areas.includes(area) && (
+                <p className={`text-[13px] ${MUTED}`}>{t('core.portal_settings.contracts_off')}</p>
+              )}
+              {area === 'contracts' && portal.areas.includes(area) && (
+                <fieldset className="space-y-3 border-s border-[var(--border-strong)] ps-4">
+                  <legend className="float-start mb-1 w-full text-sm font-medium">
+                    {t('core.portal_settings.contract_mails')}
+                    <span className={`block text-[13px] font-normal ${MUTED}`}>
+                      {t('core.portal_settings.contract_mails_help')}
+                    </span>
+                  </legend>
+                  {CONTRACT_MAILS.map((mail) => (
+                    <div key={mail} className="clear-both">
+                      <CheckboxField
+                        label={t(`core.portal_settings.mail_${mail}`)}
+                        hint={t(`core.portal_settings.mail_${mail}_help`)}
+                        disabled={busy}
+                        checked={mails[mail]}
+                        onChange={(event) => router.put(`${PATH}/mails/${mail}`, { on: event.target.checked }, options)}
+                      />
+                    </div>
+                  ))}
+                </fieldset>
               )}
               {area === 'accesses' && <Invite account={portal.invite} max={limits.invite} />}
               {area === 'approvals' && (

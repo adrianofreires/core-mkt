@@ -120,6 +120,9 @@ func (s *Store) links(ctx context.Context, tx sdk.Tx, of papers.Of, now *papers.
 			if err := queue(ctx, raw, of.Tenant, to.id, mailAnswer, step.Why, "", ""); err != nil {
 				return err
 			}
+			if err := s.answers(ctx, raw, of, who.Principal.MembershipID, step.Why); err != nil {
+				return err
+			}
 		}
 
 		return of.Happen(ctx, raw, who.Principal, now.ID, event)
@@ -228,7 +231,7 @@ func (s *Store) add(ctx context.Context, tx *sql.Tx, tenant string, d *sending, 
 		return nil // The e-mail goes when their turn comes.
 	}
 
-	return queue(ctx, tx, tenant, id, mailInvite, cmp.Or(message, d.message), "", "")
+	return s.invite(ctx, tx, tenant, id, cmp.Or(message, d.message))
 }
 
 func closeSendings(ctx context.Context, tx *sql.Tx, tenant, signing string) error {
@@ -339,7 +342,7 @@ func (s *Store) follow(ctx context.Context, tx sdk.Tx, res *modules.Resource, id
 				continue
 			}
 			if to := d.to(i); to != nil && len(to.mails) == 0 {
-				if err := queue(ctx, raw, of.Tenant, to.id, mailInvite, d.message, "", ""); err != nil {
+				if err := s.invite(ctx, raw, of.Tenant, to.id, d.message); err != nil {
 					return err
 				}
 			}

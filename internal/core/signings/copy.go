@@ -141,6 +141,10 @@ func (s *Store) sheet(ctx context.Context, tx sdk.Tx, of papers.Of, now *papers.
 			switch {
 			case event.Place == papers.BySystem:
 				how = "core.sign.how_system"
+			case proof.Portal && proof.Code:
+				how = "core.sign.how_portal_code"
+			case proof.Portal:
+				how = "core.sign.how_portal"
 			case proof.Code:
 				how = "core.sign.how_code"
 			}

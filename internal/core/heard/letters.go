@@ -367,7 +367,7 @@ func (w *writer) fill(letter *Letter, rows []Row) {
 	if letter.Template == messages.ClientReminder && !slices.ContainsFunc(rows, func(row Row) bool { return row.Due != tomorrow }) {
 		count = "tomorrow"
 	}
-	letter.Summary = w.text(name+"_"+count, map[string]any{"count": len(rows), "agency": w.agency})
+	letter.Summary = w.text(name+"_"+count, map[string]any{"count": len(rows), "agency": w.agency, "title": rows[0].Title})
 	letter.Path = NoticesPath
 	if len(rows) == 1 {
 		letter.Path = rows[0].Path

@@ -35,6 +35,11 @@ const (
 	ClientNews     = "client_news"
 	ClientAccess   = "client_access"
 
+	// These are about a document in the portal (EM-113). They have its name, and never an amount.
+	ClientDocument = "client_document"
+	ClientAmount   = "client_amount"
+	ClientEnding   = "client_ending"
+
 	// These have the title of an announcement, and where to read it (EM-95).
 	Announcement       = "announcement"
 	ClientAnnouncement = "client_announcement"
@@ -43,6 +48,7 @@ const (
 	SignInvite   = "sign_invite"
 	SignReminder = "sign_reminder"
 	SignAnswer   = "sign_answer"
+	SignTalk     = "sign_talk"
 	SignCopy     = "sign_copy"
 )
 
@@ -88,9 +94,13 @@ var Templates = []Template{
 	{ID: ClientNews, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: ClientAccess, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: ClientAnnouncement, Group: "clients", Fields: []string{"name", "summary", "agency"}},
+	{ID: ClientDocument, Group: "clients", Fields: []string{"name", "summary", "agency"}},
+	{ID: ClientAmount, Group: "clients", Fields: []string{"name", "summary", "agency"}},
+	{ID: ClientEnding, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: SignInvite, Group: "signing", Fixed: true, Fields: []string{"name", "document", "agency"}},
 	{ID: SignReminder, Group: "signing", Fixed: true, Fields: []string{"name", "document", "agency"}},
 	{ID: SignAnswer, Group: "signing", Fixed: true, Fields: []string{"name", "document", "agency"}},
+	{ID: SignTalk, Group: "signing", Fixed: true, Fields: []string{"name", "document", "agency"}},
 	{ID: SignCopy, Group: "signing", Fixed: true, Plain: true, Fields: []string{"name", "document", "agency"}},
 	{ID: Reset, Group: "access", Fixed: true, Fields: []string{"name", "agency"}},
 	{ID: Invitation, Group: "access", Fixed: true, Fields: []string{"person", "agency"}},

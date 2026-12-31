@@ -34,10 +34,14 @@ const (
 	Access   Kind = "access"   // The agency needs a password of theirs.
 	// Announcement is what the agency announces to its clients (EM-95). It leaves no notice in the bell.
 	Announcement Kind = "announcement"
+	// These are about a document that they see (EM-113): it is there or waits for them, its value changed, or it ends soon.
+	Document Kind = "document"
+	Amount   Kind = "amount"
+	Ending   Kind = "ending"
 )
 
 // Kinds are all of them.
-var Kinds = []Kind{Pieces, Reminder, Talk, News, Access, Announcement}
+var Kinds = []Kind{Pieces, Reminder, Talk, News, Access, Announcement, Document, Amount, Ending}
 
 // What happened, in a notice.
 const (
@@ -48,6 +52,10 @@ const (
 	EventDone    = "done"
 	EventFiles   = "files"
 	EventAsked   = "asked"
+	// EventSigns is a document that waits for the signature of the contact, who has the e-mail with the link too.
+	EventSigns  = "signs"
+	EventAmount = "amount"
+	EventEnding = "ending"
 )
 
 // MailState is the choice about the e-mails of a kind.
@@ -62,11 +70,14 @@ const (
 
 // Template is the e-mail of a kind. Those of the team and the news go in one.
 func (k Kind) Template() string {
-	return map[Kind]string{Pieces: messages.ClientPieces, Reminder: messages.ClientReminder, Talk: messages.ClientNews, News: messages.ClientNews, Access: messages.ClientAccess, Announcement: messages.ClientAnnouncement}[k]
+	return map[Kind]string{Pieces: messages.ClientPieces, Reminder: messages.ClientReminder, Talk: messages.ClientNews, News: messages.ClientNews, Access: messages.ClientAccess, Announcement: messages.ClientAnnouncement,
+		Document: messages.ClientDocument, Amount: messages.ClientAmount, Ending: messages.ClientEnding}[k]
 }
 
 // joins says that the same about the same record is one notice until they read it. Those are of whoever has an account.
-func (k Kind) joins() bool { return k == Talk || k == News || k == Access }
+func (k Kind) joins() bool {
+	return slices.Contains([]Kind{Talk, News, Access, Document, Amount, Ending}, k)
+}
 
 const (
 	// LetterWait joins in one e-mail what the team does in a row, and lets them take it back.
@@ -135,6 +146,9 @@ func (l *Listener) Kinds() []Kind {
 	}
 	if l.Sees(auth.AreaAccesses) {
 		kinds = append(kinds, Access)
+	}
+	if l.Sees(auth.AreaContracts) {
+		kinds = append(kinds, Document, Amount, Ending)
 	}
 	if l.Membership != "" && l.announces {
 		kinds = append(kinds, Announcement)
@@ -244,6 +258,8 @@ type Heard struct {
 	Files   []string
 	// By is the membership of who asked for a reminder. It goes at once.
 	By string
+	// Quiet leaves it only in the bell.
+	Quiet bool
 }
 
 // Tell leaves a notice for each contact, in the transaction of what happened. What it is about is read again, as them, when
@@ -277,6 +293,7 @@ func tellOne(ctx context.Context, tx *sql.Tx, tenant string, l *Listener, h Hear
 	if h.Kind == Reminder {
 		wait = 0
 	}
+	mails := l.Mails(h.Kind) && !h.Quiet
 	if h.Kind.joins() { // The same about the same record is one notice until they read it.
 		var id string
 		err := tx.QueryRowContext(ctx, `
@@ -286,7 +303,7 @@ func tellOne(ctx context.Context, tx *sql.Tx, tenant string, l *Listener, h Hear
 				WHERE tenant_id = $1 AND party_id = $2 AND contact_id = $3 AND event = $4 AND record_key = $5 AND record_id = $6 AND read_at IS NULL
 				ORDER BY happened_at DESC LIMIT 1 FOR UPDATE)
 			RETURNING id::text`,
-			tenant, h.Client, l.ID, h.Event, h.Key, h.Record, append([]string{}, h.Files...), l.Mails(h.Kind), wait.Seconds()).Scan(&id)
+			tenant, h.Client, l.ID, h.Event, h.Key, h.Record, append([]string{}, h.Files...), mails, wait.Seconds()).Scan(&id)
 		if err == nil {
 			return enqueue(ctx, tx, tenant, l, h.Kind, id)
 		}
@@ -298,7 +315,7 @@ func tellOne(ctx context.Context, tx *sql.Tx, tenant string, l *Listener, h Hear
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO core.contact_notices (id, tenant_id, party_id, contact_id, kind, event, record_key, record_id, sending_id, files, asked_by, mail_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, $10::uuid[], NULLIF($11, '')::uuid, CASE WHEN $12 THEN NOW() + make_interval(secs => $13) END)`,
-		id, tenant, h.Client, l.ID, string(h.Kind), h.Event, h.Key, h.Record, h.Sending, append([]string{}, h.Files...), h.By, l.Mails(h.Kind), wait.Seconds()); err != nil {
+		id, tenant, h.Client, l.ID, string(h.Kind), h.Event, h.Key, h.Record, h.Sending, append([]string{}, h.Files...), h.By, mails, wait.Seconds()); err != nil {
 		return err
 	}
 

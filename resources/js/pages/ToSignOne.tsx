@@ -4,7 +4,7 @@ import { AgencyLayout } from '../layouts/AgencyLayout';
 import { PRIMARY_LINK } from '../records/look';
 import { Sheets } from '../records/paper/Sheets';
 import { TO_SIGN } from '../records/signing/signing';
-import type { SignLink } from './GuestSign';
+import type { SignLink } from '../portal/Reading';
 
 /** A document, whole, for who signs it for the agency. Opening it is what lets them sign. */
 export default function ToSignOne({ link }: { link: SignLink }) {

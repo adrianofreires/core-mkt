@@ -229,7 +229,7 @@ func (r *request) Publish(ctx context.Context, facts ...sdk.Happening) error {
 		return err
 	}
 	for _, fact := range facts {
-		if res := r.reg.byKey(r.entity(fact.Kind)); fact.Topic == sdk.TopicFinished && res.Portal != nil {
+		if res := r.reg.byKey(r.entity(fact.Kind)); fact.Topic == sdk.TopicFinished && res.Portal != nil && !res.Portal.Papers {
 			if err := res.tellClient(ctx, r, portal.EventDone, fact.ID); err != nil {
 				return err
 			}
