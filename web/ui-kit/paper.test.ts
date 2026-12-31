@@ -1,12 +1,24 @@
 // @vitest-environment happy-dom
 import { Editor } from '@tiptap/core';
-import { expect, test } from 'vite-plus/test';
+import { afterEach, expect, test } from 'vite-plus/test';
 import { insertField, paperExtensions } from './PaperEditor';
 import { isEmptyField, leftBraces, numberBlocks, paperFields } from './paper';
 import told from './testdata/paper.json';
 
 const setting = { current: { numbers: 'words' as const, clause: 'Clause {number}', nameOf: String } };
-const write = (content: string) => new Editor({ extensions: paperExtensions(setting), content });
+let editors: Editor[] = [];
+const write = (content: string) => {
+  const editor = new Editor({ extensions: paperExtensions(setting), content });
+  editors.push(editor);
+
+  return editor;
+};
+
+// An editor that stays reads the page a moment later, when the test has none anymore.
+afterEach(() => {
+  editors.forEach((editor) => editor.destroy());
+  editors = [];
+});
 
 test.each(told.cases)('the browser numbers clauses as the PDF does: $about', (one) => {
   for (const numbers of ['words', 'plain', 'none'] as const) {
