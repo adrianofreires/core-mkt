@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
-import { Button, IconDownload, formatDate, formatDateTime, t } from '../../../../web/ui-kit';
+import { Button, IconDownload, Notice, formatDate, formatDateTime, moduleText, t } from '../../../../web/ui-kit';
 import { openPath } from '../../files/files';
 import type { SharedProps } from '../../layouts/AgencyLayout';
 import { CARD, H2, LINK, MUTED } from '../look';
 import { SignersDrawer } from '../paper/SignersDrawer';
 import { inTurn } from '../queue';
+import { AnswerDrawer, MoveDrawer, ProofDrawer, SendDrawer } from './links';
 import { People } from './People';
+import { TrackCard } from './Track';
 import {
   FileDrawer,
   MissingList,
@@ -36,16 +38,29 @@ interface SigningTabProps {
   onAlready?: () => void;
 }
 
-type Open = 'prepare' | 'signers' | 'sign' | 'refuse' | 'reopen' | 'file' | { voids: Person };
+type Open =
+  | 'prepare'
+  | 'signers'
+  | 'send'
+  | 'sign'
+  | 'refuse'
+  | 'reopen'
+  | 'answer'
+  | 'file'
+  | { voids: Person }
+  | { moves: number }
+  | { proves: Person };
 
 const TEXT_LINK =
   'min-h-8 rounded underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]';
 
 /** Closes the text of a record, and says who signed it, who did not, and what happened. */
 export function SigningTab({ address, page, onAlready }: SigningTabProps) {
+  const { user } = usePage<SharedProps>().props;
   const [open, setOpen] = useState<Open>();
   const [asked, setAsked] = useState('');
-  const { now, steps, full } = page;
+  const { now, steps, full, links } = page;
+  const ask = links?.ask;
   const home = `${address}/signing`;
   const may = (step: SigningPage['steps'][number]) => steps.includes(step);
   const close = () => setOpen(undefined);
@@ -119,7 +134,86 @@ export function SigningTab({ address, page, onAlready }: SigningTabProps) {
         </section>
       )}
 
-      {now && (
+      {ask && now && links && (
+        <section className={`${CARD} space-y-3 p-5 text-sm`}>
+          <h2 className={H2}>{t('core.sign.asked', { name: ask.name ?? '' })}</h2>
+          <p className="break-words whitespace-pre-line">{ask.why}</p>
+          <p className={`text-xs tabular-nums ${MUTED}`}>
+            {t(now.people.length > 1 ? 'core.sign.asked_others' : 'core.sign.asked_alone', {
+              at: formatDateTime(ask.at, user.timeZone),
+            })}
+          </p>
+          {now.count > 0 && <p className={MUTED}>{t('core.signing.refused_stays')}</p>}
+          <div className="flex flex-wrap gap-2">
+            {may('reopen') && now.count === 0 && (
+              <Button variant="primary" onClick={() => setOpen('reopen')}>
+                {t('core.signing.reopen_change')}
+              </Button>
+            )}
+            {may('answer') && <Button onClick={() => setOpen('answer')}>{t('core.sign.answer')}</Button>}
+          </div>
+        </section>
+      )}
+
+      {now && links && (
+        <>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className={H2}>
+              {page.state === 'complete'
+                ? t(now.people.length > 1 ? 'core.signing.finished' : 'core.sign.finished_one')
+                : now.people.length > 1
+                  ? t('core.signing.progress', { count: now.count, people: now.people.length })
+                  : t('core.sign.waiting_one')}
+            </h2>
+            {page.state === 'waiting' && (
+              <p className={`text-xs tabular-nums ${links.late ? 'text-[var(--status-warning)]' : MUTED}`}>
+                {t(links.late ? 'core.sign.sent_late' : 'core.sign.sent_on', {
+                  at: formatDateTime(links.at, user.timeZone),
+                  until: formatDate(links.until),
+                })}
+              </p>
+            )}
+          </div>
+          {page.state === 'waiting' && !links.open && !links.late && !ask && (
+            <Notice tone="warning">{t('core.sign.links_stopped')}</Notice>
+          )}
+          {now.people.map((person, at) => (
+            <TrackCard
+              key={at}
+              home={home}
+              page={page}
+              links={links}
+              person={person}
+              at={at}
+              onMove={() => setOpen({ moves: at })}
+              onProof={() => setOpen({ proves: person })}
+              onRegister={() => setOpen('sign')}
+              onVoid={may('void') && person.event && !person.proof ? () => setOpen({ voids: person }) : undefined}
+            />
+          ))}
+          {!ask && (may('send') || may('sign') || may('refuse')) && (
+            <div className="flex flex-wrap gap-2">
+              {may('send') && (
+                <Button variant={links.open ? 'ghost' : 'primary'} onClick={() => setOpen('send')}>
+                  {t('core.sign.send_again')}
+                </Button>
+              )}
+              {may('sign') && (
+                <Button variant="ghost" onClick={() => setOpen('sign')}>
+                  {t('core.signing.register')}
+                </Button>
+              )}
+              {may('refuse') && (
+                <Button variant="ghost" onClick={() => setOpen('refuse')}>
+                  {t('core.signing.refuse')}
+                </Button>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {now && !links && (
         <section className={`${CARD} space-y-2 p-5`}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className={H2}>
@@ -136,8 +230,13 @@ export function SigningTab({ address, page, onAlready }: SigningTabProps) {
           <People people={now.people} signs onVoid={may('void') ? (person) => setOpen({ voids: person }) : undefined} />
           {(may('sign') || may('refuse')) && (
             <div className="flex flex-wrap gap-2 pt-1">
+              {may('send') && (
+                <Button variant="primary" onClick={() => setOpen('send')}>
+                  {t('core.sign.send')}
+                </Button>
+              )}
               {may('sign') && (
-                <Button variant="primary" onClick={() => setOpen('sign')}>
+                <Button variant={may('send') ? undefined : 'primary'} onClick={() => setOpen('sign')}>
                   {t('core.signing.register')}
                 </Button>
               )}
@@ -181,7 +280,20 @@ export function SigningTab({ address, page, onAlready }: SigningTabProps) {
       {open === 'refuse' && now && <RefuseDrawer {...drawer} now={now} />}
       {open === 'reopen' && now && <ReopenDrawer {...drawer} now={now} />}
       {open === 'file' && <FileDrawer {...drawer} />}
-      {typeof open === 'object' && <VoidDrawer {...drawer} person={open.voids} />}
+      {open === 'send' && now && page.send && <SendDrawer {...drawer} now={now} send={page.send} />}
+      {open === 'answer' && ask && links && <AnswerDrawer {...drawer} name={ask.name ?? ''} at={links.askOf} />}
+      {typeof open === 'object' && 'voids' in open && <VoidDrawer {...drawer} person={open.voids} />}
+      {typeof open === 'object' && 'moves' in open && now && (
+        <MoveDrawer {...drawer} person={now.people[open.moves]} at={open.moves} />
+      )}
+      {typeof open === 'object' && 'proves' in open && now && (
+        <ProofDrawer
+          person={open.proves}
+          version={now.number}
+          document={page.document ? moduleText(page.document) : ''}
+          onClose={close}
+        />
+      )}
     </div>
   );
 }
@@ -202,6 +314,8 @@ function Papers({ home, page, onSend }: { home: string; page: SigningPage; onSen
   const good = files.filter(({ state }) => state !== 'refused');
   const done = !now || state === 'complete';
   const waits = !!now && now.count === 0;
+  // Whoever signed here left nothing to send.
+  const byLink = !!now && now.count > 0 && now.people.every(({ on, proof }) => !on || proof);
   const nowhere = !!page.tray && !(page.tray.stored && page.tray.scanned);
 
   return (
@@ -219,10 +333,23 @@ function Papers({ home, page, onSend }: { home: string; page: SigningPage; onSen
             <Download href={`${home}/${now.number}/pdf`} label={t('core.signing.final', { number: now.number })} />
           </li>
         )}
+        {now && (now.copy || (page.links && state === 'waiting')) && (
+          <li className={ROW}>
+            <div className="min-w-0 flex-1 basis-52">
+              <p className="font-medium">{t('core.sign.copy_file')}</p>
+              <p className={`text-xs ${MUTED}`}>
+                {t(now.copy ? 'core.sign.copy_ready' : 'core.sign.copy_later')}
+                {now.copy &&
+                  ` ${keep ? t('core.signing.file_kept_years', { years: keep }) : t('core.signing.file_kept')}`}
+              </p>
+            </div>
+            {now.copy && <Download href={`${home}/${now.number}/signed`} label={t('core.sign.copy_file')} />}
+          </li>
+        )}
         {files.map((file) => (
           <Signed key={file.id} file={file} keep={keep} />
         ))}
-        {good.length === 0 && !waits && (
+        {good.length === 0 && !waits && !byLink && (
           <li className={ROW}>
             <div className="min-w-0 flex-1 basis-52">
               <p className="font-medium">{t('core.signing.file')}</p>

@@ -306,6 +306,11 @@ func AuditBy(ctx context.Context, tx *sql.Tx, p *Principal, action, entityType, 
 	return auditAs(ctx, tx, p.author(), p.TenantID, p.UserID, action, entityType, entityID, ip)
 }
 
+// AuditGuest is [Audit] for who has no account, and came by a link.
+func AuditGuest(ctx context.Context, tx *sql.Tx, tenantID, action, entityType, entityID, ip string) error {
+	return audit(ctx, tx, sdk.ActorGuestToken, tenantID, "", action, entityType, entityID, ip, "{}")
+}
+
 func auditAs(ctx context.Context, tx *sql.Tx, as sdk.ActorType, tenantID, userID, action, entityType, entityID, ip string) error {
 	return audit(ctx, tx, as, tenantID, userID, action, entityType, entityID, ip, "{}")
 }
@@ -341,7 +346,7 @@ func audit(ctx context.Context, tx *sql.Tx, as sdk.ActorType, tenantID, userID, 
 		return err
 	}
 	actor := "system"
-	if userID != "" {
+	if userID != "" || as == sdk.ActorGuestToken {
 		actor = string(as)
 	}
 	_, err = tx.ExecContext(ctx, `

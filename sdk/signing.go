@@ -17,6 +17,11 @@ type Signing struct {
 	Done func(ctx context.Context, tx Tx, id string, now Signed) error
 	// Files names the record that has the signed PDF among its files. It is nil when that is the record itself.
 	Files func(ctx context.Context, tx Tx, id string) (kind, of string, err error)
+	// Send is the permission of who sends a version, so that people sign it by a link of their own when the agency allows
+	// that (EM-111). It is of the module, and empty for records that people only sign somewhere else.
+	Send string
+	// Hears are the memberships that hear of what somebody did by their link. The kind of record then has [NoticeStatus].
+	Hears func(ctx context.Context, tx Tx, id string) ([]string, error)
 }
 
 // The steps of a [Signing].
@@ -33,6 +38,13 @@ const (
 	SignReopen = "reopen"
 	// SignFile keeps the PDF with the signatures.
 	SignFile = "file"
+	// SignSend sends a link to each person, SignMove gives one of them another e-mail, and SignRemind sends it again.
+	SignSend   = "send"
+	SignMove   = "move"
+	SignRemind = "remind"
+	// SignAsk says that a person wants another text, and SignAnswer that this one stays.
+	SignAsk    = "ask"
+	SignAnswer = "answer"
 )
 
 // The states of a version that people sign.
@@ -55,7 +67,12 @@ type Signed struct {
 	Names     []string
 	// Who is the person that the step was about, and Why the reason that somebody wrote.
 	Who, Why string
+	// ByLink says that the person did it, by their own link, and nobody of the agency.
+	ByLink bool
 }
+
+// SignSteps are the steps of a version that waits for signatures by a link, besides those of what the team tells.
+var SignSteps = []string{SignSend, SignMove, SignRemind, SignAsk, SignAnswer}
 
 // SignSeveral is the place of signatures that were not all in the same one.
 const SignSeveral = "several"

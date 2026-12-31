@@ -384,7 +384,7 @@ func (s *Service) ConfirmEntry(ctx context.Context, req ConfirmEntryRequest) (*C
 			SELECT
 				gl.id::text, gl.party_id::text, gl.module_id, gl.resource_type, gl.resource_id::text,
 				array_to_string(gl.allowed_actions, ','),
-				gl.require_otp, gl.otp_code_hash, gl.otp_expires_at, gl.otp_attempts, gl.otp_max_attempts,
+				gl.require_otp AND (gl.contact_id IS NULL OR `+asksCode+`), gl.otp_code_hash, gl.otp_expires_at, gl.otp_attempts, gl.otp_max_attempts,
 				gl.max_uses, gl.use_count, gl.expires_at, gl.revoked_at,
 				p.visibility, p.status
 			FROM core.guest_links gl

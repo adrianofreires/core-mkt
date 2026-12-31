@@ -24,7 +24,7 @@ func Forget(ctx context.Context, tx *sql.Tx, tenantID, key string, ids ...string
 			return err
 		}
 		for _, table := range []string{"notifications", "notification_mutes", "reminders", "comments", "time_entries", "timers", "hour_values", "automation_marks",
-			"custom_values", "custom_changes", "review_versions", "review_notes", "client_messages", "contact_notices", "signings", "papers", "paper_versions", "paper_signers"} {
+			"custom_values", "custom_changes", "review_versions", "review_notes", "client_messages", "contact_notices", "signings", "papers", "paper_versions", "paper_signers", "paper_sides"} {
 			if _, err := tx.ExecContext(ctx, `
 				DELETE FROM core.`+table+` WHERE tenant_id = $1 AND record_key = $2 AND record_id = ANY($3::uuid[])`, tenantID, key, ids); err != nil {
 				return fmt.Errorf("entity: forget the %s: %w", table, err)

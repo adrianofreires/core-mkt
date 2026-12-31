@@ -223,6 +223,11 @@ func share(r *web.Request) (inertia.Props, error) {
 		if err != nil {
 			return nil, err
 		}
+		toSign, err := records.Signings(r).Waiting(r.Context(), principal)
+		if err != nil {
+			return nil, err
+		}
+		props["toSign"] = len(toSign)
 		props["announcement"] = announcements.StripOf(mine)
 		props["searched"] = registry.Searched(principal)
 		props["makes"] = records.Makes(registry, principal)

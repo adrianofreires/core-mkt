@@ -38,6 +38,12 @@ const (
 	// These have the title of an announcement, and where to read it (EM-95).
 	Announcement       = "announcement"
 	ClientAnnouncement = "client_announcement"
+
+	// These go to who signs a document by a link (EM-111). The copy has the PDF, and no link.
+	SignInvite   = "sign_invite"
+	SignReminder = "sign_reminder"
+	SignAnswer   = "sign_answer"
+	SignCopy     = "sign_copy"
 )
 
 // Most characters of each part, as the person writes it.
@@ -62,6 +68,8 @@ type Template struct {
 	Personal bool `json:"personal"`
 	// Coded shows a code where the others have a button.
 	Coded bool `json:"coded"`
+	// Plain has neither a button nor a code.
+	Plain bool `json:"plain"`
 	// Fields are what the text may have between braces, by their names in the code. Each language has its own
 	// names for them, core.messages.field_<name>.
 	Fields []string `json:"-"`
@@ -80,6 +88,10 @@ var Templates = []Template{
 	{ID: ClientNews, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: ClientAccess, Group: "clients", Fields: []string{"name", "summary", "agency"}},
 	{ID: ClientAnnouncement, Group: "clients", Fields: []string{"name", "summary", "agency"}},
+	{ID: SignInvite, Group: "signing", Fixed: true, Fields: []string{"name", "document", "agency"}},
+	{ID: SignReminder, Group: "signing", Fixed: true, Fields: []string{"name", "document", "agency"}},
+	{ID: SignAnswer, Group: "signing", Fixed: true, Fields: []string{"name", "document", "agency"}},
+	{ID: SignCopy, Group: "signing", Fixed: true, Plain: true, Fields: []string{"name", "document", "agency"}},
 	{ID: Reset, Group: "access", Fixed: true, Fields: []string{"name", "agency"}},
 	{ID: Invitation, Group: "access", Fixed: true, Fields: []string{"person", "agency"}},
 	{ID: PortalInvitation, Group: "access", Fixed: true, Fields: []string{"name", "client", "agency"}},

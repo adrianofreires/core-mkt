@@ -16,6 +16,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
+	"github.com/adrianofreires/core-mkt/internal/core/signings"
 )
 
 // SecurityQueue is the queue of e-mails that people wait for in order to get in (ADR-07).
@@ -173,6 +174,31 @@ func (m ToClient) Build(ctx context.Context) mail.Message {
 	return notice(ctx, one)
 }
 
+// ToSigner is an e-mail to who signs a document by a link of their own, or the copy with every signature (EM-111).
+type ToSigner struct {
+	signings.Letter
+	URL string // Address of the portal.
+}
+
+func (m ToSigner) Build(ctx context.Context) mail.Message {
+	one := letter{
+		template: m.Template, locale: m.Locale, agency: m.Agency, own: m.Own, said: m.Said, replyTo: m.ReplyTo,
+		values: map[string]any{"name": m.Name, "document": m.Document, "agency": m.Agency, "until": m.Until, "sum": m.Sum},
+	}
+	if m.Path != "" {
+		one.link = m.URL + m.Path
+	}
+	if m.Image != "" {
+		one.image = m.URL + m.Image
+	}
+	message := notice(ctx, one)
+	if m.File != nil {
+		message.Attachments = append(message.Attachments, mail.AttachData(m.File, m.FileName).WithMime("application/pdf"))
+	}
+
+	return message
+}
+
 // Sample shows a template with the data of an example, to who writes it. Its button works for nothing else.
 type Sample struct {
 	Template, Locale string
@@ -195,7 +221,7 @@ func (m Sample) Build(ctx context.Context) mail.Message {
 	}
 	if template.Coded {
 		sample.code = messages.ExampleCode
-	} else {
+	} else if !template.Plain {
 		sample.link = m.URL + "/app"
 	}
 
@@ -283,6 +309,7 @@ type letter struct {
 	note                           string // Key of a text after the explanation.
 	said                           string // What somebody wrote for this person alone, before the button.
 	items                          []Item
+	image                          string // Address of an image that nobody sees, or empty.
 	choose                         string // Address where the person chooses what to receive, or empty.
 	replyTo                        string // Who receives an answer, or empty.
 	values                         map[string]any
@@ -305,8 +332,9 @@ func notice(ctx context.Context, l letter) mail.Message {
 	}
 	name := "core.mail." + l.template
 
+	template, known := messages.Find(l.template)
 	words := messages.Text{Subject: text(name + "_subject"), Body: text(name + "_body")}
-	if template, ok := messages.Find(l.template); ok {
+	if known {
 		if own, ok := template.Write(l.own, l.values); ok {
 			words = own
 		}
@@ -319,8 +347,9 @@ func notice(ctx context.Context, l letter) mail.Message {
 		"Items":      l.items,
 		"URL":        l.link,
 		"Code":       l.code,
+		"Image":      l.image,
 	}
-	if l.link != "" || l.code != "" {
+	if l.link != "" || l.code != "" || known && template.Plain {
 		footnote := text(name + "_footnote")
 		if l.note != "" {
 			footnote += " " + text(l.note)

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -185,7 +186,7 @@ func (o Of) Signers(ctx context.Context, tx *sql.Tx) (all []Signer, err error) {
 	return all, err
 }
 
-// SaveSigners chooses who signs a record. The caller has checked them.
+// SaveSigners chooses who signs a record, also when nobody of the agency does. The caller has checked them.
 func (o Of) SaveSigners(ctx context.Context, tx *sql.Tx, p *auth.Principal, all []Signer) error {
 	return rls.AsSystem(ctx, tx, func() error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM core.paper_signers WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3`, o.Tenant, o.Key, o.ID); err != nil {
@@ -199,8 +200,11 @@ func (o Of) SaveSigners(ctx context.Context, tx *sql.Tx, p *auth.Principal, all 
 				return fmt.Errorf("papers: save a signer: %w", err)
 			}
 		}
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO core.paper_sides (tenant_id, record_key, record_id, agency) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (tenant_id, record_key, record_id) DO UPDATE SET agency = $4`, o.Tenant, o.Key, o.ID, slices.ContainsFunc(all, func(one Signer) bool { return one.Side == Agency }))
 
-		return nil
+		return err
 	})
 }
 

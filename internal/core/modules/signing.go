@@ -3,13 +3,17 @@ package modules
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
 
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/companies"
 	"github.com/adrianofreires/core-mkt/internal/core/papers"
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -38,7 +42,7 @@ func (r *request) SignPlaces() []sdk.Option {
 
 // SignPlace also knows the places of packs that the agency turned off, because a signature stays.
 func (r *request) SignPlace(place string) string {
-	if place == sdk.SignSeveral || slices.Contains(signPlaces, place) {
+	if place == sdk.SignSeveral || place == papers.ByLink || place == papers.BySystem || slices.Contains(signPlaces, place) {
 		return "core.signing.place_" + place
 	}
 	for _, pack := range r.reg.packs {
@@ -66,6 +70,39 @@ func (r *request) ReleaseSigned(ctx context.Context, kind, id, ended string) err
 	return r.paperOf(kind, id).Release(ctx, r.tx, r.who.Principal, ended)
 }
 
+// AfterSigner runs fn as the agency, for who signs a record by themselves: they have a link or a turn, which the caller has
+// checked, and maybe no account. The module hears of it from the Core, and never from them. member is who sent the record,
+// who may have left since. tx is of the system (EM-111).
+func (r *Registry) AfterSigner(ctx context.Context, tx *sql.Tx, tenant, member, ip string, res *Resource, fn func(tx sdk.Tx) error) error {
+	on, err := r.enabled(ctx, tx, tenant)
+	if err != nil {
+		return err
+	}
+	m, ok := r.find(res.Module)
+	if !ok || !slices.Contains(on, res.Module) {
+		return sdk.ErrNotFound
+	}
+	p := &auth.Principal{TenantID: tenant, MembershipID: member, ActorType: sdk.ActorAgencyMember, DataScope: auth.DataScope(sdk.DataScopeAll), Permissions: map[string]struct{}{}}
+	for _, key := range m.manifest.Permissions.Agency {
+		p.Permissions[key] = struct{}{}
+	}
+	locale := ""
+	if err := tx.QueryRowContext(ctx, `
+		SELECT m.user_id::text, t.default_locale FROM core.memberships m JOIN core.tenants t ON t.id = m.tenant_id WHERE m.tenant_id = $1 AND m.id = $2`, tenant, member).Scan(&p.UserID, &locale); err != nil {
+		return err
+	}
+	run := r.inside(tx, Who{Principal: p, Locale: locale, IP: ip}, res.Module)
+	run.chore = true
+
+	return rls.AsPerson(ctx, tx, p.ToTenantContext(), func() error {
+		if err := fn(run); err != nil {
+			return err
+		}
+
+		return run.leave(ctx)
+	})
+}
+
 // PeopleOf returns who signs a record: those of the agency, of the client, and the witnesses.
 func PeopleOf(ctx context.Context, tx sdk.Tx, res *Resource, id string) ([]papers.Person, error) {
 	r := tx.(*request)
@@ -80,6 +117,9 @@ func PeopleOf(ctx context.Context, tx sdk.Tx, res *Resource, id string) ([]paper
 		switch {
 		case one.Side == papers.Agency && s.company != nil:
 			person.For = cmp.Or(s.company.LegalName, s.company.Name)
+			if at := slices.IndexFunc(s.company.Signers, func(other companies.Signer) bool { return other.ID == one.Signer }); at >= 0 && !s.company.Signers[at].Gone {
+				person.Member = s.company.Signers[at].Member
+			}
 		case one.Side == papers.Client && s.party != nil && one.Name != s.party.Name:
 			person.For = cmp.Or(s.party.LegalName, s.party.Name)
 		}

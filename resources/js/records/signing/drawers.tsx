@@ -21,15 +21,17 @@ import { FileField, usePicked } from './FileField';
 import { People } from './People';
 import { lacks, roleOf, type Missing, type Person, type SigningPage, type Version } from './signing';
 
+type Body = Parameters<typeof router.post>[1];
+
 /** What a drawer sends: the page says whether it still is what the person saw. */
-function useSend(home: string, onDone: () => void) {
+export function useSend(home: string, onDone: () => void) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   return {
     errors,
     busy,
-    send: (path: string, body: Record<string, string | number | number[]>, kept?: () => void) => {
+    send: (path: string, body: Body, kept?: () => void) => {
       setBusy(true);
       inTurn((done) =>
         router.post(`${home}${path}`, body, {
@@ -50,17 +52,18 @@ function useSend(home: string, onDone: () => void) {
   };
 }
 
-interface DrawerProps {
+export interface DrawerProps {
   /** Where the steps go. */
   home: string;
   page: SigningPage;
   onClose: () => void;
 }
 
-const wrong = (errors: Record<string, string>) => errors.signing && <Notice tone="danger">{errors.signing}</Notice>;
+export const wrong = (errors: Record<string, string>) =>
+  errors.signing && <Notice tone="danger">{errors.signing}</Notice>;
 
 export function MissingList({ missing }: { missing: Missing }) {
-  const { text, fields, agency, client } = missing;
+  const { text, fields, agency, client, witness } = missing;
 
   return (
     <ul className="list-disc space-y-1 ps-5 text-sm">
@@ -75,6 +78,7 @@ export function MissingList({ missing }: { missing: Missing }) {
       )}
       {agency && <li>{t('core.signing.about_missing_agency')}</li>}
       {client && <li>{t('core.signing.about_missing_client')}</li>}
+      {witness && <li>{t('core.sign.missing_witness')}</li>}
     </ul>
   );
 }
@@ -227,12 +231,14 @@ interface WhyProps {
   title: string;
   run: string;
   label: string;
+  /** What is said below the reason, when it is not that it stays here. */
+  hint?: string;
   onClose: () => void;
-  children: ReactNode;
+  children?: ReactNode;
 }
 
 /** A step that needs a reason. */
-function WhyDrawer({ home, path, body, title, run, label, onClose, children }: WhyProps) {
+export function WhyDrawer({ home, path, body, title, run, label, hint, onClose, children }: WhyProps) {
   const [why, setWhy] = useState('');
   const { errors, busy, send } = useSend(home, onClose);
 
@@ -249,7 +255,7 @@ function WhyDrawer({ home, path, body, title, run, label, onClose, children }: W
       {children}
       <TextAreaField
         label={label}
-        hint={t('core.signing.why_help')}
+        hint={hint ?? t('core.signing.why_help')}
         rows={3}
         maxLength={1000}
         value={why}

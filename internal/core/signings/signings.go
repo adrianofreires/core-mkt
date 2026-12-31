@@ -47,6 +47,9 @@ type Step struct {
 	Event, Why string
 	// File is one of the tray of the person.
 	File string
+	// Sending is what [sdk.SignSend] sends, and Email the new one of a person, for [sdk.SignMove].
+	Sending *Sending
+	Email   string
 }
 
 func refuse(field, key string, values map[string]any) error {
@@ -62,13 +65,16 @@ func ofRecord(tx sdk.Tx, res *modules.Resource, id string) papers.Of {
 	return papers.Of{Tenant: who.Principal.TenantID, Key: res.ListKey(), ID: id}
 }
 
-// Do takes a step, and tells the module.
-func Do(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string, step Step) error {
+// Do takes a step of the team, and tells the module.
+func (s *Store) Do(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string, step Step) error {
 	raw, _, who := modules.Inside(tx)
 	if res.Paper == nil || res.Paper.Signing == nil || !tx.Can(res.Write) || !res.Paper.Sees(tx) || who.Principal.IsPreview {
 		return sdk.ErrNotFound
 	}
 	signing := res.Paper.Signing
+	if slices.Contains(sdk.SignSteps, step.Kind) && (step.Kind == sdk.SignAsk || !s.sends(tx, res)) {
+		return sdk.ErrNotFound
+	}
 	if err := signing.Lock(ctx, tx, id); err != nil {
 		return err
 	}
@@ -105,6 +111,10 @@ func Do(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string, step S
 		if now != nil && now.Count() == 0 {
 			return changed()
 		}
+	case sdk.SignSend, sdk.SignMove, sdk.SignRemind, sdk.SignAnswer:
+		if after.Who, err = s.links(ctx, tx, of, now, &step); err != nil {
+			return err
+		}
 	default:
 		events, name, err := happen(ctx, tx, now, &step)
 		if err != nil {
@@ -120,12 +130,26 @@ func Do(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string, step S
 			return err
 		}
 	}
-	if all, err = of.Signings(ctx, raw); err != nil {
+
+	return s.finish(ctx, tx, res, id, of, after)
+}
+
+// finish tells the module what a step did, and does what comes next: the copy with the signatures, for everybody, or the turn
+// of who signs now.
+func (s *Store) finish(ctx context.Context, tx sdk.Tx, res *modules.Resource, id string, of papers.Of, after sdk.Signed) error {
+	raw, _ := modules.Core(tx)
+	all, err := of.Signings(ctx, raw)
+	if err != nil {
 		return err
 	}
 	describe(&after, all)
+	if len(all) > 0 {
+		if err := s.follow(ctx, tx, res, id, of, &all[len(all)-1]); err != nil {
+			return err
+		}
+	}
 
-	return signing.Done(ctx, tx, id, after)
+	return res.Paper.Signing.Done(ctx, tx, id, after)
 }
 
 // current is the version that people sign or signed, or nil when somebody took the text back.
@@ -190,15 +214,19 @@ type Missing struct {
 	Fields []sdk.PaperField `json:"fields"`
 	Agency bool             `json:"agency"`
 	Client bool             `json:"client"`
+	// Witness is only for an agency that has them, while nobody chose who signs.
+	Witness bool `json:"witness"`
 }
 
-func (m Missing) any() bool { return m.Text || m.Agency || m.Client || len(m.Fields) > 0 }
+func (m Missing) any() bool { return m.Text || m.Agency || m.Client || m.Witness || len(m.Fields) > 0 }
 
 func missing(page *modules.PaperPage, people []papers.Person) Missing {
 	nobody := func(side string) bool {
 		return !slices.ContainsFunc(people, func(one papers.Person) bool { return one.Side == side && one.Name != "" })
 	}
-	lacks := Missing{Text: strings.TrimSpace(page.Body) == "", Fields: []sdk.PaperField{}, Agency: nobody(papers.Agency), Client: nobody(papers.Client)}
+	lacks := Missing{Text: strings.TrimSpace(page.Body) == "", Fields: []sdk.PaperField{}, Client: nobody(papers.Client), Witness: page.Signers.Wants && nobody(papers.Witness)}
+	// The agency only signs when it chose to, and then somebody has to answer for it.
+	lacks.Agency = page.Signers.AgencySigns && nobody(papers.Agency)
 	used := sdk.PaperFields(page.Body)
 	for _, field := range page.Fields {
 		if slices.Contains(used, field.Name) && field.Lacks() {
@@ -296,7 +324,7 @@ func happen(ctx context.Context, tx sdk.Tx, now *papers.Signing, step *Step) (ev
 	refused := now.Refusal() != nil
 	switch step.Kind {
 	case sdk.SignPerson:
-		if refused {
+		if refused || now.Asks() != nil {
 			return nil, "", changed()
 		}
 		if len(step.People) == 0 {
@@ -338,6 +366,9 @@ func happen(ctx context.Context, tx sdk.Tx, now *papers.Signing, step *Step) (ev
 		at := slices.IndexFunc(now.Events, func(one papers.Event) bool { return one.ID == step.Event && one.Kind == papers.Signed })
 		if at < 0 || cmp.Or(now.Standing(now.Events[at].Person), &papers.Event{}).ID != step.Event {
 			return nil, "", changed()
+		}
+		if now.Events[at].Proof != nil { // The person did it, so nobody else takes it back.
+			return nil, "", refuse("signing", "core.signing.proof_stays", nil)
 		}
 		names, events = []string{now.People[now.Events[at].Person].Name}, append(events, papers.Event{Kind: papers.Voided, Voids: step.Event, Why: step.Why})
 	default:

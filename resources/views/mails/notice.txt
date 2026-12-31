@@ -26,6 +26,10 @@
 
 {{.Footnote}}
 {{- end}}
+{{- if and .Footnote (not .URL) (not .Code)}}
+
+{{.Footnote}}
+{{- end}}
 {{- if .Choose}}
 
 {{.Choose}}:

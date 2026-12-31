@@ -126,6 +126,9 @@ type Page struct {
 // ExampleCode is what a preview and a test show.
 const ExampleCode = "482913"
 
+// ExampleSum is in the place of the fingerprint of a file.
+const ExampleSum = "3f8a…c21e"
+
 // CodeMinutes is how long the code of an approval works.
 const CodeMinutes = 10
 
@@ -133,7 +136,8 @@ const CodeMinutes = 10
 func (t Template) Examples(locale, name, agency string) map[string]any {
 	return map[string]any{
 		"name": name, "agency": agency, "person": core(locale, "core.messages.example_person", nil), "text": core(locale, "core.messages.example_text", nil),
-		"summary": t.sample(locale, "example"), "client": core(locale, "core.messages.example_client", nil), "minutes": t.minutes(), "days": int(auth.InvitationTTL.Hours() / 24),
+		"summary": t.sample(locale, "example"), "client": core(locale, "core.messages.example_client", nil), "document": core(locale, "core.messages.example_document", nil),
+		"until": core(locale, "core.messages.example_until", nil), "sum": ExampleSum, "minutes": t.minutes(), "days": int(auth.InvitationTTL.Hours() / 24),
 	}
 }
 
@@ -182,7 +186,7 @@ func (s *Store) Show(ctx context.Context, p *auth.Principal, id, agency string) 
 			}
 			if t.Coded {
 				one.Code = ExampleCode
-			} else {
+			} else if !t.Plain {
 				one.Action = core(locale, "core.mail."+t.ID+"_action", examples)
 			}
 			for _, field := range t.Fields {

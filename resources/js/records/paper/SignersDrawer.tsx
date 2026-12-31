@@ -31,7 +31,7 @@ export function SignersDrawer({ address, signers, client, manages, onClose }: Si
   const [rows, setRows] = useState<Record<Side, Signer[]>>(() => ({
     agency: signers.agency.length > 0 ? signers.agency : [blank('agency')],
     client: signers.client.length > 0 ? signers.client : [blank('client')],
-    witness: signers.witness,
+    witness: signers.witness.length === 0 && signers.wants ? [blank('witness'), blank('witness')] : signers.witness,
   }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -163,7 +163,7 @@ export function SignersDrawer({ address, signers, client, manages, onClose }: Si
                     value={one.signer}
                     onChange={(event) => change('agency', at, { signer: event.target.value })}
                   >
-                    <option value="">{t('core.records.choose')}</option>
+                    <option value="">{t('core.sign.nobody_agency')}</option>
                     {signers.colleagues
                       .filter(({ id }) => id === one.signer || !rows.agency.some(({ signer }) => signer === id))
                       .map(({ id, name, position, expired }) => (
@@ -178,6 +178,7 @@ export function SignersDrawer({ address, signers, client, manages, onClose }: Si
               </div>
             ))
           )}
+          <p className={`text-xs ${MUTED}`}>{t('core.sign.nobody_agency_help')}</p>
           <p className={`text-xs ${MUTED}`}>
             {manages ? (
               <Link href={COMPANIES} className="underline underline-offset-4">

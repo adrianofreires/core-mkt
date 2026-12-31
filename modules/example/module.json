@@ -1,7 +1,7 @@
 {
     "id": "example",
     "version": "0.1.0",
-    "core_sdk_version": "0.25.0",
+    "core_sdk_version": "0.26.0",
     "kind": "domain_module",
     "license": "LicenseRef-Core-MKT",
     "db_schema": "mod_example",

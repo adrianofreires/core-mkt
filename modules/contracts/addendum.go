@@ -20,7 +20,7 @@ const (
 func addenda() sdk.Resource {
 	return sdk.Resource{
 		Kind: kindAddendum, Path: "contracts-addenda", Icon: sdk.IconContract, Read: read, Write: write, Inside: kind, Refills: []string{kind},
-		Show: showAddendum, Form: addendumForm, Save: saveAddendum, Look: lookAddendum, Briefs: briefsOfAddenda,
+		Show: showAddendum, Form: addendumForm, Save: saveAddendum, Look: lookAddendum, Briefs: briefsOfAddenda, Notices: []sdk.NoticeKind{sdk.NoticeStatus},
 		Delete: &sdk.Deletion{Permission: write, Run: removeAddendum},
 		Paper: &sdk.Paper{Tab: tabText, Sees: sees, About: aboutAddendum, Models: models, Changed: func(ctx context.Context, tx sdk.Tx, id, what string) error {
 			c, _, err := findAddendum(ctx, tx, id)
@@ -312,7 +312,7 @@ func signAddendum(ctx context.Context, tx sdk.Tx, id string, sent sdk.Values) (*
 		return nil, err
 	}
 
-	return &sdk.Goes{Kind: kind, ID: c.ID, Tab: tabTerm}, c.takeAddendum(ctx, tx, t, sent.Get("signed_on"))
+	return &sdk.Goes{Kind: kind, ID: c.ID, Tab: tabTerm}, c.takeAddendum(ctx, tx, t, sent.Get("signed_on"), "addendum_signed")
 }
 
 // mayVoidAddendum is only for the last change: one that came later was written over it.

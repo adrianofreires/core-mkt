@@ -229,6 +229,11 @@ try {
   await page.goto(`${address}/app/contracts-templates`);
   const template = await page.getByRole('link', { name: 'Social media' }).getAttribute('href');
 
+  // Only the client signs until the agency chooses otherwise.
+  const signs = (enabled) =>
+    put(page, '/app/settings/signing', { enabled, agency: true, witness: false, phrase: '', remind: 3, days: 15, visits: true, opens: true });
+  await signs(false);
+
   // A contract that people sign: refused, back to a draft, signed by one of them, and another that everyone signed.
   const waits = [];
   for (const title of ['Website', 'Newsletter']) {
@@ -261,6 +266,56 @@ try {
   await page.goto(`${address}${complete}?tab=signing`);
   await prepare();
   await step('Record a signature', 'Record', both, 'Everyone signed');
+
+  // One that the client signs by a link, and then the agency in the system.
+  await signs(true);
+  await page.goto(address + companies);
+  const other = `${companies}/${await page.evaluate(() => JSON.parse(document.querySelector('script[data-page]').textContent).props.companies.find((one) => one.legalName === 'Demo Media Ltd').id)}`;
+  await put(page, `${other}/signers`, { name: 'Lia Prado', position: 'Partner', signs: true, member: me }, 'POST');
+  const linked = await send(page, '/app/contracts', values({
+    title: 'Blog', client: client.split('/').at(-1), company: other.split('/').at(-1), owner: me, start: month(0), lasts: '12', at_end: 'warn', currency: 'BRL', deal: monthly(300_000),
+  }));
+  await put(page, `${linked}/paper`, { text: `<p>For ${field('client.name')}, ${field('values.monthly')}.</p>${field('paper.signatures', 'div')}`, seen: 0 });
+  await page.goto(`${address}${linked}?tab=signing`);
+  await prepare();
+  await check(page, 'light a document to send');
+  await step('Send to sign', 'Send', (dialog) => dialog.getByRole('button', { name: 'See the e-mail' }).click(), 'The document was sent');
+  await page.reload();
+  const signer = await browser.open(await page.evaluate(async (path) => {
+    const token = decodeURIComponent(document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? '');
+    const headers = { 'Content-Type': 'application/json', Accept: 'application/json', 'X-XSRF-TOKEN': token };
+    const people = JSON.parse(document.querySelector('script[data-page]').textContent).props.signing.now.people;
+    const person = people.findIndex(({ side }) => side === 'client');
+    return (await (await fetch(`${path}/signing/links`, { method: 'POST', headers, body: JSON.stringify({ person }) })).json()).link;
+  }, linked));
+  const reading = async (name) => {
+    for (const theme of ['light', 'dark']) {
+      await signer.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+      await signer.waitForTimeout(300); // The colors change little by little.
+      await check(signer, `${theme} ${name}`);
+      await signer.setViewportSize(PHONE);
+      await check(signer, `${theme} phone ${name}`);
+      await signer.setViewportSize(COMPUTER);
+    }
+  };
+  await signer.getByRole('button', { name: 'Sign', exact: true }).waitFor();
+  await reading('a document to sign');
+  await signer.getByRole('button', { name: 'Ask for a change or refuse' }).click();
+  await signer.getByRole('dialog').waitFor();
+  await reading('asking for a change');
+  await signer.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await signer.getByRole('button', { name: 'Sign', exact: true }).click();
+  const signing = signer.getByRole('dialog');
+  await signing.getByRole('button', { name: 'Sign', exact: true }).click();
+  await signing.getByText('Write your full name as it is').waitFor();
+  await reading('signing by a link');
+  await signing.getByLabel('Write your full name').fill('Maria');
+  await signing.getByRole('checkbox').check();
+  await signing.getByRole('button', { name: 'Sign', exact: true }).click();
+  await signer.getByText('You signed the document').waitFor();
+  await reading('a document that somebody signed');
+  await page.goto(`${address}/app/to-sign`);
+  const mine = await page.getByRole('link', { name: 'Read the document: Blog' }).getAttribute('href');
 
   const relation = `project:${project.split('/').at(-1)}`;
   for (const [title, more] of [
@@ -428,7 +483,7 @@ try {
     ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
     '/app/contracts', '/app/contracts/overview', '/app/contracts/new', contract, `${contract}/edit`, ...['charges', 'activity'].map((tab) => `${contract}?tab=${tab}`), `${client}/contracts`, services, '/app/contracts/types',
-    ...['', '?tab=term', '?tab=charges', '?tab=projects', '?tab=activity', '/edit'].map((tab) => signed + tab), change, `${change}?tab=text`, `${change}?tab=signing`, waiting, `${waiting}?tab=signing`, `${waiting}?tab=text`, `${complete}?tab=signing`, '/app/contracts?tab=waiting', `${change}/edit`,
+    ...['', '?tab=term', '?tab=charges', '?tab=projects', '?tab=activity', '/edit'].map((tab) => signed + tab), change, `${change}?tab=text`, `${change}?tab=signing`, waiting, `${waiting}?tab=signing`, `${waiting}?tab=text`, `${complete}?tab=signing`, `${linked}?tab=signing`, '/app/to-sign', mine, '/app/settings/signing', '/app/settings/codes', '/app/contracts?tab=waiting', `${change}/edit`,
     `${contract}?tab=text`, '/app/contracts-templates', template, '/app/settings/papers',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'files', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),
@@ -498,6 +553,10 @@ try {
     await page.getByRole('button', { name: /^Void: / }).first().click();
     await page.getByRole('dialog').waitFor();
     await check(page, `${theme} a signature that was a mistake`);
+    await page.goto(`${address}${linked}?tab=signing`);
+    await page.getByRole('button', { name: 'See the proof' }).click();
+    await page.getByRole('dialog').waitFor();
+    await check(page, `${theme} the proof of a signature`);
     await page.goto(`${address}${signed}?tab=term`);
     for (const line of await page.locator('summary').all()) await line.click();
     await check(page, `${theme} the details of what counted`);

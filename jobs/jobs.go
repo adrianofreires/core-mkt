@@ -14,6 +14,7 @@ var All = []any{
 	SendInvitation{},
 	SendPasswordReset{},
 	SendSample{},
+	SendSignCode{},
 	SendVaultWarning{},
 	SendAccessWarning{},
 }

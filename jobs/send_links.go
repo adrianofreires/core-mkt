@@ -121,6 +121,28 @@ func (j SendApprovalCode) Handle(ctx context.Context) error {
 	return send(ctx, code.Email, mails.ApprovalCode{Code: code, Own: messages.ForLink(ctx, pool, j.TenantID, messages.ApprovalCode, code.Locale)})
 }
 
+// SendSignCode e-mails the code of who opens or signs a document by a link. It is made here, as that of [SendApprovalCode].
+type SendSignCode struct {
+	TenantID  string `json:"tenant_id"`
+	Recipient string `json:"recipient"`
+}
+
+func (SendSignCode) JobName() string           { return "core.sign.send_code" }
+func (SendSignCode) JobOptions() queue.Options { return linkOptions }
+
+func (j SendSignCode) Handle(ctx context.Context) error {
+	pool := db.From(ctx).Pool()
+	code, err := signingsOf(ctx, services.From(ctx).Modules).NewCode(ctx, j.TenantID, j.Recipient)
+	if errors.Is(err, sdk.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	return send(ctx, code.Email, mails.ApprovalCode{Code: code, Own: messages.ForLink(ctx, pool, j.TenantID, messages.ApprovalCode, code.Locale)})
+}
+
 // send delivers now, because this already runs on the queue.
 func send(ctx context.Context, to string, message mail.Mailable) error {
 	err := mail.To(mail.Address{Email: to}).Send(ctx, message)

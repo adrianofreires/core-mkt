@@ -29,6 +29,8 @@ type Person struct {
 	// Email and Document are never on a page: they are for who checks a signature later.
 	Email    string `json:"email,omitempty"`
 	Document string `json:"document,omitempty"`
+	// Member is the account of someone of the agency, who then signs in the system itself.
+	Member string `json:"member,omitempty"`
 }
 
 // The kinds of [Event].
@@ -38,20 +40,51 @@ const (
 	Voided   = "voided"
 	Waiting  = "waiting"
 	Reopened = "reopened"
+	// Sent and Moved are of the links: somebody sent them, or gave one person another e-mail. Asked is a person who wants
+	// another text, and Answered keeps the one that there is (EM-111).
+	Sent     = "sent"
+	Moved    = "moved"
+	Asked    = "asked"
+	Answered = "answered"
 )
+
+// Where a person signs in the system itself: by their own link, or signed in.
+const (
+	ByLink   = "link"
+	BySystem = "system"
+)
+
+// Proof is how the system knows a signature that happened in it. It stays with the signature.
+type Proof struct {
+	Name     string `json:"name"`
+	Document string `json:"document,omitempty"`
+	Email    string `json:"email"`
+	// Code says that the person typed the code that went to Email, and SecondFactor that they proved it in the system.
+	Code         bool `json:"code"`
+	SecondFactor bool `json:"secondFactor,omitempty"`
+	// Phrase is what they accepted, and Sum the fingerprint of the file that they signed.
+	Phrase  string `json:"phrase"`
+	Sum     string `json:"sum"`
+	IP      string `json:"ip,omitempty"`
+	Browser string `json:"browser,omitempty"`
+	// At is the time of the server, with the zone of the agency.
+	At string `json:"at"`
+}
 
 // Event is what happened to a version.
 type Event struct {
 	ID, Kind string
-	// Person is the place in the people of the version, for one who signed or refused.
+	// Person is the place in the people of the version, for one who signed or refused, or whom a link is about.
 	Person int
 	// On and Place are of a signature.
 	On, Place string
 	// Voids is the signature that was a mistake.
-	Voids  string
-	Why    string
-	Author string // a membership
-	At     time.Time
+	Voids string
+	Why   string
+	// Author is a membership, or empty for who acted by the link of Recipient.
+	Author, Recipient string
+	Proof             *Proof
+	At                time.Time
 }
 
 // Signing is a version of a record that is ready to sign. The file itself comes only from [Of.File].
@@ -78,6 +111,20 @@ func (s *Signing) Standing(person int) *Event {
 	}
 
 	return nil
+}
+
+// Asks returns the change that a person asked for and nobody answered, or nil. Nobody signs meanwhile (EM-111).
+func (s *Signing) Asks() (open *Event) {
+	for i := range s.Events {
+		switch one := &s.Events[i]; one.Kind {
+		case Asked:
+			open = one
+		case Answered, Sent:
+			open = nil
+		}
+	}
+
+	return open
 }
 
 func (s *Signing) voids(id string) bool {
@@ -135,11 +182,16 @@ func (o Of) Signings(ctx context.Context, tx *sql.Tx) (all []Signing, err error)
 			Event
 		}
 		rows, err = tx.QueryContext(ctx, `
-			SELECT e.signing_id::text, e.id::text, e.kind, COALESCE(e.person, -1), COALESCE(e.signed_on::text, ''), e.place, COALESCE(e.voids::text, ''), e.why, e.author_id::text, e.created_at
+			SELECT e.signing_id::text, e.id::text, e.kind, COALESCE(e.person, -1), COALESCE(e.signed_on::text, ''), e.place, COALESCE(e.voids::text, ''), e.why, COALESCE(e.author_id::text, ''), COALESCE(e.recipient_id::text, ''), e.proof, e.created_at
 			FROM core.signing_events e JOIN core.signings s ON s.tenant_id = e.tenant_id AND s.id = e.signing_id
 			WHERE s.tenant_id = $1 AND s.record_key = $2 AND s.record_id = $3 ORDER BY e.id`, o.Tenant, o.Key, o.ID)
 		events, err := sdk.Collect(rows, err, func(row sdk.Scanner, e *happened) error {
-			return row.Scan(&e.of, &e.ID, &e.Kind, &e.Person, &e.On, &e.Place, &e.Voids, &e.Why, &e.Author, &e.At)
+			var proof []byte
+			if err := row.Scan(&e.of, &e.ID, &e.Kind, &e.Person, &e.On, &e.Place, &e.Voids, &e.Why, &e.Author, &e.Recipient, &proof, &e.At); err != nil || proof == nil {
+				return err
+			}
+
+			return json.Unmarshal(proof, &e.Proof)
 		})
 		for _, one := range events {
 			at := slices.IndexFunc(all, func(s Signing) bool { return s.ID == one.of })
@@ -179,14 +231,25 @@ func (o Of) Close(ctx context.Context, tx *sql.Tx, p *auth.Principal, file, page
 func (o Of) Happen(ctx context.Context, tx *sql.Tx, p *auth.Principal, signing string, events ...Event) error {
 	return rls.AsSystem(ctx, tx, func() error {
 		for _, one := range events {
-			var person any
-			if one.Kind == Signed || one.Kind == Refused {
+			var person, proof any
+			if slices.Contains([]string{Signed, Refused, Moved, Asked, Answered}, one.Kind) {
 				person = one.Person
 			}
+			if one.Proof != nil {
+				kept, err := json.Marshal(one.Proof)
+				if err != nil {
+					return err
+				}
+				proof = string(kept)
+			}
+			author := p.MembershipID
+			if one.Recipient != "" { // The person themselves, and nobody of the agency.
+				author = ""
+			}
 			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO core.signing_events (id, tenant_id, signing_id, kind, person, signed_on, place, voids, why, author_id)
-				VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::date, $7, NULLIF($8, '')::uuid, $9, $10)`,
-				sdk.NewID(), o.Tenant, signing, one.Kind, person, one.On, one.Place, one.Voids, one.Why, p.MembershipID); err != nil {
+				INSERT INTO core.signing_events (id, tenant_id, signing_id, kind, person, signed_on, place, voids, why, author_id, recipient_id, proof)
+				VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::date, $7, NULLIF($8, '')::uuid, $9, NULLIF($10, '')::uuid, NULLIF($11, '')::uuid, $12)`,
+				sdk.NewID(), o.Tenant, signing, one.Kind, person, one.On, one.Place, one.Voids, one.Why, author, one.Recipient, proof); err != nil {
 				return fmt.Errorf("papers: keep what happened to a version: %w", err)
 			}
 		}

@@ -19,6 +19,7 @@ import type { Clocked, HourRights, Running } from '../hours/types';
 import { Bell } from '../notices/Bell';
 import { usePresence } from '../push/push';
 import type { Moves } from '../records/types';
+import { TO_SIGN } from '../records/signing/signing';
 import { Search } from '../search/Search';
 import { hintOf } from '../search/search';
 import type { Theme } from '../theme';
@@ -78,6 +79,8 @@ export interface SharedProps {
   entrance?: string;
   /** How many notices the person has not read, up to 100. */
   unread: number;
+  /** How many documents wait for the person to sign them for the agency. */
+  toSign?: number;
   /** What stands out for the person and they have not read, on every page. */
   announcement?: Strip | null;
   /** The e-mails that the agency turned off, by the ID of their template. */
@@ -127,6 +130,17 @@ export function AgencyLayout({ title, subtitle, actions, children }: AgencyLayou
         [item.path, ...(item.covers ?? [])].some((at) => path === at || path.startsWith(`${at}/`)),
       icon: item.icon,
     })),
+    ...(props.toSign || path === TO_SIGN
+      ? [
+          {
+            id: 'to-sign',
+            label: t('core.sign.mine_menu', { count: props.toSign ?? 0 }),
+            href: TO_SIGN,
+            active: path === TO_SIGN || path.startsWith(`${TO_SIGN}/`),
+            icon: 'contract' as const,
+          },
+        ]
+      : []),
     ...(props.hourRights
       ? [
           {

@@ -26,11 +26,12 @@ var ofValues = []string{"adjusted", "monthly", "once", "shares", "billing", "lat
 
 // ofText are the changes to what only who sees the values knows that exists.
 var ofText = []string{"text", "signers", "addendum_draft", "addendum_deleted", "addendum_text", "addendum_signers", "skipped", "unskipped",
-	"addendum_sign_prepared", "addendum_sign_person", "addendum_sign_person_voided", "addendum_sign_refused", "addendum_sign_waiting", "addendum_sign_back", "addendum_sign_pdf"}
+	"addendum_sign_prepared", "addendum_sign_person", "addendum_sign_person_voided", "addendum_sign_refused", "addendum_sign_waiting", "addendum_sign_back", "addendum_sign_pdf",
+	"addendum_sign_sent", "addendum_sign_moved", "addendum_sign_reminded", "addendum_sign_answered", "by_link_addendum_person", "by_link_addendum_refused", "by_link_addendum_asked"}
 
 // withDate and withNumber have it in their text.
 var (
-	withDate   = []string{"signed", "renewed", "stopped", "closed", "addendum_signed", "skipped", "unskipped"}
+	withDate   = []string{"signed", "signed_all", "addendum_signed_all", "renewed", "stopped", "closed", "addendum_signed", "skipped", "unskipped"}
 	withNumber = []string{"addendum_draft", "addendum_deleted", "addendum_voided"}
 )
 
@@ -137,6 +138,9 @@ func (c contract) billing(prices bool) string {
 	return text
 }
 
+// byLink starts the name of what a person did by a link of their own. The history shows it with their name.
+const byLink = "by_link_"
+
 // log says who did it: a person, or the system for what is due without anybody.
 func (c changes) log(ctx context.Context, tx sdk.Tx, id string) error {
 	who := tx.Person()
@@ -201,6 +205,8 @@ func history(ctx context.Context, tx sdk.Tx, c contract) (sdk.Panel, error) {
 		}
 		entry := sdk.Entry{ID: e.id, Person: names.people[e.person].Name, Label: "contracts.activity." + e.action, At: e.at, Mine: e.person == tx.Person().MembershipID}
 		switch {
+		case strings.HasPrefix(e.action, byLink): // They did it themselves, whoever sent it.
+			entry.Person, entry.Mine, entry.Values = e.from, false, map[string]any{"number": e.to}
 		case strings.Contains(e.action, "sign_"): // Who it was about, and the version or the addendum.
 			entry.Values = map[string]any{"name": e.from, "number": e.to}
 		case slices.Contains(withDate, e.action):
