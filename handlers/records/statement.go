@@ -21,7 +21,7 @@ import (
 // statementBody is the largest request of a statement, in bytes.
 const statementBody = 4 << 20
 
-// statementRoutes compare the records with what a bank says (EM-124). The browser reads the file and sends its lines.
+// statementRoutes compare the records with what a bank says (EM-125). The browser reads the file and sends its lines.
 func (p pages) statementRoutes(route *routing.Router) {
 	path := p.statementPath()
 	route.Get(path, p.statementPage)

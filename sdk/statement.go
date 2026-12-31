@@ -8,7 +8,7 @@ const (
 	StatementNoIdea = ""
 )
 
-// BankStatement compares what a bank says with the records of a kind (EM-124). The browser reads the file of the bank, and only
+// BankStatement compares what a bank says with the records of a kind (EM-125). The browser reads the file of the bank, and only
 // its lines arrive. The module says what it knows about each one and suggests an answer, and nothing changes until a person
 // confirms.
 //

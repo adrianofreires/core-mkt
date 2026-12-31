@@ -32,7 +32,7 @@ const (
 	isTransfer = "account:"
 )
 
-// statement compares the entries with what a bank says (EM-124). The file shows how much each person of the team receives, so
+// statement compares the entries with what a bank says (EM-125). The file shows how much each person of the team receives, so
 // it is only for who sees salaries. A line never changes an entry that exists, except for paying one that waits.
 func statement() *sdk.BankStatement {
 	return &sdk.BankStatement{
