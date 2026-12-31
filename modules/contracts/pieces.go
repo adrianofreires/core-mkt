@@ -32,12 +32,12 @@ func channelOptions(ctx context.Context, tx sdk.Tx, lines []sdk.DealLine) ([]sdk
 	had, options := sdk.PiecesOf(lines), []sdk.Option{}
 	for _, one := range names {
 		if !one.Off || slices.ContainsFunc(had, func(p sdk.DealPieces) bool { return p.Channel == one.Value }) {
-			options = append(options, sdk.Option{Value: one.Value, Text: one.Name})
+			options = append(options, sdk.Option{Value: one.Value, Text: one.Name, Icon: sdk.ChannelIcon(one.Value, one.Name)})
 		}
 	}
 	for _, one := range had {
 		if !slices.ContainsFunc(names, func(i sdk.ListItem) bool { return i.Value == one.Channel }) {
-			options = append(options, sdk.Option{Value: one.Channel, Text: one.Name})
+			options = append(options, sdk.Option{Value: one.Channel, Text: one.Name, Icon: sdk.ChannelIcon(one.Channel, one.Name)})
 		}
 	}
 
@@ -64,7 +64,8 @@ func calledNow(one sdk.DealPieces, names map[string]string) string {
 func piecesCell(all []sdk.DealPieces, names map[string]string) sdk.Cell {
 	list := []sdk.Amount{}
 	for _, one := range all {
-		list = append(list, sdk.Amount{Text: calledNow(one, names), Count: one.Count})
+		name := calledNow(one, names)
+		list = append(list, sdk.Amount{Text: name, Icon: sdk.ChannelIcon(one.Channel, name), Count: one.Count})
 	}
 
 	return sdk.AmountsCell(list)
@@ -84,7 +85,9 @@ func (l lookup) said(all []sdk.DealPieces) string {
 func (l lookup) pieces(all []sdk.DealPieces) sdk.Panel {
 	grid, total := &sdk.Grid{Columns: []sdk.Column{{Label: "contracts.contract.channel"}, {Label: "contracts.contract.per_month"}}, Rows: []sdk.GridLine{}}, 0
 	for _, one := range all {
-		grid.Rows, total = append(grid.Rows, sdk.GridLine{Cells: []sdk.Cell{sdk.TextCell(calledNow(one, l.channels)), sdk.NumberCell(int64(one.Count))}}), total+one.Count
+		channel := sdk.TextCell(calledNow(one, l.channels))
+		channel.Icon = sdk.ChannelIcon(one.Channel, channel.Text)
+		grid.Rows, total = append(grid.Rows, sdk.GridLine{Cells: []sdk.Cell{channel, sdk.NumberCell(int64(one.Count))}}), total+one.Count
 	}
 	if len(all) > 1 {
 		grid.Foot = []sdk.Fact{{Label: "contracts.sum.pieces", Cell: sdk.NumberCell(int64(total))}}

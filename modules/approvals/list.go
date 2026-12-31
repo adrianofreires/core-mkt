@@ -366,7 +366,7 @@ func (l lookup) row(tx sdk.Tx, p piece, named bool) (sdk.Row, error) {
 		if err != nil {
 			return row, err
 		}
-		row.Within = within
+		row.Within, row.WithinIcon = within, sdk.ChannelIcon(p.Channel, "")
 	}
 
 	return row, nil

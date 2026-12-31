@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { IconButton, IconX, formatNumber, moduleText, t } from '../../../web/ui-kit';
 import { encodeRow, rowOf } from './fields';
+import { IconName } from './IconName';
 import { INPUT, MUTED } from './look';
 import { Options } from './Options';
 import { optionText, type Field } from './types';
@@ -26,8 +27,9 @@ export function AmountsField({ field, value, error, onChange, onDone }: AmountsF
   const [what, many] = field.columns ?? [];
   const most = field.max ?? 999;
   const rows = value.map(rowOf);
+  const find = (option: string) => options.find((other) => other.value === option);
   const nameOf = (option: string) => {
-    const one = options.find((other) => other.value === option);
+    const one = find(option);
 
     return one ? optionText(one) : '';
   };
@@ -46,7 +48,9 @@ export function AmountsField({ field, value, error, onChange, onDone }: AmountsF
       )}
       {rows.map(([option, count]) => (
         <div key={option} className={`${ROW} text-sm`}>
-          <bdi className="min-w-0 break-words">{nameOf(option)}</bdi>
+          <IconName icon={find(option)?.icon}>
+            <bdi className="min-w-0 break-words">{nameOf(option)}</bdi>
+          </IconName>
           <input
             type="number"
             inputMode="numeric"

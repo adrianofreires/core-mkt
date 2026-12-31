@@ -44,6 +44,8 @@ type ClientBrief struct {
 	Title string `json:"title"`
 	// About is where it goes, such as the channel, and may be empty.
 	About string `json:"about,omitempty"`
+	// Icon goes before About, and may be empty.
+	Icon Icon `json:"icon,omitempty"`
 }
 
 // Reviewing is how a record is reviewed.

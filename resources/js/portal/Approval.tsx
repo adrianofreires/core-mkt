@@ -19,6 +19,7 @@ import {
   t,
 } from '../../../web/ui-kit';
 import { useFresh, useHold } from '../records/fresh';
+import { IconName } from '../records/IconName';
 import { CARD, H2, MUTED, PRIMARY_LINK } from '../records/look';
 import { RecordCell } from '../records/RecordCell';
 import { Compare } from '../records/reviews/Compare';
@@ -131,7 +132,9 @@ export function Approval({ kind, sheet, custom, heading }: ApprovalProps & { hea
     end = (
       <p className={`border-t border-[var(--border-subtle)] p-4 text-sm ${MUTED}`}>
         {portal?.preview && sheet.turn
-          ? t('core.reviews.theirs_preview', { name: user.name?.split(' ')[0] || t('core.portal.preview_someone') })
+          ? t('core.reviews.theirs_preview', {
+              name: user.name?.split(' ')[0] || t('core.portal.preview_someone'),
+            })
           : t('core.reviews.theirs_who', { names: formatChoice(sheet.waits) })}
       </p>
     );
@@ -143,7 +146,11 @@ export function Approval({ kind, sheet, custom, heading }: ApprovalProps & { hea
         <div className="space-y-2">
           {heading}
           <div className={`flex flex-wrap items-center gap-x-5 gap-y-2 text-sm empty:hidden ${MUTED}`}>
-            {sheet.about && <span>{sheet.about}</span>}
+            {sheet.about && (
+              <IconName icon={sheet.icon}>
+                <span>{sheet.about}</span>
+              </IconName>
+            )}
             {narrow.map(({ name, cell }) => (
               <span key={name} className="inline-flex flex-wrap items-center gap-x-1.5 break-words">
                 {name}: <RecordCell cell={cell} statuses={[]} />
