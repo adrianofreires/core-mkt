@@ -167,6 +167,9 @@ func Menu(registry *modules.Registry, principal *auth.Principal) []MenuItem {
 		if resource.Pages != nil { // One place for all of them, which opens the first that the person reads.
 			one.Label = resource.Heading
 			for at, shared := range resource.Pages(principal) {
+				if at == 0 && resource.Overview != nil && shared.Path == resource.OverviewPath() {
+					one.Path = shared.Path
+				}
 				first = first && (at > 0 || shared.Path == one.Path)
 				one.Covers = append(one.Covers, shared.Path)
 			}
@@ -344,8 +347,8 @@ func (p pages) index(r *web.Request) *web.Response {
 				return err
 			}
 		}
-		if props, err = p.listing(ctx, tx, r, nil, true); err == nil && p.Overview != nil && p.Overview.Sees(tx) {
-			props["overview"] = p.path() + "/overview"
+		if props, err = p.listing(ctx, tx, r, nil, true); err == nil && p.Overview != nil && p.Overview.First == "" && p.Overview.Sees(tx) {
+			props["overview"] = p.OverviewPath()
 		}
 
 		return err
@@ -357,7 +360,9 @@ func (p pages) index(r *web.Request) *web.Response {
 					shared[i].Count = &count
 				}
 			}
-			props["pages"], props["heading"] = shared, p.Heading
+			if props["heading"] = p.Heading; len(shared) > 0 {
+				props["pages"] = shared
+			}
 		}
 
 		return p.render(r, who, "RecordList", props)

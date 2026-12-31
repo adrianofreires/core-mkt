@@ -16,9 +16,13 @@ var currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
 
 // overview shows what the records of a kind add up to. Whoever may not see it finds nothing at the address.
 func (p pages) overview(r *web.Request) *web.Response {
-	currency := r.URL.Query().Get("currency")
-	if !currencyRe.MatchString(currency) {
-		currency = ""
+	q := sdk.SumsQuery{Values: map[string]string{}}
+	for name, chosen := range r.URL.Query() {
+		if name != "currency" {
+			q.Values[name] = chosen[0]
+		} else if currencyRe.MatchString(chosen[0]) {
+			q.Currency = chosen[0]
+		}
 	}
 	var sums *sdk.Sums
 
@@ -26,16 +30,52 @@ func (p pages) overview(r *web.Request) *web.Response {
 		if !p.Overview.Sees(tx) {
 			return sdk.ErrNotFound
 		}
-		if sums, err = p.Overview.Read(ctx, tx, currency); err != nil {
+		if sums, err = p.Overview.Read(ctx, tx, q); err != nil {
 			return err
 		}
-		for i := range sums.Waiting {
-			one := &sums.Waiting[i]
-			one.Href = p.address(r, p.Kind, one.ID, one.Tab)
-		}
+		p.lead(r, sums)
 
 		return nil
 	}, func(who modules.Who) *web.Response {
-		return page.Render(r, "RecordOverview", p.key("overview_title"), p.about(r, who), inertia.Props{"sums": sums})
+		props := inertia.Props{"sums": sums}
+		if p.Overview.First != "" && p.Pages != nil {
+			props["pages"], props["heading"] = p.Pages(who.Principal), p.Heading
+		}
+
+		return page.Render(r, "RecordOverview", p.key("overview_title"), p.about(r, who), props)
 	})
+}
+
+// lead writes the address of each link of an overview.
+func (p pages) lead(r *web.Request, sums *sdk.Sums) {
+	for i := range sums.Waiting {
+		one := &sums.Waiting[i]
+		one.Href = p.address(r, p.Kind, one.ID, one.Tab)
+	}
+	to := func(link *sdk.Go) {
+		if link == nil {
+			return
+		}
+		id := ""
+		if link.New {
+			id = "/new"
+		}
+		if link.Href = p.address(r, link.Kind, "", ""); link.Href != "" {
+			link.Href = link.Href[:len(link.Href)-1] + id
+		}
+		if len(link.Query) > 0 {
+			link.Href += "?" + link.Query.Encode()
+		}
+	}
+	if sums.Start != nil {
+		to(sums.Start.Go)
+	}
+	for _, say := range sums.Says {
+		to(say.Go)
+	}
+	for _, one := range sums.Statements {
+		for _, line := range one.Lines {
+			to(line.Go)
+		}
+	}
 }

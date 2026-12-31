@@ -85,6 +85,7 @@ func (module) Resources() []sdk.Resource {
 			List:       list, Matching: matching, Search: search, Show: show, Form: form, Save: save,
 			Delete: &sdk.Deletion{Permission: erase, Run: remove},
 			Asks:   []sdk.Ask{settling()}, Bulk: bulk(), ExportMany: exportMany,
+			Overview: &sdk.Overview{Sees: sees, Read: overview, First: results},
 		},
 	}
 }
