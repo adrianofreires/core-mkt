@@ -30,6 +30,8 @@ const (
 	isOpen     = "open:"
 	isCategory = "category:"
 	isTransfer = "account:"
+	// What a client paid: see matches.go.
+	isReceipt = "receipt:"
 )
 
 // statement compares the entries with what a bank says (EM-125). The file shows how much each person of the team receives, so
@@ -85,6 +87,8 @@ type comparison struct {
 	first      string // The first and the last day of the file.
 	last       string
 	entries    []entry // That a line may be.
+	receipts   []receipt
+	debts      []*debt
 	shared     map[string][]sdk.Option
 	lessons    map[string]lesson
 	lines      []compared
@@ -121,7 +125,7 @@ func compare(ctx context.Context, tx sdk.Tx, file sdk.StatementFile) (*compariso
 		c.lines[i] = compared{amount: line.Amount, StatementMatch: sdk.StatementMatch{State: sdk.StatementNew, Alike: alike(line)}}
 	}
 
-	for _, step := range []func(context.Context) error{c.recall, c.find, c.learn, c.match} {
+	for _, step := range []func(context.Context) error{c.recall, c.find, c.findReceipts, c.findDebts, c.learn, c.match} {
 		if err := step(ctx); err != nil {
 			return nil, err
 		}
@@ -206,7 +210,7 @@ func (c *comparison) find(ctx context.Context) error {
 	}
 	slices.Sort(amounts)
 	where := hiding(c.tx, c.categories)
-	where.And(`e.paid_on BETWEEN ?::date AND ?::date AND (e.account_id = ?::uuid AND e.amount = ANY(?::bigint[]) OR e.to_account_id = ?::uuid AND e.to_amount = ANY(?::bigint[]))
+	where.And(`e.receipt_id IS NULL AND e.paid_on BETWEEN ?::date AND ?::date AND (e.account_id = ?::uuid AND e.amount = ANY(?::bigint[]) OR e.to_account_id = ?::uuid AND e.to_amount = ANY(?::bigint[]))
 			AND NOT EXISTS (SELECT 1 FROM mod_finance.statement_lines l WHERE l.tenant_id = e.tenant_id AND l.entry_id = e.id AND l.account_id = ?::uuid)
 		OR e.paid_on IS NULL AND e.invoice_id IS NULL AND e.currency = ? AND e.amount = ANY(?::bigint[]) AND e.due_on BETWEEN ?::date AND ?::date`,
 		sdk.AddDays(c.first, -nearDays), sdk.AddDays(c.last, nearDays), c.account.ID, slices.Compact(amounts), c.account.ID, slices.Compact(amounts), c.account.ID,
@@ -229,10 +233,11 @@ func (c *comparison) learn(ctx context.Context) error {
 	rows, err := c.tx.Query(ctx, `
 		SELECT alike, answer, client, area FROM (
 			SELECT l.alike, ROW_NUMBER() OVER (PARTITION BY l.alike ORDER BY l.day DESC, l.id DESC) AS turn,
-				CASE WHEN e.id IS NULL THEN 'skip' WHEN e.kind <> 'move' THEN 'category:' || e.category_id
+				CASE WHEN r.id IS NOT NULL THEN '' WHEN e.id IS NULL THEN 'skip' WHEN e.kind <> 'move' THEN 'category:' || e.category_id
 					WHEN e.bill_on IS NOT NULL THEN '' WHEN e.account_id = l.account_id THEN 'account:' || e.to_account_id ELSE 'account:' || e.account_id END AS answer,
-				COALESCE(e.client_id::text, '') AS client, COALESCE(e.area_id::text, '') AS area
+				COALESCE(e.client_id::text, i.client_id::text, '') AS client, COALESCE(e.area_id::text, '') AS area
 			FROM mod_finance.statement_lines l LEFT JOIN mod_finance.entries e ON e.tenant_id = l.tenant_id AND e.id = l.entry_id
+			LEFT JOIN mod_finance.receipts r ON r.tenant_id = l.tenant_id AND r.id = l.receipt_id LEFT JOIN mod_finance.invoices i ON i.tenant_id = r.tenant_id AND i.id = r.invoice_id
 			WHERE l.tenant_id = core.rls_tenant_id() AND l.alike = ANY($1::text[])
 		) answered WHERE turn <= $2 ORDER BY alike, turn`, slices.Compact(texts), taught)
 	lessons, err := sdk.Collect(rows, err, func(row sdk.Scanner, one *lesson) error {
@@ -280,7 +285,7 @@ type spot struct {
 }
 
 // match suggests an answer for each line, from the surest one. An entry is the answer of one line only.
-func (c *comparison) match(context.Context) error {
+func (c *comparison) match(ctx context.Context) error {
 	at := map[spot][]entry{}
 	for _, e := range c.entries {
 		one := spot{c.moves(e), e.Paid, true}
@@ -309,6 +314,9 @@ func (c *comparison) match(context.Context) error {
 	there := func(line *compared, e entry) { line.State, line.Answer = sdk.StatementThere, isPaid+e.ID }
 	take(true, 0, func(e entry, line sdk.StatementLine) bool { return strings.EqualFold(e.Title, line.Text) }, there)
 	take(true, 0, nil, there)
+	if err := c.matchReceipts(ctx); err != nil {
+		return err
+	}
 	for days := 1; days <= nearDays; days++ {
 		take(true, days, nil, func(line *compared, e entry) {
 			line.Answer, line.Why = isPaid+e.ID, &sdk.Notice{Key: "finance.statement.why_near", Values: map[string]any{"days": days}}
@@ -319,6 +327,9 @@ func (c *comparison) match(context.Context) error {
 			line.Answer, line.Why = isOpen+e.ID, &sdk.Notice{Key: "finance.statement.why_open"}
 		})
 	}
+	if err := c.matchDebts(); err != nil {
+		return err
+	}
 	for i, line := range c.file.Lines {
 		one := &c.lines[i]
 		if one.State == sdk.StatementKnown || one.State == sdk.StatementOut {
@@ -327,7 +338,7 @@ func (c *comparison) match(context.Context) error {
 		if err := c.choices(one, line, at); err != nil {
 			return err
 		}
-		if known := c.lessons[one.Alike]; one.State == sdk.StatementNew && one.Answer == "" && known.answer != "" && c.offers(line.Amount, known.answer) {
+		if known := c.lessons[one.Alike]; one.State == sdk.StatementNew && one.Answer == "" && one.Why == nil && known.answer != "" && c.offers(line.Amount, known.answer) {
 			one.Answer, one.Why = known.answer, &sdk.Notice{Key: "finance.statement.why_before"}
 		}
 	}
@@ -480,11 +491,13 @@ func saveStatement(ctx context.Context, tx sdk.Tx, id string, file sdk.Statement
 		if !c.offers(line.amount, answer) && !slices.ContainsFunc(line.Options, func(option sdk.Option) bool { return option.Value == answer }) {
 			return nil, refuse("finance.errors.statement_changed")
 		}
-		if used[answer] {
+		_, named, _ := strings.Cut(answer, ":")
+		named, _, _ = strings.Cut(named, "@")
+		if used[named] {
 			return nil, refuse("finance.errors.statement_twice")
 		}
-		if strings.HasPrefix(answer, isPaid) || strings.HasPrefix(answer, isOpen) {
-			used[answer] = true
+		if answer != sdk.StatementSkip && !strings.HasPrefix(answer, isCategory) && !strings.HasPrefix(answer, isTransfer) {
+			used[named] = true
 		}
 		if err := c.take(ctx, id, at, answer); errors.Is(err, sdk.ErrNotFound) || errors.Is(err, errPaidNow) {
 			return nil, refuse("finance.errors.statement_changed")
@@ -508,11 +521,19 @@ var errPaidNow = errors.New("finance: somebody paid this entry in the meantime")
 // take does what somebody answered for a line, and keeps the line.
 func (c *comparison) take(ctx context.Context, statement string, at int, answer string) error {
 	sent, line := c.file.Lines[at], c.lines[at]
-	how, is, was := "left", "", ""
+	how, is, was, receipt := "left", "", "", ""
 	kind, value, _ := strings.Cut(answer, ":")
 	switch kind + ":" {
 	case isPaid:
 		how, is = "linked", value
+	case isReceipt:
+		how, receipt = "linked", value
+	case isExact, isFee, isTax, isOwing, isForgiven:
+		var err error
+		if receipt, err = c.receive(ctx, sent, kind+":", value); err != nil {
+			return err
+		}
+		how = "paid"
 	case isOpen:
 		before, err := lock(ctx, c.tx, value)
 		if err != nil {
@@ -543,9 +564,9 @@ func (c *comparison) take(ctx context.Context, statement string, at int, answer 
 		}
 	}
 	_, err := c.tx.Exec(ctx, `
-		INSERT INTO mod_finance.statement_lines (id, tenant_id, statement_id, account_id, day, amount, text, alike, bank_id, how, entry_id, was_account_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, '')::uuid, NULLIF($12, '')::uuid)`,
-		sdk.NewID(), c.tx.Person().TenantID, statement, c.account.ID, sent.Day, sent.Amount, sent.Text, line.Alike, sent.ID, how, is, was)
+		INSERT INTO mod_finance.statement_lines (id, tenant_id, statement_id, account_id, day, amount, text, alike, bank_id, how, entry_id, was_account_id, receipt_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, '')::uuid, NULLIF($12, '')::uuid, NULLIF($13, '')::uuid)`,
+		sdk.NewID(), c.tx.Person().TenantID, statement, c.account.ID, sent.Day, sent.Amount, sent.Text, line.Alike, sent.ID, how, is, was, receipt)
 
 	return err
 }
@@ -609,7 +630,7 @@ func saidOf(ctx context.Context, tx sdk.Tx, id string) ([]sdk.Notice, error) {
 
 // statementFacts are the words of the bank for an entry, when they are not its title. Who may not see statements reads none.
 func statementFacts(ctx context.Context, tx sdk.Tx, e entry) ([]sdk.Fact, error) {
-	rows, err := tx.Query(ctx, `SELECT text FROM mod_finance.statement_lines WHERE tenant_id = core.rls_tenant_id() AND entry_id = $1 AND text NOT IN ('', $2) ORDER BY id`, e.ID, e.Title)
+	rows, err := tx.Query(ctx, `SELECT text FROM mod_finance.statement_lines WHERE tenant_id = core.rls_tenant_id() AND (entry_id = $1 OR receipt_id = NULLIF($3, '')::uuid) AND text NOT IN ('', $2) ORDER BY id`, e.ID, e.Title, e.ReceiptID)
 	texts, err := sdk.Collect(rows, err, func(row sdk.Scanner, text *string) error { return row.Scan(text) })
 	facts := []sdk.Fact{}
 	if tx.Can(salaries) {
@@ -687,6 +708,9 @@ func undoStatement(ctx context.Context, tx sdk.Tx, id string) ([]sdk.Left, error
 		if err := e.update(ctx, tx, before); err != nil {
 			return nil, err
 		}
+	}
+	if err := takeBackReceipts(ctx, tx, id); err != nil {
+		return nil, err
 	}
 	if len(made) > 0 {
 		if _, err := tx.Exec(ctx, `DELETE FROM mod_finance.entries WHERE id = ANY($1::uuid[])`, made); err != nil {

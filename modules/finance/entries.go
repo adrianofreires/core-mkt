@@ -683,6 +683,9 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 			return e.ID, err
 		}
 	}
+	if err := e.warnOfDebts(ctx, tx); err != nil {
+		return e.ID, err
+	}
 
 	return e.ID, e.repeats(ctx, tx, entry{}, from.isCard(), values, today)
 }

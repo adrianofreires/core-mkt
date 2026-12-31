@@ -49,6 +49,14 @@ test('an answer goes to the lines like it that have none', () => {
   expect(answer(reading, first.answers, 1, 'skip').answers[0]).toBe('category:1');
 });
 
+test('a line that asks something waits for its own answer', () => {
+  const asks = {
+    ...reading,
+    lines: reading.lines.map((line, at) => (at === 1 ? { ...line, why: { key: 'It may be an invoice.' } } : line)),
+  };
+  expect(answer(asks, {}, 0, 'category:1')).toEqual({ answers: { 0: 'category:1' }, also: 0 });
+});
+
 test('an entry is the answer of its line only', () => {
   const twins = {
     ...reading,
