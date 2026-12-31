@@ -25,12 +25,13 @@ type entry struct {
 	Belongs, Due, Paid                         string // Civil dates. Belongs is the first day of a month.
 	Parts                                      int    // Of a purchase with a card, or 0.
 	Bill                                       string // The month in which the bill of a card is due, or empty.
+	Series                                     string // The repetition that it is a part of, or empty.
 }
 
 const entryColumns = `
 	e.id::text, e.kind, e.title, e.note, e.account_id::text, e.currency, e.amount, COALESCE(e.to_account_id::text, ''), COALESCE(e.to_currency, ''), COALESCE(e.to_amount, 0),
 		COALESCE(e.category_id, ''), COALESCE(e.client_id::text, ''), e.belongs_on::text, COALESCE(e.due_on::text, ''), COALESCE(e.paid_on::text, ''),
-		COALESCE(e.parts, 0), COALESCE(e.bill_on::text, '')`
+		COALESCE(e.parts, 0), COALESCE(e.bill_on::text, ''), COALESCE(e.series_id::text, '')`
 
 const selectEntries = `SELECT ` + entryColumns + ` FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id()`
 
@@ -39,7 +40,7 @@ func scan(row sdk.Scanner, e *entry) error { return row.Scan(e.places()...) }
 // places are where the columns of an entry go.
 func (e *entry) places() []any {
 	return []any{&e.ID, &e.Kind, &e.Title, &e.Note, &e.AccountID, &e.Currency, &e.Amount, &e.ToAccountID, &e.ToCurrency, &e.ToAmount,
-		&e.CategoryID, &e.ClientID, &e.Belongs, &e.Due, &e.Paid, &e.Parts, &e.Bill}
+		&e.CategoryID, &e.ClientID, &e.Belongs, &e.Due, &e.Paid, &e.Parts, &e.Bill, &e.Series}
 }
 
 // hiding leaves out the entries of the team for who may not know about them. Every query that finds entries has it. A bill of a
@@ -244,6 +245,11 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			fact("paid_on", sdk.DateCell(e.Paid))
 		}
 		fact("belongs", sdk.TextCell(monthName(tx, e.Belongs)))
+		more, err := repeatFacts(ctx, tx, e)
+		if err != nil {
+			return nil, err
+		}
+		record.Facts = append(record.Facts, more...)
 	}
 	if e.Paid != "" && e.Paid < from.OpenedOn {
 		record.Hint = "finance.entry.before_opening"
@@ -302,7 +308,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 			return nil, err
 		}
 		if target.Operation == sdk.Copy { // The next one of the same expense, which nobody paid yet.
-			e.Belongs = ""
+			e.Belongs, e.Series = "", ""
 			switch {
 			case e.isPurchase():
 				e.Paid = today
@@ -432,6 +438,19 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 			choices[0].Label, hint = "finance.entry.belongs_bought", "finance.entry.belongs_card"
 		}
 		kinds(sdk.Field{Name: "belongs", Kind: sdk.FieldSelect, Label: "finance.entry.belongs", Hint: hint, Options: choices, Value: []string{e.belongsChoice()}, Half: true}, kindIn, kindOut)
+	}
+	if !edits || e.Kind == kindOut {
+		s, err := seriesOf(ctx, tx, e)
+		if err != nil {
+			return nil, err
+		}
+		again := repeatFields(s, from.isCard())
+		if from.isCard() { // What is in parts already goes on in the next months.
+			again[0].When, again[0].Is = "parts", []string{"1"}
+		} else if !edits {
+			again[0].When, again[0].Is = "kind", []string{kindOut}
+		}
+		fields = append(fields, again...)
 	}
 
 	return append(fields, sdk.Field{Name: "note", Kind: sdk.FieldRich, Label: "finance.entry.note", Value: []string{e.Note}}), nil
@@ -578,30 +597,46 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 			return "", &sdk.FieldError{Field: "account", Key: "finance.errors.other_currency"}
 		}
 
-		if err := e.update(ctx, tx, before); err != nil || !e.isPurchase() {
+		if err := e.update(ctx, tx, before); err != nil {
 			return e.ID, err
 		}
+		if e.isPurchase() {
+			if err := rebill(ctx, tx, e, before, from, values.Get("bill")); err != nil {
+				return e.ID, err
+			}
+		}
 
-		return e.ID, rebill(ctx, tx, e, before, from, values.Get("bill"))
+		return e.ID, e.repeats(ctx, tx, before, from.isCard(), values, today)
 	}
 	e.ID = sdk.NewID()
-	if err := e.insert(ctx, tx); err != nil || !e.isPurchase() {
+	e.Series = ""
+	if err := e.insert(ctx, tx); err != nil {
 		return e.ID, err
 	}
+	if e.isPurchase() {
+		if err := place(ctx, tx, e, from, from.billOf(e.Paid)); err != nil {
+			return e.ID, err
+		}
+	}
 
-	return e.ID, place(ctx, tx, e, from, from.billOf(e.Paid))
+	return e.ID, e.repeats(ctx, tx, entry{}, from.isCard(), values, today)
 }
 
 func (e entry) insert(ctx context.Context, tx sdk.Tx) error {
 	who := tx.Person()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.entries (id, tenant_id, kind, title, note, account_id, currency, amount, to_account_id, to_currency, to_amount, category_id, client_id, belongs_on, due_on, paid_on, parts, created_by, updated_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, ''), NULLIF($11::bigint, 0), NULLIF($12, ''), NULLIF($13, '')::uuid, $14, NULLIF($15, '')::date, NULLIF($16, '')::date, NULLIF($17, 0), $18, $18)`,
-		e.ID, who.TenantID, e.Kind, e.Title, e.Note, e.AccountID, e.Currency, e.Amount, e.ToAccountID, e.ToCurrency, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, who.UserID); err != nil {
+		INSERT INTO mod_finance.entries (id, tenant_id, kind, title, note, account_id, currency, amount, to_account_id, to_currency, to_amount, category_id, client_id, belongs_on, due_on, paid_on, parts, series_id, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, ''), NULLIF($11::bigint, 0), NULLIF($12, ''), NULLIF($13, '')::uuid, $14, NULLIF($15, '')::date, NULLIF($16, '')::date, NULLIF($17, 0), NULLIF($18, '')::uuid, $19, $19)`,
+		e.ID, who.TenantID, e.Kind, e.Title, e.Note, e.AccountID, e.Currency, e.Amount, e.ToAccountID, e.ToCurrency, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.Series, who.UserID); err != nil {
 		return err
 	}
 
-	return changes{{action: "created"}}.log(ctx, tx, "entry_id", e.ID)
+	action := "created"
+	if e.Series != "" {
+		action = "repeated"
+	}
+
+	return changes{{action: action}}.log(ctx, tx, "entry_id", e.ID)
 }
 
 // arrive says where a transfer goes, and how much gets there. Only a person knows it when the currencies differ.

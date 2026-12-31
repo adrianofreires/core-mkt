@@ -630,7 +630,7 @@ func (p pages) save(r *web.Request, operation sdk.Operation) *web.Response {
 			done = p.key(done)
 		}
 
-		return form.Done(r, p.path()+"/"+id, done, outcome.Values)
+		return p.to(r, web.Redirect(p.path()+"/"+id), outcome, done, outcome.Values)
 	})
 }
 
