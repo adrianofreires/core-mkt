@@ -44,7 +44,10 @@ WORKDIR /app
 COPY --from=backend /core-mkt ./
 COPY --from=frontend /src/public ./public
 COPY LICENSE NOTICE ./
-ENV APP_ENV=production \
+# An upload passes through a temporary file. The disk is read-only (deploy/), and /dev/shm is the memory that
+# Docker keeps writable in every container, up to 64 MB.
+ENV TMPDIR=/dev/shm \
+    APP_ENV=production \
     APP_DEBUG=false \
     LOG_FORMAT=json \
     SERVER_HOST=0.0.0.0 \

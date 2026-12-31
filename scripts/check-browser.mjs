@@ -97,6 +97,13 @@ try {
   await (await open(resetLink)).getByRole('heading', { name: 'This link no longer works' }).waitFor();
   console.log('OK: a forgotten password is replaced, and the link works once');
 
+  // The server writes an upload to a temporary file, and the disk of its container is read-only.
+  await openSection(reader, 'Settings', 'Brand');
+  await reader.locator('input[type=file]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: await reader.screenshot() });
+  await reader.getByRole('button', { name: 'Save', exact: true }).click();
+  await reader.getByText('The brand was saved').waitFor();
+  console.log('OK: the agency sends its symbol');
+
   const guest = `guest.${email}`;
   await reader.getByRole('link', { name: 'Team', exact: true }).click();
   await reader.getByRole('link', { name: 'Invite someone' }).click();
