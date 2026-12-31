@@ -16,9 +16,16 @@ JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdroppe
 WHERE c.relkind = 'r' AND (n.nspname IN ('core', 'framework') OR n.nspname ~ '^(mod|pack)_')
 GROUP BY 1;
 
+-- What an update changes on purpose in the rows that are there, so that it does not hide anything else in them:
+-- 0.5.0-alpha turns its new e-mail about the end of a contract off in every agency.
+CREATE FUNCTION rehearsal.expected(name text, kept jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+	SELECT CASE WHEN name = 'core.tenants' AND kept ? 'mails_off'
+		THEN jsonb_set(kept, '{mails_off}', (kept -> 'mails_off') - 'client_ending') ELSE kept END
+$$;
+
 CREATE FUNCTION rehearsal.sums(name text, columns text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 BEGIN
-	RETURN QUERY EXECUTE format('SELECT md5(to_jsonb(r)::text) FROM (SELECT %s FROM %s) r', columns, name);
+	RETURN QUERY EXECUTE format('SELECT md5(rehearsal.expected(%L, to_jsonb(r))::text) FROM (SELECT %s FROM %s) r', name, columns, name);
 EXCEPTION WHEN undefined_table OR undefined_column THEN
 	RETURN; -- What the update took away counts as lost.
 END $$;
