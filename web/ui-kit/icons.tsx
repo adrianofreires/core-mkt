@@ -1,4 +1,5 @@
 import type { ComponentType, SVGProps } from 'react';
+import { CHANNEL_ICONS } from './channel-icons';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
@@ -473,6 +474,18 @@ export const IconPlus = lucide('M5 12h14', 'M12 5v14');
 export const IconPlay = lucide('M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z');
 export const IconStop = lucide('M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2');
 
+export const IconNewspaper = lucide(
+  'M15 18h-5',
+  'M18 14h-8',
+  'M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2',
+  'M11 6h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1',
+);
+export const IconPrinter = lucide(
+  'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2',
+  'M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6',
+  'M7 14h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1',
+);
+
 /** The icons that a module may choose, by their names in the SDK (sdk.Icons). */
 export const MODULE_ICONS = {
   folder: IconFolder,
@@ -509,6 +522,24 @@ export const MODULE_ICONS = {
   eye: IconEye,
   'eye-off': IconEyeOff,
   contract: IconFileText,
+  instagram: CHANNEL_ICONS.instagram,
+  facebook: CHANNEL_ICONS.facebook,
+  tiktok: CHANNEL_ICONS.tiktok,
+  youtube: CHANNEL_ICONS.youtube,
+  linkedin: CHANNEL_ICONS.linkedin,
+  whatsapp: CHANNEL_ICONS.whatsapp,
+  pinterest: CHANNEL_ICONS.pinterest,
+  threads: CHANNEL_ICONS.threads,
+  telegram: CHANNEL_ICONS.telegram,
+  spotify: CHANNEL_ICONS.spotify,
+  x: CHANNEL_ICONS.x,
+  'google-ads': CHANNEL_ICONS['google-ads'],
+  google: CHANNEL_ICONS.google,
+  meta: CHANNEL_ICONS.meta,
+  newspaper: IconNewspaper,
+  globe: IconGlobe,
+  mail: IconMail,
+  printer: IconPrinter,
 } satisfies Record<string, ComponentType<IconProps>>;
 
 export type ModuleIconName = keyof typeof MODULE_ICONS;

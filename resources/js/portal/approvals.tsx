@@ -1,5 +1,15 @@
 import { Link } from '@inertiajs/react';
-import { IconCheck, IconEye, IconUndo, formatDate, formatList, moduleText, t } from '../../../web/ui-kit';
+import {
+  IconCheck,
+  IconEye,
+  IconUndo,
+  formatDate,
+  formatList,
+  moduleText,
+  t,
+  type ModuleIconName,
+} from '../../../web/ui-kit';
+import { IconName } from '../records/IconName';
 import { CARD, H2, MUTED } from '../records/look';
 import { FOCUS, Small } from '../records/reviews/Picture';
 import type { ClientNote, Version } from '../records/reviews/review';
@@ -12,6 +22,8 @@ export interface Theirs {
   id: string;
   title: string;
   about?: string;
+  /** Before what it is about, such as the mark of a channel. */
+  icon?: ModuleIconName;
   state: 'waits' | 'changes' | 'approved';
   /** Who may still answer. */
   waits: string[];
@@ -97,7 +109,13 @@ export function Turns({ kind, list }: { kind: Works; list: Theirs[] }) {
             <Small src={one.cover} className="h-24 w-20" />
             <span className="min-w-0 flex-1 space-y-1">
               <bdi className="block text-sm font-medium break-words">{one.title}</bdi>
-              {one.about && <span className={`block text-xs ${MUTED}`}>{one.about}</span>}
+              {one.about && (
+                <span className={`block text-xs ${MUTED}`}>
+                  <IconName icon={one.icon} small>
+                    <span>{one.about}</span>
+                  </IconName>
+                </span>
+              )}
               {one.due ? (
                 <span className="block text-xs">{t('core.reviews.answer_by', { date: formatDate(one.due) })}</span>
               ) : (
@@ -126,7 +144,13 @@ export function Others({ kind, list }: { kind: Works; list: Theirs[] }) {
               <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-6 gap-y-1">
                 <span className="min-w-0 basis-48 text-sm">
                   <bdi className="block font-medium break-words">{one.title}</bdi>
-                  {one.about && <span className={`block text-xs ${MUTED}`}>{one.about}</span>}
+                  {one.about && (
+                    <span className={`block text-xs ${MUTED}`}>
+                      <IconName icon={one.icon} small>
+                        <span>{one.about}</span>
+                      </IconName>
+                    </span>
+                  )}
                 </span>
                 <Situation one={one} texts={kind.texts} />
               </span>

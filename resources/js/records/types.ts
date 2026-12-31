@@ -41,6 +41,7 @@ export interface RecordTag {
 export interface Amount {
   label?: string;
   text?: string;
+  icon?: ModuleIconName;
   count: number;
 }
 
@@ -92,6 +93,8 @@ export interface Cell {
   people?: string[];
   amounts?: Amount[];
   worth?: Worth[];
+  /** Before a text. */
+  icon?: ModuleIconName;
   /** Below the value. */
   mark?: Mark;
 }
@@ -232,6 +235,7 @@ export interface Row {
   /** The client of the record, or why it has none, and what the record belongs to. */
   for?: Cell;
   within?: string;
+  within_icon?: ModuleIconName;
   /** In place of within, for a part of another record of the same kind. */
   part_of?: Whole;
   parts?: Card[];

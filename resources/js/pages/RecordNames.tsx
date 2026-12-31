@@ -1,6 +1,17 @@
 import { useState } from 'react';
 import { router } from '@inertiajs/react';
-import { Button, CheckboxField, Dialog, IconButton, IconTrash, Notice, moduleText, t } from '../../../web/ui-kit';
+import {
+  Button,
+  CheckboxField,
+  Dialog,
+  IconButton,
+  IconTrash,
+  ModuleIcon,
+  Notice,
+  moduleText,
+  t,
+  type ModuleIconName,
+} from '../../../web/ui-kit';
 import { CARD, INPUT, MUTED } from '../records/look';
 import { SettingsLayout } from '../settings/SectionLayout';
 import { SaveBar } from '../settings/parts';
@@ -14,6 +25,8 @@ interface One {
   used: number;
   /** The part of the list that has it, or nothing when the list has no parts. */
   group?: string;
+  /** A new name has one only after it is saved. */
+  icon?: ModuleIconName;
 }
 
 /** A part of the list, with the keys of its name and of what it is for. */
@@ -83,6 +96,7 @@ export default function RecordNames(props: NamesProps) {
     );
   };
 
+  const icons = saved.some((one) => one.icon);
   const names = (shown: One[]) => (
     <ul className={`${CARD} divide-y divide-[var(--border-subtle)]`}>
       {shown.map((one) => {
@@ -90,6 +104,7 @@ export default function RecordNames(props: NamesProps) {
 
         return (
           <li key={one.value} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 ps-3 pe-2">
+            {icons && <ModuleIcon name={one.icon ?? 'share'} className="size-4 shrink-0" />}
             {one.off ? (
               <span className={`min-w-0 flex-1 px-3 text-start text-sm break-words sm:max-w-xs ${MUTED}`}>
                 {one.name}
@@ -106,7 +121,7 @@ export default function RecordNames(props: NamesProps) {
               />
             )}
             <span
-              className={`text-start text-xs tabular-nums max-sm:order-last max-sm:basis-full max-sm:ps-3 sm:flex-1 ${MUTED}`}
+              className={`text-start text-xs tabular-nums max-sm:order-last max-sm:basis-full sm:flex-1 ${icons ? 'max-sm:ps-10' : 'max-sm:ps-3'} ${MUTED}`}
             >
               {one.off
                 ? t('core.lists.off')
@@ -131,7 +146,7 @@ export default function RecordNames(props: NamesProps) {
               </IconButton>
             )}
             {problem && (
-              <p role="alert" className="basis-full ps-3 text-start text-xs text-[var(--status-danger)]">
+              <p role="alert" className={`basis-full text-start text-xs text-[var(--status-danger)] ${icons ? 'ps-10' : 'ps-3'}`}>
                 {problem}
               </p>
             )}
