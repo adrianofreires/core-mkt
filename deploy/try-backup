@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Proves that a backup comes back: brings one from the storage, opens it with the private key, restores it in a
+# database that exists only during the test, and counts what is there. See docs/backups.md.
+#   try-backup          the latest backup of the storage
+#   try-backup <name>   another one
+# It runs on any computer with Docker, away from the server, and has to work with the Bash 3.2 of a Mac. It only
+# reads from the storage, and the data of the backup stays in the memory of Docker.
+set -euo pipefail
+
+IMAGE="${IMAGE:-ghcr.io/adrianofreires/core-mkt:main-operator}"
+ID="core-mkt-try-$$"
+PATH="$PATH:/usr/local/bin:/Applications/Docker.app/Contents/Resources/bin"
+
+fail() {
+  echo "ERROR: $*" >&2
+  exit 1
+}
+clean() {
+  # With -v, or the images leave empty volumes behind.
+  docker rm -f -v "$ID-operator" "$ID-postgres" >/dev/null 2>&1 || true
+  docker network rm "$ID" >/dev/null 2>&1 || true
+  echo "The database of the test and its data are gone."
+}
+
+name="${1:-}"
+docker info >/dev/null 2>&1 || fail "Docker does not answer. Open Docker Desktop and run this again"
+
+echo "Copy the keys from where you keep them, and not from the server: this also proves that your copy works."
+read -r -p "BACKUP_ENDPOINT: " BACKUP_ENDPOINT
+region=auto
+case "$BACKUP_ENDPOINT" in *://s3.*.*.*) region="${BACKUP_ENDPOINT#*://s3.}" region="${region%%.*}" ;; esac
+read -r -p "BACKUP_REGION [$region]: " BACKUP_REGION
+BACKUP_REGION="${BACKUP_REGION:-$region}"
+read -r -p "BACKUP_BUCKET: " BACKUP_BUCKET
+read -r -p "BACKUP_ACCESS_KEY: " BACKUP_ACCESS_KEY
+echo "The next ones do not show while you paste them."
+read -r -s -p "BACKUP_SECRET_KEY: " BACKUP_SECRET_KEY && echo
+read -r -s -p "Private key of the backups, which starts with AGE-SECRET-KEY-1: " private && echo
+read -r -s -p "VAULT_KEYS, or only Enter to leave it out of the test: " vault && echo
+
+trap clean EXIT
+trap 'exit 130' INT TERM
+
+echo "[1/4] Starting an empty database..."
+password() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+POSTGRES_PASSWORD=$(password) MIGRATOR_PASSWORD=$(password) APP_PASSWORD=$(password) CONTROL_PASSWORD=$(password)
+export BACKUP_ENDPOINT BACKUP_REGION BACKUP_BUCKET BACKUP_ACCESS_KEY BACKUP_SECRET_KEY
+export POSTGRES_PASSWORD MIGRATOR_PASSWORD APP_PASSWORD CONTROL_PASSWORD
+docker network create "$ID" >/dev/null
+docker run --detach --name "$ID-postgres" --network "$ID" --network-alias postgres --tmpfs /var/lib/postgresql/data \
+  --env POSTGRES_DB=core_mkt --env POSTGRES_PASSWORD postgres:16-alpine >/dev/null
+# It sleeps instead of its own work, or it would send a backup of this empty database to the storage.
+docker run --detach --name "$ID-operator" --network "$ID" --platform linux/amd64 --tmpfs /backups:mode=1777 --entrypoint sleep \
+  --env POSTGRES_PASSWORD --env MIGRATOR_PASSWORD --env APP_PASSWORD --env CONTROL_PASSWORD "$IMAGE" 7200 >/dev/null
+
+# Secrets go by the name of the variable, so that they are in no list of processes.
+inside() { docker exec -i "$ID-operator" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" PGHOST=postgres PGUSER=postgres exec "$@"' sh "$@"; }
+sql() { inside psql -X -q -At -v ON_ERROR_STOP=1 -d core_mkt "$@" </dev/null; }
+core_mkt() { docker exec -i --env APP_KEY --env VAULT_KEYS "$ID-operator" core-mkt "$@"; }
+# Only these reach the storage, and both only read.
+storage() {
+  docker exec -i --env APP_KEY --env VAULT_KEYS --env BACKUP_ENDPOINT --env BACKUP_REGION --env BACKUP_BUCKET \
+    --env BACKUP_ACCESS_KEY --env BACKUP_SECRET_KEY --env BACKUP_PUBLIC_KEY "$ID-operator" core-mkt "$@"
+}
+
+# The image of PostgreSQL starts it once on a socket, creates the database, and only then listens here.
+for _ in $(seq 60); do
+  sql -c 'SELECT 1' >/dev/null 2>&1 && break
+  sleep 1
+done
+APP_KEY=$(inside /app/core-mkt key:generate --show </dev/null)
+VAULT_KEYS="${vault:-$(inside /app/core-mkt vault:key </dev/null)}"
+export APP_KEY VAULT_KEYS
+# To read, any public key serves.
+BACKUP_PUBLIC_KEY=$(core_mkt backup:key </dev/null | sed -n 's/^BACKUP_PUBLIC_KEY=//p')
+export BACKUP_PUBLIC_KEY
+sql -f /app/01-bootstrap.sql >/dev/null
+sql -f /app/02-passwords.sql >/dev/null
+
+echo "[2/4] Bringing the backup and opening it..."
+if [ -z "$name" ]; then
+  names=$(storage backup:list </dev/null) || fail "the storage did not answer. Compare what you typed with the BACKUP_* settings of the server"
+  name=$(echo "$names" | grep -oE 'core-mkt-[0-9]{8}T[0-9]{6}Z?\.dump' | sort | tail -n 1) || fail "there is no backup in the storage"
+fi
+echo "      $name"
+printf '%s\n' "$private" | storage fetch "$name" >/dev/null || fail "the backup did not open. docs/backups.md says what to do when the private key is another one"
+unset private BACKUP_SECRET_KEY
+
+echo "[3/4] Restoring it..."
+lost=''
+[ -n "$vault" ] || lost=--lost-key
+core_mkt restore "fetched-$name" --yes $lost </dev/null >/dev/null || fail "the backup did not come back"
+
+echo "[4/4] Counting what came back..."
+count() { printf '%-22s %s\n' "$1" "$(sql -c "$2" 2>/dev/null || echo 'none')"; }
+echo
+echo "CAME BACK: $name"
+if [ -n "$vault" ]; then echo "VAULT_KEYS opens its secrets."; else echo "VAULT_KEYS was not tested."; fi
+count Agencies 'SELECT count(*) FROM core.tenants'
+count People 'SELECT count(*) FROM core.users'
+count Clients "SELECT count(*) FROM core.party_roles WHERE role_type = 'client'"
+count Projects 'SELECT count(*) FROM mod_projects.projects'
+count Tasks 'SELECT count(*) FROM mod_projects.tasks'
+count Contracts 'SELECT count(*) FROM mod_contracts.contracts'
+count 'Files and links' 'SELECT count(*) FROM core.attachments'
+count 'Encrypted secrets' 'SELECT (SELECT count(*) FROM core.user_second_factors) + (SELECT count(*) FROM core.tenant_secrets)
+  + (SELECT count(*) FROM core.client_access_secrets)'
+count 'Last change (UTC)' "SELECT to_char(max(occurred_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM core.audit_logs"
+echo
+echo "Compare these numbers with the system: only you know what should be there."

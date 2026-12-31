@@ -275,6 +275,26 @@ if docker exec "$STORAGE" grep -rq PGDMP /data/copies; then
   exit 1
 fi
 grep '^VAULT_KEYS=' deploy/.env | tr -d "'" >"$KEPT/vault-keys"
+# What docs/backups.md tells people to do every month, on a computer that is not the server.
+if [ "$MODE" = stack ]; then
+  try_backup() {
+    printf '%s\n' "http://$GATEWAY:7070" us-east-1 copies check check-secret "$(grep -o 'AGE-SECRET-KEY-1[A-Z0-9]*' "$KEPT/backup-keys")" "$1" |
+      IMAGE=core-mkt:check-operator ./deploy/try-backup
+  }
+  docker volume ls --quiet | sort >"$KEPT/volumes"
+  try_backup "$(cut -d= -f2- "$KEPT/vault-keys")" | tee "$KEPT/tried"
+  grep -qx "CAME BACK: $NAME" "$KEPT/tried"
+  grep -qE '^Agencies +1$' "$KEPT/tried"
+  grep -qE '^Encrypted secrets +[1-9][0-9]*$' "$KEPT/tried"
+  if try_backup "$(operator vault:key | tail -n 1 | tr -d '\r')" >"$KEPT/refusal" 2>&1; then
+    echo "ERROR: another master key passed the test of a backup"
+    exit 1
+  fi
+  grep -q 'VAULT_KEYS does not open the secrets' "$KEPT/refusal" || { cat "$KEPT/refusal"; exit 1; }
+  docker volume ls --quiet | sort | cmp - "$KEPT/volumes"
+  [ -z "$(docker ps --all --quiet --filter name=core-mkt-try-)" ]
+  echo "OK: the test of a backup passes only with the right keys, and leaves nothing behind"
+fi
 
 echo "[4/7] Losing the server and installing another one..."
 lose_server
