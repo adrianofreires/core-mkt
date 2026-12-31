@@ -22,6 +22,8 @@ func openAs(t *testing.T, databaseURL string) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A test opens many of these, and a connection that waits here is one that the application does not have.
+	conn.SetMaxIdleConns(0)
 	t.Cleanup(func() { _ = conn.Close() })
 
 	return conn

@@ -476,8 +476,8 @@ func TestTheCustomFieldsThatAClientSees(t *testing.T) {
 	turn(margin.ID, true)
 	a.open(marina, clientPage(task)).AssertPropCount("custom", 1).AssertDontSee("40%")
 	turn(sdk.NewID(), true).AssertNotFound()
-	client1 := a.newField("core.client", "Origin", custom.Text, nil)
-	turn(client1.ID, true).AssertNotFound()
+	contact := a.newField("core.contact", "Origin", custom.Text, nil) // No area shows the fields of a contact.
+	turn(contact.ID, true).AssertNotFound()
 	turn(shape.ID, false)
 	a.open(marina, clientPage(task)).AssertPropCount("custom", 0)
 }
@@ -487,13 +487,13 @@ func TestTheAreaOfTheWork(t *testing.T) {
 	client := a.newClient(a.owner, "Aurora")
 	task := a.newTask(a.owner, "Carousel", url.Values{"relation": {"client:" + idIn(client)}})
 	a.shows(task)
-	outsider, _ := a.contact(client, "Rafael") // Only the brand.
-	a.open(outsider, portalPath).AssertPropCount("portal.works", 0).AssertPropCount("works", 0).AssertDontSee("Carousel")
+	outsider, _ := a.contact(client, "Rafael") // Only the brand, whose files are on the page of files.
+	a.open(outsider, portalPath).AssertPropCount("portal.works", 1).AssertProp("portal.works.0.path", portalFiles).AssertPropCount("works", 0).AssertDontSee("Carousel")
 	for _, address := range []string{portalTasks, portalProjects, clientPage(task)} {
 		a.open(outsider, address).AssertNotFound()
 	}
 	marina, contact := a.works(client, "Marina")
-	a.open(marina, portalPath).AssertPropCount("portal.works", 2).AssertSee("Carousel")
+	a.open(marina, portalPath).AssertPropCount("portal.works", 3).AssertSee("Carousel")
 	a.sendJSON(a.owner, http.MethodPut, portalSettings+"/areas/projects", map[string]any{"on": false})
 	a.open(marina, portalTasks).AssertNotFound()
 	a.answers(marina, task, "Hello?").AssertNotFound()
