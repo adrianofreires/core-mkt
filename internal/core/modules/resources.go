@@ -61,6 +61,44 @@ type Page struct {
 	Count *int `json:"count,omitempty"`
 }
 
+// share gives the same page of the menu to the kinds of records of a module that are Under another one.
+func (r *Registry) share() error {
+	for _, first := range r.resources {
+		lists := []*Resource{first}
+		for _, other := range r.resources {
+			if other.Module == first.Module && other.Under == first.Kind {
+				lists = append(lists, other)
+			}
+		}
+		if first.Under != "" {
+			at := slices.IndexFunc(r.resources, func(other *Resource) bool { return other.Module == first.Module && other.Kind == first.Under })
+			if at < 0 || r.resources[at].Under != "" || first.Inside != "" || r.resources[at].Inside != "" {
+				return fmt.Errorf("modules: %s is under %q, which is no list of the menu", first.ListKey(), first.Under)
+			}
+		}
+		if len(lists) == 1 {
+			continue
+		}
+		pages := func(p *auth.Principal) (seen []Page) {
+			for _, one := range lists {
+				if one.Allows(p) {
+					seen = append(seen, Page{Path: "/app/" + one.Path, Label: one.Key(one.Module, "title")})
+				}
+			}
+			if len(seen) < 2 {
+				return nil
+			}
+
+			return seen
+		}
+		for _, one := range lists {
+			one.Pages, one.Heading = pages, one.Module+".module.name"
+		}
+	}
+
+	return nil
+}
+
 // CoreID takes the place of the module for the records of the Core. Their other pages, besides the list,
 // have handlers of their own.
 const CoreID = "core"

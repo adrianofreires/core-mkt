@@ -32,7 +32,7 @@ func (p pages) names(r *web.Request) *web.Response {
 		return err
 	}, func(who modules.Who) *web.Response {
 		return page.Settings(r, "RecordNames", p.key(p.ListEditor.Name), p.about(r, who), inertia.Props{
-			"list": list, "most": p.ListEditor.Max, "address": page.ListPath(p.Resource), "about": p.key(p.ListEditor.Name), "switches": switches,
+			"list": list, "most": p.ListEditor.Max, "address": page.ListPath(p.Resource), "about": p.key(p.ListEditor.Name), "switches": switches, "groups": p.ListEditor.Groups,
 		})
 	})
 }
@@ -42,6 +42,7 @@ func (p pages) saveNames(r *web.Request) *web.Response {
 		Value string  `json:"value"`
 		Name  *string `json:"name"`
 		Off   bool    `json:"off"`
+		Group string  `json:"group"`
 	}
 	var sent struct {
 		Seen  []item `json:"seen"`
@@ -58,7 +59,7 @@ func (p pages) saveNames(r *web.Request) *web.Response {
 	read := func(items []item) []sdk.ListItem {
 		all := []sdk.ListItem{}
 		for _, one := range items {
-			next := sdk.ListItem{Value: clean(one.Value), Off: one.Off}
+			next := sdk.ListItem{Value: clean(one.Value), Off: one.Off, Group: clean(one.Group)}
 			if one.Name != nil { // The framework makes an empty text null.
 				next.Name = clean(*one.Name)
 			}

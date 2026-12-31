@@ -160,13 +160,23 @@ type MenuItem struct {
 func Menu(registry *modules.Registry, principal *auth.Principal) []MenuItem {
 	items := []MenuItem{}
 	for _, resource := range registry.Resources() {
-		if resource.Module != modules.CoreID && resource.Inside == "" && resource.Allows(principal) {
-			one := item(resource)
-			for _, other := range registry.Resources() {
-				if other.Inside != "" && other.Module == resource.Module && other.Inside == resource.Kind {
-					one.Covers = append(one.Covers, pages{other}.path())
-				}
+		if resource.Module == modules.CoreID || resource.Inside != "" || !resource.Allows(principal) {
+			continue
+		}
+		one, first := item(resource), true
+		if resource.Pages != nil { // One place for all of them, which opens the first that the person reads.
+			one.Label = resource.Heading
+			for at, shared := range resource.Pages(principal) {
+				first = first && (at > 0 || shared.Path == one.Path)
+				one.Covers = append(one.Covers, shared.Path)
 			}
+		}
+		for _, other := range registry.Resources() {
+			if other.Inside != "" && other.Module == resource.Module && other.Inside == resource.Kind {
+				one.Covers = append(one.Covers, pages{other}.path())
+			}
+		}
+		if first {
 			items = append(items, one)
 		}
 	}
@@ -188,7 +198,7 @@ type Make struct {
 func Makes(registry *modules.Registry, principal *auth.Principal) []Make {
 	small, all := map[string]int{}, []Make{}
 	for _, res := range registry.Resources() {
-		if res.Module == modules.CoreID || res.StartsElsewhere || res.Inside != "" || !res.Allows(principal) || !principal.HasPermission(res.Write) {
+		if res.Module == modules.CoreID || res.StartsElsewhere || res.Inside != "" || res.Under != "" || !res.Allows(principal) || !principal.HasPermission(res.Write) {
 			continue
 		}
 		one := Make{pages{res}.path(), res.Key(res.Module, "one"), res.Icon, res.Inline, res.OfClient}

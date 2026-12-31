@@ -82,6 +82,9 @@ func New(entries []Entry, own ...*Resource) (*Registry, error) {
 			return nil, err
 		}
 	}
+	if err := r.share(); err != nil {
+		return nil, err
+	}
 	for _, resource := range own {
 		if err := errors.Join(resource.checkBulk(), resource.checkTalk(), resource.checkFiles(), r.checkKeys(resource)); err != nil {
 			return nil, err

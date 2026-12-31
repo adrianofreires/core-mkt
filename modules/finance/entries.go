@@ -1,0 +1,517 @@
+package finance
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+// The kinds of entry.
+const (
+	kindIn   = "in"
+	kindOut  = "out"
+	kindMove = "move" // Between two accounts of the agency, which is no revenue and no expense.
+)
+
+type entry struct {
+	ID, Kind, Title, Note, AccountID, Currency string
+	Amount                                     int64
+	ToAccountID, ToCurrency                    string
+	ToAmount                                   int64
+	CategoryID, ClientID                       string
+	Belongs, Due, Paid                         string // Civil dates. Belongs is the first day of a month.
+}
+
+const selectEntries = `
+	SELECT e.id::text, e.kind, e.title, e.note, e.account_id::text, e.currency, e.amount, COALESCE(e.to_account_id::text, ''), COALESCE(e.to_currency, ''), COALESCE(e.to_amount, 0),
+		COALESCE(e.category_id, ''), COALESCE(e.client_id::text, ''), e.belongs_on::text, COALESCE(e.due_on::text, ''), COALESCE(e.paid_on::text, '')
+	FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id()`
+
+func scan(row sdk.Scanner, e *entry) error {
+	return row.Scan(&e.ID, &e.Kind, &e.Title, &e.Note, &e.AccountID, &e.Currency, &e.Amount, &e.ToAccountID, &e.ToCurrency, &e.ToAmount,
+		&e.CategoryID, &e.ClientID, &e.Belongs, &e.Due, &e.Paid)
+}
+
+// hiding leaves out the entries of the team for who may not know about them. Every query that finds entries has it.
+func hiding(tx sdk.Tx, set categorySet) *sdk.Where {
+	where := sdk.NewWhere()
+	if hidden := set.hidden(tx); len(hidden) > 0 {
+		where.And(`e.category_id IS NULL OR NOT e.category_id = ANY(?::text[])`, hidden)
+	}
+
+	return where
+}
+
+func one(ctx context.Context, tx sdk.Tx, id, how string) (e entry, err error) {
+	set, err := categoriesOf(ctx, tx)
+	if err != nil {
+		return e, err
+	}
+	where := hiding(tx, set)
+	where.And(`e.id = ?::uuid`, id)
+
+	return e, scan(tx.QueryRow(ctx, selectEntries+where.String()+how, where.Args...), &e)
+}
+
+// find returns sdk.ErrNotFound also for an entry that exists and that the person may not know about.
+func find(ctx context.Context, tx sdk.Tx, id string) (entry, error) { return one(ctx, tx, id, "") }
+
+// lock is find for a change. Whoever changes the same entry waits.
+func lock(ctx context.Context, tx sdk.Tx, id string) (entry, error) {
+	return one(ctx, tx, id, " FOR UPDATE")
+}
+
+func monthOf(day string) string { return day[:len("2027-03")] + "-01" }
+
+func (e entry) day() string { return cmp.Or(e.Paid, e.Due) }
+
+// situation is the end of the key of a text, such as finance.entry.is_paid_out.
+func (e entry) situation() string {
+	switch {
+	case e.Kind == kindMove:
+		return "moved"
+	case e.Paid != "":
+		return "paid_" + e.Kind
+	}
+
+	return "open_" + e.Kind
+}
+
+// worth is the amount as it changes an account, or without a sign for a transfer that nobody looks at from one side.
+func (e entry) worth(from string) sdk.Cell {
+	switch {
+	case e.Kind == kindMove && from == e.ToAccountID:
+		return sdk.MoneyCell(e.ToAmount, e.ToCurrency)
+	case e.Kind == kindOut, e.Kind == kindMove && from == e.AccountID:
+		return sdk.MoneyCell(-e.Amount, e.Currency)
+	}
+
+	return sdk.MoneyCell(e.Amount, e.Currency)
+}
+
+func changesOf(from, to entry) (all changes) {
+	all.add("description", from.Title, to.Title)
+	all.add("amount", amountText(from.Amount, from.Currency), amountText(to.Amount, to.Currency))
+	all.add("account", from.AccountID, to.AccountID)
+	if to.Kind == kindMove {
+		all.add("to", from.ToAccountID, to.ToAccountID)
+		if to.Currency != to.ToCurrency {
+			all.add("arrived", amountText(from.ToAmount, from.ToCurrency), amountText(to.ToAmount, to.ToCurrency))
+		}
+	}
+	all.add("category", from.CategoryID, to.CategoryID)
+	all.add("client", from.ClientID, to.ClientID)
+	all.add("due", from.Due, to.Due)
+	all.add("paid", from.Paid, to.Paid)
+	all.add("belongs", from.Belongs, to.Belongs)
+	if from.Note != to.Note {
+		all = append(all, change{action: "note"})
+	}
+
+	return all
+}
+
+func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
+	e, err := find(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := accountsOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	set, err := categoriesOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if tab != tabActivity {
+		tab = tabOverview
+	}
+	from := accounts.find(e.AccountID)
+	record := &sdk.Record{
+		Title: e.Title, Tab: tab,
+		Tabs:  []sdk.Tab{{Name: tabOverview, Label: "finance.entry.overview"}, {Name: tabActivity, Label: "finance.activity.title"}},
+		Facts: []sdk.Fact{{Label: "finance.entry.amount", Cell: e.worth("")}, {Label: "finance.entry.situation", Cell: sdk.LabelCell("finance.entry.is_" + e.situation())}},
+	}
+	fact := func(label string, cell sdk.Cell) {
+		record.Facts = append(record.Facts, sdk.Fact{Label: "finance.entry." + label, Cell: cell})
+	}
+	if e.Kind == kindMove {
+		fact("account_from", sdk.TextCell(from.Name))
+		fact("account_to", sdk.TextCell(accounts.find(e.ToAccountID).Name))
+		if e.Currency != e.ToCurrency {
+			fact("to_amount", sdk.MoneyCell(e.ToAmount, e.ToCurrency))
+		}
+		fact("paid_on", sdk.DateCell(e.Paid))
+	} else {
+		fact("account", sdk.TextCell(from.Name))
+		if c, known := set.find(e.CategoryID); known {
+			fact("category", c.cell())
+			fact("part", sdk.LabelCell("finance.part."+c.part))
+			record.Note = "finance.part." + c.part + "_about"
+		}
+		if e.ClientID != "" {
+			clients, err := tx.ClientsByID(ctx, e.ClientID)
+			if err != nil {
+				return nil, err
+			}
+			fact("client", sdk.ClientCell(clients[e.ClientID]))
+		}
+		if e.Due != "" {
+			cell := sdk.DateCell(e.Due)
+			if e.Paid == "" {
+				cell = dueCell(e, today)
+			}
+			fact("due_on", cell)
+		}
+		if e.Paid != "" {
+			fact("paid_on", sdk.DateCell(e.Paid))
+		}
+		fact("belongs", sdk.TextCell(monthName(tx, e.Belongs)))
+	}
+	if e.Paid != "" && e.Paid < from.OpenedOn {
+		record.Hint = "finance.entry.before_opening"
+	}
+	if e.Paid == "" && tx.Can(write) {
+		turn := sdk.Turn{Ask: "settle", Label: "finance.entry.settle_" + e.Kind}
+		day, err := tx.Date(e.Due)
+		if err != nil {
+			return nil, err
+		}
+		note := sdk.Note{Notice: sdk.Notice{Key: "finance.entry.waits_" + e.Kind, Values: map[string]any{"date": day}}}
+		if e.Due < today {
+			note.Key, note.Tone = "finance.entry.late_"+e.Kind, sdk.ToneWarning
+		}
+		record.Banners = []sdk.Banner{{Note: note, Turns: []sdk.Turn{turn}}}
+	}
+	if tab == tabActivity {
+		panel, err := history(ctx, tx, "entry_id", id)
+		if err != nil {
+			return nil, err
+		}
+		record.Panels = []sdk.Panel{panel}
+
+		return record, nil
+	}
+	record.Panels = []sdk.Panel{{Kind: sdk.PanelText, Label: "finance.entry.note", Empty: "finance.entry.no_note", Text: e.Note}}
+
+	return record, nil
+}
+
+// form asks first where the money is, because the account says the currency of the amount.
+func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error) {
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := accountsOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	set, err := categoriesOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	active := slices.DeleteFunc(slices.Clone(accounts), func(a account) bool { return a.State != stateActive })
+	e := entry{Kind: kindOut, AccountID: target.With["account"], ToAccountID: target.With["to"], ClientID: target.With["client"], Paid: today}
+	if e.AccountID == "" && len(active) == 1 {
+		e.AccountID = active[0].ID
+	}
+	if target.Operation != sdk.Create {
+		if e, err = find(ctx, tx, target.ID); err != nil {
+			return nil, err
+		}
+		if target.Operation == sdk.Copy { // The next one of the same expense, which nobody paid yet.
+			e.Belongs = ""
+			if e.Kind != kindMove {
+				e.Paid, e.Due = "", ""
+			}
+		}
+	}
+	edits := target.Operation == sdk.Edit
+	from, to := accounts.find(e.AccountID), accounts.find(e.ToAccountID)
+	// An amount never changes of currency by itself, so an entry that exists stays in accounts of the same one.
+	choose := func(now account) []sdk.Option {
+		options := []sdk.Option{}
+		for _, a := range accounts {
+			if a.ID == now.ID && now.ID != "" || a.State == stateActive && (!edits || a.Currency == now.Currency) {
+				options = append(options, sdk.Option{Value: a.ID, Text: a.Name})
+			}
+		}
+
+		return options
+	}
+	places := func(a account) int {
+		if a.ID == "" {
+			return 2
+		}
+
+		return sdk.CurrencyPlaces(a.Currency)
+	}
+	amount := func(minor int64, a account) []string {
+		if minor == 0 {
+			return []string{""}
+		}
+
+		return []string{sdk.AmountText(minor, a.Currency)}
+	}
+
+	fields := []sdk.Field{}
+	// kinds says for which of them a field exists. One that exists already has its kind, and nothing to ask about it.
+	kinds := func(field sdk.Field, of ...string) {
+		switch {
+		case !edits:
+			field.When, field.Is = "kind", of
+		case !slices.Contains(of, e.Kind):
+			return
+		}
+		fields = append(fields, field)
+	}
+	// Who works only with some clients would not see an entry of the agency, nor a transfer, after writing it.
+	onlyClients := tx.Person().DataScope == sdk.DataScopeAssignedAccounts
+	if !edits {
+		options := []sdk.Option{{Value: kindOut, Label: "finance.entry.kind_out"}, {Value: kindIn, Label: "finance.entry.kind_in"}}
+		about := ""
+		if !onlyClients {
+			options, about = append(options, sdk.Option{Value: kindMove, Label: "finance.entry.kind_move"}), "finance.entry.kind_help"
+		}
+		fields = append(fields, sdk.Field{Name: "kind", Kind: sdk.FieldSelect, Label: "finance.entry.kind", Hint: about, Required: true, Value: []string{e.Kind}, Options: options})
+	}
+	fields = append(fields, sdk.Field{Name: "title", Kind: sdk.FieldText, Label: "finance.entry.name", Hint: "finance.entry.name_help", Required: true, Max: maxTitle, Value: []string{e.Title}})
+	hint := ""
+	if len(active) == 0 {
+		hint = "finance.entry.no_accounts"
+	} else if edits {
+		hint = "finance.entry.account_stays"
+	}
+	fields = append(fields,
+		sdk.Field{Name: "account", Kind: sdk.FieldSelect, Label: "finance.entry.account", Hint: hint, Required: true, Options: append([]sdk.Option{{Label: "finance.entry.choose"}}, choose(from)...), Value: []string{e.AccountID}, Half: true},
+		sdk.Field{Name: "amount", Kind: sdk.FieldDecimal, Label: "finance.entry.amount", Required: true, Unit: from.Currency, Decimals: places(from), Value: amount(e.Amount, from), Half: true},
+	)
+	kinds(sdk.Field{Name: "to", Kind: sdk.FieldSelect, Label: "finance.entry.account_to", Required: true, Options: append([]sdk.Option{{Label: "finance.entry.choose"}}, choose(to)...), Value: []string{e.ToAccountID}, Half: true}, kindMove)
+	if to.ID != "" && from.ID != "" && to.Currency != from.Currency {
+		kinds(sdk.Field{Name: "to_amount", Kind: sdk.FieldDecimal, Label: "finance.entry.to_amount", Hint: "finance.entry.to_amount_help", Required: true, Unit: to.Currency, Decimals: places(to), Value: amount(e.ToAmount, to), Half: true}, kindMove)
+	}
+	for _, kind := range []string{kindOut, kindIn} {
+		field := sdk.Field{Name: "category_" + kind, Kind: sdk.FieldSelect, Label: "finance.entry.category", Hint: "finance.entry.category_help", Required: true, Value: []string{""}, Half: true}
+		if e.Kind == kind {
+			field.Value = []string{e.CategoryID}
+		}
+		field.Options = append([]sdk.Option{{Label: "finance.entry.choose"}}, set.options(tx, kind, e.CategoryID)...)
+		kinds(field, kind)
+	}
+	clients, err := clientOptions(ctx, tx, e.ClientID)
+	if err != nil {
+		return nil, err
+	}
+	client := "finance.entry.client_help"
+	if onlyClients {
+		clients[0], client = sdk.Option{Label: "finance.entry.choose"}, "finance.entry.client_only"
+	}
+	kinds(sdk.Field{Name: "client", Kind: sdk.FieldSelect, Label: "finance.entry.client", Hint: client, Required: onlyClients, Options: clients, Value: []string{e.ClientID}, Half: true}, kindIn, kindOut)
+
+	paid := sdk.Field{Name: "paid", Kind: sdk.FieldSelect, Label: "finance.entry.paid", Required: true, Value: []string{"yes"}, Half: true, Options: []sdk.Option{
+		{Value: "yes", Label: "finance.entry.paid_yes"}, {Value: "no", Label: "finance.entry.paid_no"},
+	}}
+	if e.Paid == "" {
+		paid.Value = []string{"no"}
+	}
+	paidOn := sdk.Field{Name: "paid_on", Kind: sdk.FieldDate, Label: "finance.entry.paid_on", Required: true, Value: []string{cmp.Or(e.Paid, today)}, Half: true}
+	if !edits || e.Kind != kindMove {
+		kinds(paid, kindIn, kindOut)
+		paidOn.When, paidOn.Is = "paid", []string{"yes"}
+	}
+	fields = append(fields, paidOn)
+	if !edits || e.Kind != kindMove {
+		fields = append(fields, sdk.Field{Name: "due_on", Kind: sdk.FieldDate, Label: "finance.entry.due_on", Required: true, Value: []string{e.Due}, Half: true, When: "paid", Is: []string{"no"}})
+		kinds(sdk.Field{Name: "belongs", Kind: sdk.FieldSelect, Label: "finance.entry.belongs", Hint: "finance.entry.belongs_help", Options: months(tx, e, today), Value: []string{e.belongsChoice()}, Half: true}, kindIn, kindOut)
+	}
+
+	return append(fields, sdk.Field{Name: "note", Kind: sdk.FieldRich, Label: "finance.entry.note", Value: []string{e.Note}}), nil
+}
+
+// belongsChoice is empty while the month of the work is that of the money, as it almost always is.
+func (e entry) belongsChoice() string {
+	if e.Belongs == "" || e.day() != "" && monthOf(e.day()) == e.Belongs {
+		return ""
+	}
+
+	return e.Belongs
+}
+
+// months are a year before and after today, with the one that the entry has.
+func months(tx sdk.Tx, e entry, today string) []sdk.Option {
+	days := []string{}
+	for n := 12; n >= -12; n-- {
+		days = append(days, sdk.AddMonths(monthOf(today), n, 0))
+	}
+	if now := e.belongsChoice(); now != "" && !slices.Contains(days, now) {
+		days = append(days, now)
+	}
+	options := []sdk.Option{{Label: "finance.entry.belongs_same"}}
+	for _, day := range days {
+		options = append(options, sdk.Option{Value: day, Text: monthName(tx, day)})
+	}
+
+	return options
+}
+
+func clientOptions(ctx context.Context, tx sdk.Tx, now string) ([]sdk.Option, error) {
+	mine, err := tx.Clients(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if now != "" && !slices.ContainsFunc(mine, func(c sdk.Client) bool { return c.ID == now }) {
+		known, err := tx.ClientsByID(ctx, now)
+		if err != nil {
+			return nil, err
+		}
+		if one, ok := known[now]; ok {
+			mine = append(mine, one)
+		}
+	}
+	options := []sdk.Option{{Label: "finance.entry.no_client"}}
+	for _, one := range mine {
+		options = append(options, sdk.ClientOption(one))
+	}
+
+	return options, nil
+}
+
+// amountIn reads what somebody typed, in the currency of an account.
+func amountIn(field, text string, a account) (int64, error) {
+	money, ok := sdk.ReadMoney(text + " " + a.Currency)
+	if !ok {
+		return 0, &sdk.FieldError{Field: field, Key: "finance.errors.amount"}
+	}
+	if money.AmountMinor <= 0 || money.AmountMinor > maxAmount {
+		return 0, &sdk.FieldError{Field: field, Key: "finance.errors.amount_positive"}
+	}
+
+	return money.AmountMinor, nil
+}
+
+func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) (string, error) {
+	if err := lockCategories(ctx, tx, false); err != nil {
+		return "", err
+	}
+	before := entry{Kind: values.Get("kind")}
+	var err error
+	switch target.Operation {
+	case sdk.Edit:
+		if before, err = lock(ctx, tx, target.ID); err != nil {
+			return "", err
+		}
+	case sdk.Copy: // Nobody copies what they do not see.
+		if _, err = find(ctx, tx, target.ID); err != nil {
+			return "", err
+		}
+	case sdk.Create:
+	}
+	accounts, err := accountsOf(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	e := before
+	e.Title, e.Note, e.AccountID = values.Get("title"), values.Get("note"), values.Get("account")
+	from := accounts.find(e.AccountID)
+	e.Currency = from.Currency
+	if e.Amount, err = amountIn("amount", values.Get("amount"), from); err != nil {
+		return "", err
+	}
+	if e.Kind == kindMove {
+		// Without the question about the payment, a day may come in the field of either answer.
+		e.Paid = cmp.Or(values.Get("paid_on"), values.Get("due_on"))
+		e.Belongs = monthOf(e.Paid)
+		if err := e.arrive(accounts.find(values.Get("to")), values); err != nil {
+			return "", err
+		}
+	} else {
+		e.CategoryID, e.ClientID = values.Get("category_"+e.Kind), values.Get("client")
+		if values.Get("paid") == "yes" {
+			e.Paid = values.Get("paid_on")
+		} else {
+			e.Paid, e.Due = "", values.Get("due_on")
+		}
+		e.Belongs = cmp.Or(values.Get("belongs"), monthOf(e.day()))
+	}
+	if e.Paid > today {
+		field := "paid_on"
+		if !values.Has(field) {
+			field = "due_on"
+		}
+
+		return "", &sdk.FieldError{Field: field, Key: "finance.errors.paid_later"}
+	}
+
+	if target.Operation == sdk.Edit {
+		if e.Currency != before.Currency || e.ToCurrency != before.ToCurrency {
+			return "", &sdk.FieldError{Field: "account", Key: "finance.errors.other_currency"}
+		}
+
+		return e.ID, e.update(ctx, tx, before)
+	}
+	e.ID = sdk.NewID()
+	who := tx.Person()
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO mod_finance.entries (id, tenant_id, kind, title, note, account_id, currency, amount, to_account_id, to_currency, to_amount, category_id, client_id, belongs_on, due_on, paid_on, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, ''), NULLIF($11::bigint, 0), NULLIF($12, ''), NULLIF($13, '')::uuid, $14, NULLIF($15, '')::date, NULLIF($16, '')::date, $17, $17)`,
+		e.ID, who.TenantID, e.Kind, e.Title, e.Note, e.AccountID, e.Currency, e.Amount, e.ToAccountID, e.ToCurrency, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, who.UserID); err != nil {
+		return "", err
+	}
+
+	return e.ID, changes{{action: "created"}}.log(ctx, tx, "entry_id", e.ID)
+}
+
+// arrive says where a transfer goes, and how much gets there. Only a person knows it when the currencies differ.
+func (e *entry) arrive(to account, values sdk.Values) error {
+	if to.ID == e.AccountID {
+		return &sdk.FieldError{Field: "to", Key: "finance.errors.same_account"}
+	}
+	e.ToAccountID, e.ToCurrency, e.ToAmount = to.ID, to.Currency, e.Amount
+	if to.Currency == e.Currency {
+		return nil
+	}
+	var err error
+	e.ToAmount, err = amountIn("to_amount", values.Get("to_amount"), to)
+
+	return err
+}
+
+func (e entry) update(ctx context.Context, tx sdk.Tx, before entry) error {
+	all := changesOf(before, e)
+	if len(all) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE mod_finance.entries SET title = $2, note = $3, account_id = $4, amount = $5, to_account_id = NULLIF($6, '')::uuid, to_amount = NULLIF($7::bigint, 0),
+			category_id = NULLIF($8, ''), client_id = NULLIF($9, '')::uuid, belongs_on = $10, due_on = NULLIF($11, '')::date, paid_on = NULLIF($12, '')::date, updated_at = NOW(), updated_by = $13
+		WHERE id = $1`, e.ID, e.Title, e.Note, e.AccountID, e.Amount, e.ToAccountID, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, tx.Person().UserID); err != nil {
+		return err
+	}
+
+	return all.log(ctx, tx, "entry_id", e.ID)
+}
+
+func remove(ctx context.Context, tx sdk.Tx, id string) (title, code string, err error) {
+	e, err := lock(ctx, tx, id)
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM mod_finance.entries WHERE id = $1`, id); err != nil {
+		return "", "", err
+	}
+
+	return e.Title, "", tx.Forget(ctx, entryKind, id)
+}
