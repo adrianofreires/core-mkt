@@ -6,6 +6,7 @@ import { Accesses } from '../clients/Accesses';
 import type { Asking } from '../clients/Asking';
 import type { Access, EditingAccess } from '../clients/vault';
 import { ClientHead } from '../clients/ClientHead';
+import { CorrectionCard } from '../clients/Correction';
 import { ClientTabs } from '../clients/ClientTabs';
 import type { Editing } from '../clients/ContactDrawer';
 import { Contacts } from '../clients/Contacts';
@@ -20,6 +21,7 @@ import type { Note } from '../components/PrivateNotes';
 import { AgencyLayout, type SharedProps } from '../layouts/AgencyLayout';
 import { Files } from '../files/Files';
 import type { Folder } from '../files/files';
+import type { Checked, Correction } from '../portal/company';
 import { Comments } from '../records/comments/Comments';
 import type { Talk } from '../records/comments/talk';
 import type { About } from '../records/extras/reminders';
@@ -47,6 +49,10 @@ interface ClientProps {
   tags?: Option[];
   custom?: CustomValue[];
   workers?: string[];
+  /** What a contact asked to correct in the portal, for whoever may edit the client. */
+  correction?: Correction | null;
+  /** Who confirmed the data in the portal, while it is still the same. */
+  checked?: Checked | null;
   team?: Colleague[];
   contacts?: Contact[];
   /** Who enters the portal, or null while the server keeps it closed. */
@@ -69,7 +75,7 @@ interface ClientProps {
 /** A client. Above, what the team always needs. Below, one tab at a time, each with an address. */
 export default function ClientPage(props: ClientProps) {
   const { client, agencyWays, main, missing, papers, tabs, tab, canEdit, tags = [], children } = props;
-  const { errors } = usePage<SharedProps & { errors: { form?: string } }>().props;
+  const { errors, user } = usePage<SharedProps & { errors: { form?: string } }>().props;
   const { notice, bar } = useSaid();
   const { attempt, dialog } = useIdentityCheck();
   const create = useCreate(children, 'children');
@@ -82,6 +88,8 @@ export default function ClientPage(props: ClientProps) {
       'tabs',
       'custom',
       'workers',
+      'correction',
+      'checked',
       'contacts',
       'portal',
       'children',
@@ -160,6 +168,7 @@ export default function ClientPage(props: ClientProps) {
         <div className="grid gap-5 lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:gap-8">
           <ClientTabs tabs={tabs} current={tab} path={path} />
           <div className={`min-w-0 space-y-5 ${children ? '' : 'max-w-4xl'}`}>
+            {props.correction && <CorrectionCard correction={props.correction} path={path} timeZone={user.timeZone} />}
             {props.workers && (
               <Profile
                 client={client}
@@ -170,6 +179,7 @@ export default function ClientPage(props: ClientProps) {
                 team={props.team}
                 missing={missing}
                 papers={papers}
+                checked={props.checked ?? null}
                 path={path}
                 canEdit={canEdit}
               />

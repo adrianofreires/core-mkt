@@ -219,6 +219,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Post(clients.Path, clients.Store)
 				route.Get(clients.Path+"/{client}/edit", clients.Edit)
 				route.Put(clients.Path+"/{client}", clients.Update)
+				route.Post(clients.Path+"/{client}/corrections/{correction}", clients.AnswerCorrection)
 				route.Post(clients.Path+"/{client}/archive", clients.Archive)
 				route.Delete(clients.Path+"/{client}/archive", clients.Restore)
 				route.Post(clients.Path+"/{client}/logo", clients.StoreLogo)
@@ -432,6 +433,7 @@ func clientPortal(route *routing.Router) {
 
 	route.Middleware(middleware.RequireSignIn{}).Group(func(route *routing.Router) {
 		route.Get(portal.Path, portal.Home)
+		route.Get(portal.CompanyPath, portal.Company)
 		route.Get(brand.PortalPath, portal.Brand)
 		route.Get(brand.PortalPath+"/files/{file}/open", brand.PortalFile)
 		route.Get(brand.PortalPath+"/files/{file}/picture", brand.PortalPicture)
@@ -453,6 +455,7 @@ func clientPortal(route *routing.Router) {
 			})
 		})
 		// What the agency showed of its work. Each one is opened as the contact, whom the policies show only what is theirs.
+		route.Get(portal.FilesPath, portal.Files)
 		route.Get(portal.FilesPath+"/{file}/open", portal.OpenFile)
 		// The document that waits for the signature of the contact, before the addresses of the kinds.
 		route.Get(signings.PortalPath+"/{recipient}", signing.Portal)
@@ -486,6 +489,9 @@ func clientPortal(route *routing.Router) {
 				route.Post(signings.PortalPath+"/{recipient}/"+word, say)
 			}
 			approving(route, portal.Path)
+			route.Post(portal.CompanyPath+"/corrections", portal.AskCorrection)
+			route.Delete(portal.CompanyPath+"/corrections/{correction}", portal.CancelCorrection)
+			route.Post(portal.CompanyPath+"/confirm", portal.ConfirmCompany)
 			route.Post(portal.MessagesPath, portal.Answer)
 			route.Post(portal.FilesPath, portal.StartFile)
 			route.Post(portal.FilesPath+"/{file}/sent", portal.FileSent)

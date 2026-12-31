@@ -56,6 +56,8 @@ const (
 	EventSigns  = "signs"
 	EventAmount = "amount"
 	EventEnding = "ending"
+	// EventChecked is the answer of the agency to a request about the data of the company.
+	EventChecked = "checked"
 )
 
 // MailState is the choice about the e-mails of a kind.

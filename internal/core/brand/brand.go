@@ -193,6 +193,18 @@ func (b *Brand) Files() []string {
 	return ids
 }
 
+// Places says in which section each file is, by its ID.
+func (b *Brand) Places() map[string]Section {
+	places := map[string]Section{}
+	for section, one := range b.Sections {
+		for _, id := range one.uses() {
+			places[id] = section
+		}
+	}
+
+	return places
+}
+
 // Any reports whether a client has something in its brand that everyone may read. The caller has checked that the person
 // may see it.
 func (s *Store) Any(ctx context.Context, client string) (some bool, err error) {

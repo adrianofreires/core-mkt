@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -540,4 +541,84 @@ func Outs(ctx context.Context, tx *sql.Tx, tenant, client, key string, records .
 	}
 
 	return found, err
+}
+
+// Went is a file of a version that a client received, for the last time that somebody sent it to them.
+type Went struct {
+	Record, File, Title string
+	At                  time.Time
+}
+
+// Went returns the files of every version that the client has of a kind of record, in a transaction of
+// [modules.Registry.AsContact].
+func (s *Store) Went(ctx context.Context, tx *sql.Tx, who modules.Who, res *modules.Resource) (all []Went, err error) {
+	p := who.Principal
+	if err := rls.AsSystem(ctx, tx, func() error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT v.record_id::text, i.attachment_id::text, MAX(s.created_at)
+			FROM core.review_sendings s JOIN core.review_versions v ON v.tenant_id = s.tenant_id AND v.id = s.version_id
+			JOIN core.review_items i ON i.tenant_id = v.tenant_id AND i.version_id = v.id
+			WHERE s.tenant_id = $1 AND s.party_id = $2 AND s.withdrawn_at IS NULL AND v.record_key = $3 AND i.attachment_id IS NOT NULL
+			GROUP BY v.record_id, i.attachment_id`, p.TenantID, p.PartyID, res.ListKey())
+		all, err = sdk.Collect(rows, err, func(row sdk.Scanner, one *Went) error { return row.Scan(&one.Record, &one.File, &one.At) })
+
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	ids := []string{}
+	for _, one := range all {
+		ids = append(ids, one.Record)
+	}
+	slices.Sort(ids)
+	briefs, err := s.Files.Reg.ReadOut(ctx, tx, who, res, slices.Compact(ids)...)
+	if err != nil {
+		return nil, err
+	}
+	seen := []Went{}
+	for _, one := range all {
+		if brief, ok := briefs[one.Record]; ok {
+			one.Title = brief.Title
+			seen = append(seen, one)
+		}
+	}
+
+	return seen, nil
+}
+
+// Marks says what happened to the version of each of these files, by file: waits, changes, approved, or old when the client
+// has a newer version. "turn" is a version that waits for whoever looks. The caller got them from [Store.Went], in tx.
+func (s *Store) Marks(ctx context.Context, tx *sql.Tx, who modules.Who, res *modules.Resource, files map[string]string) (map[string]string, error) {
+	p, marks := who.Principal, map[string]string{}
+	if len(files) == 0 {
+		return marks, nil
+	}
+
+	return marks, rls.AsSystem(ctx, tx, func() error {
+		approves, err := portal.Approves(ctx, tx, p.TenantID, p.PartyID, p.ContactID)
+		if err != nil {
+			return err
+		}
+		ids := slices.Sorted(maps.Values(files))
+		all, err := readAll(ctx, tx, p.TenantID, res.ListKey(), slices.Compact(ids)...)
+		if err != nil {
+			return err
+		}
+		for file, record := range files {
+			h := all[record]
+			out := h.live(p.PartyID)
+			switch {
+			case out == nil:
+			case !slices.ContainsFunc(h.version(out.version).items, func(one item) bool { return one.file == file }):
+				marks[file] = "old"
+			default:
+				state, _, turn := out.theirs(who, approves)
+				if marks[file] = state; turn {
+					marks[file] = "turn"
+				}
+			}
+		}
+
+		return nil
+	})
 }

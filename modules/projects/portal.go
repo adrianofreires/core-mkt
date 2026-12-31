@@ -223,6 +223,9 @@ func portalProjects(ctx context.Context, tx sdk.Tx, q sdk.PortalQuery) (*sdk.Por
 		return nil, err
 	}
 	where := sdk.NewWhere()
+	if q.IDs != nil {
+		where.And(`p.id = ANY(?::uuid[])`, q.IDs)
+	}
 	if !q.Every {
 		where.And(`(`+isOpenProject+`) <> ?::boolean`, q.Done)
 	}
@@ -263,6 +266,9 @@ func portalTasks(ctx context.Context, tx sdk.Tx, q sdk.PortalQuery) (*sdk.Portal
 	where := sdk.NewWhere()
 	if q.Within != "" {
 		where.And(`t.project_id = ?::uuid`, q.Within)
+	}
+	if q.IDs != nil {
+		where.And(`t.id = ANY(?::uuid[])`, q.IDs)
 	}
 	page := &sdk.PortalList{}
 	if err := tx.QueryRow(ctx, `

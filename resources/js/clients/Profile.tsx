@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import {
   Avatar,
   Button,
@@ -8,6 +8,7 @@ import {
   countryName,
   currencyName,
   formatDate,
+  formatDateTime,
   formatList,
   languageName,
   moduleText,
@@ -15,7 +16,9 @@ import {
 } from '../../../web/ui-kit';
 import type { DataScope } from '../components/DataScopeField';
 import { LogoField } from '../components/LogoField';
+import type { SharedProps } from '../layouts/AgencyLayout';
 import { useCurrencies } from '../money/money';
+import type { Checked } from '../portal/company';
 import { CustomCard } from '../records/CustomCard';
 import { CARD, H2, MUTED } from '../records/look';
 import type { CustomValue, Option } from '../records/types';
@@ -44,12 +47,15 @@ interface ProfileProps {
   missing: string[];
   /** What its country calls the document. */
   papers: Papers | null;
+  checked: Checked | null;
   path: string;
   canEdit: boolean;
 }
 
 /** The first tab: who the client is. */
-export function Profile({ client, agency, tags, custom, workers, team, missing, papers, path, canEdit }: ProfileProps) {
+export function Profile(props: ProfileProps) {
+  const { client, agency, tags, custom, workers, team, missing, papers, checked, path, canEdit } = props;
+  const { user } = usePage<SharedProps>().props;
   const [choosing, setChoosing] = useState(false);
   const lines = addressLines(client);
   // Always there, because the team asks for them. Any other empty one shows only when the agency requires it.
@@ -94,7 +100,17 @@ export function Profile({ client, agency, tags, custom, workers, team, missing, 
   return (
     <>
       <section className={`${CARD} space-y-4 p-5`}>
-        <h2 className={H2}>{t('core.clients.details')}</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className={H2}>{t('core.clients.details')}</h2>
+          {checked && (
+            <p className={`text-[13px] ${MUTED}`}>
+              {t('core.company.checked_there', {
+                name: checked.by || t('core.notices.someone'),
+                when: formatDateTime(checked.at, user.timeZone),
+              })}
+            </p>
+          )}
+        </div>
         {canEdit && <LogoField path={path} name={client.name} logo={client.logo} />}
         <Facts rows={facts.filter(([name, value]) => value || always.includes(name))} />
         <Tags names={client.tags} all={tags} />

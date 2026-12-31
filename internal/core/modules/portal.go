@@ -29,7 +29,7 @@ func (r *Resource) checkPortal() error {
 	switch {
 	case out == nil:
 		return nil
-	case !slices.Contains(auth.PortalAreas, out.Area) || out.Area == auth.AreaBrand || out.Area == auth.AreaAccesses || !pathRe.MatchString(out.Path) || slices.Contains(portalPaths, out.Path):
+	case !slices.Contains(auth.PortalAreas, out.Area) || out.Area == auth.AreaBrand || out.Area == auth.AreaAccesses || out.Area == auth.AreaCompany || !pathRe.MatchString(out.Path) || slices.Contains(portalPaths, out.Path):
 		return errors.New("Portal needs an area of the portal, and a lowercase path of its own")
 	case out.Permission == "" || out.Views == nil || out.Show == nil || out.List == nil || out.Open == nil:
 		return errors.New("Portal needs Permission, Views, Show, List, and Open")
@@ -43,7 +43,7 @@ func (r *Resource) checkPortal() error {
 }
 
 // portalPaths are the pages of the Core below /portal.
-var portalPaths = []string{"account", "brand", "client", "files", "photo", "messages", "two-factor", "reviews", "notices", "accesses", "announcements", "to-sign", "signed"}
+var portalPaths = []string{"account", "brand", "client", "files", "photo", "messages", "two-factor", "reviews", "notices", "accesses", "announcements", "to-sign", "signed", "company"}
 
 // inPortal adds the changes that show the records to their clients, and take them back.
 func (r *Resource) inPortal() {
@@ -463,4 +463,62 @@ func (r *Registry) TellTeam(ctx context.Context, tx *sql.Tx, who Who, res *Resou
 	return Leave(ctx, tx, who.Principal.TenantID, res.Module, Told{Actor: who.Principal.MembershipID, Events: []Event{
 		{Module: res.Module, Event: sdk.Event{Notice: notice, Kind: res.Kind, ID: id, To: to}},
 	}})
+}
+
+// OutField is a custom field that a client sees, with what it has, which may be nothing. Name is that of its input.
+type OutField struct {
+	Name, Title string
+	Value       []string
+	Cell        sdk.Cell
+}
+
+// FieldsWith returns every custom field of a record that the clients see, also those without a value. The caller has checked
+// that who sees the record.
+func (r *Registry) FieldsWith(ctx context.Context, tx *sql.Tx, who Who, res *Resource, id string) ([]OutField, error) {
+	c, found, err := r.outOf(ctx, tx, who, res, id)
+	all := []OutField{}
+	if err != nil {
+		return nil, err
+	}
+	for _, field := range custom.Out(c.all) {
+		all = append(all, OutField{field.Input(), field.Name, found[field.ID], c.cell(field, found[field.ID])})
+	}
+
+	return all, nil
+}
+
+func (r *Registry) outOf(ctx context.Context, tx *sql.Tx, who Who, res *Resource, id string) (*customs, map[string][]string, error) {
+	c, err := r.inside(tx, who, res.Module).customs(ctx, res)
+	if err != nil {
+		return nil, nil, err
+	}
+	found, err := custom.Read(ctx, tx, who.Principal.TenantID, res.ListKey(), id)
+
+	return c, found[id], err
+}
+
+// WantedOut reads what a client wants in some of the custom fields that they see. It returns what is not there yet, as they
+// wrote it and as people read it, and what is wrong with it.
+func (r *Registry) WantedOut(ctx context.Context, tx *sql.Tx, who Who, res *Resource, id string, sent sdk.Values) (sdk.Values, map[string]sdk.Cell, []Invalid, error) {
+	wants, cells, inputs := sdk.Values{}, map[string]sdk.Cell{}, []sdk.Field{}
+	c, found, err := r.outOf(ctx, tx, who, res, id)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	some := slices.DeleteFunc(custom.Out(c.all), func(field custom.Field) bool { return !sent.Has(field.Input()) })
+	for _, field := range some {
+		input, err := c.input(ctx, field, found[field.ID])
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		inputs = append(inputs, input)
+	}
+	values, wrong := CheckForm(inputs, sent)
+	for _, field := range some {
+		if next := kept(field, values[field.Input()]); !slices.Equal(next, found[field.ID]) {
+			wants[field.Input()], cells[field.Input()] = values[field.Input()], c.cell(field, next)
+		}
+	}
+
+	return wants, cells, wrong, nil
 }

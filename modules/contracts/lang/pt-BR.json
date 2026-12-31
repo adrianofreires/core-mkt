@@ -368,6 +368,7 @@
     "contracts.contract.note_delete_done": "A nota foi excluída.",
     "contracts.contract.note_save_done": "A nota foi salva.",
     "contracts.contract.notice": "Aviso para sair, em dias",
+    "contracts.contract.notice_deadline": "{days, plural, =0 {Um contrato termina hoje} one {Um contrato termina amanhã} other {Um contrato termina em # dias}}",
     "contracts.contract.notice_help": "Deixe vazio se o texto não pede aviso.",
     "contracts.contract.notice_mute": "Silenciar este contrato",
     "contracts.contract.notice_status": "{count, plural, one {Um contrato mudou} other {# contratos mudaram}}",

@@ -33,8 +33,11 @@ const AreaAccesses = "accesses"
 // area with amounts.
 const AreaContracts = "contracts"
 
+// AreaCompany has the data of the client, which a contact confirms or asks the agency to correct (EM-117).
+const AreaCompany = "company"
+
 // PortalAreas are the areas, in the order of the screens.
-var PortalAreas = []string{AreaBrand, AreaProjects, AreaApprovals, AreaAccesses, AreaContracts}
+var PortalAreas = []string{AreaCompany, AreaBrand, AreaProjects, AreaApprovals, AreaAccesses, AreaContracts}
 
 // PortalPolicy is the key of the choice of the agency about an area.
 func PortalPolicy(area string) string { return "core.portal." + area }

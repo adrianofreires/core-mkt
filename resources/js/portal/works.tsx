@@ -24,6 +24,10 @@ export interface Works {
   holds: boolean;
   /** They are documents, with a page of their own. */
   papers?: boolean;
+  /** Where the menu has them. */
+  group: 'answers' | 'work' | 'money';
+  /** How many wait for the person. */
+  waiting?: number;
 }
 
 /** A record as the client sees it: sdk.PortalItem. */

@@ -113,7 +113,7 @@ Todos os Shells adotam posicionamento lógico (`inline-start` / `inline-end`), p
 | Dimensão | Agency Shell | Client Portal Shell | Guest View Shell (`/g/*`) |
 | --- | --- | --- | --- |
 | **Metáfora** | Oficina de precisão | Galeria de estúdio | Foco cirúrgico |
-| **Navegação** | Sidebar recolhível (`240px` / `60px` em `--surface-canvas`) + Topbar (`52px`) | Barra superior horizontal (`64px`), máx. 1 nível, sem sidebar | Nenhuma (cabeçalho mínimo `56px` + rodapé de validade `32px`) |
+| **Navegação** | Sidebar recolhível (`240px` / `60px` em `--surface-canvas`) + Topbar (`52px`) | Barra superior horizontal (`64px`), grupos com até 1 nível abaixo (`EM-115`), sem sidebar | Nenhuma (cabeçalho mínimo `56px` + rodapé de validade `32px`) |
 | **Largura útil** | Fluida (`100%` da folha `--surface-base`) | Centralizada (`max-width: 1120px`) | Adaptativa (`960px–1280px` p/ mídia) |
 | **Densidade** | `comfortable` (ou `compact`) | `editorial` | `editorial` |
 | **White-label** | Sutil (logo + acento contido) | Protagonista (marca da agência + seletor condicional de marca) | Protagonista |

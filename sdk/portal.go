@@ -82,6 +82,8 @@ const (
 type PortalQuery struct {
 	// Within is the record that the others are inside of, or empty for all.
 	Within string
+	// IDs chooses among these records, or among all when it is nil.
+	IDs []string
 	// Search looks for words, in every situation.
 	Search string
 	// Done asks for those that ended, and not for the open ones. Every ignores it.

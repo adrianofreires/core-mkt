@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"go.laravel.com/inertia"
@@ -35,7 +36,14 @@ func approvalsOf(r *web.Request, res *modules.Resource) works {
 		base = GuestPath
 	}
 
-	return works{base + "/" + res.Review.Client.Path, res.Key(res.Module, ""), false, false}
+	return works{Path: base + "/" + res.Review.Client.Path, Texts: res.Key(res.Module, ""), Group: groupAnswers}
+}
+
+// turnsOf has the records of a kind that wait for the contact.
+func turnsOf(ctx context.Context, tx *sql.Tx, r *web.Request, who modules.Who, res *modules.Resource) ([]reviews.Theirs, error) {
+	list, err := theirs(r).List(ctx, tx, who, res)
+
+	return append([]reviews.Theirs{}, slices.DeleteFunc(list, func(one reviews.Theirs) bool { return !one.Turn })...), err
 }
 
 func answered(r *web.Request) (res *modules.Resource, id string) {
@@ -56,15 +64,9 @@ func approvalsAtHome(r *web.Request) (all []map[string]any, err error) {
 			return err
 		}
 		for _, res := range kinds {
-			list, err := theirs(r).List(ctx, tx, who, res)
+			turns, err := turnsOf(ctx, tx, r, who, res)
 			if err != nil {
 				return err
-			}
-			turns := []reviews.Theirs{}
-			for _, one := range list {
-				if one.Turn {
-					turns = append(turns, one)
-				}
 			}
 			all = append(all, map[string]any{"kind": approvalsOf(r, res), "list": turns})
 		}

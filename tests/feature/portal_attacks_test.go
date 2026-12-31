@@ -16,6 +16,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 
+	"github.com/adrianofreires/core-mkt/internal/core/corrections"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/tests"
 )
@@ -97,7 +98,7 @@ func (a *agencyTeam) everyArea(client, name string) (browser *laraveltest.Client
 	a.t.Helper()
 	email := strings.ToLower(name) + "@client-" + a.domain
 	contact = a.contactOf(client, name, email)
-	browser = a.enters(a.invited(contact, email, map[string]any{"areas": []string{"brand", "projects", "approvals", "accesses", "contracts"}}))
+	browser = a.enters(a.invited(contact, email, map[string]any{"areas": []string{"company", "brand", "projects", "approvals", "accesses", "contracts"}}))
 	a.approver(contact, true).AssertPropMissing("errors.form")
 	a.protects(browser)
 
@@ -107,7 +108,7 @@ func (a *agencyTeam) everyArea(client, name string) (browser *laraveltest.Client
 func newWholePortal(t *testing.T) *agencyTeam {
 	t.Helper()
 	a := newPieceTeam(t, portalIn("on"), vaultOn())
-	for _, area := range []string{"brand", "projects", "approvals", "accesses", "contracts"} {
+	for _, area := range []string{"company", "brand", "projects", "approvals", "accesses", "contracts"} {
 		a.sendJSON(a.owner, http.MethodPut, portalSettings+"/areas/"+area, map[string]any{"on": true}).AssertPropMissing("errors.form")
 	}
 	a.sendJSON(a.owner, http.MethodPut, portalSettings+"/links", map[string]any{"on": true}).AssertPropMissing("errors.form")
@@ -152,11 +153,12 @@ func TestNoAddressAnswersAboutAnotherClient(t *testing.T) {
 	a.exhibits(contract, false).AssertPropMissing("errors.portal")
 	a.sendsLinks(contract, links(0, "rafael@client-"+a.domain)).AssertPropMissing("errors.email.0")
 	toSign := a.signsAt(rafael, contract)
+	asked := a.corrects(rafael, map[string]string{"legalName": "Secret name"}, nil, "Secret note").Prop[corrections.Page]("company").Asked.ID
 	sheet := a.sheet(rafael, inPieces(piece))
 	theirIDs := map[string]string{
 		"file": file, "note": sheet.Notes[0].ID, "access": a.has(rafael)["Secret access"].ID, "client": idIn(theirs), "contact": idIn(contact),
 		"notice": a.ask(`SELECT id::text FROM core.contact_notices LIMIT 1`), "announcement": a.ask(`SELECT id::text FROM core.announcements LIMIT 1`),
-		"recipient": idIn(toSign), "paper": idIn(contract),
+		"recipient": idIn(toSign), "paper": idIn(contract), "correction": asked,
 	}
 	a.open(rafael, clientPage(task)).AssertSee("Secret message") // It is there, for who may see it.
 	a.open(rafael, toSign).AssertInertia("PortalSign").AssertSee("Secret contract")
@@ -166,6 +168,7 @@ func TestNoAddressAnswersAboutAnotherClient(t *testing.T) {
 		for _, table := range []string{
 			"client_accesses", "client_access_secrets", "client_access_log", "client_messages", "review_answers", "review_notes", "review_sendings", "attachments",
 			"contact_notices", "announcement_people", "portal_accesses", "client_brands", "signings", "signing_events", "sign_recipients",
+			"client_corrections", "client_confirmations",
 		} {
 			sums = append(sums, table+" "+a.ask(`SELECT md5(COALESCE(string_agg(x::text, '|' ORDER BY x::text), '')) FROM core.`+table+` x`))
 		}
@@ -177,7 +180,7 @@ func TestNoAddressAnswersAboutAnotherClient(t *testing.T) {
 	n := 0
 	try := func(who string, browser *laraveltest.Client, at *agencyTeam) {
 		for _, one := range a.outside() {
-			if strings.HasPrefix(one.path, "/auth/") || one.path == portalAccesses && one.method == http.MethodPost || one.leaves() {
+			if strings.HasPrefix(one.path, "/auth/") || one.path == portalAccesses && one.method == http.MethodPost || one.path == portalCompany+"/corrections" || one.leaves() {
 				continue // These are of who asks.
 			}
 			for kind, record := range map[string]string{"projects": idIn(project), "tasks": idIn(task), "approvals": idIn(piece), "contracts": idIn(contract)} {
@@ -244,7 +247,7 @@ func TestNoAddressFailsWithAWrongText(t *testing.T) {
 				body := map[string]any{}
 				for _, name := range []string{
 					"client", "code", "contact", "custom", "email", "endpoint", "id", "key", "keys", "kind", "locale", "message", "name", "on", "password", "place", "reasons", "secrets", "sending", "size",
-					"text", "timezone", "token", "url", "username", "way", "why", "document", "agrees", "percent",
+					"seen", "note", "text", "timezone", "token", "url", "username", "way", "why", "document", "agrees", "percent",
 				} {
 					body[name] = value
 				}

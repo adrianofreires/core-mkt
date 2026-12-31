@@ -16,6 +16,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/corrections"
 	"github.com/adrianofreires/core-mkt/internal/core/custom"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
@@ -191,6 +192,9 @@ func (s *Store) about(ctx context.Context, tx *sql.Tx, who modules.Who, key stri
 	if key == custom.SecretKey {
 		return s.asks(ctx, tx, who, ids)
 	}
+	if key == corrections.Key {
+		return s.company(ctx, tx, who)
+	}
 	res, found := s.Reg.Find(key), map[string]*about{}
 	if res == nil {
 		return found, nil
@@ -262,6 +266,24 @@ func (s *Store) asks(ctx context.Context, tx *sql.Tx, who modules.Who, ids []str
 				says = "asked_" + one.What
 			}
 			found[id] = &about{title: one.Name, path: portal.Path + "/" + auth.AreaAccesses, asks: says}
+		}
+
+		return err
+	})
+}
+
+// company is the answer of the agency to a request about the data of the client (EM-117), while there is not another one.
+func (s *Store) company(ctx context.Context, tx *sql.Tx, who modules.Who) (found map[string]*about, err error) {
+	found = map[string]*about{}
+	p := who.Principal
+	if p.ActorType != sdk.ActorClientUser || !p.SeesArea(auth.AreaCompany) {
+		return found, nil
+	}
+
+	return found, rls.AsSystem(ctx, tx, func() error {
+		name, answered, err := corrections.Answered(ctx, tx, p.TenantID, p.PartyID)
+		if answered {
+			found[p.PartyID] = &about{title: name, path: corrections.Path}
 		}
 
 		return err

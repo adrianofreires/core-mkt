@@ -406,7 +406,7 @@ try {
   await page.getByText('Version 2 sent.').waitFor();
 
   // The portal, as one of the contacts sees it.
-  for (const area of ['brand', 'projects', 'approvals', 'accesses', 'contracts']) await put(page, `/app/settings/portal/areas/${area}`, { on: true });
+  for (const area of ['company', 'brand', 'projects', 'approvals', 'accesses', 'contracts']) await put(page, `/app/settings/portal/areas/${area}`, { on: true });
   await put(page, '/app/settings/portal/welcome', { message: 'Everything about your brand is here.', email: 'hello@demo.test', phone: '+55 11 99999-0000' });
   await page.goto(`${address}${client}/contacts`);
   await page.getByRole('button', { name: 'Invite to the portal' }).first().click();
@@ -480,7 +480,7 @@ try {
   await page.waitForURL(/\/portal$/);
   for (const theme of ['light', 'dark']) {
     for (const path of [
-      '/portal', '/portal/projects', project.replace('/app/', '/portal/'), '/portal/tasks', `/portal/tasks/${hits[0].id}`, '/portal/brand', '/portal/account',
+      '/portal', '/portal/projects', project.replace('/app/', '/portal/'), '/portal/tasks', `/portal/tasks/${hits[0].id}`, '/portal/company', '/portal/brand', '/portal/files', '/portal/account',
       '/portal/approvals', piece.replace('/app/', '/portal/'), '/portal/accesses', '/portal/announcements',
       '/portal/contracts', signed.replace('/app/', '/portal/'), linked.replace('/app/', '/portal/'),
     ]) {
@@ -492,6 +492,21 @@ try {
       await check(page, `${theme} phone ${path.replaceAll(/[0-9a-f-]{36}/g, 'x')}`);
       await page.setViewportSize(COMPUTER);
     }
+    await page.goto(`${address}/portal/files?search=nothing-has-this-name`);
+    await page.getByText('No file with these choices.').waitFor();
+    await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, theme);
+    await check(page, `${theme} no file of the client`);
+    // The menu of the portal: a group of the bar, and every page at once on a phone.
+    await page.getByRole('button', { name: 'Work', exact: true }).click();
+    await page.getByRole('link', { name: 'Projects', exact: true }).waitFor();
+    await check(page, `${theme} a group of the menu of the portal`);
+    await page.keyboard.press('Escape');
+    await page.setViewportSize(PHONE);
+    await page.getByRole('button', { name: /^Menu/ }).first().click();
+    await page.getByRole('dialog', { name: 'Menu' }).waitFor();
+    await check(page, `${theme} the menu of the portal on a phone`);
+    await page.keyboard.press('Escape');
+    await page.setViewportSize(COMPUTER);
   }
   await page.getByRole('button', { name: 'Exit' }).click();
   await page.waitForURL(/\/app\/clients\//);

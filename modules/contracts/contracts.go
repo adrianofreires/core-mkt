@@ -99,7 +99,7 @@ func (module) Resources() []sdk.Resource {
 		Delete:     &sdk.Deletion{Permission: erase, Typed: true, Run: remove},
 		ListEditor: typeEditor(),
 		Exports:    exports, Export: export, ExportMany: exportMany,
-		Briefs: briefs, Notices: []sdk.NoticeKind{sdk.NoticeStatus}, Talk: &sdk.Talk{Tab: "comments", Crowd: crowd},
+		Briefs: briefs, Notices: []sdk.NoticeKind{sdk.NoticeStatus, sdk.NoticeDeadline}, Talk: &sdk.Talk{Tab: "comments", Crowd: crowd},
 		// A file of a contract says how much it costs.
 		Files:        &sdk.Files{Tab: "files", Sees: sees, Keeps: keeps, OfClient: ofClient, Clients: clientsOf},
 		ServicesUsed: servicesUsed, CurrenciesUsed: currenciesUsed,

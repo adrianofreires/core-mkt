@@ -127,6 +127,12 @@ func Home(r *web.Request) *web.Response {
 			return records.Failure(r, err)
 		}
 	}
+	view, _ := props["brand"].(*brand.View)
+	last, sources, err := lastFiles(r, view)
+	if err != nil {
+		return records.Failure(r, err)
+	}
+	props["files"] = map[string]any{"list": last, "sources": sources}
 
 	return page.Render(r, "PortalHome", "core.nav.home", props)
 }

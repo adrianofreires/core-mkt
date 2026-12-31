@@ -12,7 +12,9 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/custom"
+	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
@@ -204,7 +206,7 @@ func SavePortalAnnouncements(r *web.Request) *web.Response {
 
 // outward reports that the clients may see records of a kind.
 func outward(res *modules.Resource) bool {
-	return res.Portal != nil || res.Review != nil && res.Review.Client != nil || res.Area != "" && res.On != nil && res.On()
+	return res.ListKey() == clients.ClientTags || res.Portal != nil || res.Review != nil && res.Review.Client != nil || res.Area != "" && res.On != nil && res.On()
 }
 
 // portalField is a custom field that the agency may show to its clients. Label is the key of the name of the records.
@@ -223,7 +225,7 @@ func portalFields(r *web.Request, p *auth.Principal) ([]portalField, error) {
 	registry := services.From(r.Context()).Modules
 	err := registry.Within(r.Context(), db.From(r).Pool(), whoIn(r, p), func(ctx context.Context, tx sdk.Tx) error {
 		raw, _ := modules.Core(tx)
-		for _, res := range append(slices.Clone(registry.Resources()), registry.Core(accesses.Kind)) {
+		for _, res := range append([]*modules.Resource{registry.Core(directory.Client)}, append(slices.Clone(registry.Resources()), registry.Core(accesses.Kind))...) {
 			if !outward(res) {
 				continue
 			}
