@@ -2,7 +2,7 @@
 
 Multi-tenant ERP for marketing agencies with a white-label Client Portal and modular architecture. Built with Go, PostgreSQL Row-Level Security (RLS), and React.
 
-> **Status:** Alpha (`0.5.0-alpha`). An agency can install it on its own server, sign in with a second factor, invite the team, manage roles, register clients and contacts, and run its projects and tasks, with hours, templates, and workflows. It has daily backups and a tested restore. It also has files, the brand of each client, versions and approval of pieces, announcements, notifications in the browser, the Client Portal, and contracts, from the text to the signature by a personal link. **The Client Portal stays closed to real clients until a specialized company reviews the security, and nobody outside the project has done it yet.** There is no finance. Keep a copy of the backups outside the server.
+> **Status:** Alpha (`0.5.0-alpha`). An agency can install it on its own server, sign in with a second factor, invite the team, manage roles, register clients and contacts, and run its projects and tasks, with hours, templates, and workflows. It has daily backups and a tested restore. It also has files, the brand of each client, versions and approval of pieces, announcements, notifications in the browser, the Client Portal, contracts, from the text to the signature by a personal link, and the first part of the finances: accounts, credit cards, entries, and the profit of each month. **The Client Portal stays closed to real clients until a specialized company reviews the security, and nobody outside the project has done it yet.** The finances do not charge clients yet. Keep a copy of the backups outside the server.
 
 ## Vision & Core Principles
 
@@ -33,7 +33,7 @@ Multi-tenant ERP for marketing agencies with a white-label Client Portal and mod
   - [ADR-06 — Public API, Webhooks & External Apps](./docs/adr/ADR_06.md)
   - [ADR-07 — Tenant Secrets Vault, Active Media Security, White-Label Email & Operations](./docs/adr/ADR_07.md)
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
-  - [Amendments Log (`EM-01` to `EM-120`)](./docs/adr/amendments-log.md)
+  - [Amendments Log (`EM-01` to `EM-121`)](./docs/adr/amendments-log.md)
 - **How to create a module:** [`docs/modules.md`](./docs/modules.md) ([em português](./docs/modules.pt-BR.md))
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 

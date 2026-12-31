@@ -38,8 +38,10 @@ var monthly = []string{partTeam, partFixed}
 type books struct {
 	tx              sdk.Tx
 	set             categorySet
-	accounts        accountSet // Of the currency and of the company.
+	accounts        accountSet // With money, of the currency and of the company.
 	ids             []string
+	cards           []string
+	all             []string // Accounts and cards. A purchase counts for the profit, but its money leaves with the bill.
 	currency        string
 	company         bool // Whether the person chose one, so that a link needs its accounts.
 	today           string
@@ -153,12 +155,11 @@ func (b *books) choose(ctx context.Context, all accountSet, wanted string) (*sdk
 			choice.Value, b.company = one.ID, true
 		}
 	}
-	b.ids = []string{}
-	for _, a := range all {
-		if a.Currency == b.currency && (!b.company || cmp.Or(a.CompanyID, usual) == choice.Value) {
-			b.accounts, b.ids = append(b.accounts, a), append(b.ids, a.ID)
-		}
-	}
+	mine := slices.DeleteFunc(slices.Clone(all), func(a account) bool {
+		return a.Currency != b.currency || b.company && cmp.Or(a.CompanyID, usual) != choice.Value
+	})
+	b.accounts, b.all = mine.banks(), mine.ids()
+	b.ids, b.cards = b.accounts.ids(), mine.cards().ids()
 	if len(companies) < 2 {
 		return nil, nil
 	}
@@ -172,7 +173,7 @@ func (b *books) months(ctx context.Context, wanted string) (choice sdk.SumsChoic
 	first, oldest := now, sdk.AddMonths(now, -monthsBack, 0)
 	if err := b.tx.QueryRow(ctx, `
 		SELECT GREATEST(COALESCE(DATE_TRUNC('month', MIN(LEAST(e.belongs_on, e.paid_on)))::date, $2::date), $3::date)::text
-		FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id() AND e.account_id = ANY($1::uuid[])`, b.ids, now, oldest).Scan(&first); err != nil {
+		FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id() AND e.account_id = ANY($1::uuid[])`, b.all, now, oldest).Scan(&first); err != nil {
 		return choice, err
 	}
 	choice = sdk.SumsChoice{Name: "month", Label: "finance.sums.month", Options: []sdk.Option{{Text: monthName(b.tx, now)}}}
@@ -214,8 +215,8 @@ func (b *books) now(ctx context.Context, sums *sdk.Sums) error {
 		}
 	}
 	if err := b.tx.QueryRow(ctx, `
-		SELECT COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'in'), 0)::bigint, COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'out'), 0)::bigint,
-			COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'in' AND e.due_on < $2), 0)::bigint, COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'out' AND e.due_on < $2), 0)::bigint,
+		SELECT COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'in'), 0)::bigint, COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'out' OR e.bill_on IS NOT NULL), 0)::bigint,
+			COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'in' AND e.due_on < $2), 0)::bigint, COALESCE(SUM(e.amount) FILTER (WHERE (e.kind = 'out' OR e.bill_on IS NOT NULL) AND e.due_on < $2), 0)::bigint,
 			COALESCE(SUM(e.amount) FILTER (WHERE e.category_id = ANY($3::text[])), 0)::bigint
 		FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id() AND e.paid_on IS NULL AND e.account_id = ANY($1::uuid[])`,
 		b.ids, b.today, b.set.hidden(b.tx)).Scan(&b.receive, &b.pay, &b.lateIn, &b.lateOut, &b.hidden); err != nil {
@@ -263,12 +264,32 @@ const (
 	inMoney = `e.paid_on BETWEEN $2::date AND $3::date`
 )
 
-func (b *books) worked(ctx context.Context, condition string, args ...any) ([]worked, error) {
+func (b *books) worked(ctx context.Context, ids []string, condition string, args ...any) ([]worked, error) {
 	rows, err := b.tx.Query(ctx, `SELECT e.category_id, e.kind, SUM(e.amount)::bigint, COUNT(*)::int FROM mod_finance.entries e
 		WHERE e.tenant_id = core.rls_tenant_id() AND e.kind <> 'move' AND e.account_id = ANY($1::uuid[]) AND `+condition+`
-		GROUP BY e.category_id, e.kind`, append([]any{b.ids}, args...)...)
+		GROUP BY e.category_id, e.kind`, append([]any{ids}, args...)...)
 
-	return sdk.Collect(rows, err, func(row sdk.Scanner, w *worked) error { return row.Scan(&w.category, &w.kind, &w.amount, &w.count) })
+	return sdk.Collect(rows, err, scanWorked)
+}
+
+func scanWorked(row sdk.Scanner, w *worked) error {
+	return row.Scan(&w.category, &w.kind, &w.amount, &w.count)
+}
+
+// moved adds up the money that came in and went out in the month. That of a purchase with a card goes with each bill.
+func (b *books) moved(ctx context.Context) ([]worked, error) {
+	rows, err := b.tx.Query(ctx, `
+		SELECT m.category_id, m.kind, SUM(m.amount)::bigint, COUNT(DISTINCT m.id)::int FROM (
+			SELECT e.id, e.category_id, e.kind, e.amount FROM mod_finance.entries e
+			WHERE e.tenant_id = core.rls_tenant_id() AND e.kind <> 'move' AND e.account_id = ANY($1::uuid[]) AND `+inMoney+`
+			UNION ALL
+			SELECT e.id, e.category_id, e.kind, c.amount FROM mod_finance.charges c
+			JOIN mod_finance.entries e ON e.tenant_id = c.tenant_id AND e.id = c.entry_id
+			JOIN mod_finance.entries b ON b.tenant_id = c.tenant_id AND b.id = c.bill_id
+			WHERE c.tenant_id = core.rls_tenant_id() AND e.account_id = ANY($4::uuid[]) AND b.paid_on BETWEEN $2::date AND $3::date) m
+		GROUP BY m.category_id, m.kind`, b.ids, b.month, b.end, b.cards)
+
+	return sdk.Collect(rows, err, scanWorked)
 }
 
 // partOf is where the entries of a category go. One that nobody knows any more stays out of the profit.
@@ -308,11 +329,11 @@ func resultKey(profit int64) string {
 // profit is the statement of what the agency earned or lost in the month.
 func (b *books) profit(money bool) func(context.Context, *sdk.Sums) error {
 	return func(ctx context.Context, sums *sdk.Sums) error {
-		ofWork, err := b.worked(ctx, inWork, b.month)
+		ofWork, err := b.worked(ctx, b.all, inWork, b.month)
 		if err != nil {
 			return err
 		}
-		ofMoney, err := b.worked(ctx, inMoney, b.month, b.end)
+		ofMoney, err := b.moved(ctx)
 		if err != nil {
 			return err
 		}
@@ -357,20 +378,23 @@ func (b *books) listed(part string, money bool) url.Values {
 			q.Add("category", c.id)
 		}
 	}
-	if days := b.month + ".." + b.end; money {
+	switch days := b.month + ".." + b.end; {
+	case !money:
+		q.Set("belongs", days)
+	case len(b.cards) > 0:
+		q.Set("money", days)
+	default:
 		q.Set("day", days)
 		q.Set("tab", tabPaid)
-	} else {
-		q.Set("belongs", days)
 	}
 
-	return b.narrowed(q)
+	return b.narrowed(q, b.all)
 }
 
 // narrowed keeps the accounts of the company, when the person chose one.
-func (b *books) narrowed(q url.Values) url.Values {
+func (b *books) narrowed(q url.Values, ids []string) url.Values {
 	if b.company {
-		q["account"] = b.ids
+		q["account"] = ids
 	}
 
 	return q
@@ -399,11 +423,21 @@ func (b *books) verdict(all []worked) sdk.Say {
 
 // reasons walk from the profit by the month of the work to the one by the day of the money, one entry at a time.
 func (b *books) reasons(ctx context.Context, from, to int64) (*sdk.Statement, error) {
-	rows, err := b.tx.Query(ctx, selectEntries+` AND e.kind <> 'move' AND e.account_id = ANY($1::uuid[])
-		AND (e.belongs_on = $2::date) <> COALESCE(e.paid_on BETWEEN $2::date AND $3::date, FALSE)
-		AND (e.belongs_on = $2::date OR e.paid_on BETWEEN $2::date AND $3::date)
-		ORDER BY e.amount DESC, e.id`, b.ids, b.month, b.end)
-	found, err := sdk.Collect(rows, err, scan)
+	type both struct {
+		entry
+		worth, paid int64 // What the month of the work has of it, and what the days of the money have.
+	}
+	rows, err := b.tx.Query(ctx, `
+		SELECT `+entryColumns+`, w.worth, p.paid FROM mod_finance.entries e
+		CROSS JOIN LATERAL (SELECT CASE WHEN e.belongs_on = $2::date THEN e.amount ELSE 0 END AS worth) w
+		CROSS JOIN LATERAL (SELECT CASE WHEN e.parts IS NULL THEN CASE WHEN e.paid_on BETWEEN $2::date AND $3::date THEN e.amount ELSE 0 END
+			ELSE COALESCE((SELECT SUM(c.amount) FROM mod_finance.charges c JOIN mod_finance.entries b ON b.tenant_id = c.tenant_id AND b.id = c.bill_id
+				WHERE c.tenant_id = e.tenant_id AND c.entry_id = e.id AND b.paid_on BETWEEN $2::date AND $3::date), 0)::bigint END AS paid) p
+		WHERE e.tenant_id = core.rls_tenant_id() AND e.kind <> 'move' AND e.account_id = ANY($1::uuid[]) AND w.worth <> p.paid
+		ORDER BY ABS(w.worth - p.paid) DESC, e.id`, b.all, b.month, b.end)
+	found, err := sdk.Collect(rows, err, func(row sdk.Scanner, one *both) error {
+		return row.Scan(append(one.places(), &one.worth, &one.paid)...)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -417,18 +451,11 @@ func (b *books) reasons(ctx context.Context, from, to int64) (*sdk.Statement, er
 		if part == partOutside {
 			continue
 		}
-		amount := e.Amount
+		amount := e.paid - e.worth
 		if e.Kind == kindOut {
 			amount = -amount
 		}
-		about := &sdk.Notice{Key: "finance.sums.why_paid", Values: map[string]any{"month": monthName(b.tx, e.Belongs)}}
-		if e.Belongs == b.month { // The way of the money does not have it.
-			amount = -amount
-			about = &sdk.Notice{Key: "finance.sums.why_unpaid"}
-			if e.Paid != "" {
-				about = &sdk.Notice{Key: "finance.sums.why_other", Values: map[string]any{"month": monthName(b.tx, e.Paid)}}
-			}
-		}
+		about := b.why(e.entry, e.paid)
 		switch {
 		case part == partTeam && !b.shows:
 			team += amount
@@ -455,6 +482,25 @@ func (b *books) reasons(ctx context.Context, from, to int64) (*sdk.Statement, er
 	return why, nil
 }
 
+// why says for what reason the two ways differ about an entry.
+func (b *books) why(e entry, paid int64) *sdk.Notice {
+	of := map[string]any{"month": monthName(b.tx, e.Belongs)}
+	switch ours := e.Belongs == b.month; {
+	case ours && e.isPurchase() && paid > 0:
+		return &sdk.Notice{Key: "finance.sums.why_card_part"}
+	case ours && e.isPurchase():
+		return &sdk.Notice{Key: "finance.sums.why_card"}
+	case ours && e.Paid == "":
+		return &sdk.Notice{Key: "finance.sums.why_unpaid"}
+	case ours:
+		return &sdk.Notice{Key: "finance.sums.why_other", Values: map[string]any{"month": monthName(b.tx, e.Paid)}}
+	case e.isPurchase():
+		return &sdk.Notice{Key: "finance.sums.why_card_paid", Values: of}
+	}
+
+	return &sdk.Notice{Key: "finance.sums.why_paid", Values: of}
+}
+
 // flow is the statement that starts with what the accounts had and ends with what they have. It counts what balances counts.
 func (b *books) flow(ctx context.Context, sums *sdk.Sums) error {
 	if b.month > b.today {
@@ -475,18 +521,19 @@ func (b *books) flow(ctx context.Context, sums *sdk.Sums) error {
 		b.ids, b.month, until).Scan(&start, &began); err != nil {
 		return err
 	}
-	all, err := b.worked(ctx, inMoney+` AND e.paid_on >= (SELECT a.opened_on FROM mod_finance.accounts a WHERE a.tenant_id = e.tenant_id AND a.id = e.account_id)`, b.month, b.end)
+	all, err := b.worked(ctx, b.ids, inMoney+` AND e.paid_on >= (SELECT a.opened_on FROM mod_finance.accounts a WHERE a.tenant_id = e.tenant_id AND a.id = e.account_id)`, b.month, b.end)
 	if err != nil {
 		return err
 	}
 	// A transfer between two of these accounts changes nothing, unless one of them had not started yet.
-	var movedIn, movedOut int64
+	var movedIn, movedOut, bills int64
 	if err := b.tx.QueryRow(ctx, `
-		SELECT COALESCE(SUM(m.net) FILTER (WHERE m.net > 0), 0)::bigint, COALESCE(-SUM(m.net) FILTER (WHERE m.net < 0), 0)::bigint FROM (
-			SELECT CASE WHEN t.id = ANY($1::uuid[]) AND e.paid_on >= t.opened_on THEN e.to_amount ELSE 0 END
+		SELECT COALESCE(SUM(m.net) FILTER (WHERE m.net > 0), 0)::bigint, COALESCE(-SUM(m.net) FILTER (WHERE m.net < 0 AND NOT m.bill), 0)::bigint,
+			COALESCE(-SUM(m.net) FILTER (WHERE m.net < 0 AND m.bill), 0)::bigint FROM (
+			SELECT e.bill_on IS NOT NULL AS bill, CASE WHEN t.id = ANY($1::uuid[]) AND e.paid_on >= t.opened_on THEN e.to_amount ELSE 0 END
 				- CASE WHEN f.id = ANY($1::uuid[]) AND e.paid_on >= f.opened_on THEN e.amount ELSE 0 END AS net
 			FROM mod_finance.entries e JOIN mod_finance.accounts f ON f.tenant_id = e.tenant_id AND f.id = e.account_id JOIN mod_finance.accounts t ON t.tenant_id = e.tenant_id AND t.id = e.to_account_id
-			WHERE e.tenant_id = core.rls_tenant_id() AND e.kind = 'move' AND e.paid_on BETWEEN $2::date AND $3::date) m`, b.ids, b.month, b.end).Scan(&movedIn, &movedOut); err != nil {
+			WHERE e.tenant_id = core.rls_tenant_id() AND e.kind = 'move' AND e.paid_on BETWEEN $2::date AND $3::date) m`, b.ids, b.month, b.end).Scan(&movedIn, &movedOut, &bills); err != nil {
 		return err
 	}
 	month := map[string]any{"month": b.name}
@@ -496,10 +543,10 @@ func (b *books) flow(ctx context.Context, sums *sdk.Sums) error {
 	}
 	total := start + began
 	for _, side := range []struct {
-		kind  string
-		moved int64
-	}{{kindIn, movedIn}, {kindOut, movedOut}} {
-		lines, sum := b.side(all, side.kind, side.moved)
+		kind         string
+		moved, bills int64
+	}{{kindIn, movedIn, 0}, {kindOut, movedOut, bills}} {
+		lines, sum := b.side(all, side.kind, side.moved, side.bills)
 		one.Lines = append(one.Lines, sdk.SumLine{Label: &sdk.Notice{Key: "finance.sums.flow_" + side.kind}, Amount: sum, Strong: true, Less: side.kind == kindOut})
 		one.Lines = append(one.Lines, lines...)
 		if side.kind == kindOut {
@@ -518,7 +565,7 @@ func (b *books) flow(ctx context.Context, sums *sdk.Sums) error {
 }
 
 // side details what came in or went out: by part, and by category what is outside of the profit, where each one says more.
-func (b *books) side(all []worked, kind string, moved int64) (lines []sdk.SumLine, sum int64) {
+func (b *books) side(all []worked, kind string, moved, bills int64) (lines []sdk.SumLine, sum int64) {
 	amounts, names := map[string]int64{}, map[string]sdk.SumLine{}
 	for _, w := range all {
 		if w.kind != kind {
@@ -539,6 +586,10 @@ func (b *books) side(all []worked, kind string, moved int64) (lines []sdk.SumLin
 	if moved > 0 {
 		amounts["moved"], names["moved"] = moved, sdk.SumLine{Label: &sdk.Notice{Key: "finance.sums.flow_moved_" + kind}}
 		sum += moved
+	}
+	if bills > 0 {
+		amounts["bills"], names["bills"] = bills, sdk.SumLine{Label: &sdk.Notice{Key: "finance.sums.flow_bills"}}
+		sum += bills
 	}
 	for key, line := range names {
 		line.Amount, line.Part = amounts[key], true
@@ -577,10 +628,10 @@ func (b *books) waiting(ctx context.Context, sums *sdk.Sums) error {
 			return err
 		}
 		amount := e.Amount
-		if e.Kind == kindOut {
+		if e.side() == kindOut {
 			amount = -amount
 		}
-		one := sdk.Waiting{ID: e.ID, Title: e.Title, Of: clients[e.ClientID].Name, Amount: &amount, To: "finance.sums.settle_" + e.Kind, Why: sdk.Notice{Key: "finance.sums.due_" + e.Kind, Values: map[string]any{"date": day}}}
+		one := sdk.Waiting{ID: e.ID, Title: e.Title, Of: clients[e.ClientID].Name, Amount: &amount, To: "finance.sums.settle_" + e.side(), Why: sdk.Notice{Key: "finance.sums.due_" + e.side(), Values: map[string]any{"date": day}}}
 		if e.Due < b.today {
 			one.Tone = sdk.ToneDanger
 			one.Why = sdk.Notice{Key: "finance.sums.late", Values: map[string]any{"date": day, "days": daysBetween(e.Due, b.today)}}
@@ -614,7 +665,7 @@ func (b *books) sentences(ctx context.Context, sums *sdk.Sums) error {
 
 func (b *books) lateOnes(kind string) (all []entry) {
 	for _, e := range b.waitings {
-		if e.Kind == kind && e.Due < b.today {
+		if e.side() == kind && e.Due < b.today {
 			all = append(all, e)
 		}
 	}
@@ -623,7 +674,12 @@ func (b *books) lateOnes(kind string) (all []entry) {
 }
 
 func (b *books) toLate(kind string) *sdk.Go {
-	return &sdk.Go{Label: sdk.Notice{Key: "finance.say.see_late"}, Query: b.narrowed(url.Values{"tab": {tabOpen}, "kind": {kind}, "day": {sdk.DayLate}, "currency": {b.currency}})}
+	kinds := []string{kind}
+	if kind == kindOut && len(b.cards) > 0 { // A bill is the only transfer that waits.
+		kinds = append(kinds, kindMove)
+	}
+
+	return &sdk.Go{Label: sdk.Notice{Key: "finance.say.see_late"}, Query: b.narrowed(url.Values{"tab": {tabOpen}, "kind": kinds, "day": {sdk.DayLate}, "currency": {b.currency}}, b.ids)}
 }
 
 // owed is about the clients that did not pay on the day. When it is a single one, it says who.
@@ -672,7 +728,7 @@ func (b *books) covers(context.Context) ([]sdk.Say, error) {
 		return []sdk.Say{{Text: sdk.Notice{Key: key, Values: map[string]any{"amount": b.money(b.pay - b.balance), "receive": b.money(b.receive)}}, Tone: sdk.ToneWarning}}, nil
 	}
 	say := sdk.Say{Text: sdk.Notice{Key: "finance.say.covers"}}
-	at := slices.IndexFunc(b.waitings, func(e entry) bool { return e.Kind == kindOut && e.Due >= b.today })
+	at := slices.IndexFunc(b.waitings, func(e entry) bool { return e.side() == kindOut && e.Due >= b.today })
 	if at >= 0 {
 		next := b.waitings[at]
 		day, err := b.tx.Date(next.Due)
@@ -688,7 +744,7 @@ func (b *books) covers(context.Context) ([]sdk.Say, error) {
 // lasts says for how long the money of today pays the team and the monthly expenses, as in the last whole month.
 func (b *books) lasts(ctx context.Context) ([]sdk.Say, error) {
 	last := sdk.AddMonths(monthOf(b.today), -1, 0)
-	all, err := b.worked(ctx, inWork, last)
+	all, err := b.worked(ctx, b.all, inWork, last)
 	if err != nil {
 		return nil, err
 	}
@@ -716,7 +772,7 @@ func (b *books) forgotten(ctx context.Context) ([]sdk.Say, error) {
 		return nil, nil
 	}
 	where := hiding(b.tx, b.set)
-	where.And(`e.kind = 'out' AND e.account_id = ANY(?::uuid[]) AND e.belongs_on = ?::date`, b.ids, sdk.AddMonths(b.month, -1, 0))
+	where.And(`e.kind = 'out' AND e.account_id = ANY(?::uuid[]) AND e.belongs_on = ?::date`, b.all, sdk.AddMonths(b.month, -1, 0))
 	day := 31
 	if b.current() {
 		at, _ := time.Parse(time.DateOnly, b.today) // PostgreSQL wrote it.
@@ -726,7 +782,7 @@ func (b *books) forgotten(ctx context.Context) ([]sdk.Say, error) {
 		SELECT e.category_id FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id()`+where.String()+`
 		GROUP BY e.category_id
 		HAVING MIN(EXTRACT(DAY FROM e.day)) <= `+where.Arg(day)+` AND NOT EXISTS (
-			SELECT 1 FROM mod_finance.entries n WHERE n.tenant_id = core.rls_tenant_id() AND n.category_id = e.category_id AND n.account_id = ANY(`+where.Arg(b.ids)+`::uuid[]) AND n.belongs_on = `+where.Arg(b.month)+`::date)
+			SELECT 1 FROM mod_finance.entries n WHERE n.tenant_id = core.rls_tenant_id() AND n.category_id = e.category_id AND n.account_id = ANY(`+where.Arg(b.all)+`::uuid[]) AND n.belongs_on = `+where.Arg(b.month)+`::date)
 		ORDER BY SUM(e.amount) DESC, e.category_id`, where.Args...)
 	found, err := sdk.Collect(rows, err, scanID)
 	if err != nil {

@@ -42,6 +42,9 @@ var texts embed.FS
 //go:embed migrations/0001_finance.sql
 var createFinance string
 
+//go:embed migrations/0002_cards.sql
+var createCards string
+
 type module struct{ manifest sdk.Manifest }
 
 // New returns the module.
@@ -57,7 +60,10 @@ func New() sdk.Module {
 func (m module) Manifest() sdk.Manifest { return m.manifest }
 
 func (module) Migrations() []sdk.Migration {
-	return []sdk.Migration{{ModuleID: "finance", Version: "0001", Name: "finance", UpSQL: createFinance}}
+	return []sdk.Migration{
+		{ModuleID: "finance", Version: "0001", Name: "finance", UpSQL: createFinance},
+		{ModuleID: "finance", Version: "0002", Name: "cards", UpSQL: createCards},
+	}
 }
 
 func (module) Translations() fs.FS { return texts }
