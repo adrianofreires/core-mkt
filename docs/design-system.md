@@ -144,7 +144,7 @@ Todos os Shells adotam posicionamento lógico (`inline-start` / `inline-end`), p
 
 ### 6.1 Iconografia e Avatares
 - **Biblioteca oficial:** **Lucide** (`stroke-width: 1.5`, licença ISC/MIT). Escala fixa: `14px` (inline), `16px` (UI padrão), `20px` (topbar), `24px` (estados vazios), herdando `currentColor`.
-- **Avatares:** círculo (`9999px`) para pessoas; quadrado arredondado (`6px–8px`) para empresas (`core.parties`). Fallback neutro em `--surface-subtle` + `--text-secondary` (pilhas limitadas a 3 + `+N`).
+- **Avatares:** círculo (`9999px`) para pessoas; quadrado arredondado (`6px–8px`) para empresas (`core.parties`). Fallback neutro em `--surface-subtle` + `--text-secondary`, só sem imagem: um logo não tem fundo nem borda por trás, e o transparente mostra a superfície onde está (pilhas limitadas a 3 + `+N`).
 
 ### 6.2 Tags e Paleta de Gráficos
 **Tags têm cor livre**, em hexadecimal (`EM-65`). O primitivo `Tag` recebe a cor e calcula o resto: fundo com 14% dela e texto escurecido ou clareado até `4.5:1`, no tema claro e no escuro. **As etapas de um projeto também** (`EM-68`): fora do `Tag`, a cor delas aparece só como faixa, ponto ou barra, sem texto em cima. São as únicas cores de conteúdo fora dos tokens, junto com o texto do editor (`EM-58`).

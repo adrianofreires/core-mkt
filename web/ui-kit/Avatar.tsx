@@ -24,7 +24,8 @@ export function Avatar({ name, image, team = false, square = false, large = fals
   const faces = useContext(Faces);
   const face = image || (team && Object.hasOwn(faces, name) ? faces[name] : '');
   const shape = `${huge ? 'size-12' : large ? 'size-8' : 'size-7'} ${square ? 'rounded-[6px]' : 'rounded-full'}`;
-  if (face) return <img src={face} alt="" className={`${FACE} ${shape} object-contain`} />;
+  // A logo has the background that its file has: none, when it is transparent.
+  if (face) return <img src={face} alt="" className={`${square ? 'shrink-0' : FACE} ${shape} object-contain`} />;
 
   return (
     <span
