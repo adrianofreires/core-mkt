@@ -231,7 +231,7 @@ func (e entry) row(tx sdk.Tx, with map[string]string, today string, set category
 			return row, err
 		}
 	}
-	row = sdk.Row{ID: e.ID, Title: e.Title, Cells: []sdk.Cell{e.worth(with["account"]), dueCell(e, today), sdk.LabelCell("finance.entry.is_" + e.situation())}}
+	row = sdk.Row{ID: e.ID, Title: e.Title, Stays: e.InvoiceID != "", Cells: []sdk.Cell{e.worth(with["account"]), dueCell(e, today), sdk.LabelCell("finance.entry.is_" + e.situation())}}
 	if with["account"] == "" {
 		row.Cells = append(row.Cells, sdk.TextCell(where))
 	} else if e.Kind == kindMove { // The page already says the account, but not the other one.
@@ -291,18 +291,11 @@ func filters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet, a
 		all = append(all, sdk.Filter{Name: "account", Label: "finance.entry.account", Options: options, Value: q.Chosen("account")})
 	}
 	if q.With["client"] == "" {
-		known, err := tx.ClientsByID(ctx, ofClients...)
+		one, err := clientFilter(ctx, tx, q, ofClients)
 		if err != nil {
 			return nil, err
 		}
-		options := []sdk.Option{}
-		for _, one := range known {
-			options = append(options, sdk.ClientOption(one))
-		}
-		slices.SortFunc(options, func(a, b sdk.Option) int {
-			return cmp.Or(strings.Compare(strings.ToLower(a.Text), strings.ToLower(b.Text)), strings.Compare(a.Value, b.Value))
-		})
-		all = append(all, sdk.Filter{Name: "client", Label: "finance.entry.client", Options: options, Value: q.Chosen("client")})
+		all = append(all, one)
 	}
 	areas, err := areasOf(ctx, tx)
 	if err != nil {
@@ -319,11 +312,7 @@ func filters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet, a
 	}
 	all = append(all, sdk.Filter{Name: "repeat", Label: "finance.entry.repeat_filter", Options: []sdk.Option{{Value: "yes", Label: "finance.entry.repeat_only"}}, Value: q.Chosen("repeat")})
 	if len(currencies) > 1 || len(q.Chosen("currency")) > 0 {
-		options := []sdk.Option{}
-		for _, one := range currencies {
-			options = append(options, sdk.Option{Value: one, Text: one, As: "currency"})
-		}
-		all = append(all, sdk.Filter{Name: "currency", Label: "finance.entry.currency", Options: options, Value: q.Chosen("currency")})
+		all = append(all, currencyFilter(q, currencies))
 	}
 	for _, one := range []sdk.Filter{
 		{Name: "day", Label: "finance.entry.day", Dates: true, Late: true, Options: []sdk.Option{}},
@@ -344,6 +333,28 @@ func filters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet, a
 	}
 
 	return all, nil
+}
+
+func clientFilter(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, ids []string) (sdk.Filter, error) {
+	known, err := tx.ClientsByID(ctx, ids...)
+	options := []sdk.Option{}
+	for _, one := range known {
+		options = append(options, sdk.ClientOption(one))
+	}
+	slices.SortFunc(options, func(a, b sdk.Option) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Text), strings.ToLower(b.Text)), strings.Compare(a.Value, b.Value))
+	})
+
+	return sdk.Filter{Name: "client", Label: "finance.entry.client", Options: options, Value: q.Chosen("client")}, err
+}
+
+func currencyFilter(q sdk.ListQuery, codes []string) sdk.Filter {
+	options := []sdk.Option{}
+	for _, one := range codes {
+		options = append(options, sdk.Option{Value: one, Text: one, As: "currency"})
+	}
+
+	return sdk.Filter{Name: "currency", Label: "finance.entry.currency", Options: options, Value: q.Chosen("currency")}
 }
 
 // search finds entries from any page. What it returns has to be in the list too.

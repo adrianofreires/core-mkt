@@ -18,7 +18,7 @@ func settling() sdk.Ask {
 			if err != nil {
 				return nil, err
 			}
-			if e.Paid != "" {
+			if e.Paid != "" || e.InvoiceID != "" {
 				return nil, sdk.ErrNotFound
 			}
 			fields, err := settleFields(ctx, tx, nil)

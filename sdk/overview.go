@@ -144,6 +144,8 @@ type Portion struct {
 
 // Waiting is a record that needs a decision. To is what the person would do, on the tab Tab of its page.
 type Waiting struct {
+	// Kind is that of the record in the module. An empty one is that of the page.
+	Kind  string `json:"-"`
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Of    string `json:"of,omitempty"`

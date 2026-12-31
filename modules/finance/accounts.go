@@ -290,7 +290,9 @@ func pays(ctx context.Context, tx sdk.Tx, id string) (bool, error) {
 
 func used(ctx context.Context, tx sdk.Tx, id string) (some bool, err error) {
 	err = tx.WholeAgency(ctx, func() error {
-		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mod_finance.entries WHERE tenant_id = core.rls_tenant_id() AND (account_id = $1 OR to_account_id = $1))`, id).Scan(&some)
+		return tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM mod_finance.entries WHERE tenant_id = core.rls_tenant_id() AND (account_id = $1 OR to_account_id = $1))
+				OR EXISTS (SELECT 1 FROM mod_finance.invoices WHERE tenant_id = core.rls_tenant_id() AND account_id = $1)`, id).Scan(&some)
 	})
 
 	return some, err

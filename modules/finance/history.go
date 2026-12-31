@@ -21,7 +21,7 @@ func (c *changes) add(action, from, to string) {
 	}
 }
 
-// log keeps the changes of a record. Column is entry_id or account_id.
+// log keeps the changes of a record. Column is entry_id, account_id, or invoice_id.
 func (c changes) log(ctx context.Context, tx sdk.Tx, column, id string) error {
 	who := tx.Person()
 	for _, one := range c {
@@ -106,7 +106,7 @@ func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 		cell = sdk.DateCell(value)
 	case "belongs":
 		cell = sdk.TextCell(monthName(tx, value))
-	case "amount", "arrived", "opening":
+	case "amount", "arrived", "opening", "theirs", "credited", "received", "unreceived", "left":
 		number, currency, _ := strings.Cut(value, " ")
 		amount, _ := strconv.ParseInt(number, 10, 64) // amountText wrote it.
 		cell = sdk.MoneyCell(amount, currency)
@@ -118,6 +118,9 @@ func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 		if at := slices.IndexFunc(n.companies, func(c sdk.Company) bool { return c.ID == value }); at >= 0 {
 			cell = sdk.TextCell(n.companies[at].Name)
 		}
+	case "fine", "interest", "withheld":
+		rate, _ := strconv.ParseInt(value, 10, 64) // percentText wrote it.
+		cell = sdk.TextCell(tx.Percent(rate))
 	case "kind":
 		cell = sdk.LabelCell("finance.account.kind_" + value)
 	case "repeat":
@@ -125,7 +128,7 @@ func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 	case "area":
 		a, _ := n.areas.find(value)
 		cell = sdk.TextCell(a.name)
-	case "category":
+	case "category", "theirs_category":
 		if c, known := n.categories.find(value); known {
 			cell = c.cell()
 		}

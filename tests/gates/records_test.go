@@ -40,11 +40,10 @@ func (l *lab) try(t *testing.T, found problems) {
 	t.Helper()
 	owner := l.who(l.mine, l.owner, sdk.DataScopeAll, nil)
 	var records []record
-	for _, res := range l.registry.Resources() {
-		if res.Module != l.manifest.ID {
-			continue
-		}
-		target := sdk.Target{Operation: sdk.Create}
+	kinds := slices.DeleteFunc(slices.Clone(l.registry.Resources()), func(res *modules.Resource) bool { return res.Module != l.manifest.ID })
+	first := len(kinds)
+	for i := 0; i < len(kinds); i++ {
+		res, target := kinds[i], sdk.Target{Operation: sdk.Create}
 		if res.Inside != "" {
 			around, with, err := l.around(t, owner, res)
 			if err != nil {
@@ -55,6 +54,11 @@ func (l *lab) try(t *testing.T, found problems) {
 			records, target.With = append(records, around), with
 		}
 		one, err := l.create(t, owner, res, target, records)
+		if err != nil && i < first && res.Inside == "" { // It may need a record of a kind that comes after it.
+			kinds = append(kinds, res)
+
+			continue
+		}
 		if err != nil {
 			found.add(contract, "%s: the form of a new record does not work with its own values: %v", res.Kind, err)
 
