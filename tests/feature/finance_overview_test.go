@@ -274,7 +274,8 @@ func TestTheSummaryHidesTheTeam(t *testing.T) {
 	// Without the results, or with a part of the clients, the page does not exist.
 	a.allow("Team member", "finance.read", "finance.salaries")
 	a.open(bia, financeSums).AssertNotFound()
-	if body := a.open(bia, financePath).AssertPropMissing("pages").Body; strings.Contains(body, financeSums) {
+	// Whoever reads the entries reads the invoices too, and nothing else.
+	if body := a.open(bia, financePath).AssertPropCount("pages", 2).Body; strings.Contains(body, financeSums) {
 		t.Error("something leads to the summary")
 	}
 	a.allow("Team member", "finance.read", "finance.results")
