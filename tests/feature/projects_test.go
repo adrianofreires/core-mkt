@@ -343,7 +343,7 @@ func TestProjectsNeedPermission(t *testing.T) {
 
 	// Projects are a part of the system, so nobody turns them off or finds them among the modules.
 	activation(a.owner, a.domain, "projects", false).AssertNotFound()
-	a.open(a.owner, modulesPath).AssertPropCount("modules", 2).AssertProp("modules.0.id", "approvals").AssertProp("modules.1.id", "brazil")
+	a.open(a.owner, modulesPath).AssertPropCount("modules", 3).AssertProp("modules.0.id", "approvals").AssertProp("modules.1.id", "brazil").AssertProp("modules.2.id", "finance")
 	a.open(a.owner, project).AssertOK()
 }
 
