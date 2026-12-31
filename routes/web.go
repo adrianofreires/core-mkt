@@ -297,6 +297,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Put(page.PortalPath+"/welcome", settings.SavePortalWelcome)
 				route.Put(page.PortalPath+"/invite", settings.SavePortalInvite)
 				route.Put(page.PortalPath+"/rules", settings.SavePortalRules)
+				route.Put(page.PortalPath+"/mails/{template}", settings.TurnPortalMail)
 				route.Put(page.PortalPath+"/links", settings.SavePortalLinks)
 				route.Put(page.PortalPath+"/announcements", settings.SavePortalAnnouncements)
 				route.Put(page.PortalPath+"/fields/{field}", settings.TurnPortalField)
@@ -453,9 +454,15 @@ func clientPortal(route *routing.Router) {
 		})
 		// What the agency showed of its work. Each one is opened as the contact, whom the policies show only what is theirs.
 		route.Get(portal.FilesPath+"/{file}/open", portal.OpenFile)
+		// The document that waits for the signature of the contact, before the addresses of the kinds.
+		route.Get(signings.PortalPath+"/{recipient}", signing.Portal)
+		route.Get(signings.PortalPath+"/{recipient}/file", signing.PortalFile)
+		route.Get(signings.PortalPath+"/{recipient}/logo", signing.PortalLogo)
 		route.Get(portal.Path+"/{kind}", portal.Works)
 		route.Get(portal.Path+"/{kind}/{record}", portal.Work)
 		route.Get(portal.Path+"/{kind}/{record}/files/{file}/open", portal.ApprovalFile)
+		route.Get(portal.SignedPath+"/{kind}/{record}/{paper}", portal.SignedDocument)
+		route.Get(portal.SignedPath+"/{kind}/{record}/logo", portal.DocumentLogo)
 
 		route.Middleware(portal.Guarded{}).Group(func(route *routing.Router) {
 			route.Put(portal.AccountPath, portal.SaveAccount)
@@ -473,6 +480,11 @@ func clientPortal(route *routing.Router) {
 			route.Delete(portal.AccountPath+"/sessions", portal.EndOthers)
 			route.Get(portal.PhotoPath+"/{checksum}", portal.Photo)
 			route.Post(portal.SwitchPath, portal.Switch)
+			route.Post(signings.PortalPath+"/{recipient}/code", signing.PortalCode)
+			route.Post(signings.PortalPath+"/{recipient}/visits", signing.PortalVisit)
+			for word, say := range signing.PortalWords {
+				route.Post(signings.PortalPath+"/{recipient}/"+word, say)
+			}
 			approving(route, portal.Path)
 			route.Post(portal.MessagesPath, portal.Answer)
 			route.Post(portal.FilesPath, portal.StartFile)
@@ -531,7 +543,9 @@ func guestLinks(route *routing.Router) {
 	route.Post(signings.Path+"/code", signing.SendCode)
 	route.Post(signings.Path+"/prove", signing.Prove)
 	route.Post(signings.Path+"/visits", signing.Visit)
-	route.Post(signings.Path+"/{word}", signing.Say)
+	for word, say := range signing.Words {
+		route.Post(signings.Path+"/"+word, say)
+	}
 	route.Get(signings.Path+"/file", signing.File)
 	route.Get(signings.Path+"/logo", signing.Logo)
 	route.Middleware(portal.RequireCode{}).Group(func(route *routing.Router) {

@@ -113,6 +113,9 @@ func Home(r *web.Request) *web.Response {
 	if props["approvals"], err = approvalsAtHome(r); err != nil {
 		return records.Failure(r, err)
 	}
+	if props["documents"], err = documentsAtHome(r, p); err != nil {
+		return records.Failure(r, err)
+	}
 	if props["asks"], err = asksAtHome(r, p); err != nil {
 		return records.Failure(r, err)
 	}

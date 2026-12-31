@@ -62,6 +62,8 @@ type Proof struct {
 	// Code says that the person typed the code that went to Email, and SecondFactor that they proved it in the system.
 	Code         bool `json:"code"`
 	SecondFactor bool `json:"secondFactor,omitempty"`
+	// Portal says that the person was signed in to the portal, with Email (EM-113).
+	Portal bool `json:"portal,omitempty"`
 	// Phrase is what they accepted, and Sum the fingerprint of the file that they signed.
 	Phrase  string `json:"phrase"`
 	Sum     string `json:"sum"`

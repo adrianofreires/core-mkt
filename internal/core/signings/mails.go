@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -22,10 +23,12 @@ const (
 	mailInvite   = "invite"
 	mailReminder = "reminder"
 	mailAnswer   = "answer"
-	mailCopy     = "copy"
+	// mailTalk only says that the agency wrote. The text stays on the page.
+	mailTalk = "talk"
+	mailCopy = "copy"
 )
 
-var templates = map[string]string{mailInvite: messages.SignInvite, mailReminder: messages.SignReminder, mailAnswer: messages.SignAnswer, mailCopy: messages.SignCopy}
+var templates = map[string]string{mailInvite: messages.SignInvite, mailReminder: messages.SignReminder, mailAnswer: messages.SignAnswer, mailTalk: messages.SignTalk, mailCopy: messages.SignCopy}
 
 const (
 	// Path is the page of who signs, with the token after the #.
@@ -240,7 +243,11 @@ func (s *Store) write(ctx context.Context, tenant, id, recipient, kind, said, co
 		if err != nil {
 			return ignore(err)
 		}
-		if kind != mailCopy && (!settings.Enabled || in.state() != StateSign) || !s.Door.Lets(in.email) {
+		works := in.state() == StateSign
+		if kind == mailTalk { // Also to who asked for another text, and waits.
+			works = !slices.Contains([]string{StateOld, StateLate, StateDone}, in.state())
+		}
+		if kind != mailCopy && (!settings.Enabled || !works) || !s.Door.Lets(in.email) {
 			return nil
 		}
 		letter := &Letter{Template: templates[kind], Tenant: tenant, Email: in.email, Agency: in.page.Agency, Name: in.person().Name, Document: in.page.Title, Said: said}

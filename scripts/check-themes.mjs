@@ -306,9 +306,13 @@ try {
   };
   await signer.getByRole('button', { name: 'Sign', exact: true }).waitFor();
   await reading('a document to sign');
-  await signer.getByRole('button', { name: 'Ask for a change or refuse' }).click();
-  await signer.getByRole('dialog').waitFor();
+  await signer.getByRole('button', { name: 'Talk to the agency' }).click();
+  await signer.getByRole('dialog').getByRole('checkbox').check();
   await reading('asking for a change');
+  await signer.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await signer.getByRole('button', { name: 'Refuse', exact: true }).click();
+  await signer.getByRole('dialog').waitFor();
+  await reading('refusing a document');
   await signer.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await signer.getByRole('button', { name: 'Sign', exact: true }).click();
   const signing = signer.getByRole('dialog');
@@ -402,7 +406,7 @@ try {
   await page.getByText('Version 2 sent.').waitFor();
 
   // The portal, as one of the contacts sees it.
-  for (const area of ['brand', 'projects', 'approvals', 'accesses']) await put(page, `/app/settings/portal/areas/${area}`, { on: true });
+  for (const area of ['brand', 'projects', 'approvals', 'accesses', 'contracts']) await put(page, `/app/settings/portal/areas/${area}`, { on: true });
   await put(page, '/app/settings/portal/welcome', { message: 'Everything about your brand is here.', email: 'hello@demo.test', phone: '+55 11 99999-0000' });
   await page.goto(`${address}${client}/contacts`);
   await page.getByRole('button', { name: 'Invite to the portal' }).first().click();
@@ -425,6 +429,17 @@ try {
   await page.getByRole('tab', { name: /With the client/ }).click();
   await page.getByText('What do you think of the first page?').waitFor();
   await check(page, 'light a conversation with the client');
+
+  // Two contracts go to the client: one that everyone signed, and one that waits for the agency.
+  await page.goto(address + signed);
+  await page.getByRole('button', { name: 'More' }).first().click();
+  await page.getByRole('button', { name: 'Show in the portal' }).click();
+  await page.getByRole('dialog').waitFor();
+  await check(page, 'light a contract to show');
+  await page.getByRole('dialog').getByRole('button', { name: 'Show to the client' }).click();
+  await page.getByText('The client sees this contract now').waitFor();
+  await send(page, `${linked}/actions/portal_show`, {});
+  await send(page, '/app/messages', { key: 'contracts.contract', id: signed.split('/').at(-1), text: 'This is the contract that we signed.' });
 
   // The piece goes to the client, who answers in the portal or by a link.
   await put(page, '/app/settings/portal/links', { on: true });
@@ -467,6 +482,7 @@ try {
     for (const path of [
       '/portal', '/portal/projects', project.replace('/app/', '/portal/'), '/portal/tasks', `/portal/tasks/${hits[0].id}`, '/portal/brand', '/portal/account',
       '/portal/approvals', piece.replace('/app/', '/portal/'), '/portal/accesses', '/portal/announcements',
+      '/portal/contracts', signed.replace('/app/', '/portal/'), linked.replace('/app/', '/portal/'),
     ]) {
       await page.goto(address + path);
       await page.getByRole('heading', { level: 1 }).waitFor();
@@ -489,7 +505,7 @@ try {
     ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
     '/app/contracts', '/app/contracts/overview', '/app/contracts/new', contract, `${contract}/edit`, ...['charges', 'activity', 'tasks', 'checklist', 'notes'].map((tab) => `${contract}?tab=${tab}`), `${client}/contracts`, services, '/app/contracts/types',
-    ...['', '?tab=term', '?tab=charges', '?tab=projects', '?tab=activity', '/edit'].map((tab) => signed + tab), change, `${change}?tab=text`, waiting, `${waiting}?tab=text`, `${complete}?tab=text`, `${linked}?tab=text`, `${linked}?tab=activity`, '/app/to-sign', mine, '/app/settings/signing', '/app/settings/codes', '/app/contracts?tab=waiting', `${change}/edit`,
+    ...['', '?tab=term', '?tab=charges', '?tab=projects', '?tab=activity', '?tab=comments', '/edit'].map((tab) => signed + tab), change, `${change}?tab=text`, waiting, `${waiting}?tab=text`, `${complete}?tab=text`, `${linked}?tab=text`, `${linked}?tab=activity`, '/app/to-sign', mine, '/app/settings/signing', '/app/settings/codes', '/app/contracts?tab=waiting', `${change}/edit`,
     `${contract}?tab=text`, '/app/contracts-templates', template, '/app/settings/papers',
     '/app/projects', '/app/projects/new', project,
     ...['tasks', 'stages', 'checklist', 'files', 'notes', 'comments', 'activity', 'hours'].map((tab) => `${project}?tab=${tab}`),

@@ -4,6 +4,7 @@ import { AtHome, type Item } from '../announcements/read';
 import { hasStyle, hasVoice, isEmpty, type Brand } from '../clients/brand';
 import { PortalLayout, type PortalProps } from '../layouts/PortalLayout';
 import { Turns, type Theirs } from '../portal/approvals';
+import { Waiting, type Awaited } from '../portal/documents';
 import { Asks, type OutAccess } from '../portal/accesses';
 import { PORTAL_ACCESSES, PORTAL_ANNOUNCEMENTS, PORTAL_BRAND, PORTAL_H1 } from '../portal/look';
 import { BACK, Cards, Lines, type WorkList, type Works } from '../portal/works';
@@ -15,6 +16,8 @@ interface PortalHomeProps {
   /** The open work of each kind that the person reaches. */
   works: (Works & WorkList)[];
   /** What waits for the answer of the person. Empty for who does not see that area. */
+  documents: Awaited[];
+  /** Empty for who does not see that area. */
   approvals: { kind: Works; list: Theirs[] }[];
   /** What the agency announces to this client. */
   announcements: Item[];
@@ -25,11 +28,19 @@ interface PortalHomeProps {
 }
 
 /** The first page of a contact. */
-export default function PortalHome({ welcome, works, approvals, announcements, asks, brand }: PortalHomeProps) {
+export default function PortalHome({
+  welcome,
+  works,
+  documents,
+  approvals,
+  announcements,
+  asks,
+  brand,
+}: PortalHomeProps) {
   const { user, agency, portal } = usePage<PortalProps>().props;
   const some = works.filter(({ items }) => items.length > 0);
   const hasBrand = !!brand && !isEmpty(brand);
-  useFresh(['works', 'approvals', 'announcements', 'asks', 'brand']);
+  useFresh(['works', 'documents', 'approvals', 'announcements', 'asks', 'brand']);
   const name = user.name.split(' ')[0] || t('core.portal.preview_someone');
 
   return (
@@ -66,6 +77,12 @@ export default function PortalHome({ welcome, works, approvals, announcements, a
                 />
               </section>
             )}
+            {documents.length > 0 && (
+              <section className="space-y-3">
+                <h2 className={H2}>{moduleText(`${documents[0].texts}portal_home`)}</h2>
+                <Waiting list={documents} looking={portal.preview} />
+              </section>
+            )}
             {approvals.map(({ kind, list }) => (
               <section key={kind.path} className="space-y-3">
                 <h2 className={H2}>{moduleText(`${kind.texts}portal_waiting`)}</h2>
@@ -90,6 +107,7 @@ export default function PortalHome({ welcome, works, approvals, announcements, a
             {hasBrand && <BrandCard brand={brand} client={portal.client} />}
             {!hasBrand &&
               some.length === 0 &&
+              documents.length === 0 &&
               approvals.length === 0 &&
               asks.length === 0 &&
               announcements.length === 0 && (

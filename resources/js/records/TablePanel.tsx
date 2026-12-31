@@ -9,7 +9,7 @@ import type { Grid } from './types';
 const AMOUNTS = ['money', 'number', 'decimal'];
 
 /** A table that nobody changes, such as the services and the charges of a contract: sdk.PanelTable. */
-export function TablePanel({ panel, start }: PanelProps) {
+export function TablePanel({ panel, start }: Pick<PanelProps, 'panel' | 'start'>) {
   const { columns, rows, foot = [], open } = panel.table ?? { columns: [], rows: [] };
   // A column of amounts goes to the end, with its title.
   const side = (at: number) =>

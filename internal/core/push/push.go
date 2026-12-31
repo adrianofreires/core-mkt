@@ -34,13 +34,16 @@ const (
 	Talk         = "talk"
 	Access       = "access"
 	News         = "news"
+	Document     = "document"
+	Amount       = "amount"
+	Ending       = "ending"
 )
 
 var (
 	team        = []string{Assigned, Mention, Reply, FromClient, Morning, Announcement, Reminder}
 	teamUsual   = []string{Assigned, Mention, FromClient, Reminder}
-	client      = []string{Pieces, Reminder, Talk, Access, News, Announcement}
-	clientUsual = []string{Pieces, Reminder, Talk, Access}
+	client      = []string{Pieces, Reminder, Talk, Access, News, Announcement, Document, Amount, Ending}
+	clientUsual = []string{Pieces, Reminder, Talk, Access, Document, Amount, Ending}
 )
 
 // The tables that a waiting line is about.

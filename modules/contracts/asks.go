@@ -294,6 +294,13 @@ func adjustForm(ctx context.Context, tx sdk.Tx, c contract) (*sdk.AskForm, error
 		sdk.Field{Name: "source", Kind: sdk.FieldText, Label: "contracts.adjust.source", Hint: "contracts.adjust.source_help", Max: maxTitle, Value: []string{source}},
 		sdk.Field{Name: "lines", Kind: sdk.FieldChoices, Label: "contracts.adjust.lines", Required: true, Options: lines, Value: chosen},
 	)
+	if c.shown() {
+		if sees, err := tx.InPortal(ctx, portal().Area); err != nil {
+			return nil, err
+		} else if sees {
+			asked.Fields = append(asked.Fields, sdk.Field{Name: "tell", Kind: sdk.FieldCheck, Label: "contracts.adjust.tell", Hint: "contracts.adjust.tell_help", Value: []string{""}})
+		}
+	}
 
 	return asked, nil
 }
@@ -405,7 +412,14 @@ func adjust(ctx context.Context, tx sdk.Tx, c *contract, sent sdk.Values) (*sdk.
 		return nil, err
 	}
 
-	return &sdk.Goes{ID: c.ID, Tab: tabTerm}, c.rise(ctx, tx, today, t)
+	if err := c.rise(ctx, tx, today, t); err != nil {
+		return nil, err
+	}
+	if sent.Get("tell") == "1" {
+		err = tx.TellClient(ctx, kind, c.ID, sdk.NewsAmount)
+	}
+
+	return &sdk.Goes{ID: c.ID, Tab: tabTerm}, err
 }
 
 // rise puts an adjustment at the end of a contract, and in its history.

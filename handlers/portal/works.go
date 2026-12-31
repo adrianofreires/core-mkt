@@ -48,10 +48,12 @@ type works struct {
 	Path  string `json:"path"`
 	Texts string `json:"texts"`
 	Holds bool   `json:"holds"`
+	// Papers says that they are documents, with a page of their own.
+	Papers bool `json:"papers,omitzero"`
 }
 
 func worksOf(res *modules.Resource) works {
-	return works{Path + "/" + res.Portal.Path, res.Key(res.Module, ""), res.Portal.Holds != ""}
+	return works{Path + "/" + res.Portal.Path, res.Key(res.Module, ""), res.Portal.Holds != "", res.Portal.Papers}
 }
 
 func registry(r *web.Request) *modules.Registry { return services.From(r.Context()).Modules }
@@ -66,7 +68,7 @@ func whoOf(r *web.Request) (modules.Who, error) {
 }
 
 func talks(r *web.Request) *showing.Store {
-	return &showing.Store{DB: db.From(r).Pool(), Reg: registry(r), Door: services.From(r.Context()).Portal}
+	return &showing.Store{DB: db.From(r).Pool(), Reg: registry(r), Door: services.From(r.Context()).Portal, Links: records.Signings(r)}
 }
 
 // read runs fn as the contact.
@@ -82,7 +84,7 @@ func read(r *web.Request, fn func(ctx context.Context, tx *sql.Tx, who modules.W
 // menuOf has the pages of the work that the contact reaches.
 func menuOf(r *web.Request, p *auth.Principal) (menu []works, err error) {
 	menu = []works{}
-	if !p.SeesArea(auth.AreaProjects) && !p.SeesArea(auth.AreaApprovals) {
+	if !p.SeesArea(auth.AreaProjects) && !p.SeesArea(auth.AreaApprovals) && !p.SeesArea(auth.AreaContracts) {
 		return menu, nil
 	}
 
@@ -124,6 +126,9 @@ func homeWorks(r *web.Request) (all []some, err error) {
 			return err
 		}
 		for _, res := range kinds {
+			if res.Portal.Papers { // Only what waits for the person is on the first page: see documentsAtHome.
+				continue
+			}
 			list, err := registry(r).ListOut(ctx, tx, who, res, sdk.PortalQuery{Limit: atHome})
 			if err != nil {
 				return err
@@ -153,6 +158,9 @@ func Works(r *web.Request) *web.Response {
 		}
 
 		return Missing(r)
+	}
+	if res.Portal.Papers {
+		return documents(r, res)
 	}
 	asked := r.URL.Query()
 	query := sdk.PortalQuery{Search: strings.TrimSpace(strings.ToValidUTF8(strings.ReplaceAll(asked.Get("search"), "\x00", ""), "")), Done: asked.Get("done") == "1", After: asked.Get("after"), Limit: perPage}
@@ -201,6 +209,9 @@ func Work(r *web.Request) *web.Response {
 		}
 
 		return Missing(r)
+	}
+	if res.Portal.Papers {
+		return document(r, res, id)
 	}
 	props := inertia.Props{"kind": worksOf(res), "inside": nil, "holder": nil, "talk": nil, "files": nil}
 	if err := read(r, func(ctx context.Context, tx *sql.Tx, who modules.Who) error {

@@ -14,6 +14,19 @@ export interface ClientMessage {
   gone?: boolean;
   /** The name of what the client sent, in place of a text. */
   file?: string;
+  /** What it did to the signatures of a document: stopped them until the agency answers, or went on with the same text. */
+  mark?: 'asks' | 'keeps';
+}
+
+/** Somebody who reads and writes about a document by a link of their own: showing.Writer. */
+export interface Writer {
+  name: string;
+  /** They want another text, so that nobody signs until the team answers. */
+  asks: boolean;
+  /** The page of the document, their place in it, and what the person saw. */
+  path: string;
+  person: number;
+  seen: number;
 }
 
 export interface ClientTalk {
@@ -45,10 +58,17 @@ export interface Desk {
   talk: ClientTalk | null;
   /** The client, for whoever sees them. */
   client?: string;
+  clientName?: string;
   /** Its address below /portal. */
   path: string;
   /** People talk to the client and send files about it. */
   files: boolean;
+  /** It is a document that people sign, and links are who writes about it without the portal. */
+  papers: boolean;
+  links: Writer[];
+  /** The day on which somebody showed it, and the key of what keeps anybody from doing it now. */
+  since?: string;
+  why?: string;
 }
 
 /** The texts of what a kind of record shows and keeps have one item on each line. */

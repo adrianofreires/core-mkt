@@ -22,6 +22,8 @@ export interface Works {
   texts: string;
   /** It has others inside, and shows how many of those ended. */
   holds: boolean;
+  /** They are documents, with a page of their own. */
+  papers?: boolean;
 }
 
 /** A record as the client sees it: sdk.PortalItem. */

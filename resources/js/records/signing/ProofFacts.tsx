@@ -21,7 +21,10 @@ export function ProofFacts({ person, proof, version, document }: ProofFactsProps
     [t('core.sign.proof_who'), proof.name],
     [document, proof.document],
     [t('core.sign.proof_as'), roleOf(person)],
-    [t(account ? 'core.sign.proof_account' : 'core.sign.proof_email'), <bdi dir="ltr">{proof.email}</bdi>],
+    [
+      t(account || proof.portal ? 'core.sign.proof_account' : 'core.sign.proof_email'),
+      <bdi dir="ltr">{proof.email}</bdi>,
+    ],
     [t('core.sign.proof_when'), formatDateTime(proof.at, user.timeZone)],
     [t('core.sign.network'), proof.ip && <bdi dir="ltr">{proof.ip}</bdi>],
     [t('core.sign.browser'), proof.browser],
@@ -47,9 +50,11 @@ export function ProofFacts({ person, proof, version, document }: ProofFactsProps
         {t(
           account
             ? 'core.sign.proof_means_account'
-            : proof.code
-              ? 'core.sign.proof_means_code'
-              : 'core.sign.proof_means_link',
+            : proof.portal
+              ? 'core.sign.proof_means_portal'
+              : proof.code
+                ? 'core.sign.proof_means_code'
+                : 'core.sign.proof_means_link',
         )}{' '}
         {t('core.sign.proof_stays')}
       </p>

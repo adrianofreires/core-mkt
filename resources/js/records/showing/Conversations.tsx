@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
-import { IconEye, Notice, formatList, t } from '../../../../web/ui-kit';
+import { CheckboxField, IconEye, Notice, formatList, t } from '../../../../web/ui-kit';
 import type { SharedProps } from '../../layouts/AgencyLayout';
 import { Comments } from '../comments/Comments';
 import type { Talk } from '../comments/talk';
@@ -27,7 +27,16 @@ export function Conversations({ talk, desk, titled, partsAt }: ConversationsProp
     new URLSearchParams(url.split('?')[1]).get('circle') === 'client' ? 'client' : 'team',
   );
   const client = desk?.talk;
-  if (!client) return <Comments talk={talk} titled={titled} partsAt={partsAt} />;
+  if (!client) {
+    return (
+      <>
+        <Comments talk={talk} titled={titled} partsAt={partsAt} />
+        {desk?.papers && desk.reveals && (
+          <p className={`text-start text-sm ${MUTED}`}>{t('core.showing.starts_later')}</p>
+        )}
+      </>
+    );
+  }
 
   const now = circle;
   const tab = (id: typeof circle, name: string, count: number) => (
@@ -77,7 +86,10 @@ export function Conversations({ talk, desk, titled, partsAt }: ConversationsProp
 
 function WithClient({ record, desk, talk }: { record: Talk; desk: Desk; talk: ClientTalk }) {
   const { user, agency } = usePage<SharedProps>().props;
-  const { readers, rules, shown, reveals } = desk;
+  const { rules, shown, reveals, papers, links } = desk;
+  const [keeps, setKeeps] = useState(false);
+  const asks = links.find((one) => one.asks);
+  const reads = shown || links.length > 0;
   const signed = rules.names ? 'name' : 'team';
 
   return (
@@ -91,40 +103,56 @@ function WithClient({ record, desk, talk }: { record: Talk; desk: Desk; talk: Cl
         onEarlier={() => router.reload({ only: ONLY, data: { messages: talk.messages.length + 100 } })}
         onErase={(id) => router.delete(`${PATH}/${id}`, KEEP)}
       />
-      {!shown && <p className={`text-sm ${MUTED}`}>{t('core.showing.hidden_talk')}</p>}
-      {shown && !reveals && <p className={`text-sm ${MUTED}`}>{t('core.showing.only_reads')}</p>}
-      {shown && reveals && !rules.replies && <Notice tone="warning">{t('core.showing.no_replies')}</Notice>}
+      {!reads && <p className={`text-sm ${MUTED}`}>{t('core.showing.hidden_talk')}</p>}
+      {reads && !reveals && <p className={`text-sm ${MUTED}`}>{t('core.showing.only_reads')}</p>}
+      {shown && reveals && !papers && !rules.replies && <Notice tone="warning">{t('core.showing.no_replies')}</Notice>}
       {talk.writes && (
         <div className="rounded-md border-s-4 border-[var(--status-portal)] ps-4">
           <Write
             label={t('core.showing.message')}
-            hint={
-              readers?.length
-                ? t('core.showing.message_hint', {
-                    count: readers.length,
-                    names: formatList(readers.map(({ name }) => name)),
-                    signed,
-                    agency: agency.name,
-                  })
-                : t('core.showing.message_nobody', { signed, agency: agency.name })
-            }
+            hint={who(desk, signed, agency.name)}
             send={t('core.showing.send')}
             max={talk.max}
             onSend={(text, { sent, wrong, end }) =>
               router.post(
-                PATH,
-                { key: record.key, id: record.id, text },
+                keeps && asks ? `${asks.path}/signing/answers` : PATH,
+                keeps && asks
+                  ? { seen: asks.seen, people: [asks.person], why: text }
+                  : { key: record.key, id: record.id, text },
                 {
                   ...KEEP,
-                  onSuccess: sent,
+                  onSuccess: () => {
+                    setKeeps(false);
+                    sent();
+                  },
                   onError: (errors) => wrong(errors.message ?? Object.values(errors)[0]),
                   onFinish: end,
                 },
               )
             }
-          />
+          >
+            {asks && (
+              <CheckboxField
+                label={t('core.showing.keep_text')}
+                hint={t('core.showing.keep_text_help')}
+                checked={keeps}
+                onChange={(event) => setKeeps(event.target.checked)}
+              />
+            )}
+          </Write>
         </div>
       )}
     </div>
   );
+}
+
+/** Says who reads the next message: the contacts of the portal, and who signs by a link. */
+function who({ shown, readers, links }: Desk, signed: string, agency: string) {
+  if (!shown && links.length > 0) {
+    return t('core.showing.writers_hint', { names: formatList(links.map(({ name }) => name)), signed, agency });
+  }
+  const names = [...new Set([...(readers ?? []), ...links].map(({ name }) => name))];
+  if (names.length === 0) return t('core.showing.message_nobody', { signed, agency });
+
+  return t('core.showing.message_hint', { count: names.length, names: formatList(names), signed, agency });
 }

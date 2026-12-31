@@ -5,6 +5,7 @@ import {
   IconCircleX,
   IconCopy,
   IconDownload,
+  IconEye,
   IconListChecks,
   IconListTree,
   IconOut,
@@ -16,6 +17,7 @@ import {
   Notice,
   SelectField,
   TabLinks,
+  formatDate,
   moduleText,
   t,
 } from '../../../web/ui-kit';
@@ -41,6 +43,7 @@ import { useFresh } from '../records/fresh';
 import { Fact, InlineFields, InlineText, RenameDialog, useInline } from '../records/InlineFields';
 import { CARD, H2, LINK, MUTED } from '../records/look';
 import { IntoDialog } from '../records/IntoDialog';
+import { preview } from '../clients/PortalAccess';
 import { BrandButton } from '../clients/BrandButton';
 import { useSaid } from '../records/Offered';
 import { KeepDialog } from '../records/Keeping';
@@ -54,6 +57,7 @@ import { askedOf } from '../records/reviews/NewDrawer';
 import type { Review } from '../records/reviews/review';
 import { Workspace } from '../records/reviews/Workspace';
 import { Conversations } from '../records/showing/Conversations';
+import { ShowDrawer } from '../records/showing/ShowDrawer';
 import { PortalCard } from '../records/showing/PortalCard';
 import type { Desk } from '../records/showing/types';
 import { SigningCards } from '../records/signing/SigningCards';
@@ -169,6 +173,7 @@ export default function RecordPage({
   const { notice, bar } = useSaid();
   const [moving, setMoving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [showing, setShowing] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [keeping, setKeeping] = useState(false);
   const actions = useRecordActions(kind);
@@ -251,6 +256,26 @@ export default function RecordPage({
             label: t('core.templates.keep'),
             icon: <IconTemplate />,
             onSelect: () => setKeeping(true),
+          },
+        ]
+      : []),
+    ...(portal?.papers && portal.reveals && !portal.why
+      ? [
+          {
+            id: 'portal',
+            label: moduleText(`${texts}${portal.marked ? 'portal_hide' : 'portal_ask'}`),
+            icon: <IconEye />,
+            onSelect: () => setShowing(true),
+          },
+        ]
+      : []),
+    ...(portal?.papers && portal.previews && portal.client && portal.readers?.[0]
+      ? [
+          {
+            id: 'preview',
+            label: t('core.portal_access.see_as', { name: portal.readers[0].name.split(' ')[0] }),
+            icon: <IconEye />,
+            onSelect: () => preview(portal.client!, portal.readers![0].contact, `/portal/${portal.path}`),
           },
         ]
       : []),
@@ -344,6 +369,13 @@ export default function RecordPage({
           </span>
         </Fact>
       ))}
+      {portal?.papers && (
+        <Fact name={t('core.showing.title')}>
+          {portal.shown && portal.since
+            ? moduleText(`${texts}portal_since`, { date: formatDate(portal.since) })
+            : moduleText(`${texts}portal_internal`)}
+        </Fact>
+      )}
     </dl>
   );
   const note = record.note && <p className={`text-xs ${MUTED}`}>{moduleText(record.note)}</p>;
@@ -415,7 +447,9 @@ export default function RecordPage({
     </>
   );
 
-  const inPortal = portal && <PortalCard desk={portal} texts={texts} address={address} wide={!portal.files} />;
+  const inPortal = portal && !portal.papers && (
+    <PortalCard desk={portal} texts={texts} address={address} wide={!portal.files} />
+  );
   const extras = (
     <>
       {portal?.files && inPortal}
@@ -646,6 +680,9 @@ export default function RecordPage({
       </div>
       {actions.dialog}
       {turning.drawer}
+      {showing && portal && (
+        <ShowDrawer desk={portal} texts={texts} address={address} onClose={() => setShowing(false)} />
+      )}
       {moving && <IntoDialog address={address} texts={texts} onClose={() => setMoving(false)} />}
       {create.drawer}
       {keeping && record.keeping && (

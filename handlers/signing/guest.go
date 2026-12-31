@@ -39,8 +39,34 @@ var (
 	perVisits      = rate.PerMinute(240)
 )
 
-// The words of the pages to those of the store.
-var words = map[string]string{"signatures": sdk.SignPerson, "asks": sdk.SignAsk, "refusals": sdk.SignRefuse}
+// words are the ends of the addresses to those of the store. Each one is a route of its own, because the pages of the pieces
+// have addresses of the same form.
+func (s side) words() map[string]func(r *web.Request) *web.Response {
+	all := map[string]func(r *web.Request) *web.Response{}
+	for word, kind := range map[string]string{"signatures": sdk.SignPerson, "asks": sdk.SignAsk, "refusals": sdk.SignRefuse, "talks": ""} {
+		all[word] = func(r *web.Request) *web.Response { return s.say(r, kind) }
+	}
+
+	return all
+}
+
+// side is how somebody reaches their document: by the link, or signed in to the portal (EM-113). Everything after it is the same.
+type side struct {
+	came func(r *web.Request) (signings.Came, error)
+	// home is the page of the document, and missing the answer for whoever may not use it anymore.
+	home    func(r *web.Request) string
+	missing func(r *web.Request) *web.Response
+}
+
+var byLink = side{
+	came: func(r *web.Request) (signings.Came, error) {
+		who, _, err := came(r)
+
+		return who, err
+	},
+	home:    func(*web.Request) string { return signings.Path },
+	missing: func(*web.Request) *web.Response { return web.Redirect(signings.Path) }, // The page says so.
+}
 
 func came(r *web.Request) (signings.Came, bool, error) {
 	at, err := tenancy.MustFromContext(r.Context())
@@ -94,11 +120,11 @@ func throttle(r *web.Request, what string, per rate.Limit) *web.Response {
 	return form.Throttle(r, form.Limit{Key: form.Key("sign-"+what, r.IPNetwork()), Per: per})
 }
 
-// SendCode asks the worker for the e-mail with a code.
-func SendCode(r *web.Request) *web.Response {
-	who, _, err := came(r)
+// sendCode asks the worker for the e-mail with a code.
+func (s side) sendCode(r *web.Request) *web.Response {
+	who, err := s.came(r)
 	if err != nil {
-		return web.Fail(err)
+		return s.failed(r, err)
 	}
 	if refusal := throttle(r, "code", perCodeNetwork); refusal != nil {
 		return refusal
@@ -108,19 +134,18 @@ func SendCode(r *web.Request) *web.Response {
 		return form.RefuseField(r, "code", "core.guest.too_many_codes", nil)
 	}
 	if err != nil {
-		return missing(r, err)
+		return s.failed(r, err)
 	}
 	if _, err := queue.Dispatch(r, jobs.SendSignCode{TenantID: who.Tenant, Recipient: link}); err != nil {
 		return web.Fail(err)
 	}
 
-	return web.Redirect(signings.Path)
+	return web.Redirect(s.home(r))
 }
 
-// missing takes whoever has a link that stopped back to its page, which says so.
-func missing(r *web.Request, err error) *web.Response {
+func (s side) failed(r *web.Request, err error) *web.Response {
 	if errors.Is(err, sdk.ErrNotFound) {
-		return web.Redirect(signings.Path)
+		return s.missing(r)
 	}
 
 	return records.Failure(r, err)
@@ -151,18 +176,18 @@ func Prove(r *web.Request) *web.Response {
 	}
 	link, err := records.Signings(r).Prove(r.Context(), who, trimmed(fields.Code))
 	if err != nil {
-		return missing(r, err)
+		return byLink.failed(r, err)
 	}
 	r.Session().Put(provedKey, link)
 
 	return web.Redirect(signings.Path)
 }
 
-// Say keeps what the person signs, asks for, or refuses.
-func Say(r *web.Request) *web.Response {
-	who, _, err := came(r)
+// say keeps what the person signs, asks for, or refuses. Without a kind, it only writes to the agency.
+func (s side) say(r *web.Request, kind string) *web.Response {
+	who, err := s.came(r)
 	if err != nil {
-		return web.Fail(err)
+		return s.failed(r, err)
 	}
 	var fields struct {
 		Name     *string `json:"name"`
@@ -177,20 +202,27 @@ func Say(r *web.Request) *web.Response {
 	if refusal := throttle(r, "say", perNetwork); refusal != nil {
 		return refusal
 	}
+	if kind == "" {
+		if err := records.Signings(r).Talk(r.Context(), who, trimmed(fields.Why)); err != nil {
+			return s.failed(r, err)
+		}
+
+		return web.Redirect(s.home(r))
+	}
 	if err := records.Signings(r).Say(r.Context(), who, signings.Word{
-		Kind: words[r.PathValue("word")], Name: trimmed(fields.Name), Document: trimmed(fields.Document), Agrees: fields.Agrees, Code: trimmed(fields.Code), Why: trimmed(fields.Why),
+		Kind: kind, Name: trimmed(fields.Name), Document: trimmed(fields.Document), Agrees: fields.Agrees, Code: trimmed(fields.Code), Why: trimmed(fields.Why),
 	}); err != nil {
-		return missing(r, err)
+		return s.failed(r, err)
 	}
 
-	return web.Redirect(signings.Path)
+	return web.Redirect(s.home(r))
 }
 
-// Visit keeps that the document is on the screen. The page tells the person so.
-func Visit(r *web.Request) *web.Response {
-	who, _, err := came(r)
+// visit keeps that the document is on the screen. The page tells the person so.
+func (s side) visit(r *web.Request) *web.Response {
+	who, err := s.came(r)
 	if err != nil {
-		return web.Fail(err)
+		return s.failed(r, err)
 	}
 	var fields struct {
 		Percent int `json:"percent"`
@@ -208,25 +240,25 @@ func Visit(r *web.Request) *web.Response {
 	return web.NoContent()
 }
 
-// File downloads the PDF: what the person reads, or the copy with the signatures.
-func File(r *web.Request) *web.Response {
-	who, _, err := came(r)
+// file downloads the PDF: what the person reads, or the copy with the signatures.
+func (s side) file(r *web.Request) *web.Response {
+	who, err := s.came(r)
 	if err != nil {
-		return web.Fail(err)
+		return s.failed(r, err)
 	}
 	name, file, err := records.Signings(r).File(r.Context(), who)
 	if err != nil {
-		return missing(r, err)
+		return s.failed(r, err)
 	}
 
 	return quiet(web.Attachment(name, bytes.NewReader(file)))
 }
 
-// Logo is that of the document.
-func Logo(r *web.Request) *web.Response {
-	who, _, err := came(r)
+// logo is that of the document.
+func (s side) logo(r *web.Request) *web.Response {
+	who, err := s.came(r)
 	if err != nil {
-		return web.Fail(err)
+		return s.failed(r, err)
 	}
 	drawn, err := records.Signings(r).Logo(r.Context(), who)
 	if errors.Is(err, sdk.ErrNotFound) {
@@ -238,6 +270,15 @@ func Logo(r *web.Request) *web.Response {
 
 	return quiet(form.Image(drawn))
 }
+
+// The routes of who comes by a link.
+var (
+	SendCode = byLink.sendCode
+	Words    = byLink.words()
+	Visit    = byLink.visit
+	File     = byLink.file
+	Logo     = byLink.logo
+)
 
 // dot is an image of one transparent pixel.
 var dot, _ = base64.StdEncoding.DecodeString("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")

@@ -9,6 +9,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/custom"
+	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -32,25 +33,30 @@ func (r *Resource) checkPortal() error {
 		return errors.New("Portal needs an area of the portal, and a lowercase path of its own")
 	case out.Permission == "" || out.Views == nil || out.Show == nil || out.List == nil || out.Open == nil:
 		return errors.New("Portal needs Permission, Views, Show, List, and Open")
-	case out.Crowd != nil && (r.Files == nil || r.Talk == nil), r.Briefs == nil:
-		return errors.New("Portal needs Briefs, and its Crowd needs Files and Talk")
+	case out.Crowd != nil && r.Talk == nil, out.Exchanges() && r.Files == nil, r.Briefs == nil:
+		return errors.New("Portal needs Briefs, and its Crowd needs Talk, and Files unless it has Papers")
+	case out.Papers && (out.Crowd == nil || out.Holds != "" || r.Paper == nil || r.Paper.Signing == nil):
+		return errors.New("a Portal with Papers needs a Crowd and a Paper with Signing, and holds nothing")
 	}
 
 	return nil
 }
 
 // portalPaths are the pages of the Core below /portal.
-var portalPaths = []string{"account", "brand", "client", "files", "photo", "messages", "two-factor", "reviews", "notices", "accesses"}
+var portalPaths = []string{"account", "brand", "client", "files", "photo", "messages", "two-factor", "reviews", "notices", "accesses", "announcements", "to-sign", "signed"}
 
 // inPortal adds the changes that show the records to their clients, and take them back.
 func (r *Resource) inPortal() {
 	if r.Portal == nil {
 		return
 	}
-	show := func(ctx context.Context, tx sdk.Tx, id string, shown bool) (string, error) {
+	show := func(ctx context.Context, tx sdk.Tx, id string, shown bool, values sdk.Values) (string, error) {
 		title, err := r.Portal.Show(ctx, tx, id, shown)
 		if err != nil || !shown {
 			return title, err
+		}
+		if r.Portal.Papers { // Whoever shows a document says whether an e-mail goes too.
+			return title, r.tellAbout(ctx, tx, portal.Heard{Kind: portal.Document, Event: portal.EventShown, Quiet: values.Get("mail") != "1"}, id)
 		}
 
 		return title, r.tellClient(ctx, tx, portal.EventShown, id)
@@ -65,8 +71,8 @@ func (r *Resource) inPortal() {
 	} {
 		r.Actions = append(slices.Clone(r.Actions), sdk.Action{
 			Name: one.name, Permission: r.Portal.Permission, Quiet: true,
-			Run: func(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) error {
-				if _, err := show(ctx, tx, id, one.shown); errors.Is(err, sdk.ErrUnchanged) {
+			Run: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) error {
+				if _, err := show(ctx, tx, id, one.shown, values); errors.Is(err, sdk.ErrUnchanged) {
 					return nil // Somebody else did it first.
 				} else if err != nil {
 					return err
@@ -77,11 +83,14 @@ func (r *Resource) inPortal() {
 				return nil
 			},
 		})
+		if r.Portal.Papers {
+			continue
+		}
 		r.Bulk = append(slices.Clone(r.Bulk), sdk.Bulk{
 			Name: one.name, Label: one.label, Title: "core.showing.many_" + one.name[len("portal_"):],
 			Help: r.Key(r.Module, one.name+"_help"), Button: one.label, Icon: one.icon, Permission: r.Portal.Permission,
-			Each: func(ctx context.Context, tx sdk.Tx, id string, _ sdk.Values) (string, error) {
-				return show(ctx, tx, id, one.shown)
+			Each: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (string, error) {
+				return show(ctx, tx, id, one.shown, values)
 			},
 			Done: func(context.Context, sdk.Tx, sdk.Values) (sdk.Notice, error) {
 				return sdk.Notice{Key: r.Key(r.Module, one.done+"_many")}, nil
@@ -92,6 +101,11 @@ func (r *Resource) inPortal() {
 
 // tellClient leaves a notice about records that the client sees, for whoever sees them in the portal. The others are left out.
 func (r *Resource) tellClient(ctx context.Context, tx sdk.Tx, event string, ids ...string) error {
+	return r.tellAbout(ctx, tx, portal.Heard{Kind: portal.News, Event: event}, ids...)
+}
+
+// tellAbout is tellClient for any kind of news.
+func (r *Resource) tellAbout(ctx context.Context, tx sdk.Tx, news portal.Heard, ids ...string) error {
 	views, err := PortalViews(ctx, tx, r, ids...)
 	if err != nil {
 		return err
@@ -101,14 +115,46 @@ func (r *Resource) tellClient(ctx context.Context, tx sdk.Tx, event string, ids 
 		if !views[id].Shown {
 			continue
 		}
-		if err := portal.Tell(ctx, raw, who.Principal.TenantID, portal.Heard{
-			Client: views[id].Client, Kind: portal.News, Event: event, Key: r.ListKey(), Record: id, Area: r.Portal.Area,
-		}); err != nil {
+		news.Client, news.Key, news.Record, news.Area = views[id].Client, r.ListKey(), id, r.Portal.Area
+		if err := portal.Tell(ctx, raw, who.Principal.TenantID, news); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// heardAs is what the contacts hear of when a module has news about a document.
+var heardAs = map[sdk.ClientNews]portal.Heard{
+	sdk.NewsAmount: {Kind: portal.Amount, Event: portal.EventAmount},
+	sdk.NewsEnding: {Kind: portal.Ending, Event: portal.EventEnding},
+}
+
+func (r *request) TellClient(ctx context.Context, kind, id string, news sdk.ClientNews) error {
+	res, what := r.reg.byKey(r.entity(kind)), heardAs[news]
+	if what.Kind == "" || res == nil || r.reg.noPortal || res.Portal == nil {
+		return nil
+	}
+
+	return res.tellAbout(ctx, r, what, id)
+}
+
+func (r *request) ClientsHear(ctx context.Context, kind string, news sdk.ClientNews) (hear bool, err error) {
+	res, what := r.reg.byKey(r.entity(kind)), heardAs[news]
+	if what.Kind == "" || res == nil || res.Portal == nil {
+		return false, nil
+	}
+	if hear, err = r.InPortal(ctx, res.Portal.Area); err != nil || !hear {
+		return false, err
+	}
+	err = rls.AsSystem(ctx, r.tx, func() error {
+		off, err := messages.Off(ctx, r.tx, r.tenant())
+		hear = !slices.Contains(off, what.Kind.Template())
+
+		return err
+	})
+
+	return hear, err
 }
 
 // WithoutPortal returns the same modules for a server whose portal is closed: nothing says that a record could be shown.
@@ -154,6 +200,11 @@ func PortalViews(ctx context.Context, tx sdk.Tx, res *Resource, ids ...string) (
 	}
 
 	return res.Portal.Views(ctx, tx, ids...)
+}
+
+// ReadsClients reports whether the person of who may read what the clients write about a kind of record.
+func (r *Registry) ReadsClients(tx *sql.Tx, who Who, res *Resource) bool {
+	return res.Portal != nil && res.Portal.Reads(r.inside(tx, who, res.Module))
 }
 
 // PortalViewsIn is [PortalViews] inside a transaction of the Core.

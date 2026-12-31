@@ -166,7 +166,7 @@ func TestTheLinkOfANewPasswordAlwaysArrives(t *testing.T) {
 func TestTheTemplatesOfTheAgency(t *testing.T) {
 	a := newTeam(t)
 	for id, one := range a.mailTemplates() {
-		if !one.On || len(one.Changed) != 0 {
+		if one.On == (id == messages.ClientEnding) || len(one.Changed) != 0 { // The end of a document starts off.
 			t.Errorf("%s starts with %+v", id, one)
 		}
 	}
@@ -352,7 +352,7 @@ func TestTheEmailOfATask(t *testing.T) {
 
 	// The agency turns it off for everyone.
 	a.turnMail("assigned", "0")
-	if off := a.open(bia, preferencesPath).Prop[[]string]("mailsOff"); !slices.Equal(off, []string{"assigned"}) {
+	if off := a.open(bia, preferencesPath).Prop[[]string]("mailsOff"); !slices.Contains(off, "assigned") {
 		t.Errorf("got %v", off)
 	}
 	again("Desligado")

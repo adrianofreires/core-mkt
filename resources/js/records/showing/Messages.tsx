@@ -45,7 +45,7 @@ export function Messages({ talk, agency, timeZone, empty, onEarlier, names, onEr
             agency={agency}
             timeZone={timeZone}
             about={names && one.client ? t('core.showing.client') : undefined}
-            onErase={onErase && one.mine && !one.client && !one.gone ? () => onErase(one.id) : undefined}
+            onErase={onErase && one.mine && !one.client && !one.gone && !one.mark ? () => onErase(one.id) : undefined}
           />
         ))}
       </ul>
@@ -80,6 +80,17 @@ function Bubble({ one, agency, timeZone, about, onErase }: BubbleProps) {
             {stamp(one.at, timeZone, currentLocale())}
           </time>
         </p>
+        {one.mark && (
+          <p
+            className={`mt-1 w-fit rounded-md px-1.5 py-0.5 text-xs font-medium ${
+              one.mark === 'asks'
+                ? 'bg-[var(--status-warning-soft)] text-[var(--status-warning)]'
+                : `bg-[var(--surface-subtle)] ${MUTED}`
+            }`}
+          >
+            {t(one.mark === 'asks' ? 'core.showing.asks' : 'core.showing.kept')}
+          </p>
+        )}
         {said}
       </div>
       {onErase && (
@@ -99,12 +110,14 @@ interface WriteProps {
   send: string;
   max: number;
   disabled?: boolean;
+  /** Goes between the field and the button. */
+  children?: ReactNode;
   /** Runs fn when the message is there, or answers what is wrong. */
   onSend: (text: string, done: { sent: () => void; wrong: (message: string) => void; end: () => void }) => void;
 }
 
 /** The field of a message. What somebody wrote stays there until it is sent. */
-export function Write({ label, hint, send, max, disabled, onSend }: WriteProps) {
+export function Write({ label, hint, send, max, disabled, children, onSend }: WriteProps) {
   const [text, setText] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -131,6 +144,7 @@ export function Write({ label, hint, send, max, disabled, onSend }: WriteProps) 
         error={error}
         onChange={(event) => setText(event.target.value)}
       />
+      {children && <div className="mt-3">{children}</div>}
       <div className="mt-3 flex justify-end">
         <Button type="submit" variant="primary" disabled={disabled || busy}>
           {send}

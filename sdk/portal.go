@@ -30,7 +30,19 @@ type Portal struct {
 	// Crowd has the memberships that hear from the client. With it, a record has a conversation with the client, and files
 	// for them, or it is nil. It runs as the system.
 	Crowd func(ctx context.Context, tx Tx, id string) ([]string, error)
+	// Papers says that the records are documents that people sign, such as contracts (EM-113). The client then reads what
+	// Open returns, downloads what everyone signed, and signs what waits for them. They write about one whatever the agency
+	// chose for the others, and send no files. Show receives one record at a time, never many.
+	Papers bool
+	// Sees reports whether the person may read what a client wrote about a record that they see. Without it, they may.
+	Sees func(tx Tx) bool
 }
+
+// Reads reports whether the person may read the conversation with the client.
+func (p *Portal) Reads(tx Tx) bool { return p.Sees == nil || p.Sees(tx) }
+
+// Exchanges reports whether the team and the client send files to each other about a record.
+func (p *Portal) Exchanges() bool { return p.Crowd != nil && !p.Papers }
 
 // PortalView is what the client sees of a record, for the team.
 type PortalView struct {
@@ -46,6 +58,12 @@ type PortalView struct {
 	// Parts counts the records inside it, and Seen those of them that the client sees.
 	Parts int `json:"parts,omitzero"`
 	Seen  int `json:"seen,omitzero"`
+	// Since is the civil date on which somebody showed it, for a kind with Papers.
+	Since string `json:"since,omitempty"`
+	// Why is the key of what keeps anybody from showing it now, or empty.
+	Why string `json:"why,omitempty"`
+	// Waits are the documents whose signatures are missing, also after somebody refused: people write about them by their links.
+	Waits []PortalPaper `json:"-"`
 }
 
 // PortalState is the situation of a record for the client, who never reads a status of the agency.
@@ -96,7 +114,8 @@ func (l *PortalList) Cut(limit int) *PortalList {
 	return l
 }
 
-// PortalItem is a record as the client sees it. It never has a person, an amount, or hours.
+// PortalItem is a record as the client sees it. It never has a person of the team, hours, or what the agency only knows by
+// itself. Only a document has amounts: those that the client agreed with.
 type PortalItem struct {
 	ID    string      `json:"id"`
 	Title string      `json:"title"`
@@ -109,7 +128,50 @@ type PortalItem struct {
 	// Done and Total count the records inside it that the client sees.
 	Done  int `json:"done"`
 	Total int `json:"total"`
+	// The rest is of a kind with Papers. Says is its situation in words, and Waits the documents whose signatures are missing:
+	// the record itself, or one that changes it.
+	Code  string        `json:"code,omitempty"`
+	Says  *Notice       `json:"says,omitempty"`
+	Waits []PortalPaper `json:"-"`
+	// Dates is its period. Only Open returns what follows.
+	Dates *Cell `json:"dates,omitempty"`
+	// Paper is what the client downloads after everyone signed.
+	Paper *PortalPaper `json:"paper,omitempty"`
+	// Table has what it says now, Facts what both sides agreed on, and Past how it changed,
+	// the last change first.
+	Table *Panel       `json:"table,omitempty"`
+	Facts []Fact       `json:"facts,omitempty"`
+	Past  []PortalPast `json:"past,omitempty"`
 }
+
+// PortalPaper is a document of this module: a kind of record with a [Paper], and its ID.
+type PortalPaper struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	// Ready is for the Core: everyone signed it, and the file is there.
+	Ready bool `json:"ready"`
+	// Label is the key of the button that downloads it.
+	Label string `json:"label,omitempty"`
+}
+
+// PortalPast is one change to a document, for the client.
+type PortalPast struct {
+	Title Cell `json:"title"`
+	// Lines say when it began, what it is worth since then, and why.
+	Lines []Cell       `json:"lines"`
+	Paper *PortalPaper `json:"paper,omitempty"`
+}
+
+// ClientNews is something that a module tells a client about a document that they see, and of which nobody tells them otherwise.
+type ClientNews string
+
+// What a client may hear of.
+const (
+	// NewsAmount says that what they pay changed.
+	NewsAmount ClientNews = "amount"
+	// NewsEnding says that the document ends soon.
+	NewsEnding ClientNews = "ending"
+)
 
 // The texts of a kind of record with a [Portal]. portal_sees and portal_keeps have one line for each thing that the client
 // sees, and that stays internal. Those that end in _many receive {records}.
@@ -124,3 +186,9 @@ var portalLineTexts = []string{"portal_search", "portal_open", "portal_ended"}
 
 // portalHoldTexts are for one with others inside it. portal_count receives {seen} and {all}, and portal_progress {done} and {total}.
 var portalHoldTexts = []string{"portal_count", "portal_count_none", "portal_progress", "portal_empty"}
+
+// portalPaperTexts are for one with Papers. portal_who receives {client}, and portal_since {date}.
+var portalPaperTexts = []string{
+	"portal_who", "portal_nobody", "portal_since", "portal_internal", "portal_not_yet", "portal_mail", "portal_mail_help", "portal_about", "portal_group_waiting", "portal_group_running",
+	"portal_group_ended", "portal_past", "portal_agreed", "portal_questions",
+}

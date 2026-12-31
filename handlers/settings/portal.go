@@ -13,6 +13,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/custom"
+	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/middleware"
@@ -46,6 +47,9 @@ func Portal(r *web.Request) *web.Response {
 		}
 		props["address"], props["allAreas"] = at.Host+portal.Path, services.From(r.Context()).Modules.PortalAreas(principal)
 		props["limits"] = map[string]int{"message": portal.MaxMessage, "phone": portal.MaxPhone, "invite": portal.MaxInvite}
+		if props["mails"], err = portalMails(r, principal); err != nil {
+			return web.Fail(err)
+		}
 		if props["fields"], err = portalFields(r, principal); err != nil {
 			return web.Fail(err)
 		}
@@ -117,6 +121,40 @@ func SavePortalInvite(r *web.Request) *web.Response {
 
 	return change(r, page.PortalPath, "core.portal_settings.saved", nil, func(p *auth.Principal) error {
 		return portalStore(r).SetInvite(r, p, account, r.IP())
+	})
+}
+
+// documentMails are the e-mails about contracts, which the agency turns on or off where it opens the area (EM-113).
+var documentMails = []string{messages.ClientDocument, messages.ClientAmount, messages.ClientEnding}
+
+func portalMails(r *web.Request, p *auth.Principal) (on map[string]bool, err error) {
+	all, err := letters(r).List(r.Context(), p)
+	on = map[string]bool{}
+	for _, one := range all {
+		if slices.Contains(documentMails, one.ID) {
+			on[one.ID] = one.On
+		}
+	}
+
+	return on, err
+}
+
+// TurnPortalMail turns one of them on or off for the whole agency.
+func TurnPortalMail(r *web.Request) *web.Response {
+	var fields struct {
+		On bool `json:"on"`
+	}
+	if err := r.BindInto(&fields); err != nil {
+		return web.Fail(err)
+	}
+	template := r.PathValue("template")
+
+	return change(r, page.PortalPath, "core.portal_settings.saved", nil, func(p *auth.Principal) error {
+		if !slices.Contains(documentMails, template) {
+			return auth.ErrNotFound
+		}
+
+		return letters(r).Turn(r.Context(), p, template, fields.On, r.IP())
 	})
 }
 

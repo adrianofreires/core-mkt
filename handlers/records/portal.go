@@ -22,7 +22,7 @@ const MessagesPath = "/app/messages"
 func showing(r *web.Request) *talks.Store {
 	all := services.From(r.Context())
 
-	return &talks.Store{DB: db.From(r).Pool(), Reg: all.Modules, Door: all.Portal}
+	return &talks.Store{DB: db.From(r).Pool(), Reg: all.Modules, Door: all.Portal, Links: Signings(r)}
 }
 
 // Asked reads a number of the address, or 0.

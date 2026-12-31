@@ -29,8 +29,12 @@ const AreaApprovals = "approvals"
 // uses the vault, which auth does not know: ask [modules.Registry.OpensArea].
 const AreaAccesses = "accesses"
 
+// AreaContracts has the contracts that the team shows to the client, and those that wait for a signature (EM-113). It is the only
+// area with amounts.
+const AreaContracts = "contracts"
+
 // PortalAreas are the areas, in the order of the screens.
-var PortalAreas = []string{AreaBrand, AreaProjects, AreaApprovals, AreaAccesses}
+var PortalAreas = []string{AreaBrand, AreaProjects, AreaApprovals, AreaAccesses, AreaContracts}
 
 // PortalPolicy is the key of the choice of the agency about an area.
 func PortalPolicy(area string) string { return "core.portal." + area }

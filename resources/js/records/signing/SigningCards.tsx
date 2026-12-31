@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { router, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { Button, IconDownload, Notice, formatDate, formatDateTime, t } from '../../../../web/ui-kit';
 import { openPath } from '../../files/files';
 import type { SharedProps } from '../../layouts/AgencyLayout';
 import { CARD, H2, LINK, MUTED } from '../look';
 import { inTurn } from '../queue';
-import { AnswerDrawer, MoveDrawer, SendDrawer } from './links';
+import { MoveDrawer, SendDrawer } from './links';
 import { People } from './People';
 import { TrackCard } from './Track';
 import { Download, ROW, Versions } from './Versions';
@@ -19,12 +19,7 @@ import {
   VoidDrawer,
   untilText,
 } from './drawers';
-import {
-  lacks,
-  type Person,
-  type SignedFile,
-  type SigningPage,
-} from './signing';
+import { lacks, type Person, type SignedFile, type SigningPage } from './signing';
 
 interface SigningCardsProps {
   /** Of the record. */
@@ -36,16 +31,7 @@ interface SigningCardsProps {
   onAlready?: () => void;
 }
 
-type Open =
-  | 'prepare'
-  | 'send'
-  | 'sign'
-  | 'refuse'
-  | 'reopen'
-  | 'answer'
-  | 'file'
-  | { voids: Person }
-  | { moves: number };
+type Open = 'prepare' | 'send' | 'sign' | 'refuse' | 'reopen' | 'file' | { voids: Person } | { moves: number };
 
 const TEXT_LINK =
   'min-h-8 rounded underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]';
@@ -144,7 +130,14 @@ export function SigningCards({ address, page, dirty, onAlready }: SigningCardsPr
                 {t('core.signing.reopen_change')}
               </Button>
             )}
-            {may('answer') && <Button onClick={() => setOpen('answer')}>{t('core.sign.answer')}</Button>}
+            {may('answer') && (
+              <Link
+                href={`${address}?tab=comments&circle=client`}
+                className={`${LINK} inline-flex min-h-10 items-center max-sm:w-full max-sm:justify-center`}
+              >
+                {t('core.sign.answer_there')}
+              </Link>
+            )}
           </div>
         </section>
       )}
@@ -162,7 +155,11 @@ export function SigningCards({ address, page, dirty, onAlready }: SigningCardsPr
                   : t('core.sign.waiting_one')}
             </h2>
             {page.state === 'complete' && now.copy && (
-              <a href={`${home}/${now.number}/signed`} download className={`inline-flex min-h-10 items-center gap-2 ${LINK}`}>
+              <a
+                href={`${home}/${now.number}/signed`}
+                download
+                className={`inline-flex min-h-10 items-center gap-2 ${LINK}`}
+              >
                 <IconDownload className="size-4" />
                 {t('core.sign.copy_download')}
               </a>
@@ -262,9 +259,7 @@ export function SigningCards({ address, page, dirty, onAlready }: SigningCardsPr
           </button>
         </p>
       )}
-      {now && now.count > 0 && !now.refusal && (
-        <p className={`text-xs ${MUTED}`}>{t('core.signing.not_final')}</p>
-      )}
+      {now && now.count > 0 && !now.refusal && <p className={`text-xs ${MUTED}`}>{t('core.signing.not_final')}</p>}
 
       {open === 'prepare' && <PrepareDrawer {...drawer} />}
       {open === 'sign' && now && <SignDrawer {...drawer} now={now} />}
@@ -272,7 +267,6 @@ export function SigningCards({ address, page, dirty, onAlready }: SigningCardsPr
       {open === 'reopen' && now && <ReopenDrawer {...drawer} now={now} />}
       {open === 'file' && <FileDrawer {...drawer} />}
       {open === 'send' && now && page.send && <SendDrawer {...drawer} now={now} send={page.send} />}
-      {open === 'answer' && ask && links && <AnswerDrawer {...drawer} name={ask.name ?? ''} at={links.askOf} />}
       {typeof open === 'object' && 'voids' in open && <VoidDrawer {...drawer} person={open.voids} />}
       {typeof open === 'object' && 'moves' in open && now && (
         <MoveDrawer {...drawer} person={now.people[open.moves]} at={open.moves} />

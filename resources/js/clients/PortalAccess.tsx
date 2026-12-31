@@ -313,7 +313,7 @@ interface AccessDrawerProps {
 function AccessDrawer({ contact, access, portal, path, attempt, onClose }: AccessDrawerProps) {
   const form = useForm<{ email: string; areas: string[]; note: string; form?: string }>({
     email: contact.email,
-    areas: access?.areas ?? portal.open,
+    areas: access?.areas ?? portal.open.filter((area) => area !== 'contracts'),
     note: '',
   });
   const send = () =>
@@ -387,6 +387,9 @@ function AccessDrawer({ contact, access, portal, path, attempt, onClose }: Acces
             );
           })}
         </div>
+        {portal.open.includes('contracts') && (
+          <p className={`mt-3 text-xs ${MUTED}`}>{t('core.portal_access.contracts_apart')}</p>
+        )}
         {seen.length === 0 && <p className={`mt-3 text-sm ${MUTED}`}>{t('core.portal_access.no_areas')}</p>}
       </fieldset>
       {!access && (

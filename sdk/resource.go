@@ -1100,6 +1100,10 @@ type Tx interface {
 	// Tell gives people a notice of what happened. It leaves together with the change, or not at all, and a
 	// worker delivers it a moment later. Many of the same kind, from one change, become one notice.
 	Tell(event Event)
+	// TellClient gives a notice to the contacts who see a record in the portal, and does nothing for one that no client sees.
+	// ClientsHear reports whether clients hear of that kind of news at all, so that nobody looks for it in vain.
+	TellClient(ctx context.Context, kind, id string, news ClientNews) error
+	ClientsHear(ctx context.Context, kind string, news ClientNews) (bool, error)
 	// Publish says what happened, for automations. It leaves together with the change, or not at all.
 	Publish(ctx context.Context, all ...Happening) error
 	// DueChanged moves the reminders that follow the date of a record. Without a date they stay where they
@@ -1364,7 +1368,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Portal != nil {
 		names = append(names, portalTexts...)
-		if r.Portal.Holds != "" {
+		if r.Portal.Papers {
+			names = append(names, portalPaperTexts...)
+		} else if r.Portal.Holds != "" {
 			names = append(names, portalHoldTexts...)
 		} else {
 			names = append(names, portalLineTexts...)

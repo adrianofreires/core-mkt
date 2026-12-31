@@ -157,7 +157,7 @@ func check(ctx context.Context, db *sql.DB, reg *modules.Registry, disk *Disk, j
 			return err
 		}
 		res := reg.Find(j.key)
-		if v.refused == "" && res != nil && res.Portal != nil && res.Portal.Crowd != nil {
+		if v.refused == "" && res != nil && res.Portal != nil && res.Portal.Exchanges() {
 			if err := tellTeam(ctx, tx, reg, res, j); err != nil {
 				return err
 			}

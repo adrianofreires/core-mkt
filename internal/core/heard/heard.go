@@ -21,6 +21,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/internal/core/reviews"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/internal/core/signings"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -182,6 +183,8 @@ type about struct {
 	out *reviews.Out
 	// asks is what a notice about an access says.
 	asks string
+	// signs says that the contact has to sign a document, and may do it now.
+	signs bool
 }
 
 func (s *Store) about(ctx context.Context, tx *sql.Tx, who modules.Who, key string, ids []string) (map[string]*about, error) {
@@ -202,6 +205,9 @@ func (s *Store) about(ctx context.Context, tx *sql.Tx, who modules.Who, key stri
 				return nil, err
 			}
 			it := &about{title: item.Title, state: item.State, path: portal.Path + "/" + res.Portal.Path + "/" + id}
+			if it.signs, err = s.signs(ctx, tx, who, res, item); err != nil {
+				return nil, err
+			}
 			if item.Within != nil {
 				it.within = item.Within.Title
 			}
@@ -232,6 +238,13 @@ func (s *Store) about(ctx context.Context, tx *sql.Tx, who modules.Who, key stri
 	}
 
 	return found, nil
+}
+
+// signs reports whether a record waits for the signature of the contact.
+func (s *Store) signs(ctx context.Context, tx *sql.Tx, who modules.Who, res *modules.Resource, item *sdk.PortalItem) (bool, error) {
+	all, err := (&signings.Store{DB: s.DB, Reg: s.Reg, Door: s.Door}).Awaiting(ctx, tx, who, res, item, false)
+
+	return slices.ContainsFunc(all, func(one signings.Awaits) bool { return one.State == signings.StateSign }), err
 }
 
 // asks are what the agency needs of the accounts of the client (EM-94).
@@ -300,6 +313,10 @@ func (a *about) says(n *notice, contact string, files []string) bool {
 		n.Says = a.asks
 
 		return a.asks != ""
+	case portal.EventSigns:
+		return a.signs
+	case portal.EventEnding, portal.EventAmount:
+		return a.state != sdk.PortalEnded
 	case portal.EventDone:
 		return a.state == sdk.PortalDone
 	case portal.EventFiles:

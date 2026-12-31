@@ -9,6 +9,7 @@ import {
   IconEye,
   IconFolder,
   IconLock,
+  IconFileText,
   IconMegaphone,
   IconMessage,
   IconSettings,
@@ -45,7 +46,10 @@ export interface Told {
     | 'files'
     | 'asked_send'
     | 'asked_change'
-    | 'given';
+    | 'given'
+    | 'signs'
+    | 'amount'
+    | 'ending';
   title: string;
   /** The project of a task. */
   within?: string;
@@ -56,7 +60,16 @@ export interface Told {
   read: boolean;
 }
 
-export type MailKind = 'pieces' | 'reminder' | 'talk' | 'news' | 'access' | 'announcement';
+export type MailKind =
+  | 'pieces'
+  | 'reminder'
+  | 'talk'
+  | 'news'
+  | 'access'
+  | 'announcement'
+  | 'document'
+  | 'amount'
+  | 'ending';
 
 export interface MailChoice {
   kind: MailKind;
@@ -73,6 +86,9 @@ const ICON = {
   news: IconFolder,
   access: IconLock,
   announcement: IconMegaphone,
+  document: IconFileText,
+  amount: IconFileText,
+  ending: IconAlarm,
 };
 /** Stands for the title in a text, so that it can be shown in another weight wherever the language puts it. */
 const MARK = '\u0001';
