@@ -355,7 +355,7 @@ func TestPeopleSignAnAddendum(t *testing.T) {
 	a.step(a.owner, contract, "/signatures", map[string]any{"people": []int{0, 1}}).AssertProp("status", "Everyone signed. The contract counts now.")
 
 	add := func() string {
-		answer := a.form(a.owner, http.MethodPost, addendaPath, url.Values{"contract": {idIn(contract)}, "revision": {"0"}, "currency": {"BRL"}, "start": {today[:8] + "02"},
+		answer := a.form(a.owner, http.MethodPost, addendaPath, url.Values{"contract": {idIn(contract)}, "revision": {"0"}, "currency": {"BRL"}, "start": {today[:8] + "01"},
 			"end": {a.lastDay(contract)}, "deal": {dealOf(nil, monthlyLine("Social media", 6000_00))}})
 
 		return addendaPath + "/" + answer.AssertInertia("Record").Prop[string]("id")
