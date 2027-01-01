@@ -993,9 +993,13 @@ type Field struct {
 	Half bool `json:"half,omitzero"`
 	// When names another field, and Is the values of it with which this field exists. That of a FieldFlow is the ID of the
 	// workflow. Without Is, any value will do.
-	When    string   `json:"when,omitempty"`
-	Is      []string `json:"is,omitempty"`
-	Columns []Field  `json:"columns,omitempty"`
+	When string   `json:"when,omitempty"`
+	Is   []string `json:"is,omitempty"`
+	// Over and Under take the place of Is when the other field is a FieldDecimal: this one exists only while that number is
+	// greater, or less, than this.
+	Over    string  `json:"over,omitempty"`
+	Under   string  `json:"under,omitempty"`
+	Columns []Field `json:"columns,omitempty"`
 	// Templates are the tasks that a FieldPlan offers.
 	Templates []PlanTask `json:"templates,omitempty"`
 	// Stages show below the field, with their dates.

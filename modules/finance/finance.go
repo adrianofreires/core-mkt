@@ -80,6 +80,9 @@ var createBillsAlone string
 //go:embed migrations/0013_suppliers.sql
 var nameSuppliers string
 
+//go:embed migrations/0014_payments.sql
+var keepRests string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -111,6 +114,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0011", Name: "paid_on_time", UpSQL: markPaidOnTime},
 		{ModuleID: "finance", Version: "0012", Name: "bills_alone", UpSQL: createBillsAlone},
 		{ModuleID: "finance", Version: "0013", Name: "suppliers", UpSQL: nameSuppliers},
+		{ModuleID: "finance", Version: "0014", Name: "payments", UpSQL: keepRests},
 	}
 }
 

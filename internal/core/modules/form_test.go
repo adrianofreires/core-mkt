@@ -48,3 +48,24 @@ func TestAModuleReceivesOnlyWhatItsFieldsAllow(t *testing.T) {
 		}
 	}
 }
+
+func TestAFieldAboutADifferenceExistsOnlyOnItsSide(t *testing.T) {
+	fields := []sdk.Field{
+		{Name: "amount", Kind: sdk.FieldDecimal, Decimals: 2},
+		{Name: "more", Kind: sdk.FieldText, When: "amount", Over: "100"},
+		{Name: "less", Kind: sdk.FieldText, When: "amount", Under: "100"},
+		{Name: "due", Kind: sdk.FieldText, When: "less", Is: []string{"part"}},
+	}
+	for amount, want := range map[string]string{"100.00": "amount", "100.5": "amount more", "9": "amount less due", "x": "", "": "amount"} {
+		values, _ := CheckForm(fields, map[string][]string{"amount": {amount}, "more": {"a"}, "less": {"part"}, "due": {"b"}})
+		got := []string{}
+		for _, field := range fields {
+			if values.Get(field.Name) != "" || field.Name == "amount" && amount == "" {
+				got = append(got, field.Name)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%q gives %v, want %s", amount, got, want)
+		}
+	}
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vite-plus/test';
-import { choicesOf, encodeRow, refill, rowOf, settle, split, valuesOf } from './fields';
+import { choicesOf, encodeRow, refill, rowOf, settle, shown, split, valuesOf } from './fields';
 import type { Field } from './types';
 
 const people = [
@@ -100,4 +100,19 @@ describe('a field that changes the others', () => {
     const now = { tasks: [row('Uno', '01', 'a'), row('Own', '', '')] };
     expect(refill(before, after, now, []).tasks).toEqual([row('Own', '', ''), row('Four', '04', 'd')]);
   });
+});
+
+test('a field about a difference exists only on its side', () => {
+  const amount = field({ name: 'amount', kind: 'decimal' });
+  const more = field({ name: 'more', kind: 'select', when: 'amount', over: '100' });
+  const less = field({ name: 'less', kind: 'select', when: 'amount', under: '100' });
+  const due = field({ name: 'due', kind: 'date', when: 'less', is: ['part'] });
+  const names = (value: string, answer = 'part') =>
+    shown([amount, more, less, due], { amount: [value], less: [answer] }).map(({ name }) => name);
+
+  expect(names('100.00')).toEqual(['amount']);
+  expect(names('100.5')).toEqual(['amount', 'more']);
+  expect(names('9')).toEqual(['amount', 'less', 'due']);
+  expect(names('9', 'off')).toEqual(['amount', 'less']);
+  expect(names('')).toEqual(['amount']);
 });
