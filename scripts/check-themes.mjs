@@ -122,6 +122,7 @@ try {
     secondFactor: 'Maria receives the code.', 'secrets[password]': 'example-Wheat-41-morning', 'secrets[note]': 'The dog is Rex.',
   });
   await send(page, `${client}/accesses`, { name: 'Ads account', kind: 'ads', way: 'invitation', holder: 'The portfolio of the agency' });
+  for (const sent of [{ name: 'Instagram', url: '@oven', about: 'Main shop', inPortal: true }, { name: 'WhatsApp', url: '+1 202 555 0100' }, { name: 'Our marketplace', url: 'shop.example/oven' }]) await send(page, `${client}/channels`, sent);
   await page.goto(`${address}${client}/accesses`);
   const access = await page.evaluate(() => JSON.parse(document.querySelector('script[data-page]').textContent).props.accesses[1].id);
   await send(page, '/app/settings/client-groups', { name: 'Monthly' });
@@ -471,6 +472,8 @@ try {
   await send(page, '/app/announcements', { ...news, title: 'End of the year', team: everybody, clients: everybody });
   await send(page, '/app/announcements', { ...news, title: 'A new rule', team: everybody, clients: null, confirms: true });
 
+  await put(page, `${client}/channel-filling`, { on: true });
+
   // One access for the portal to show.
   await send(page, `${client}/accesses/${access}/portal`, {});
 
@@ -562,7 +565,7 @@ try {
     '/app/settings/portal', '/app/approvals', '/app/approvals?tab=all', '/app/approvals?new=1', '/app/approvals/reasons', piece, `${client}/approvals`,
     '/app/announcements', '/app/announcements/all', '/app/announcements/new',
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',
-    ...['contacts', 'contacts/new', 'brand', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
+    ...['contacts', 'contacts/new', 'brand', 'channels', 'channels/new', 'projects', 'projects-tasks', 'files', 'comments', 'notes', 'history', 'accesses', 'accesses/new', `accesses/${access}`].map((tab) => `${client}/${tab}`),
     '/app/settings/client-groups', '/app/settings/clients', '/app/settings/files', '/app/settings/accesses', '/app/settings/fields?of=core.access', mistyped, `${mistyped}/edit`, '/app/modules', '/app/settings/country/brazil',
     '/app/contracts', '/app/contracts/overview', '/app/contracts/new', contract, `${contract}/edit`, ...['charges', 'activity', 'tasks', 'checklist', 'notes'].map((tab) => `${contract}?tab=${tab}`), `${client}/contracts`, services, '/app/contracts/types',
     ...['', '?tab=term', '?tab=charges', '?tab=projects', '?tab=activity', '?tab=comments', '/edit'].map((tab) => signed + tab), change, `${change}?tab=text`, waiting, `${waiting}?tab=text`, `${complete}?tab=text`, `${linked}?tab=text`, `${linked}?tab=activity`, '/app/to-sign', mine, '/app/settings/signing', '/app/settings/codes', '/app/contracts?tab=waiting', `${change}/edit`,

@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Core (`tenancy`, `identity`, `portal`, `rbac`, `guest_links`)
 - **Related ADRs:** ADR-02, ADR-03, ADR-04, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-98`, `EM-100`, `EM-111`, `EM-112`, `EM-113`, `EM-117`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-04`, `EM-10`, `EM-11`, `EM-34`, `EM-65`, `EM-80`, `EM-83`, `EM-84`, `EM-85`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-98`, `EM-100`, `EM-111`, `EM-112`, `EM-113`, `EM-117`, `EM-147`
 
 ## Context
 
@@ -66,6 +66,7 @@ Regras adicionais:
 - **O que ele recebe (`EM-92`):** avisos no portal e e-mails só do que ele vê naquele momento. O sistema confere o acesso, a área e o registro de novo, como o contato, quando o e-mail sai e quando o aviso é lido, então perder o acesso vale também para o que já estava na fila.
 - **Os acessos dele (`EM-94`):** o contato com a área envia, troca e apaga as senhas das contas da empresa, e nunca lê uma de volta. Precisa do segundo fator para isso. Só vê os acessos que a equipe mostrou, pediu ou que o próprio cliente enviou.
 - **Os dados da empresa (`EM-117`):** o contato com a área `company` lê os dados que a agência tem da empresa, confirma que estão certos ou pede a correção. Ele nunca muda nada: alguém da equipe que pode editar o cliente decide campo por campo, e o cliente lê a resposta. O contato vê um campo personalizado só quando a agência o mostra no portal, e nunca vê a equipe, a origem, os grupos nem as notas.
+- **Os canais do cliente (`EM-147`):** o contato com a área `company` vê, na mesma página, os canais que a agência mostra. Quando a agência deixa, ele adiciona e muda canais na hora, sem aprovação, e a equipe recebe um aviso. Ele só exclui o que um contato adicionou, e nada diz a ele que existe um canal interno.
 - **Anúncios (`EM-95`):** a agência escolhe para quem é cada um, na equipe e nos clientes, e a pessoa vê só o que é para ela naquele momento. O contato não sabe quem escreveu, para quem mais é, nem que existe outro. Quem não vê todos os clientes não escreve para eles, nem sabe do que foi escrito.
 - **Notificações no navegador (`EM-98`):** são da pessoa e do navegador, na equipe e no portal, e param quando ela sai, troca a senha ou perde o acesso. Quem entra em nome de vários clientes ouve sobre todos, e o clique troca de cliente antes de abrir. A prévia não liga nenhuma.
 - **Fim de um acesso (`EM-100`):** sair de um link e trocar o e-mail do contato encerram a sessão no servidor, e a prévia do portal confere a cada página se a pessoa ainda vê o cliente. Trocar o e-mail na ficha não muda a conta do contato no portal, e a tela avisa.

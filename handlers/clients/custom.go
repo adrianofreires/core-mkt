@@ -130,7 +130,11 @@ func addCustom(r *web.Request, who modules.Who, id string, contacts []contact, s
 		if err != nil {
 			return err
 		}
-		mix(shown, slices.Concat(ofClient, ofBrand, ofContacts), id, contacts)
+		ofChannels, err := channelHistory(ctx, tx, registry, id)
+		if err != nil {
+			return err
+		}
+		mix(shown, slices.Concat(ofClient, ofBrand, ofChannels, ofContacts), id, contacts)
 
 		return nil
 	})

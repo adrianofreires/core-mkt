@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { Button, IconCheck, Notice, formatDateTime, formatList, t } from '../../../web/ui-kit';
 import { PortalLayout, type PortalProps } from '../layouts/PortalLayout';
+import { Channels, type Published } from '../portal/Channels';
 import { CorrectionDrawer } from '../portal/CorrectionDrawer';
 import { labelOf, labelsOf, type Company } from '../portal/company';
 import { PORTAL_COMPANY, PORTAL_H1 } from '../portal/look';
@@ -10,11 +11,11 @@ import { CARD, MUTED } from '../records/look';
 import { RecordCell } from '../records/RecordCell';
 
 /** What the agency has of the company. The client confirms it, or asks for a correction that the team checks. */
-export default function PortalCompany({ company }: { company: Company }) {
+export default function PortalCompany({ company, channels }: { company: Company; channels: Published | null }) {
   const { user, portal, errors } = usePage<PortalProps & { errors: Record<string, string> }>().props;
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  useFresh(['company']);
+  useFresh(['company', 'channels']);
   const { fields, asked, answer, checked, seen } = company;
   const at = (when: string) => formatDateTime(when, user.timeZone);
   const options = {
@@ -108,6 +109,7 @@ export default function PortalCompany({ company }: { company: Company }) {
             </div>
           )}
         </section>
+        {channels && <Channels published={channels} preview={portal.preview} />}
         {portal.preview && <p className={`text-sm ${MUTED}`}>{t('core.company.preview')}</p>}
       </div>
       {asking && <CorrectionDrawer company={company} onClose={() => setAsking(false)} />}

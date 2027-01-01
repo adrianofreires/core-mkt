@@ -41,6 +41,7 @@ export interface PastField {
     | 'locale'
     | 'currency'
     | 'time_zone'
+    | 'channels'
     | 'tags';
   from: string[];
   to: string[];
@@ -100,7 +101,11 @@ export interface Past {
     | 'company_asked'
     | 'company_canceled'
     | 'company_answered'
-    | 'company_confirmed';
+    | 'company_confirmed'
+    | 'channel_shown'
+    | 'channel_hidden'
+    | 'channels_opened'
+    | 'channels_closed';
   /** Of the contact, which has none once it left, of who works with the client, or of the access. */
   names?: string[];
   fields?: PastField[];
@@ -307,6 +312,14 @@ export function sentence({ deed, names }: Past): string {
       return t('core.history.company_answered');
     case 'company_confirmed':
       return t('core.history.company_confirmed');
+    case 'channel_shown':
+      return t('core.history.channel_shown');
+    case 'channel_hidden':
+      return t('core.history.channel_hidden');
+    case 'channels_opened':
+      return t('core.history.channels_opened');
+    case 'channels_closed':
+      return t('core.history.channels_closed');
     default:
       return names?.length ? t(`core.history.${deed}`, values) : t('core.history.portal_gone');
   }
@@ -318,6 +331,8 @@ function fieldName(field: PastField['field']): string {
       return t('core.contacts.job_title');
     case 'tags':
       return t('core.settings.tags');
+    case 'channels':
+      return t('core.channel.tab');
     case 'groups':
       return t('core.client.groups');
     default:

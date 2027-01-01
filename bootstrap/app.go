@@ -33,6 +33,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/brand"
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
+	"github.com/adrianofreires/core-mkt/internal/core/channels"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
 	"github.com/adrianofreires/core-mkt/internal/core/hours"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
@@ -60,7 +61,7 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 	var vaultOn bool // As proxies, it has its value once the application starts.
 	var registry *modules.Registry
 	registry, registryErr := modules.New(entries, slices.Concat(directory.Resources(), staff.Resources(), hours.Resources(func() *modules.Registry { return registry }),
-		[]*modules.Resource{brand.Resource(), accesses.Resource(func() bool { return vaultOn }), announcements.Resource()})...)
+		[]*modules.Resource{brand.Resource(), accesses.Resource(func() bool { return vaultOn }), announcements.Resource(), channels.Resource()})...)
 
 	return laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {

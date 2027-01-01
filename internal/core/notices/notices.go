@@ -46,6 +46,9 @@ const (
 
 	// The client asked to correct the data of the company (EM-117).
 	CompanyAsked = "company_asked"
+
+	// The client wrote, changed, or deleted a channel (EM-147).
+	ChannelsChanged = "channels_changed"
 )
 
 // commentKinds go from the most important one. Someone receives only the first that they have.
@@ -298,7 +301,7 @@ func briefsAs(ctx context.Context, tx *sql.Tx, reg *modules.Registry, p *auth.Pr
 func who(p *auth.Principal) modules.Who { return modules.Who{Principal: p, Locale: p.Locale} }
 
 // fromClients are those that count how many times the client did it.
-var fromClients = []string{ClientWrote, ClientSent, AccessSent, AccessChanged, AccessErased, CompanyAsked}
+var fromClients = []string{ClientWrote, ClientSent, AccessSent, AccessChanged, AccessErased, CompanyAsked, ChannelsChanged}
 
 // group makes the notices of one person from the events of one change.
 func group(events []modules.Event, actor string) (notices []one) {

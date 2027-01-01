@@ -60,6 +60,11 @@ const (
 	CompanyCanceled  Deed = "company_canceled"
 	CompanyAnswered  Deed = "company_answered"
 	CompanyConfirmed Deed = "company_confirmed"
+
+	ChannelShown   Deed = "channel_shown"
+	ChannelHidden  Deed = "channel_hidden"
+	ChannelsOpened Deed = "channels_opened"
+	ChannelsClosed Deed = "channels_closed"
 )
 
 // deeds are the entries of the audit trail that the history tells. Changes to fields are not here, because
@@ -101,6 +106,11 @@ var deeds = map[string]Deed{
 	"core.company.answered":  CompanyAnswered,
 	"core.company.confirmed": CompanyConfirmed,
 
+	"core.channels.shown":  ChannelShown,
+	"core.channels.hidden": ChannelHidden,
+	"core.channels.opened": ChannelsOpened,
+	"core.channels.closed": ChannelsClosed,
+
 	"core.contacts.main_changed":  MainChanged,
 	"core.contacts.photo_changed": PhotoChanged,
 	"core.contacts.photo_removed": PhotoRemoved,
@@ -109,7 +119,7 @@ var deeds = map[string]Deed{
 // fieldOrder is that of the forms.
 var fieldOrder = []string{
 	"kind", "name", "legal_name", "document", "job_title", "phone", "email", "website", "groups", "tags",
-	"country", "postal_code", "street", "number", "extra", "district", "city", "region", "locale", "currency", "time_zone",
+	"country", "postal_code", "street", "number", "extra", "district", "city", "region", "locale", "currency", "time_zone", "channels",
 }
 
 // Past is a change to a client, or to one of its contacts.

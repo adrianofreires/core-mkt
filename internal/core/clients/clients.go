@@ -465,6 +465,12 @@ func (c changes) record(ctx context.Context, tx *sql.Tx, p *auth.Principal, acti
 	return auth.AuditChange(ctx, tx, p, action, "party", id, ip, details)
 }
 
+// RecordChannel keeps what a channel of a client was and is now, as texts, in its history. An empty one was not there, or is not
+// any more. tx is of the system, because a contact may have changed it in the portal.
+func RecordChannel(ctx context.Context, tx *sql.Tx, p *auth.Principal, client, from, to, ip string) error {
+	return changes{"channels": {From: from, To: to}}.record(ctx, tx, p, changedClient, client, "", ip)
+}
+
 func (params Params) changes(to Params) changes {
 	changed := changes{}
 	for _, field := range []struct {

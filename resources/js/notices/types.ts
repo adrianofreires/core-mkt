@@ -21,7 +21,8 @@ export type NoticeKind =
   | 'access_sent'
   | 'access_changed'
   | 'access_erased'
-  | 'company_asked';
+  | 'company_asked'
+  | 'channels_changed';
 
 /** What someone did: sdk.Change. */
 export interface Said {

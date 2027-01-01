@@ -31,6 +31,7 @@ const (
 	tabProfile  = ""
 	tabContacts = "contacts"
 	tabBrand    = brand.Tab
+	tabChannels = "channels"
 	tabFiles    = "files"
 	tabComments = "comments"
 	tabNotes    = "notes"
@@ -77,6 +78,8 @@ func Tab(r *web.Request) *web.Response {
 			return s.listContacts(r)
 		case tabBrand:
 			s.props["brand"], err = brand.Of(r, s.who, id)
+		case tabChannels:
+			return s.channels(r)
 		case tabFiles:
 			s.props["files"], err = files.StoreOf(r).Of(r.Context(), s.who, clients.ClientTags, id)
 		case tabComments:
@@ -126,7 +129,7 @@ func (s *sheet) head(r *web.Request, name string) error {
 	s.client = present(found)
 	registry := services.From(r.Context()).Modules
 	works := records.OfClients(registry, p)
-	known := name == tabProfile || name == tabContacts || name == tabBrand || name == tabFiles || name == tabComments || name == tabNotes || name == tabHistory || name == tabAccesses && seesAccesses(r, p)
+	known := name == tabProfile || name == tabContacts || name == tabBrand || name == tabChannels || name == tabFiles || name == tabComments || name == tabNotes || name == tabHistory || name == tabAccesses && seesAccesses(r, p)
 	for _, resource := range works {
 		if resource.Path == name {
 			s.resource, known = resource, true
@@ -174,10 +177,15 @@ func (s *sheet) head(r *web.Request, name string) error {
 func (s *sheet) tabs(r *web.Request, works []*modules.Resource) ([]tab, error) {
 	const register, work, talk = "core.client.group_register", "core.client.group_work", "core.client.group_talk"
 	id, contacts := s.client.ID, len(s.contacts)
+	places, err := countChannels(r, s.who, id)
+	if err != nil {
+		return nil, err
+	}
 	all := []tab{
 		{Name: tabProfile, Label: "core.client.tab_profile", Group: register},
 		{Name: tabContacts, Label: "core.clients.contacts", Group: register, Count: &contacts},
 		{Name: tabBrand, Label: "core.client_brand.tab", Group: register},
+		{Name: tabChannels, Label: "core.channel.tab", Group: register, Count: &places},
 	}
 	for _, resource := range works {
 		count, err := records.CountOf(r, s.who, resource, records.OfClient(id))
