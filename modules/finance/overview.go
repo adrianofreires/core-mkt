@@ -21,11 +21,13 @@ const (
 	byMoney = "money"
 
 	// monthsBack is how far back the page goes, mostWaiting how many entries it lists, mostReasons how many explain the
-	// difference between the two ways, and mostForgotten how many categories it asks about.
+	// difference between the two ways, mostForgotten how many categories it asks about,
+	// and mostDebtors how many clients with late invoices it names.
 	monthsBack    = 24
 	mostWaiting   = 12
 	mostReasons   = 15
 	mostForgotten = 3
+	mostDebtors   = 8
 )
 
 // costs are the parts that leave the revenue, in the order in which the page takes them.
@@ -105,7 +107,7 @@ func overview(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Sums, error
 	if company != nil {
 		sums.Choices = append(sums.Choices, *company)
 	}
-	for _, step := range []func(context.Context, *sdk.Sums) error{b.now, b.profit(q.Values["by"] == byMoney), b.areas(q.Values["by"] == byMoney), b.flow, b.waiting, b.sentences} {
+	for _, step := range []func(context.Context, *sdk.Sums) error{b.now, b.profit(q.Values["by"] == byMoney), b.areas(q.Values["by"] == byMoney), b.debtors, b.flow, b.waiting, b.sentences} {
 		if err := step(ctx, sums); err != nil {
 			return nil, err
 		}
@@ -333,8 +335,13 @@ func (b *books) result(all []worked) (amounts map[string]int64, counts map[strin
 	amounts, counts = map[string]int64{}, map[string]int{}
 	for _, w := range all {
 		part := b.partOf(w.category)
-		amounts[part] += w.amount
 		counts[part] += w.count
+		if part == partRevenue && w.kind == kindOut { // What went back to a client.
+			amounts[part] -= w.amount
+
+			continue
+		}
+		amounts[part] += w.amount
 	}
 	profit = amounts[partRevenue]
 	for _, part := range costs {
@@ -627,6 +634,9 @@ func (b *books) side(all []worked, kind string, moved, bills int64) (lines []sdk
 				line.Label = &sdk.Notice{Key: c.label()}
 			}
 		}
+		if part == partRevenue && kind == kindOut {
+			line = sdk.SumLine{Label: &sdk.Notice{Key: "finance.sums.flow_back"}}
+		}
 		amounts[part] += w.amount
 		names[part] = line
 		sum += w.amount
@@ -658,6 +668,67 @@ func (b *books) side(all []worked, kind string, moved, bills int64) (lines []sdk
 	}
 
 	return lines, sum
+}
+
+// debtors says which clients have late invoices, with who owes the most first.
+func (b *books) debtors(ctx context.Context, sums *sdk.Sums) error {
+	type debtor struct {
+		client      string
+		owed        int64
+		count, days int
+	}
+	all, at, total := []debtor{}, map[string]int{}, int64(0)
+	for _, e := range b.lateOnes(kindIn) {
+		if e.InvoiceID == "" {
+			continue
+		}
+		place, seen := at[e.ClientID]
+		if !seen { // What is due first comes first.
+			place = len(all)
+			at[e.ClientID] = place
+			all = append(all, debtor{client: e.ClientID, days: daysBetween(e.Due, b.today)})
+		}
+		all[place].owed += e.Amount
+		all[place].count++
+		total += e.Amount
+	}
+	if len(all) < 2 { // The sentence of [books.owed] already says who the only one is.
+		return nil
+	}
+	slices.SortStableFunc(all, func(a, c debtor) int { return cmp.Compare(c.owed, a.owed) })
+	some := all[:min(len(all), mostDebtors)]
+	ids := []string{}
+	for _, one := range some {
+		ids = append(ids, one.client)
+	}
+	clients, err := b.tx.ClientsByID(ctx, ids...)
+	if err != nil {
+		return err
+	}
+	where := func(client string) url.Values {
+		q := b.narrowed(url.Values{"tab": {tabLate}, "currency": {b.currency}}, b.ids)
+		if client != "" {
+			q.Set("client", client)
+		}
+
+		return q
+	}
+	late := sdk.Statement{Label: sdk.Notice{Key: "finance.sums.debtors"}, About: &sdk.Notice{Key: "finance.sums.debtors_about"}, Aside: true}
+	rest := total
+	for _, one := range some {
+		late.Lines = append(late.Lines, sdk.SumLine{
+			Text: clients[one.client].Name, About: &sdk.Notice{Key: "finance.sums.debtor", Values: map[string]any{"days": one.days}}, Amount: one.owed,
+			Go: &sdk.Go{Label: sdk.Notice{Key: "finance.sums.see_invoices", Values: map[string]any{"count": one.count}}, Kind: invoiceKind, Query: where(one.client)},
+		})
+		rest -= one.owed
+	}
+	if left := len(all) - len(some); left > 0 {
+		late.Lines = append(late.Lines, sdk.SumLine{Label: &sdk.Notice{Key: "finance.sums.debtors_more", Values: map[string]any{"count": left}}, Amount: rest})
+	}
+	late.Lines = append(late.Lines, sdk.SumLine{Label: &sdk.Notice{Key: "finance.sums.debtors_total"}, Amount: total, Strong: true})
+	sums.Statements = append(sums.Statements, late)
+
+	return nil
 }
 
 func daysBetween(from, to string) int {

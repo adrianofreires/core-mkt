@@ -62,6 +62,9 @@ var createInvoicing string
 //go:embed migrations/0007_received.sql
 var matchReceived string
 
+//go:embed migrations/0008_refunds.sql
+var createRefunds string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -87,6 +90,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0005", Name: "statements", UpSQL: createStatements},
 		{ModuleID: "finance", Version: "0006", Name: "invoices", UpSQL: createInvoicing},
 		{ModuleID: "finance", Version: "0007", Name: "received", UpSQL: matchReceived},
+		{ModuleID: "finance", Version: "0008", Name: "refunds", UpSQL: createRefunds},
 	}
 }
 

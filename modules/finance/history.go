@@ -106,7 +106,7 @@ func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 		cell = sdk.DateCell(value)
 	case "belongs":
 		cell = sdk.TextCell(monthName(tx, value))
-	case "amount", "arrived", "opening", "theirs", "credited", "received", "unreceived", "left":
+	case "amount", "arrived", "opening", "theirs", "credited", "received", "unreceived", "left", "refunded", "unrefunded":
 		number, currency, _ := strings.Cut(value, " ")
 		amount, _ := strconv.ParseInt(number, 10, 64) // amountText wrote it.
 		cell = sdk.MoneyCell(amount, currency)
