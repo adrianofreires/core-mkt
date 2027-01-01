@@ -83,11 +83,14 @@ type ReportColumn struct {
 	Label *Notice `json:"label,omitempty"`
 	Text  string  `json:"text,omitempty"`
 	About *Notice `json:"about,omitempty"`
+	// Words says that the cells have texts, which start where the column does.
+	Words bool `json:"words,omitempty"`
 }
 
 // What a [ReportRow] is.
 const (
 	RowPlain = ""
+	RowGroup = "group" // The title of the lines below it. It has no cells.
 	RowPart  = "part"  // It details the plain one before it.
 	RowSum   = "sum"   // It is the sum of what is above it.
 	RowAside = "aside" // It is not in any sum.
@@ -106,10 +109,25 @@ type ReportRow struct {
 	Cells []ReportCell `json:"cells"`
 	// Go opens the records of the line, or is nil. Its label says it in words.
 	Go *Go `json:"go,omitempty"`
+	// Tag says what matters about the line, next to its name.
+	Tag *Say `json:"tag,omitempty"`
+	// Detail opens beside the page.
+	Detail *RowDetail `json:"detail,omitempty"`
 }
 
-// ReportCell has an amount, a percentage in tenths, or both. Without any, it says that there is no such number.
+// RowDetail is where the numbers of a line come from.
+type RowDetail struct {
+	Statements []Statement `json:"statements"`
+	Notes      []Notice    `json:"notes"`
+	Go         *Go         `json:"go,omitempty"`
+}
+
+// ReportCell has an amount, a percentage in tenths, or both. Ratio is a number in hundredths, and Texts are for a column of Words.
+// Without any, it says that there is no such number.
 type ReportCell struct {
-	Amount   *int64 `json:"amount,omitempty"`
-	Permille *int64 `json:"permille,omitempty"`
+	Amount   *int64   `json:"amount,omitempty"`
+	Permille *int64   `json:"permille,omitempty"`
+	Ratio    *int64   `json:"ratio,omitempty"`
+	Texts    []Notice `json:"texts,omitempty"`
+	Tone     Tone     `json:"tone,omitempty"`
 }

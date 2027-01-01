@@ -1,4 +1,4 @@
--- ADR-02 / EM-143: the channels of a client, such as its Instagram, and the address of each one. The same network may be there
+-- ADR-02 / EM-147: the channels of a client, such as its Instagram, and the address of each one. The same network may be there
 -- twice, for two shops of one company. The custom fields are in core.custom_values, with the key core.channel.
 
 CREATE TABLE core.client_channels (

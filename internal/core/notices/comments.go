@@ -37,7 +37,7 @@ func commentIn(reg *modules.Registry, key string, details Details) string {
 }
 
 // circleOf opens the conversation with the client on the page of the record (EM-90), or the accesses (EM-94) or the channels
-// (EM-143) of the client.
+// (EM-147) of the client.
 func circleOf(kind string) string {
 	switch kind {
 	case ClientWrote:

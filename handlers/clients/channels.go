@@ -16,7 +16,7 @@ import (
 	"github.com/adrianofreires/core-mkt/services"
 )
 
-// This file has where a client publishes, such as its Instagram (EM-143). The routes check that whoever changes something edits
+// This file has where a client publishes, such as its Instagram (EM-147). The routes check that whoever changes something edits
 // clients.
 
 func readChannels(r *web.Request, who modules.Who, fn func(context.Context, sdk.Tx, *channels.Store) error) error {

@@ -47,7 +47,7 @@ const (
 	// The client asked to correct the data of the company (EM-117).
 	CompanyAsked = "company_asked"
 
-	// The client wrote, changed, or deleted a channel (EM-143).
+	// The client wrote, changed, or deleted a channel (EM-147).
 	ChannelsChanged = "channels_changed"
 )
 

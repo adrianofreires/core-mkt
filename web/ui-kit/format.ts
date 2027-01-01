@@ -29,8 +29,9 @@ export function formatAmount(minorUnits: number, currency: string, whole = false
     .replace('-', '−');
 }
 
-export function formatNumber(value: number | bigint, locale = currentLocale()): string {
-  return new Intl.NumberFormat(locale).format(value);
+/** A number, with the same decimal places every time when a column needs it. */
+export function formatNumber(value: number | bigint, locale = currentLocale(), places?: number): string {
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: places, maximumFractionDigits: places }).format(value);
 }
 
 /** An instant in UTC, shown in a time zone. */

@@ -1,14 +1,33 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, router } from '@inertiajs/react';
-import { currencyName, formatAmount, formatMoney, formatTenths, moduleText, t } from '../../../web/ui-kit';
+import {
+  Drawer,
+  currencyName,
+  formatAmount,
+  formatMoney,
+  formatNumber,
+  formatTenths,
+  moduleText,
+  t,
+} from '../../../web/ui-kit';
 import { PageLinks } from '../hours/PageLinks';
 import type { Page } from '../hours/types';
 import { AgencyLayout } from '../layouts/AgencyLayout';
 import { dayAs } from '../records/boards/days';
 import { useFresh } from '../records/fresh';
 import { CARD, H2, MUTED, PRIMARY_LINK } from '../records/look';
-import { ChoiceField, Says, Segments, type Go, type Say, type SumsChoice } from '../records/Statements';
-import type { Kind, Said } from '../records/types';
+import {
+  ChoiceField,
+  Says,
+  Segments,
+  StatementCard,
+  type Go,
+  type Say,
+  type Statement,
+  type SumsChoice,
+} from '../records/Statements';
+import { TONES } from '../records/RecordCell';
+import type { Kind, Said, Tone } from '../records/types';
 
 interface Named {
   name: string;
@@ -31,24 +50,36 @@ interface Measure {
 interface Cell {
   amount?: number;
   permille?: number;
+  ratio?: number;
+  texts?: Said[];
+  tone?: Tone;
+}
+
+interface Detail {
+  statements: Statement[];
+  notes: Said[];
+  go?: Go;
 }
 
 interface Row {
-  kind?: 'part' | 'sum' | 'aside';
+  kind?: 'group' | 'part' | 'sum' | 'aside';
   label?: Said;
   text?: string;
   number?: string;
   about?: Said;
   folds?: boolean;
-  cells: Cell[];
+  /** A group has none. */
+  cells: Cell[] | null;
   go?: Go;
+  tag?: Say;
+  detail?: Detail;
 }
 
 interface Table {
   label: Said;
   about?: Said;
   whole?: boolean;
-  columns: { month?: string; label?: Said; text?: string; about?: Said }[];
+  columns: { month?: string; label?: Said; text?: string; about?: Said; words?: boolean }[];
   rows: Row[];
 }
 
@@ -272,6 +303,7 @@ const STICKY = 'sticky start-0 z-10 max-w-40 min-w-32 px-3 py-2 text-start align
 
 function TableCard({ table: { label, about, whole, columns, rows }, currency }: { table: Table; currency: string }) {
   const [open, setOpen] = useState<string[]>([]);
+  const [seen, setSeen] = useState<Row>();
   const box = useRef<HTMLDivElement>(null);
   // The latest months are what a person looks for first, and a small screen does not have room for all.
   useEffect(() => {
@@ -309,8 +341,12 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
               <th scope="col" className={`${STICKY} bg-[var(--surface-base)]`}>
                 <span className="sr-only">{t('core.reports.line')}</span>
               </th>
-              {columns.map(({ month, label: name, text, about: note }, at) => (
-                <th key={at} scope="col" className="px-1.5 py-2 text-end align-top font-medium whitespace-nowrap">
+              {columns.map(({ month, label: name, text, about: note, words }, at) => (
+                <th
+                  key={at}
+                  scope="col"
+                  className={`px-1.5 py-2 align-top font-medium last:pe-3 ${words ? 'text-start' : 'text-end'} ${month ? 'whitespace-nowrap' : ''}`}
+                >
                   {month
                     ? dayAs(month, { month: 'short', year: years.size > 1 ? '2-digit' : undefined }).replace('.', '')
                     : text || (name && said(name))}
@@ -321,7 +357,7 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
           </thead>
           <tbody>
             {shown.map((row, at) => {
-              const { kind, number, folds, go, about: note, cells } = row;
+              const { kind, number, folds, go, about: note, cells, tag, detail } = row;
               const key = row.label?.key ?? '';
               const surface = kind === 'sum' ? 'bg-[var(--surface-subtle)]' : 'bg-[var(--surface-base)]';
               const name = (
@@ -330,6 +366,19 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
                   <bdi>{nameOf(row)}</bdi>
                 </>
               );
+
+              if (kind === 'group') {
+                return (
+                  <tr key={key} className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)]">
+                    <th scope="colgroup" colSpan={columns.length + 1} className="px-3 py-2.5 text-start font-semibold">
+                      <span className="sticky start-3 inline-block max-w-[calc(100vw-4rem)]">
+                        {name}
+                        {note && <span className={`block text-xs font-normal ${MUTED}`}>{said(note)}</span>}
+                      </span>
+                    </th>
+                  </tr>
+                );
+              }
 
               return (
                 <tr
@@ -349,6 +398,15 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
                       >
                         {name}
                       </button>
+                    ) : detail ? (
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={() => setSeen(row)}
+                        className="text-start underline decoration-[var(--border-strong)] underline-offset-4 max-md:min-h-11"
+                      >
+                        {name}
+                      </button>
                     ) : go ? (
                       <Link
                         href={go.href}
@@ -362,12 +420,15 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
                       name
                     )}
                     {note && <span className={`block text-xs font-normal ${MUTED}`}>{said(note)}</span>}
+                    {tag && (
+                      <span className={`block text-xs font-normal ${TONES[tag.tone ?? '']}`}>{said(tag.text)}</span>
+                    )}
                   </th>
-                  {cells.map(({ amount, permille }, place) => (
+                  {(cells ?? []).map(({ amount, permille, ratio, texts, tone }, place) => (
                     <td
                       key={place}
-                      className={`px-1.5 py-2 text-end align-top whitespace-nowrap ${kind === 'sum' ? 'font-semibold' : ''} ${
-                        kind === 'sum' && (amount ?? 0) < 0 ? 'text-[var(--status-danger)]' : amount === 0 ? MUTED : ''
+                      className={`px-1.5 py-2 align-top last:pe-3 ${columns[place].words ? 'min-w-20 text-start' : 'text-end whitespace-nowrap'} ${kind === 'sum' ? 'font-semibold' : ''} ${
+                        tone === 'danger' ? 'text-[var(--status-danger)]' : amount === 0 ? MUTED : ''
                       }`}
                     >
                       {amount !== undefined && <bdi dir="ltr">{formatAmount(amount, currency, whole)}</bdi>}
@@ -376,7 +437,15 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
                           {formatTenths(permille)}
                         </bdi>
                       )}
-                      {amount === undefined && permille === undefined && <None />}
+                      {ratio !== undefined && (
+                        <bdi dir="ltr">{formatNumber(ratio / 100, undefined, 2).replace('-', '−')}</bdi>
+                      )}
+                      {texts?.map((text) => (
+                        <span key={text.key} className="block">
+                          {said(text)}
+                        </span>
+                      ))}
+                      {amount === undefined && permille === undefined && ratio === undefined && !texts && <None />}
                     </td>
                   ))}
                 </tr>
@@ -385,6 +454,25 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
           </tbody>
         </table>
       </div>
+      {seen?.detail && (
+        <Drawer title={nameOf(seen)} onClose={() => setSeen(undefined)}>
+          <div className="space-y-4">
+            {seen.detail.statements.map((one) => (
+              <StatementCard key={one.label.key} statement={one} currency={currency} />
+            ))}
+            {seen.detail.notes.map((note) => (
+              <p key={note.key} className="text-sm">
+                {said(note)}
+              </p>
+            ))}
+            {seen.detail.go && (
+              <Link href={seen.detail.go.href} className="inline-block text-sm underline underline-offset-4">
+                {said(seen.detail.go.label)}
+              </Link>
+            )}
+          </div>
+        </Drawer>
+      )}
     </section>
   );
 }

@@ -11,7 +11,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 )
 
-// This file has the channels that a contact writes, on the page of the data of the company (EM-143).
+// This file has the channels that a contact writes, on the page of the data of the company (EM-147).
 
 // ChannelsPath is where they go.
 const ChannelsPath = CompanyPath + "/channels"

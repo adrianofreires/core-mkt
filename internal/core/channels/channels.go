@@ -1,4 +1,4 @@
-// Package channels keeps where each client publishes, such as its Instagram and its blog, with the address of each one (EM-143).
+// Package channels keeps where each client publishes, such as its Instagram and its blog, with the address of each one (EM-147).
 //
 // The policies show core.client_channels to nobody. [Store] first asks the database, as the person, whether they see the client,
 // and [Outside] whether the contact sees the data of the company. Only then they read or write as the system.
