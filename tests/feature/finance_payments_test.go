@@ -40,7 +40,7 @@ func TestPayingAnotherAmount(t *testing.T) {
 	a.pays(a.owner, part, url.Values{"account": {idIn(itau)}, "amount": {"60"}, "less": {"part"}, "rest_due": {inDays(20)}})
 	// The tax of the supplier waits for the government.
 	a.pays(a.owner, bill("Fotos", 3), url.Values{"account": {idIn(itau)}, "amount": {"95"}, "less": {"tax"}, "tax_due": {inDays(25)}})
-	assertText(t, "what is left", a.dues(a.owner, ""), "later The rest: Animação 4000 BRL*, later Withheld tax: Fotos 500 BRL")
+	assertText(t, "what is left", a.dues(a.owner, ""), "later The rest: Animação 4000 BRL, later Withheld tax: Fotos 500 BRL")
 	a.finances(a.owner, nil)
 	if balance := a.fact(a.owner, itau, "finance.account.balance"); balance.Number != 100000-10350-10100-12000-9000-6000-9500 {
 		t.Errorf("the account has %d", balance.Number)

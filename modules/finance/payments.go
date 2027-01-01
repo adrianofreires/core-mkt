@@ -158,6 +158,7 @@ func (e entry) pays(tx sdk.Tx, set categorySet, values sdk.Values) (payment, err
 	other := func(title string, amount int64) (*entry, error) {
 		one := e
 		one.ID, one.Note, one.Series, one.Amount = sdk.NewID(), "", "", amount
+		one.SplitID, one.SplitNo, one.SplitCount = "", 0, 0
 		one.Title, err = titled(tx, title, e.Title)
 
 		return &one, err

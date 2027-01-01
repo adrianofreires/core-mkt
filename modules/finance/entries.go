@@ -32,7 +32,9 @@ type entry struct {
 	Supplier, Receipt                          string // Of an expense: whom the agency pays, and the number of their tax invoice.
 	NoReceipt                                  bool   // Somebody said that this expense has none.
 	RestOf                                     string // The expense whose payment left this one to pay, or empty.
-	Brought                                    bool   // A statement creates it now. The database does not say it.
+	SplitID                                    string // The expense in parts that it is one of, or empty.
+	SplitNo, SplitCount                        int
+	Brought                                    bool // A statement creates it now. The database does not say it.
 }
 
 const entryColumns = `
@@ -40,7 +42,8 @@ const entryColumns = `
 		COALESCE(e.category_id, ''), COALESCE(e.client_id::text, ''), e.belongs_on::text, COALESCE(e.due_on::text, ''), COALESCE(e.paid_on::text, ''),
 		COALESCE(e.parts, 0), COALESCE(e.bill_on::text, ''), COALESCE(e.series_id::text, ''), COALESCE(e.area_id::text, ''),
 		COALESCE(e.invoice_id::text, ''), COALESCE(e.receipt_id::text, ''), COALESCE(e.refund_id::text, ''), COALESCE(e.piece, ''),
-		e.supplier, e.supplier_receipt, e.no_receipt, COALESCE(e.rest_of::text, '')`
+		e.supplier, e.supplier_receipt, e.no_receipt, COALESCE(e.rest_of::text, ''),
+		COALESCE(e.split_id::text, ''), COALESCE(e.split_no, 0), COALESCE(e.split_count, 0)`
 
 const selectEntries = `SELECT ` + entryColumns + ` FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id()`
 
@@ -50,7 +53,8 @@ func scan(row sdk.Scanner, e *entry) error { return row.Scan(e.places()...) }
 func (e *entry) places() []any {
 	return []any{&e.ID, &e.Kind, &e.Title, &e.Note, &e.AccountID, &e.Currency, &e.Amount, &e.ToAccountID, &e.ToCurrency, &e.ToAmount,
 		&e.CategoryID, &e.ClientID, &e.Belongs, &e.Due, &e.Paid, &e.Parts, &e.Bill, &e.Series, &e.AreaID,
-		&e.InvoiceID, &e.ReceiptID, &e.RefundID, &e.Piece, &e.Supplier, &e.Receipt, &e.NoReceipt, &e.RestOf}
+		&e.InvoiceID, &e.ReceiptID, &e.RefundID, &e.Piece, &e.Supplier, &e.Receipt, &e.NoReceipt, &e.RestOf,
+		&e.SplitID, &e.SplitNo, &e.SplitCount}
 }
 
 // hiding leaves out the entries of the team for who may not know about them. Every query that finds entries has it. A bill of a
@@ -295,6 +299,13 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			fact("paid_on", sdk.DateCell(e.Paid))
 		}
 		fact("belongs", sdk.TextCell(monthName(tx, e.Belongs)))
+		if e.SplitID != "" {
+			part, err := e.splitFact(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			record.Facts = append(record.Facts, part)
+		}
 		more, err := repeatFacts(ctx, tx, e)
 		if err != nil {
 			return nil, err
@@ -370,7 +381,8 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 			return nil, err
 		}
 		if target.Operation == sdk.Copy { // The next one of the same expense, which nobody paid yet.
-			e.Receipt, e.NoReceipt = "", false
+			e.Receipt, e.NoReceipt, e.RestOf = "", false, ""
+			e.SplitID, e.SplitNo, e.SplitCount = "", 0, 0
 			e.Belongs, e.Series, e.InvoiceID, e.ReceiptID, e.RefundID, e.Piece = "", "", "", "", "", ""
 			switch {
 			case e.isPurchase():
@@ -522,7 +534,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		}
 		kinds(sdk.Field{Name: "belongs", Kind: sdk.FieldSelect, Label: "finance.entry.belongs", Hint: hint, Options: choices, Value: []string{e.belongsChoice()}, Half: true}, kindIn, kindOut)
 	}
-	if !edits || e.Kind == kindOut {
+	if !edits || e.Kind == kindOut && e.SplitID == "" {
 		s, err := seriesOf(ctx, tx, e)
 		if err != nil {
 			return nil, err
@@ -531,6 +543,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		if from.isCard() { // What is in parts already goes on in the next months.
 			again[0].When, again[0].Is = "parts", []string{"1"}
 		} else if !edits {
+			again = splitFields(again)
 			again[0].When, again[0].Is = "kind", []string{kindOut}
 		}
 		fields = append(fields, again...)
@@ -706,6 +719,9 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 		if err := e.update(ctx, tx, before); err != nil {
 			return e.ID, err
 		}
+		if err := e.shareReceipt(ctx, tx, before); err != nil {
+			return e.ID, err
+		}
 		if e.isPurchase() {
 			if err := rebill(ctx, tx, e, before, from, values.Get("bill")); err != nil {
 				return e.ID, err
@@ -716,6 +732,11 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 	}
 	e.ID = sdk.NewID()
 	e.Series = ""
+	if values.Get("repeat") == repeatParts && e.Kind == kindOut && !from.isCard() {
+		count, _ := strconv.Atoi(values.Get("splits"))
+
+		return e.split(ctx, tx, count)
+	}
 	if err := e.insert(ctx, tx); err != nil {
 		return e.ID, err
 	}
@@ -734,9 +755,9 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 func (e entry) insert(ctx context.Context, tx sdk.Tx) error {
 	who := tx.Person()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.entries (id, tenant_id, kind, title, note, account_id, currency, amount, to_account_id, to_currency, to_amount, category_id, client_id, belongs_on, due_on, paid_on, parts, series_id, area_id, created_by, updated_by, supplier, supplier_receipt, no_receipt, rest_of)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, ''), NULLIF($11::bigint, 0), NULLIF($12, ''), NULLIF($13, '')::uuid, $14, NULLIF($15, '')::date, NULLIF($16, '')::date, NULLIF($17, 0), NULLIF($18, '')::uuid, NULLIF($19, '')::uuid, $20, $20, $21, $22, $23, NULLIF($24, '')::uuid)`,
-		e.ID, who.TenantID, e.Kind, e.Title, e.Note, e.AccountID, e.Currency, e.Amount, e.ToAccountID, e.ToCurrency, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.Series, e.AreaID, who.UserID, e.Supplier, e.Receipt, e.NoReceipt, e.RestOf); err != nil {
+		INSERT INTO mod_finance.entries (id, tenant_id, kind, title, note, account_id, currency, amount, to_account_id, to_currency, to_amount, category_id, client_id, belongs_on, due_on, paid_on, parts, series_id, area_id, created_by, updated_by, supplier, supplier_receipt, no_receipt, rest_of, split_id, split_no, split_count)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, ''), NULLIF($11::bigint, 0), NULLIF($12, ''), NULLIF($13, '')::uuid, $14, NULLIF($15, '')::date, NULLIF($16, '')::date, NULLIF($17, 0), NULLIF($18, '')::uuid, NULLIF($19, '')::uuid, $20, $20, $21, $22, $23, NULLIF($24, '')::uuid, NULLIF($25, '')::uuid, NULLIF($26, 0), NULLIF($27, 0))`,
+		e.ID, who.TenantID, e.Kind, e.Title, e.Note, e.AccountID, e.Currency, e.Amount, e.ToAccountID, e.ToCurrency, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.Series, e.AreaID, who.UserID, e.Supplier, e.Receipt, e.NoReceipt, e.RestOf, e.SplitID, e.SplitNo, e.SplitCount); err != nil {
 		return err
 	}
 

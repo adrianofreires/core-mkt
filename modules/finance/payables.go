@@ -25,8 +25,9 @@ const (
 const isPayable = `e.kind = 'out' AND e.invoice_id IS NULL OR e.bill_on IS NOT NULL`
 
 // lacksReceipt is the condition of an expense whose tax invoice should have arrived. Only what says whom the agency pays asks
-// for it, so that an agency that does not keep this hears of nothing. Its values are the categories and the day of today.
+// for it, so that an agency that does not keep this hears of nothing. One in parts asks once. Its values are the categories and the day of today.
 const lacksReceipt = `e.kind = 'out' AND e.supplier <> '' AND e.supplier_receipt = '' AND NOT e.no_receipt
+	AND e.rest_of IS NULL AND COALESCE(e.split_no, 1) = 1
 	AND NOT e.category_id = ANY(?::text[]) AND (e.paid_on IS NOT NULL OR e.belongs_on <= ?::date)`
 
 // withoutReceipts are the categories whose expenses have no tax invoice: rents, taxes, and what a bank charges.
@@ -46,7 +47,7 @@ func (e entry) takesReceipt() bool { return e.Kind == kindOut && e.InvoiceID == 
 
 // lacks is [lacksReceipt] for an entry that is already here.
 func (e entry) lacks(set categorySet, today string) bool {
-	return e.takesReceipt() && e.Supplier != "" && e.Receipt == "" && !e.NoReceipt &&
+	return e.takesReceipt() && e.Supplier != "" && e.Receipt == "" && !e.NoReceipt && e.RestOf == "" && e.SplitNo <= 1 &&
 		!slices.Contains(set.withoutReceipts(), e.CategoryID) && (e.Paid != "" || e.Belongs <= today)
 }
 
@@ -117,8 +118,11 @@ func receiving() sdk.Ask {
 			}
 			e := before
 			e.takeReceipt(values)
+			if err := e.update(ctx, tx, before); err != nil {
+				return nil, err
+			}
 
-			return nil, e.update(ctx, tx, before)
+			return nil, e.shareReceipt(ctx, tx, before)
 		},
 	}
 }
