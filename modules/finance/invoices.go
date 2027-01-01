@@ -610,14 +610,17 @@ func (i invoice) charged(tx sdk.Tx, today string, set categorySet, all []receipt
 		grid.Foot = append(grid.Foot, sdk.Fact{Label: "finance.invoice." + label, Cell: money(amount)})
 	}
 	foot("total", i.total())
-	var late, tax, fee, forgiven int64
+	var late, tax, fee, forgiven, onTime int64
 	for _, r := range all {
 		late, tax, fee, forgiven = late+r.Late, tax+r.Tax, fee+r.Fee, forgiven+r.Forgiven
+		if r.OnTime {
+			onTime, forgiven = onTime+r.Forgiven, forgiven-r.Forgiven
+		}
 	}
 	for _, one := range []struct {
 		label  string
 		amount int64
-	}{{"received", i.gotten}, {"received_late", -late}, {"tax_held", tax}, {"fee_kept", fee}, {"forgiven", forgiven}, {"given_back", -i.backWork - i.backTheirs}} {
+	}{{"received", i.gotten}, {"received_late", -late}, {"tax_held", tax}, {"fee_kept", fee}, {"discounted", onTime}, {"forgiven", forgiven}, {"given_back", -i.backWork - i.backTheirs}} {
 		if one.amount != 0 {
 			foot(one.label, one.amount)
 		}
@@ -639,11 +642,15 @@ func (i invoice) charged(tx sdk.Tx, today string, set categorySet, all []receipt
 func received(accounts accountSet, all []receipt) sdk.Panel {
 	grid := &sdk.Grid{Columns: []sdk.Column{{Label: "finance.entry.day"}, {Label: "finance.entry.account_in"}, {Label: "finance.invoice.arrived"}}}
 	for _, r := range all {
+		forgiven := "forgiven"
+		if r.OnTime {
+			forgiven = "discounted"
+		}
 		line := sdk.GridLine{Cells: []sdk.Cell{sdk.DateCell(r.Day), sdk.TextCell(accounts.find(r.AccountID).Name), sdk.MoneyCell(r.Arrived, r.Currency)}}
 		for _, one := range []struct {
 			label  string
 			amount int64
-		}{{"late_part", r.Late}, {"tax_held", r.Tax}, {"fee_kept", r.Fee}, {"forgiven", r.Forgiven}} {
+		}{{"late_part", r.Late}, {"tax_held", r.Tax}, {"fee_kept", r.Fee}, {forgiven, r.Forgiven}} {
 			if one.amount > 0 {
 				line.Details = append(line.Details, sdk.Fact{Label: "finance.invoice." + one.label, Cell: sdk.MoneyCell(one.amount, r.Currency)})
 			}

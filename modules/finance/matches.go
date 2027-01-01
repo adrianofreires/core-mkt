@@ -16,7 +16,8 @@ import (
 
 // The answers about an invoice that waits. Each one also has the difference that the person read, after an @.
 const (
-	isExact    = "invoice:"  // Everything came, also when the client withheld the tax that the invoice expects.
+	isExact    = "invoice:"  // Everything came, also when the client withheld the tax or used the discount that the invoice expects.
+	isEarly    = "early:"    // The client paid on time, which has a discount, and maybe withheld a tax.
 	isFee      = "fee:"      // Who carried the money kept the difference.
 	isTax      = "tax:"      // The client withheld it for a tax.
 	isOwing    = "owing:"    // The client still owes it.
@@ -99,11 +100,24 @@ func (c *comparison) payer(d *debt, at int, words []string) (names, other bool) 
 	return len(d.words) > 0 && !slices.ContainsFunc(d.words, func(word string) bool { return !slices.Contains(words, word) }), false
 }
 
-// gap is what is missing in a payment, and whether that is what the invoice expects.
+// gap is what is missing in a payment, and whether that is what the invoice expects. When the tax and the discount are the same
+// amount, only a person knows which one it was.
 func (d *debt) gap(line sdk.StatementLine) (missing int64, closes bool) {
 	missing = d.left() + d.lateOn(line.Day, d.receipts).total() - line.Amount
 
-	return missing, missing == 0 || missing == d.held()
+	if d.discounted(line) {
+		return missing, true
+	}
+
+	return missing, missing == 0 || missing == d.held() && missing != d.early(line.Day)
+}
+
+// discounted says that what is missing is the discount for who pays on time, with the tax that the client withholds or not.
+func (d *debt) discounted(line sdk.StatementLine) bool {
+	off, held := d.early(line.Day), d.held()
+	missing := d.left() - line.Amount // Nothing is late yet when there is a discount.
+
+	return off > 0 && (missing == off+held || missing == off && off != held)
 }
 
 // called is an invoice among the choices of a line.
@@ -258,7 +272,11 @@ func (c *comparison) suggestDebt(one *compared, line sdk.StatementLine, exact []
 		one.Answer, one.Why = answerOf(isExact, likely[0], 0), why("why_invoice")
 		if missing, _ := likely[0].gap(line); missing > 0 {
 			one.Answer = answerOf(isExact, likely[0], missing)
-			one.Why = &sdk.Notice{Key: "finance.statement.why_invoice_tax", Values: map[string]any{"amount": c.tx.Amount(missing, c.account.Currency)}}
+			key := "finance.statement.why_invoice_tax"
+			if likely[0].discounted(line) {
+				key = "finance.statement.why_invoice_early"
+			}
+			one.Why = &sdk.Notice{Key: key, Values: map[string]any{"amount": c.tx.Amount(missing, c.account.Currency)}}
 		}
 	}
 }
@@ -305,8 +323,9 @@ func (c *comparison) offerDebts(one *compared, line sdk.StatementLine, exact, as
 
 // rests are what may have happened to the rest of a payment.
 func (d *debt) rests(tx sdk.Tx, line sdk.StatementLine) []string {
-	kinds := []string{isOwing}
-	if line.Amount != d.toCome() { // Whoever pays the invoice without fine and interest had nothing taken on the way.
+	kinds := []string{isOwing, isEarly}
+	// Whoever pays a late invoice without fine and interest had nothing taken on the way.
+	if line.Amount != d.toCome() || d.early(line.Day) > 0 {
 		kinds = append(kinds, isFee, isTax)
 	}
 	if d.held() == 0 { // What the client withholds is not forgiven.
@@ -323,7 +342,12 @@ func (d *debt) rests(tx sdk.Tx, line sdk.StatementLine) []string {
 // answers are what the page of the invoice would ask, for a line.
 func (d *debt) answers(kind string, line sdk.StatementLine) answer {
 	a := answer{day: line.Day, arrived: line.Amount, rest: restKept, who: whoTax}
+	if kind == isExact && d.discounted(line) {
+		kind = isEarly
+	}
 	switch kind {
+	case isEarly:
+		a.rest = restEarly
 	case isFee:
 		a.who = whoFee
 	case isOwing:

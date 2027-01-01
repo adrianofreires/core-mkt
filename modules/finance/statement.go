@@ -528,7 +528,7 @@ func (c *comparison) take(ctx context.Context, statement string, at int, answer 
 		how, is = "linked", value
 	case isReceipt:
 		how, receipt = "linked", value
-	case isExact, isFee, isTax, isOwing, isForgiven:
+	case isExact, isEarly, isFee, isTax, isOwing, isForgiven:
 		var err error
 		if receipt, err = c.receive(ctx, sent, kind+":", value); err != nil {
 			return err
