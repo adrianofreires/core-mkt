@@ -113,7 +113,7 @@ export default function ToSign({ waiting, max }: ToSignProps) {
                 ) : (
                   <>
                     <p>{t('core.sign.needs_factor')}</p>
-                    <Link href="/app/two-factor" className={LINK}>
+                    <Link href="/app/two-factor" className={`inline-flex min-h-10 items-center ${LINK}`}>
                       {t('core.sign.factor_set')}
                     </Link>
                   </>

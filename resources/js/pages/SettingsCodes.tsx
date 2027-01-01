@@ -33,12 +33,12 @@ export default function SettingsCodes({ codes, enabled }: SettingsCodesProps) {
       <Rows>
         <Row title={t('core.sign.codes_documents')}>
           {!enabled && (
-            <p className="text-sm">
-              {t('core.sign.codes_off')}{' '}
-              <Link href="/app/settings/signing" className={LINK}>
+            <>
+              <p className="text-sm">{t('core.sign.codes_off')}</p>
+              <Link href="/app/settings/signing" className={`inline-flex min-h-8 items-center ${LINK}`}>
                 {t('core.settings.signing')}
               </Link>
-            </p>
+            </>
           )}
           <CheckboxField
             label={t('core.sign.codes_open')}
