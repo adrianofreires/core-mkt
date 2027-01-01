@@ -350,9 +350,9 @@ var isolationMatrix = map[string]tableRule{
 		},
 	},
 	"party_changes": {
-		// Clients 1 and 2 have a change, as visible as the client. Nobody rewrites the past.
+		// Clients 1 and 2 have a change, as visible as the client. Nobody rewrites the past. The system writes what a contact changed.
 		rows:   map[string]int{"admin": 2, "staff_accounts": 1, "staff_records": 1, "api": 2, "preview_agency": 2},
-		writes: map[string]string{"admin": "I", "staff_accounts": "I", "staff_records": "I", "api": "I"},
+		writes: map[string]string{"admin": "I", "staff_accounts": "I", "staff_records": "I", "api": "I", "system": "I"},
 		update: `changes = '{}'`,
 		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
 			return `INSERT INTO core.party_changes (id, tenant_id, party_id, changes) VALUES (gen_random_uuid(), $1, $2, '{}')`, []any{f.tenant(), f.contact1()}
@@ -924,6 +924,15 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.client_access_asks (tenant_id, access_id, what, contacts) VALUES ($1, $2, 'send', ARRAY[$3::uuid])`, []any{f.tenant(), f.id(98), f.party1()}
 		},
 	},
+	"client_channels": {
+		// internal/core/channels asks first who sees the client.
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `about = 'New'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.client_channels (id, tenant_id, party_id, name, url) VALUES ($1, $2, $3, 'Blog', 'https://b.example')`, []any{f.fresh(), f.tenant(), f.party2()}
+		},
+	},
 	"client_corrections": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "IUD"},
@@ -1401,6 +1410,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.client_accesses (id, tenant_id, party_id, name, kind, way, password_since) VALUES ($1, $2, $3, 'Site', 'site', 'password', NOW())`, f.id(91), tid, f.party1())
 			exec(tx, `INSERT INTO core.client_accesses (id, tenant_id, party_id, name, kind, way, state, in_portal) VALUES ($1, $2, $3, 'Host', 'hosting', 'password', 'waiting', TRUE)`, f.id(98), tid, f.party1())
 			exec(tx, `INSERT INTO core.client_corrections (tenant_id, party_id, id, contact_id, note) VALUES ($1, $2, $3, $4, 'Hi')`, tid, f.party1(), f.fresh(), f.contact1())
+			exec(tx, `INSERT INTO core.client_channels (id, tenant_id, party_id, name, url, in_portal) VALUES ($1, $2, $3, 'Blog', 'https://a.example', TRUE)`, f.fresh(), tid, f.party1())
 			exec(tx, `INSERT INTO core.client_confirmations (tenant_id, party_id, contact_id, fingerprint) VALUES ($1, $2, $3, 'x')`, tid, f.party1(), f.contact1())
 			exec(tx, `INSERT INTO core.client_access_asks (tenant_id, access_id, what, contacts) VALUES ($1, $2, 'change', ARRAY[$3::uuid])`, tid, f.id(91), f.party1())
 			exec(tx, `INSERT INTO core.announcements (id, tenant_id, title, html, for_team, starts_at, draft) VALUES ($1, $2, 'Break', '<p>Hi</p>', 'all', NOW(), FALSE)`, f.id(9), tid)

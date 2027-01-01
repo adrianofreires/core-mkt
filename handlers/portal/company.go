@@ -13,6 +13,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/records"
+	"github.com/adrianofreires/core-mkt/internal/core/channels"
 	"github.com/adrianofreires/core-mkt/internal/core/corrections"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -29,6 +30,7 @@ var perCorrections = rate.PerHour(30)
 // Company is what the agency has of the client.
 func Company(r *web.Request) *web.Response {
 	var shown *corrections.Page
+	var places *channels.Page
 	var client string
 	if err := read(r, func(ctx context.Context, tx *sql.Tx, who modules.Who) error {
 		out, err := corrections.Out(ctx, tx, registry(r), who)
@@ -36,7 +38,14 @@ func Company(r *web.Request) *web.Response {
 			return err
 		}
 		client = who.Principal.PartyID
-		shown, err = out.Page(ctx)
+		if shown, err = out.Page(ctx); err != nil {
+			return err
+		}
+		published, err := channels.Out(tx, registry(r), who)
+		if err != nil {
+			return err
+		}
+		places, err = published.Page(ctx)
 
 		return err
 	}); err != nil {
@@ -44,11 +53,23 @@ func Company(r *web.Request) *web.Response {
 	}
 	opened(r, corrections.Key, client)
 
-	return page.Render(r, "PortalCompany", "core.company.title", inertia.Props{"company": shown})
+	return page.Render(r, "PortalCompany", "core.company.title", inertia.Props{"company": shown, "channels": places})
 }
 
 // onCompany runs fn as the contact, in a transaction that may leave something for the agency.
 func onCompany(r *web.Request, done string, fn func(ctx context.Context, out *corrections.Outside) ([]modules.Invalid, error)) *web.Response {
+	return inCompany(r, done, func(ctx context.Context, tx *sql.Tx, who modules.Who) ([]modules.Invalid, error) {
+		out, err := corrections.Out(ctx, tx, registry(r), who)
+		if err != nil {
+			return nil, err
+		}
+
+		return fn(ctx, out)
+	})
+}
+
+// inCompany is [onCompany] for anything on the page.
+func inCompany(r *web.Request, done string, fn func(ctx context.Context, tx *sql.Tx, who modules.Who) ([]modules.Invalid, error)) *web.Response {
 	who, err := whoOf(r)
 	if err != nil {
 		return web.Fail(err)
@@ -57,11 +78,7 @@ func onCompany(r *web.Request, done string, fn func(ctx context.Context, out *co
 		return refusal
 	}
 	err = registry(r).AsContact(r.Context(), db.From(r).Pool(), who, false, func(ctx context.Context, tx *sql.Tx) error {
-		out, err := corrections.Out(ctx, tx, registry(r), who)
-		if err != nil {
-			return err
-		}
-		invalid, err := fn(ctx, out)
+		invalid, err := fn(ctx, tx, who)
 		if err == nil && len(invalid) > 0 {
 			err = records.Refused(invalid)
 		}
