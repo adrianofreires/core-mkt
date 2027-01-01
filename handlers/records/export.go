@@ -114,18 +114,23 @@ func (p pages) forClient(r *web.Request) *web.Response {
 
 // draw makes the PDF of a document, with the name of the agency and the date on it.
 func draw(r *web.Request, document *sdk.Document, day string) ([]byte, error) {
-	tenant, err := tenancy.MustFromContext(r.Context())
-	if err != nil {
-		return nil, err
-	}
-	numbers, err := form.Text(r, "core.records.paper_page", map[string]any{"page": "{page}", "pages": "{pages}"})
+	around, err := sheetOf(r, day)
 	if err != nil {
 		return nil, err
 	}
 
-	return paper.Draw(document, paper.Sheet{
-		Agency: tenant.DisplayName, Date: day, Page: numbers, Lang: middleware.CurrentLocale(r.Context()), Made: time.Now(),
-	})
+	return paper.Draw(document, around)
+}
+
+// sheetOf is what the Core writes around a document.
+func sheetOf(r *web.Request, day string) (paper.Sheet, error) {
+	tenant, err := tenancy.MustFromContext(r.Context())
+	if err != nil {
+		return paper.Sheet{}, err
+	}
+	numbers, err := form.Text(r, "core.records.paper_page", map[string]any{"page": "{page}", "pages": "{pages}"})
+
+	return paper.Sheet{Agency: tenant.DisplayName, Date: day, Page: numbers, Lang: middleware.CurrentLocale(r.Context()), Made: time.Now()}, err
 }
 
 func encode(tables []sdk.Table, format, locale string) (file []byte, extension string, err error) {

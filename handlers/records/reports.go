@@ -37,6 +37,10 @@ func (p pages) reports(r *web.Request) *web.Response {
 			view = one
 		}
 	}
+	var file map[string]any
+	if p.Reports.File != nil && mode.File != "" {
+		file = map[string]any{"label": mode.File, "items": p.Reports.File.Items}
+	}
 	var report *sdk.Report
 	var shared []modules.Page
 
@@ -53,7 +57,7 @@ func (p pages) reports(r *web.Request) *web.Response {
 		return err
 	}, func(who modules.Who) *web.Response {
 		return page.Render(r, "RecordReports", p.key("reports_title"), p.about(r, who), inertia.Props{
-			"report": report, "modes": modes, "mode": mode.Name, "tabs": views, "tab": view.Name, "pages": shared, "heading": p.Heading,
+			"report": report, "modes": modes, "mode": mode.Name, "tabs": views, "tab": view.Name, "pages": shared, "heading": p.Heading, "file": file,
 		})
 	})
 }

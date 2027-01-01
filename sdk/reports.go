@@ -15,6 +15,42 @@ type Reports struct {
 	// Asks change something about a month, such as closing it (EM-145). The ID of each one is the first day of that month, which
 	// [Turn.ID] of a [ReportBlock] has. Form, Look, and Run say who may, as for a record.
 	Asks []Ask
+	// File brings these numbers to who works outside of the system, such as the accountant (EM-146). Nil for none.
+	File *ReportFile
+}
+
+// ReportFile is a spreadsheet, or a PDF to print, with what the person chose. The Core asks for the format, and writes the file. Whoever
+// sees the reports may have one, so Read follows the same rules as they do, and the audit trail keeps who took what.
+type ReportFile struct {
+	// Items are what a person may put in it, each one on a sheet of its own.
+	Items []FileItem
+	// Look says what there is to choose, and what to know before. It and Read take the same values, and ignore what they do not know.
+	Look func(ctx context.Context, tx Tx, q SumsQuery) (*FileLook, error)
+	// Read gives the sheets of the items, in the order of Items, and the name of the file without its end.
+	Read func(ctx context.Context, tx Tx, q SumsQuery, items []string) (name string, sheets []FileSheet, err error)
+}
+
+// FileItem is a part of a [ReportFile]. Usual is chosen from the start.
+type FileItem struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	About string `json:"about"`
+	Usual bool   `json:"usual,omitempty"`
+}
+
+// FileLook is the form of a [ReportFile].
+type FileLook struct {
+	Currency   string       `json:"currency"`
+	Currencies []string     `json:"currencies"`
+	Choices    []SumsChoice `json:"choices"`
+	Says       []Say        `json:"says,omitempty"`
+}
+
+// FileSheet is a page of a spreadsheet, with a short Name for its tab. Of its blocks, a file has the titles, the sentences, the tables,
+// and the explanations. Links and details stay on the screen.
+type FileSheet struct {
+	Name   Notice
+	Report *Report
 }
 
 // ReportMode has the pages of a way of reading. A page with the same name in another mode is the same one: who changes the mode
@@ -23,6 +59,8 @@ type ReportMode struct {
 	Name  string
 	Label string
 	Views []ReportView
+	// File is the button that opens [Reports.File] in this mode.
+	File string
 }
 
 // ReportView is one of the pages. What it reads comes from an address, so it ignores what it does not know.
@@ -96,6 +134,9 @@ type ReportTable struct {
 	Whole   bool           `json:"whole,omitempty"`
 	Columns []ReportColumn `json:"columns"`
 	Rows    []ReportRow    `json:"rows"`
+	// First names the lines in a file. List says that each one is a record, so that a spreadsheet filters them.
+	First *Notice `json:"-"`
+	List  bool    `json:"-"`
 }
 
 // ReportColumn has a name, and what the person should know about it. With Month, which is its first day, the browser names it.
@@ -106,6 +147,8 @@ type ReportColumn struct {
 	About *Notice `json:"about,omitempty"`
 	// Words says that the cells have texts, which start where the column does.
 	Words bool `json:"words,omitempty"`
+	// Apart starts another table on paper, which has less room than a spreadsheet.
+	Apart bool `json:"-"`
 }
 
 // What a [ReportRow] is.
@@ -152,4 +195,7 @@ type ReportCell struct {
 	Texts    []Notice `json:"texts,omitempty"`
 	Tone     Tone     `json:"tone,omitempty"`
 	Empty    bool     `json:"empty,omitempty"` // Nothing belongs here, such as what came in on the line of an expense.
+	// Text is what somebody wrote, and Day a date such as 2026-03-14 or a month such as 2026-03. Only a file has them.
+	Text string `json:"text,omitempty"`
+	Day  string `json:"day,omitempty"`
 }

@@ -486,7 +486,15 @@ func (r *Resource) checkReports() error {
 	if r.Reports.Sees == nil || r.Reports.Need == "" || len(r.Reports.Modes) == 0 || r.Inside != "" || r.Under != "" {
 		return errors.New("Reports needs Sees, Need, a mode, and the place in the menu")
 	}
+	if file := r.Reports.File; file != nil {
+		if file.Look == nil || file.Read == nil || len(file.Items) == 0 || slices.ContainsFunc(file.Items, func(one sdk.FileItem) bool { return !kindRe.MatchString(one.Name) }) {
+			return errors.New("the File of Reports needs Look, Read, and items with lowercase names")
+		}
+	}
 	for _, mode := range r.Reports.Modes {
+		if (mode.File != "") && r.Reports.File == nil {
+			return fmt.Errorf("the mode %q of Reports has a button, and there is no File", mode.Name)
+		}
 		if !kindRe.MatchString(mode.Name) || len(mode.Views) == 0 {
 			return fmt.Errorf("the mode %q of Reports needs a lowercase name and a page", mode.Name)
 		}

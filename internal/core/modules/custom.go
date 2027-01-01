@@ -415,6 +415,9 @@ func (c *customs) text(field custom.Field, value []string, paper bool) (string, 
 	return first, nil
 }
 
+// Number writes one such as -1500.5, with so many decimals, as people of a language read it.
+func Number(locale, plain string, places int) string { return onPaper(locale, plain, places) }
+
 // onPaper writes a number such as 1500.5 as people of a language read it.
 func onPaper(locale, plain string, places int) string {
 	tag, err := language.Parse(strings.ReplaceAll(locale, "_", "-"))
