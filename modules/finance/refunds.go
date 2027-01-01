@@ -181,7 +181,7 @@ func (i invoice) goesBack(ctx context.Context, tx sdk.Tx, r refund, action strin
 
 // undoRefund takes back a refund that somebody registered by mistake.
 func (i invoice) undoRefund(ctx context.Context, tx sdk.Tx, r refund) error {
-	if err := dropPieces(ctx, tx, `refund_id = $1`, r.ID); err != nil {
+	if err := dropPieces(ctx, tx, `(refund_id = $1 OR exchange_id = $1)`, r.ID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM mod_finance.refunds WHERE id = $1`, r.ID); err != nil {

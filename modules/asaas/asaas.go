@@ -78,7 +78,7 @@ var events = []string{
 	"PAYMENT_CHARGEBACK_REQUESTED", "PAYMENT_CHARGEBACK_DISPUTE", "PAYMENT_AWAITING_CHARGEBACK_REVERSAL",
 }
 
-func listen(ctx context.Context, call sdk.GatewayCall, hook sdk.GatewayHook) (string, error) {
+func listen(ctx context.Context, call sdk.GatewayCall, hook sdk.GatewayHook) (sdk.GatewayListening, error) {
 	var made struct {
 		ID string `json:"id"`
 	}
@@ -87,7 +87,7 @@ func listen(ctx context.Context, call sdk.GatewayCall, hook sdk.GatewayHook) (st
 		"authToken": hook.Secret, "sendType": "NON_SEQUENTIALLY", "events": events,
 	}, &made)
 
-	return made.ID, err
+	return sdk.GatewayListening{ID: made.ID}, err
 }
 
 func hears(ctx context.Context, call sdk.GatewayCall, id string) (bool, error) {

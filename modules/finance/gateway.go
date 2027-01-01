@@ -72,7 +72,12 @@ func paidBy(ctx context.Context, tx sdk.Tx, id string, p sdk.Payment) error {
 	if err != nil {
 		return err
 	}
-	to := accounts.find(p.Place)
+	place := accounts.find(p.Place)
+	to, exchanged := place, p.Settled.Currency != ""
+	worth := p.Gross // What the fee is a part of.
+	if exchanged {   // The money is of the invoice first, and the service then took it to another currency.
+		to, worth = accounts.find(i.AccountID), p.Settled.AmountMinor
+	}
 	switch {
 	case i.Void != "":
 		return unfit("void")
@@ -80,7 +85,9 @@ func paidBy(ctx context.Context, tx sdk.Tx, id string, p sdk.Payment) error {
 		return unfit("paid")
 	case to.ID == "" || to.isCard() || to.State != stateActive || to.Currency != i.Currency:
 		return unfit("account")
-	case p.Fee < 0 || p.Gross <= p.Fee || p.Day < to.OpenedOn:
+	case exchanged && !place.exchanges(to, p.Settled.Currency):
+		return unfit("account")
+	case p.Fee < 0 || p.Gross <= 0 || worth <= p.Fee || p.Day < to.OpenedOn || p.Day < place.OpenedOn:
 		return unfit("amount")
 	}
 	r, err := i.fit(tx, p, all)
@@ -92,8 +99,56 @@ func paidBy(ctx context.Context, tx sdk.Tx, id string, p sdk.Payment) error {
 	if err := i.update(ctx, tx, before); err != nil {
 		return err
 	}
-	r.ID, r.AccountID, r.Day, r.Arrived, r.Fee = sdk.NewID(), p.Place, p.Day, p.Gross-p.Fee, p.Fee
-	_, err = i.settle(ctx, tx, r, "received_alone")
+	r.ID, r.AccountID, r.Day, r.Arrived, r.Fee = sdk.NewID(), to.ID, p.Day, p.Gross-p.Fee, p.Fee
+	if exchanged {
+		r.Arrived, r.Fee = p.Gross, 0
+	}
+	if _, err = i.settle(ctx, tx, r, "received_alone"); err != nil || !exchanged {
+		return err
+	}
+	if err := i.exchange(ctx, tx, r.ID, p.Day, to, place, p.Gross, p.Settled.AmountMinor); err != nil {
+		return err
+	}
+	if p.Fee == 0 {
+		return nil
+	}
+	fee, err := i.piece(tx, pieceFee, p.Fee)
+	if err != nil {
+		return err
+	}
+	if shut, err := closedOf(ctx, tx); err != nil {
+		return err
+	} else if shut[i.Belongs] {
+		fee.Belongs = shut.open(max(monthOf(p.Day), i.Belongs))
+	}
+	fee.AccountID, fee.Currency, fee.Due, fee.Paid = place.ID, place.Currency, p.Day, p.Day
+
+	return fee.comesWith(ctx, tx, r.ID)
+}
+
+// exchanges reports whether a may be where a service left money that was of another account, in another currency.
+func (a account) exchanges(other account, currency string) bool {
+	return a.ID != "" && !a.isCard() && a.State == stateActive && a.Currency == currency && a.Currency != other.Currency
+}
+
+// exchange writes that a service took money from a currency to another one, with the two amounts that it said. Nothing is calculated here.
+func (i invoice) exchange(ctx context.Context, tx sdk.Tx, of, day string, from, to account, out, in int64) error {
+	title, err := tx.Text("finance.invoice.exchange", map[string]any{"title": i.Title})
+	if err != nil {
+		return err
+	}
+	e := entry{ID: sdk.NewID(), Kind: kindMove, Title: short(title), AccountID: from.ID, Currency: from.Currency, Amount: out, ToAccountID: to.ID, ToCurrency: to.Currency, ToAmount: in, Belongs: monthOf(day), Due: day, Paid: day}
+
+	return e.comesWith(ctx, tx, of)
+}
+
+// comesWith adds an entry that goes away with a payment or a refund. It is no piece of the invoice, whose sums are of one currency.
+func (e entry) comesWith(ctx context.Context, tx sdk.Tx, of string) error {
+	e.InvoiceID, e.Piece = "", ""
+	if err := e.insert(ctx, tx); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE mod_finance.entries SET exchange_id = $2 WHERE id = $1`, e.ID, of)
 
 	return err
 }
@@ -162,7 +217,13 @@ func returnedBy(ctx context.Context, tx sdk.Tx, id string, p sdk.PayReturn) erro
 	if err != nil {
 		return err
 	}
-	from := accounts.find(p.Place)
+	from, place := accounts.find(p.Place), account{}
+	if p.Settled.Currency != "" { // It left the balance in another currency, and came back to that of the invoice first.
+		place, from = from, accounts.find(i.AccountID)
+		if !place.exchanges(from, p.Settled.Currency) || p.Settled.AmountMinor <= 0 {
+			return unfit("account")
+		}
+	}
 	if from.ID == "" || from.isCard() || from.State != stateActive || from.Currency != i.Currency {
 		return unfit("account")
 	}
@@ -187,7 +248,13 @@ func returnedBy(ctx context.Context, tx sdk.Tx, id string, p sdk.PayReturn) erro
 		if one.Amount == 0 {
 			continue
 		}
-		one.ID, one.AccountID, one.Currency, one.Day, one.Reason = sdk.NewID(), p.Place, i.Currency, today, p.Reason
+		one.ID, one.AccountID, one.Currency, one.Day, one.Reason = sdk.NewID(), from.ID, i.Currency, today, p.Reason
+		if place.ID != "" { // Once, with the first part.
+			if err := i.exchange(ctx, tx, one.ID, today, place, from, p.Settled.AmountMinor, p.Amount); err != nil {
+				return err
+			}
+			place = account{}
+		}
 		if err := i.goesBack(ctx, tx, one, "refunded_alone"); err != nil {
 			return err
 		}

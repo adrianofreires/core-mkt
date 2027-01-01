@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,7 +42,11 @@ func (s *Store) Warned(ctx context.Context, tenant, provider, id string, headers
 	if err != nil {
 		return err
 	}
-	w, err := to.of.Warned(headers, body, kept.Hook)
+	word, err := s.hookSecret(ctx, c, kept)
+	if err != nil {
+		return err
+	}
+	w, err := to.of.Warned(headers, body, word)
 	if err != nil || w.Charge == "" {
 		return err
 	}
@@ -68,12 +73,29 @@ func (s *Store) Warned(ctx context.Context, tenant, provider, id string, headers
 
 // settle keeps what a service says of a charge, and tells the module of a payment, once.
 func (s *Store) settle(ctx context.Context, c charge, by connection, found sdk.GatewayCharged) error {
+	if err := s.onClock(ctx, c, &found); err != nil {
+		return err
+	}
 	failed := s.settleOnce(ctx, c, by, found, true)
 	if failed == nil || ctx.Err() != nil {
 		return failed
 	}
 	// The money exists, whatever happened here, so a person hears of it. Who runs the server reads why.
 	return errors.Join(fmt.Errorf("gateways: register the payment of the charge %s: %w", c.id, failed), s.settleOnce(ctx, c, by, found, false))
+}
+
+// onClock says on which day a client paid, for a service that only says the moment. Without a day for the money, it is the same one.
+func (s *Store) onClock(ctx context.Context, c charge, found *sdk.GatewayCharged) error {
+	if found.PaidOn == "" && !found.PaidAt.IsZero() {
+		if err := s.system(ctx, c.of.Tenant, true, func(ctx context.Context, tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, `SELECT ($2::timestamptz AT TIME ZONE default_timezone)::date::text FROM core.tenants WHERE id = $1`, c.of.Tenant, found.PaidAt).Scan(&found.PaidOn)
+		}); err != nil {
+			return err
+		}
+	}
+	found.Day = max(found.Day, found.PaidOn) // Another part of the world may already be in the next day.
+
+	return nil
 }
 
 func (s *Store) settleOnce(ctx context.Context, c charge, by connection, found sdk.GatewayCharged, registers bool) error {
@@ -115,11 +137,11 @@ func (s *Store) settleOnce(ctx context.Context, c charge, by connection, found s
 		// A charge that is open is asked about often in the beginning, and then once an hour. Somebody may still contest one that is
 		// paid, or give it back on the website of the service, so it is asked about once a day, and a refund on its way as one that is open.
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE core.gateway_charges SET state = $3, disputed = $6, way = $7, gross = NULLIF($8::bigint, 0), fee = $9, paid_on = NULLIF($10, '')::date, day = NULLIF($11, '')::date, next_at = CASE
+			UPDATE core.gateway_charges SET state = $3, disputed = $6, way = $7, gross = NULLIF($8::bigint, 0), fee = $9, paid_on = NULLIF($10, '')::date, day = NULLIF($11, '')::date, settled = NULLIF($12::bigint, 0), settled_currency = NULLIF($13, ''), next_at = CASE
 				WHEN $3 IN ('open', 'coming') OR $4 OR EXISTS (
 					SELECT 1 FROM core.gateway_refunds r WHERE r.tenant_id = $1 AND r.charge_id = $2 AND r.state = 'asked' AND r.asked_at > NOW() - INTERVAL '30 days') THEN NOW() + LEAST(INTERVAL '1 hour', GREATEST(INTERVAL '2 minutes', (NOW() - created_at) / 4))
 				WHEN $3 = 'paid' AND created_at > NOW() - $5 * INTERVAL '1 second' THEN NOW() + INTERVAL '1 day' END
-			WHERE tenant_id = $1 AND id = $2`, c.of.Tenant, c.id, next, found.State == sdk.GatewayComing || found.Disputed || found.Moving > 0, int64(watches/time.Second), found.Disputed, string(found.Way), found.Gross, found.Fee, found.PaidOn, found.Day); err != nil {
+			WHERE tenant_id = $1 AND id = $2`, c.of.Tenant, c.id, next, found.State == sdk.GatewayComing || found.Disputed || found.Moving > 0, int64(watches/time.Second), found.Disputed, string(found.Way), found.Gross, found.Fee, found.PaidOn, found.Day, found.Settled.AmountMinor, found.Settled.Currency); err != nil {
 			return err
 		}
 		if found.State == sdk.GatewayPaid {
@@ -155,8 +177,8 @@ const watches = 180 * 24 * time.Hour
 func (s *Store) register(ctx context.Context, tx *sql.Tx, c charge, by connection, found sdk.GatewayCharged, registers bool) error {
 	id := sdk.NewID()
 	done, err := tx.ExecContext(ctx, `
-		INSERT INTO core.gateway_payments (id, tenant_id, charge_id, way, gross, fee, paid_on, day, state) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'registered') ON CONFLICT (tenant_id, charge_id) DO NOTHING`,
-		id, c.of.Tenant, c.id, string(found.Way), found.Gross, found.Fee, found.PaidOn, found.Day)
+		INSERT INTO core.gateway_payments (id, tenant_id, charge_id, way, gross, fee, paid_on, day, state, settled, settled_currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'registered', NULLIF($9::bigint, 0), NULLIF($10, '')) ON CONFLICT (tenant_id, charge_id) DO NOTHING`,
+		id, c.of.Tenant, c.id, string(found.Way), found.Gross, found.Fee, found.PaidOn, found.Day, found.Settled.AmountMinor, found.Settled.Currency)
 	if err != nil {
 		return err
 	}
@@ -170,7 +192,7 @@ func (s *Store) register(ctx context.Context, tx *sql.Tx, c charge, by connectio
 	}
 	why := "core.gateways.why_failed"
 	if registers {
-		err := s.Reg.Paid(ctx, tx, c.of, by.author, sdk.Payment{Place: by.place, Gross: found.Gross, Fee: found.Fee, PaidOn: found.PaidOn, Day: found.Day})
+		err := s.Reg.Paid(ctx, tx, c.of, by.author, sdk.Payment{Place: by.place, Gross: found.Gross, Fee: found.Fee, PaidOn: found.PaidOn, Day: found.Day, Settled: found.Settled})
 		refusal, refused := errors.AsType[*sdk.Refusal](err)
 		switch {
 		case refused:
@@ -291,7 +313,7 @@ func (s *Store) ask(ctx context.Context, c charge) error {
 				return err
 			}
 			o, err := s.offer(ctx, tx, l, page)
-			right = err == nil && o.by != nil && o.by.id == c.gateway && o.stamp() == c.stamp
+			right = err == nil && slices.ContainsFunc(o.parts, func(p part) bool { return p.by.id == c.gateway && o.stamp(&p) == c.stamp })
 
 			return err
 		}); err != nil {
@@ -430,7 +452,7 @@ func (s *Store) leave(ctx context.Context, c connection, to call) error {
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM core.tenant_secrets WHERE tenant_id = $1 AND namespace = $2 AND secret_key = $3`, c.tenant, namespace, secretKey(c.id))
+		_, err := tx.ExecContext(ctx, `DELETE FROM core.tenant_secrets WHERE tenant_id = $1 AND namespace = $2 AND secret_key IN ($3, $4)`, c.tenant, namespace, secretKey(c.id), hookKey(c.id))
 
 		return err
 	})

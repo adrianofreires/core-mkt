@@ -183,8 +183,8 @@ func (s *Store) about(ctx context.Context, c charge, author string) (said string
 // returns keeps what went back to the client, and tells the module of each part once.
 func (s *Store) returns(ctx context.Context, tx *sql.Tx, c charge, by connection, found sdk.GatewayCharged, registers, disputed bool) (changed bool, err error) {
 	var payment, state string
-	var gross, before int64
-	err = tx.QueryRowContext(ctx, `SELECT id::text, state, gross, back FROM core.gateway_payments WHERE tenant_id = $1 AND charge_id = $2 FOR UPDATE`, c.of.Tenant, c.id).Scan(&payment, &state, &gross, &before)
+	var gross, before, left int64
+	err = tx.QueryRowContext(ctx, `SELECT id::text, state, gross, back, settled_back FROM core.gateway_payments WHERE tenant_id = $1 AND charge_id = $2 FOR UPDATE`, c.of.Tenant, c.id).Scan(&payment, &state, &gross, &before, &left)
 	if errors.Is(err, sql.ErrNoRows) { // The money never arrived, so only what somebody asked for matters.
 		err, gross = nil, found.Back
 	}
@@ -223,7 +223,11 @@ func (s *Store) returns(ctx context.Context, tx *sql.Tx, c charge, by connection
 	if payment == "" || fresh <= 0 {
 		return changed, nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE core.gateway_payments SET back = back + $3 WHERE tenant_id = $1 AND id = $2`, c.of.Tenant, payment, fresh); err != nil {
+	settled := sdk.Money{}
+	if found.Settled.Currency != "" {
+		settled = sdk.Money{AmountMinor: max(0, found.SettledBack-left), Currency: found.Settled.Currency}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE core.gateway_payments SET back = back + $3, settled_back = settled_back + $4 WHERE tenant_id = $1 AND id = $2`, c.of.Tenant, payment, fresh, settled.AmountMinor); err != nil {
 		return false, err
 	}
 	why := ""
@@ -239,7 +243,7 @@ func (s *Store) returns(ctx context.Context, tx *sql.Tx, c charge, by connection
 	case !registers:
 		why = "core.gateways.why_failed"
 	default:
-		err := s.Reg.Returned(ctx, tx, c.of, by.author, sdk.PayReturn{Place: by.place, Amount: fresh, Reason: reason, Disputed: disputed})
+		err := s.Reg.Returned(ctx, tx, c.of, by.author, sdk.PayReturn{Place: by.place, Amount: fresh, Reason: reason, Disputed: disputed, Settled: settled})
 		if refusal, refused := errors.AsType[*sdk.Refusal](err); refused {
 			why = refusal.Key
 		} else if errors.Is(err, sdk.ErrNotFound) {

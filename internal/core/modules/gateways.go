@@ -42,6 +42,11 @@ func (r *Registry) addGateways(m module) error {
 		case one.IsTest == nil || one.Sign == nil || one.Account == nil || one.Listen == nil || one.Hears == nil || one.Deafen == nil || one.Warned == nil ||
 			one.Payer == nil || one.Charge == nil || one.Find == nil || one.Cancel == nil || one.Show == nil || one.Refund == nil:
 			return fail("has to have every function")
+		case one.Inside != nil && (one.Inside.Kind != sdk.FormStripe || len(one.Inside.Ways) == 0 || one.Inside.Fits == nil || one.Inside.Pair == nil ||
+			slices.ContainsFunc(slices.Concat([]string{one.Inside.Script}, one.Inside.Scripts, one.Inside.Frames, one.Inside.Connects), func(at string) bool {
+				return !strings.HasPrefix(at, "https://") || strings.ContainsAny(at, "; '")
+			})):
+			return fail("has a form that the page cannot draw")
 		}
 		for _, text := range one.Texts() {
 			if key := m.manifest.ID + "." + text; !r.texts.Has(key) {

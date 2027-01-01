@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -32,6 +34,36 @@ type Offer struct {
 	Coming bool `json:"coming"`
 	// Test says that no money is real.
 	Test bool `json:"test"`
+	// Form is what the page draws for the ways that the client finishes there, or nil.
+	Form *Form `json:"form,omitempty"`
+}
+
+// Form is an sdk.GatewayInside with the key of the agency for the browser.
+type Form struct {
+	Kind   string   `json:"kind"`
+	Name   string   `json:"name"` // Of the service.
+	Key    string   `json:"key"`
+	Script string   `json:"script"`
+	Ways   []string `json:"ways"`
+}
+
+// Forms are those of the services that an agency connected, for the addresses that the page of a link may reach.
+func (s *Store) Forms(ctx context.Context, tenant string) (forms []*sdk.GatewayInside, err error) {
+	var all []connection
+	if err := s.system(ctx, tenant, true, func(ctx context.Context, tx *sql.Tx) (err error) {
+		all, err = connectionsOf(ctx, tx, tenant)
+
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	for _, c := range all {
+		if of := s.Reg.Gateway(c.provider); of != nil && of.Inside != nil && !c.closed && !slices.Contains(forms, of.Inside) {
+			forms = append(forms, of.Inside)
+		}
+	}
+
+	return forms, nil
 }
 
 // charge is a row of core.gateway_charges.
@@ -58,24 +90,48 @@ var ErrBusy = errors.New("gateways: the charge is changing now")
 // ErrNotOffered says that the page does not offer that way to pay.
 var ErrNotOffered = errors.New("gateways: there is no such way to pay")
 
-// offering is who charges a page, and how.
+// part is one service on a page, with the ways that are its own.
+type part struct {
+	by   connection
+	of   *modules.Gateway
+	ways []string
+}
+
+// offering is who charges a page, and how. Each way is of one service alone, so that a client never has two charges to pay.
 type offering struct {
 	link  paylinks.Link
 	page  *sdk.PayPage
-	by    *connection // nil when nobody does.
-	ways  []string
-	test  bool
+	parts []part
 	live  *charge
 	payer sdk.GatewayPayer
 }
 
+// forWay is the service of a way, or nil.
+func (o *offering) forWay(way string) *part {
+	for i := range o.parts {
+		if slices.Contains(o.parts[i].ways, way) {
+			return &o.parts[i]
+		}
+	}
+
+	return nil
+}
+
 // stamp changes when the charge that exists is not right anymore.
-func (o *offering) stamp() string { return o.page.Terms.Stamp + "|" + strings.Join(o.ways, ",") }
+func (o *offering) stamp(p *part) string {
+	stamp := o.page.Terms.Stamp + "|" + strings.Join(p.ways, ",")
+	if p.of.OnlyToday {
+		stamp += "|" + strconv.FormatInt(o.page.Pay, 10)
+	}
+
+	return stamp
+}
 
 // offer reads who charges the record of a link. The invoice says which company receives, and only a service whose money goes to the
-// same company, in the same currency, may charge it.
+// same company, in the same currency, may charge it, or one that exchanges what it receives. When two services have the same way, it
+// is of the one for fewer currencies, such as one of the country of the agency: it costs less, and the other one stays for the rest.
 func (s *Store) offer(ctx context.Context, tx *sql.Tx, l paylinks.Link, page *sdk.PayPage) (*offering, error) {
-	o := &offering{link: l, page: page, ways: []string{}}
+	o := &offering{link: l, page: page}
 	all, err := connectionsOf(ctx, tx, l.Tenant)
 	if err != nil {
 		return nil, err
@@ -100,23 +156,31 @@ func (s *Store) offer(ctx context.Context, tx *sql.Tx, l paylinks.Link, page *sd
 	if err != nil {
 		return nil, err
 	}
+	slices.SortStableFunc(all, func(a, b connection) int { return s.reaches(a) - s.reaches(b) })
 	for _, c := range all {
 		of := s.Reg.Gateway(c.provider)
 		fits := slices.ContainsFunc(places, func(one sdk.PayPlace) bool {
-			return one.ID == c.place && one.CompanyID == page.CompanyID && one.Currency == page.Currency
+			return one.ID == c.place && one.CompanyID == page.CompanyID && (one.Currency == page.Currency || of != nil && of.Exchanges)
 		})
 		if of == nil || !fits || !of.Charges(page.Currency) || of.NeedsDocument && sdk.NumberKey(o.payer.Document) == "" {
 			continue
 		}
-		o.by, o.ways = &c, c.ways
-		if err := tx.QueryRowContext(ctx, `SELECT test FROM core.gateways WHERE tenant_id = $1 AND id = $2`, l.Tenant, c.id).Scan(&o.test); err != nil {
-			return nil, err
+		own := slices.DeleteFunc(slices.Clone(c.ways), func(way string) bool { return o.forWay(way) != nil })
+		if len(own) > 0 {
+			o.parts = append(o.parts, part{c, of, own})
 		}
-
-		break
 	}
 
 	return o, nil
+}
+
+// reaches is how many currencies the service of a connection has.
+func (s *Store) reaches(c connection) int {
+	if of := s.Reg.Gateway(c.provider); of != nil {
+		return len(of.Currencies)
+	}
+
+	return 0
 }
 
 // read finds the link of a token, with its page and who charges it.
@@ -138,7 +202,23 @@ func (o *offering) shown() Offer {
 		return Offer{Ways: []string{}, Coming: o.page.Asks()}
 	}
 
-	return Offer{Ways: o.ways, Test: o.test && len(o.ways) > 0}
+	shown := Offer{Ways: []string{}}
+	for _, way := range []sdk.PayWay{sdk.PayPix, sdk.PayBoleto, sdk.PayCard} {
+		p := o.forWay(string(way))
+		if p == nil {
+			continue
+		}
+		shown.Ways, shown.Test = append(shown.Ways, string(way)), shown.Test || p.by.test
+		if !p.of.Draws(way) {
+			continue
+		}
+		if shown.Form == nil {
+			shown.Form = &Form{Kind: p.of.Inside.Kind, Name: p.of.Name, Key: p.by.public, Script: p.of.Inside.Script}
+		}
+		shown.Form.Ways = append(shown.Form.Ways, string(way))
+	}
+
+	return shown
 }
 
 // Offer says what the page of a link offers. It changes nothing.
@@ -172,12 +252,13 @@ const patience = time.Minute
 func (s *Store) Pay(ctx context.Context, door portal.Door, tenant, token string, way sdk.PayWay) (shown sdk.GatewayShown, err error) {
 	for range 3 {
 		var o *offering
+		var p *part
 		make := ""
 		if err := s.system(ctx, tenant, false, func(ctx context.Context, tx *sql.Tx) error {
 			if o, err = s.read(ctx, tx, door, tenant, token); err != nil {
 				return err
 			}
-			if o.by == nil || !slices.Contains(o.ways, string(way)) || o.live != nil && o.live.state == coming {
+			if p = o.forWay(string(way)); p == nil || o.live != nil && o.live.state == coming {
 				return ErrNotOffered
 			}
 			if o.live != nil {
@@ -191,7 +272,7 @@ func (s *Store) Pay(ctx context.Context, door portal.Door, tenant, token string,
 			made, err := tx.ExecContext(ctx, `
 				INSERT INTO core.gateway_charges (id, tenant_id, gateway_id, record_key, record_id, client_id, amount, currency, due_on, stamp)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
-				make, tenant, o.by.id, o.link.Key, o.link.ID, o.link.Client, o.page.Terms.Amount, o.page.Currency, o.page.Terms.Due, o.stamp())
+				make, tenant, p.by.id, o.link.Key, o.link.ID, o.link.Client, o.asks(p), o.page.Currency, o.page.Terms.Due, o.stamp(p))
 			if err == nil {
 				if n, _ := made.RowsAffected(); n == 0 { // Another browser was first.
 					return ErrBusy
@@ -203,14 +284,14 @@ func (s *Store) Pay(ctx context.Context, door portal.Door, tenant, token string,
 			return shown, err
 		}
 		if make != "" {
-			if err := s.make(ctx, o, make); err != nil {
+			if err := s.make(ctx, o, p, make); err != nil {
 				return shown, err
 			}
 
 			continue
 		}
-		if o.live.external != "" && o.live.gateway == o.by.id && o.live.stamp == o.stamp() {
-			to, _, err := s.reach(ctx, *o.by)
+		if o.live.external != "" && o.live.gateway == p.by.id && o.live.stamp == o.stamp(p) {
+			to, _, err := s.reach(ctx, p.by)
 			if err != nil {
 				return shown, err
 			}
@@ -221,7 +302,7 @@ func (s *Store) Pay(ctx context.Context, door portal.Door, tenant, token string,
 			if found.State == sdk.GatewayWaits {
 				return to.of.Show(ctx, to, found, way)
 			}
-			if err := s.settle(ctx, *o.live, *o.by, found); err != nil {
+			if err := s.settle(ctx, *o.live, p.by, found); err != nil {
 				return shown, err
 			}
 
@@ -235,22 +316,31 @@ func (s *Store) Pay(ctx context.Context, door portal.Door, tenant, token string,
 	return shown, ErrBusy
 }
 
+// asks is how much a service charges.
+func (o *offering) asks(p *part) int64 {
+	if p.of.OnlyToday {
+		return o.page.Pay
+	}
+
+	return o.page.Terms.Amount
+}
+
 // make charges with the service. What the service does not accept leaves nothing behind.
-func (s *Store) make(ctx context.Context, o *offering, id string) error {
-	to, _, err := s.reach(ctx, *o.by)
+func (s *Store) make(ctx context.Context, o *offering, p *part, id string) error {
+	to, _, err := s.reach(ctx, p.by)
 	if err != nil {
 		return err
 	}
 	terms := o.page.Terms
 	wanted := sdk.GatewayCharge{
 		Ref: id, About: o.page.Number + ": " + o.page.Title, Amount: sdk.Money{AmountMinor: terms.Amount, Currency: o.page.Currency},
-		Due: terms.Due, Discount: terms.Discount, Fine: terms.Fine, Interest: terms.Interest,
+		Due: terms.Due, Discount: terms.Discount, Fine: terms.Fine, Interest: terms.Interest, Today: o.page.Pay,
 	}
-	for _, way := range o.ways {
+	for _, way := range p.ways {
 		wanted.Ways = append(wanted.Ways, sdk.PayWay(way))
 	}
 	made := sdk.GatewayCharged{}
-	if wanted.Payer, err = s.payer(ctx, to, *o.by, o.payer); err == nil {
+	if wanted.Payer, err = s.payer(ctx, to, p.by, o.payer); err == nil {
 		made, err = to.of.Charge(ctx, to, wanted)
 	}
 

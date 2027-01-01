@@ -150,7 +150,14 @@ function Invoice({ page, offer, pays, file }: InvoiceProps) {
           ) : offer && offer.ways.length > 0 ? (
             <>
               {offer.test && <p className="font-medium">{t('core.pay.test')}</p>}
-              <Ways key={page.pay} ways={offer.ways} path={pays} how={page.how} />
+              <Ways
+                key={page.pay}
+                offer={offer}
+                amount={page.pay}
+                currency={page.currency}
+                path={pays}
+                how={page.how}
+              />
             </>
           ) : (
             <p className="break-words whitespace-pre-line">{page.how || t('core.pay.how_ask')}</p>

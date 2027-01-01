@@ -55,7 +55,10 @@ func (c call) Do(ctx context.Context, method, path string, in, out any) error {
 	}
 	down := func(why any) error { return fmt.Errorf("gateways: %s: %v: %w", c.of.ID, why, sdk.ErrGatewayDown) }
 	var body io.Reader
-	if in != nil {
+	kind, once := "application/json", ""
+	if form, ok := in.(sdk.GatewayForm); ok {
+		kind, once, body = "application/x-www-form-urlencoded", form.Once, strings.NewReader(form.Fields.Encode())
+	} else if in != nil {
 		sent, err := json.Marshal(in)
 		if err != nil {
 			return err
@@ -78,8 +81,14 @@ func (c call) Do(ctx context.Context, method, path string, in, out any) error {
 	request.Header.Set(name, value)
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", "core-mkt")
+	for name, value := range c.of.Headers {
+		request.Header.Set(name, value)
+	}
 	if in != nil {
-		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Content-Type", kind)
+	}
+	if once != "" {
+		request.Header.Set("Idempotency-Key", once)
 	}
 	// A redirect would take the key to an address that nobody reviewed.
 	to := http.Client{Transport: c.client.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

@@ -2,20 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { Button, t } from '../../../../web/ui-kit';
 import { MUTED } from '../look';
-import type { PayWay } from './pay';
+import { CardForm } from './CardForm';
+import type { Offer, PayWay } from './pay';
 
 /** What the service gave to pay a charge. */
 interface Shown {
   code: string;
   image?: string;
   link?: string;
+  secret?: string;
 }
 
 const ON =
   'aria-pressed:bg-[var(--surface-base)] aria-pressed:font-medium aria-pressed:shadow-[var(--shadow-sm)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-solid)]';
 
 interface WaysProps {
-  ways: PayWay[];
+  offer: Offer;
+  /** What to pay today. */
+  amount: number;
+  currency: string;
   /** Where the client chooses, or nothing for the team, which only looks. */
   path?: string;
   /** How to pay without a service, for when it does not answer. */
@@ -23,39 +28,48 @@ interface WaysProps {
 }
 
 /** The ways to pay on the page of an invoice. Nothing is charged before the client chooses one. */
-export function Ways({ ways, path, how }: WaysProps) {
-  const [way, setWay] = useState<PayWay>();
+export function Ways({ offer: { ways, form }, amount, currency, path, how }: WaysProps) {
+  const [way, setWay] = useState<PayWay | undefined>(
+    // One form alone is open at once, because looking at it charges nothing.
+    path && ways.length === 1 && form?.ways.includes(ways[0]) ? ways[0] : undefined,
+  );
   const [got, setGot] = useState<Shown>();
   const [wrong, setWrong] = useState('');
   const [said, setSaid] = useState('');
   const asked = useRef(0);
 
+  const ask = async (chosen: PayWay) => {
+    const response = await fetch(path!, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ way: chosen }),
+      redirect: 'manual',
+    });
+
+    return { ok: response.ok, answer: (await response.json().catch(() => ({}))) as Shown & { error?: string } };
+  };
+
+  const inside = !!way && !!path && !!form?.ways.includes(way);
   const choose = async (next: PayWay) => {
     const mine = ++asked.current;
     setWay(next);
     setGot(undefined);
     setWrong('');
     setSaid('');
-    if (!path) return;
+    if (!path || form?.ways.includes(next)) return; // A form charges only when the client sends it.
     try {
-      const response = await fetch(path, {
-        method: 'POST',
-        headers: { Accept: 'application/json', 'content-type': 'application/json' },
-        body: JSON.stringify({ way: next }),
-        redirect: 'manual',
-      });
-      const answer = (await response.json().catch(() => ({}))) as Shown & { error?: string };
+      const { ok, answer } = await ask(next);
       if (mine !== asked.current) return; // They chose another one by now.
-      if (response.ok && (answer.code || answer.link)) setGot(answer);
+      if (ok && (answer.code || answer.link)) setGot(answer);
       else setWrong(answer.error ?? t('core.pay.way_failed'));
-      if (!response.ok) router.reload(); // Something changed, or somebody has just paid.
+      if (!ok) router.reload(); // Something changed, or somebody has just paid.
     } catch {
       if (mine === asked.current) setWrong(t('core.pay.way_failed'));
     }
   };
 
   // The page changes on its own when the money arrives.
-  const waits = !!got;
+  const waits = !!got || inside;
   useEffect(() => {
     if (!waits) return;
     const timer = setInterval(() => {
@@ -96,11 +110,14 @@ export function Ways({ ways, path, how }: WaysProps) {
       <div role="status" className="space-y-4">
         {!way && <p className={MUTED}>{t('core.pay.way_choose_help')}</p>}
         {way && !path && <p>{t('core.pay.way_team')}</p>}
-        {way && path && !got && !wrong && <p className={MUTED}>{t('core.pay.way_making')}</p>}
+        {way && path && !inside && !got && !wrong && <p className={MUTED}>{t('core.pay.way_making')}</p>}
         {wrong && <p className="text-[var(--status-danger)]">{wrong}</p>}
         {wrong && how && <p className="break-words whitespace-pre-line">{how}</p>}
         {got && <p className="sr-only">{t(way === 'card' ? 'core.pay.way_card_ready' : 'core.pay.way_ready')}</p>}
       </div>
+      {inside && (
+        <CardForm form={form!} amount={amount} currency={currency} charge={async () => (await ask(way)).answer} />
+      )}
       {got && (
         <>
           {got.image && (

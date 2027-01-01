@@ -30,6 +30,10 @@ interface Gateway {
   name: string;
   ways: PayWay[];
   currencies: string[];
+  /** It has a second key, for the browser of the client. */
+  public: boolean;
+  /** It takes an invoice in another currency than that of the account. */
+  exchanges: boolean;
 }
 
 interface Connected {
@@ -69,6 +73,8 @@ interface Found {
 }
 
 interface SettingsPaymentsProps {
+  /** The currencies of the agency. */
+  currencies: string[];
   gateways: Gateway[];
   desk: { connected: Connected[]; checks: Check[]; places: Place[] };
   /** The server has pages for the clients. */
@@ -83,7 +89,7 @@ type Doing =
 const textOf = (gateway: Gateway, name: string) => moduleText(`${gateway.module}.gateway.${gateway.id}_${name}`);
 
 /** The services that receive money on the internet, so that an invoice becomes paid on its own (EM-149). */
-export default function SettingsPayments({ gateways, desk, portal, found }: SettingsPaymentsProps) {
+export default function SettingsPayments({ currencies, gateways, desk, portal, found }: SettingsPaymentsProps) {
   const [doing, setDoing] = useState<Doing>();
   const close = () => setDoing(undefined);
   const nameOf = (id: string) => gateways.find((one) => one.id === id)?.name ?? id;
@@ -95,6 +101,11 @@ export default function SettingsPayments({ gateways, desk, portal, found }: Sett
       {desk.connected.length === 0 && (
         <p className="rounded-lg bg-[var(--surface-subtle)] p-5 text-start text-sm">{t('core.gateways.worth')}</p>
       )}
+      {shared(gateways, desk, currencies).map((text) => (
+        <p key={text} className="rounded-lg bg-[var(--surface-subtle)] p-5 text-start text-sm">
+          {text}
+        </p>
+      ))}
       {gateways.map((gateway) => {
         const places = desk.places.filter(({ currency }) => gateway.currencies.includes(currency));
         const mine = desk.connected.filter(({ provider }) => provider === gateway.id);
@@ -125,7 +136,11 @@ export default function SettingsPayments({ gateways, desk, portal, found }: Sett
               </ul>
             )}
             {places.length === 0 ? (
-              <p className={MUTED}>{t('core.gateways.needs_place', { currencies: formatList(gateway.currencies) })}</p>
+              <p className={MUTED}>
+                {t('core.gateways.needs_place', {
+                  currencies: formatList(gateway.currencies.filter((one) => currencies.includes(one))),
+                })}
+              </p>
             ) : (
               left && (
                 <Button
@@ -155,6 +170,34 @@ export default function SettingsPayments({ gateways, desk, portal, found }: Sett
   );
 }
 
+/** Two services with the same way: the one for fewer currencies goes first, as in the offer of internal/core/gateways. */
+function shared(gateways: Gateway[], desk: SettingsPaymentsProps['desk'], currencies: string[]) {
+  const companyOf = (id: string) => desk.places.find((place) => place.id === id)?.company;
+  const all = desk.connected
+    .flatMap((one) => gateways.filter(({ id }) => id === one.provider).map((gateway) => ({ one, gateway })))
+    .sort((a, b) => a.gateway.currencies.length - b.gateway.currencies.length);
+
+  return all.flatMap((first, at) =>
+    all
+      .slice(at + 1)
+      .filter(({ one }) => companyOf(one.place) === companyOf(first.one.place))
+      .flatMap((second) => {
+        const both = first.gateway.currencies.filter(
+          (code) => currencies.includes(code) && second.gateway.currencies.includes(code),
+        );
+        const ways = first.one.ways.filter((way) => second.one.ways.includes(way));
+        if (both.length === 0 || ways.length === 0) return [];
+
+        return t('core.gateways.shared', {
+          first: first.gateway.name,
+          second: second.gateway.name,
+          way: formatList(ways.map((way) => t(`core.pay.way_${way}`))),
+          currencies: formatList(both),
+        });
+      }),
+  );
+}
+
 interface ConnectionProps {
   one: Connected;
   gateway: Gateway;
@@ -164,7 +207,9 @@ interface ConnectionProps {
 
 function Connection({ one, gateway, place, onDo }: ConnectionProps) {
   const facts = [
-    [t('core.gateways.account'), [one.name, one.document].filter(Boolean).join(', ')],
+    ...(one.name || one.document
+      ? [[t('core.gateways.account'), [one.name, one.document].filter(Boolean).join(', ')]]
+      : []),
     [t('core.gateways.ways'), formatList(one.ways.map((way) => t(`core.pay.way_${way}`)))],
     [t('core.gateways.place'), place ? placeName(place) : t('core.gateways.place_gone')],
   ];
@@ -264,23 +309,27 @@ function useChoice(gateway: Gateway, places: Place[], one?: Connected) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const fields = (
     <>
-      <fieldset className="space-y-3">
-        <legend className="mb-2 text-sm font-medium">{t('core.gateways.ways')}</legend>
-        {gateway.ways.map((way) => (
-          <CheckboxField
-            key={way}
-            label={t(`core.pay.way_${way}`)}
-            hint={textOf(gateway, `cost_${way}`)}
-            checked={ways.includes(way)}
-            onChange={(event) => setWays(event.target.checked ? [...ways, way] : ways.filter((other) => other !== way))}
-          />
-        ))}
-        {errors.ways && (
-          <p role="alert" className="text-xs text-[var(--status-danger)]">
-            {errors.ways}
-          </p>
-        )}
-      </fieldset>
+      {gateway.ways.length > 1 && (
+        <fieldset className="space-y-3">
+          <legend className="mb-2 text-sm font-medium">{t('core.gateways.ways')}</legend>
+          {gateway.ways.map((way) => (
+            <CheckboxField
+              key={way}
+              label={t(`core.pay.way_${way}`)}
+              hint={textOf(gateway, `cost_${way}`)}
+              checked={ways.includes(way)}
+              onChange={(event) =>
+                setWays(event.target.checked ? [...ways, way] : ways.filter((other) => other !== way))
+              }
+            />
+          ))}
+          {errors.ways && (
+            <p role="alert" className="text-xs text-[var(--status-danger)]">
+              {errors.ways}
+            </p>
+          )}
+        </fieldset>
+      )}
       <SelectField
         label={t('core.gateways.place')}
         hint={t('core.gateways.place_help', { name: gateway.name })}
@@ -295,6 +344,9 @@ function useChoice(gateway: Gateway, places: Place[], one?: Connected) {
           </option>
         ))}
       </SelectField>
+      {gateway.exchanges && (
+        <p className={`text-xs ${MUTED}`}>{t('core.gateways.exchanges', { name: gateway.name })}</p>
+      )}
     </>
   );
 
@@ -328,6 +380,7 @@ interface ConnectDrawerProps {
 /** Two steps: the key, which the service checks, and then what to do with it. */
 function ConnectDrawer({ gateway, places, found, onClose }: ConnectDrawerProps) {
   const [key, setKey] = useState('');
+  const [publicKey, setPublicKey] = useState('');
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const { place, ways, fields, errors, setErrors } = useChoice(gateway, places);
@@ -342,16 +395,20 @@ function ConnectDrawer({ gateway, places, found, onClose }: ConnectDrawerProps) 
         onFinish: () => setBusy(false),
         onError: (wrong: Record<string, string>) => {
           setErrors(wrong);
-          if (wrong.key) setTried(false);
+          if (wrong.key || wrong.public) setTried(false);
           onError(wrong);
         },
       };
       if (whose)
-        router.post(`${PATH}/${gateway.id}`, { secrets: { key }, place, ways }, { ...options, onSuccess: onClose });
+        router.post(
+          `${PATH}/${gateway.id}`,
+          { secrets: { key }, public: publicKey, place, ways },
+          { ...options, onSuccess: onClose },
+        );
       else {
         router.post(
           `${PATH}/${gateway.id}/key`,
-          { secrets: { key } },
+          { secrets: { key }, public: publicKey },
           {
             ...options,
             onSuccess: () => {
@@ -369,16 +426,18 @@ function ConnectDrawer({ gateway, places, found, onClose }: ConnectDrawerProps) 
         title={t('core.gateways.connect', { name: gateway.name })}
         submitLabel={t(whose ? 'core.gateways.connect_run' : 'core.gateways.try')}
         processing={busy}
-        blocked={!key.trim()}
-        dirty={key !== ''}
+        blocked={!key.trim() || (gateway.public && !publicKey.trim())}
+        dirty={key !== '' || publicKey !== ''}
         onSubmit={send}
         onClose={onClose}
       >
         {whose ? (
           <>
             <div className="space-y-1 rounded-md bg-[var(--surface-subtle)] p-4 text-sm" role="status">
-              <p>{t('core.gateways.works')}</p>
-              <p className="font-medium break-words">{[whose.name, whose.document].filter(Boolean).join(', ')}</p>
+              <p>{t(whose.name || whose.document ? 'core.gateways.works' : 'core.gateways.works_only')}</p>
+              {(whose.name || whose.document) && (
+                <p className="font-medium break-words">{[whose.name, whose.document].filter(Boolean).join(', ')}</p>
+              )}
               {whose.test && <p>{t('core.gateways.test_help')}</p>}
             </div>
             {fields}
@@ -396,6 +455,19 @@ function ConnectDrawer({ gateway, places, found, onClose }: ConnectDrawerProps) 
                   ))}
               </ol>
             </div>
+            {gateway.public && (
+              <TextField
+                label={t('core.gateways.public')}
+                hint={t('core.gateways.public_help')}
+                dir="ltr"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={500}
+                value={publicKey}
+                error={errors.public}
+                onChange={(event) => setPublicKey(event.target.value)}
+              />
+            )}
             <KeyField value={key} error={errors.key} onChange={setKey} />
             <Notice tone="warning">{t('core.gateways.key_power')}</Notice>
           </>
