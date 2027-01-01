@@ -531,6 +531,27 @@ func TestSeeingAsAClient(t *testing.T) {
 	a.assertOut("whoever previewed was suspended", viewer)
 }
 
+func TestTheLogoOfTheClientInThePortal(t *testing.T) {
+	a := newPortalTeam(t)
+	client, other := a.newClient(a.owner, "Aurora"), a.newClient(a.owner, "Boreal")
+	marina, _ := a.contact(client, "Marina")
+	a.open(marina, portalPath).AssertProp("portal.logo", "")
+
+	a.owner.From(a.url(client)).Upload(a.url(client+"/logo"), url.Values{}, webtest.File{Field: "logo", Name: "logo.png", Content: tinyPNG(t, 300, 200)}).
+		AssertProp("status", "The logo was saved.")
+	logo := a.open(marina, portalPath).Prop[string]("portal.logo")
+	a.open(marina, logo).AssertOK().AssertHeader("Content-Type", "image/png")
+	// It is of the company, so whoever sees the portal as a client sees it too.
+	viewer := a.previews(a.owner, client, "")
+	a.open(viewer, portalPath).AssertProp("portal.logo", logo)
+	a.open(viewer, logo).AssertOK()
+
+	rafael, _ := a.contact(other, "Rafael")
+	a.open(rafael, portalPath).AssertProp("portal.logo", "")
+	a.open(rafael, logo).AssertNotFound()
+	a.open(a.client.NewBrowser(), logo).AssertInertia("SignIn")
+}
+
 func TestTheAccountOfAContact(t *testing.T) {
 	a := newPortalTeam(t)
 	client := a.newClient(a.owner, "Aurora")

@@ -17,7 +17,7 @@ export interface PortalProps {
   /** In a preview, the name is that of the contact, or empty for someone who sees every area. Without a photo, and in
    *  every preview, photo is empty. */
   user: { name: string; photo: string; email: string; timeZone: string; theme: Theme; hasSecondFactor: boolean };
-  portal: { client: string; others: PortalClient[]; areas: string[]; works: Works[]; preview: boolean };
+  portal: { client: string; logo: string; others: PortalClient[]; areas: string[]; works: Works[]; preview: boolean };
   /** Another text each time that somebody enters. Absent in a preview. */
   entrance?: string;
   /** Notices that the person has not read, up to 10. */
@@ -49,6 +49,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
         })),
       }))}
       client={portal.client}
+      clientLogo={portal.logo}
       others={portal.others}
       onSwitch={(client) => router.post('/portal/client', { client })}
       bell={portal.preview ? undefined : <PortalBell />}

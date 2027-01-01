@@ -43,6 +43,8 @@ const (
 	AccountPath = Path + "/account"
 	PhotoPath   = Path + "/photo"
 	SwitchPath  = Path + "/client"
+	// ClientLogoPath is the logo of the client whose portal this is.
+	ClientLogoPath = Path + "/logo"
 	// LogoPath is the logo of the agency, also for whoever has not signed in.
 	LogoPath = "/auth/portal/logo"
 	SignOut  = "/auth/portal/logout"
@@ -84,7 +86,12 @@ func Shared(r *web.Request, p *auth.Principal) (inertia.Props, error) {
 		return nil, err
 	}
 
-	photo, err := clients.NewStore(db.From(r).Pool()).OwnPhoto(r, p, PhotoPath)
+	faces := clients.NewStore(db.From(r).Pool())
+	photo, err := faces.OwnPhoto(r, p, PhotoPath)
+	if err != nil {
+		return nil, err
+	}
+	logo, err := faces.OwnLogo(r, p, ClientLogoPath)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +101,7 @@ func Shared(r *web.Request, p *auth.Principal) (inertia.Props, error) {
 			"name": p.FullName, "photo": photo, "email": p.Email, "timeZone": p.Timezone, "theme": p.Theme, "hasSecondFactor": p.HasSecondFactor,
 		},
 		"portal": map[string]any{
-			"client": p.ClientName, "others": others, "areas": openAreas(r, p), "works": menu, "preview": p.IsPreview,
+			"client": p.ClientName, "logo": logo, "others": others, "areas": openAreas(r, p), "works": menu, "preview": p.IsPreview,
 		},
 		"unread":       unread,
 		"announcement": core.StripOf(mine),
@@ -262,6 +269,22 @@ func Photo(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	drawn, err := clients.NewStore(db.From(r).Pool()).OwnImage(r, p, r.PathValue("checksum"))
+
+	return imageOr404(drawn, err)
+}
+
+// ClientLogo serves the logo of the client whose portal this is.
+func ClientLogo(r *web.Request) *web.Response {
+	p, err := auth.MustPrincipalFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	drawn, err := clients.NewStore(db.From(r).Pool()).OwnLogoImage(r, p, r.PathValue("checksum"))
+
+	return imageOr404(drawn, err)
+}
+
+func imageOr404(drawn []byte, err error) *web.Response {
 	if errors.Is(err, auth.ErrNotFound) {
 		return web.Abort(http.StatusNotFound)
 	}

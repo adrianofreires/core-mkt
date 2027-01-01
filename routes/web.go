@@ -467,6 +467,7 @@ func clientPortal(route *routing.Router) {
 		route.Get(brand.PortalFontsPath+"/{family}/{weight}", brand.SampleFont)
 		route.Get(brand.PortalFontsPath+"/{family}/download", brand.DownloadFont)
 		route.Get(portal.AccountPath, portal.Account)
+		route.Get(portal.ClientLogoPath+"/{checksum}", portal.ClientLogo)
 		route.Get(portal.AnnouncementsPath, portal.Announcements)
 		route.Middleware(portal.RequireAccesses{}).Group(func(route *routing.Router) {
 			route.Get(portal.AccessesPath, portal.Accesses)
