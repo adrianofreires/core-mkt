@@ -1,7 +1,8 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, router } from '@inertiajs/react';
 import {
   Avatar,
+  Button,
   IconButton,
   IconChevronDown,
   IconChevronUp,
@@ -28,6 +29,7 @@ import { CommentsSign, MarkText, RecordCell, RepeatSign, StatusIcon, StatusName,
 import { nameOf, optionText, type Cell, type Kind, type List, type Row } from './types';
 import { choicesOf, listedParts } from './parts';
 import type { RecordActions } from './useRecordActions';
+import { AskDrawer, type AskOf } from './asks/AskDrawer';
 
 interface RecordTableProps {
   kind: Kind;
@@ -104,6 +106,7 @@ export function RecordTable({
 }: RecordTableProps) {
   const hours = useHours();
   const { path, texts, statuses, canWrite, inline, deletion } = kind;
+  const [asking, setAsking] = useState<{ id: string; ask: AskOf }>();
   const own = kind.module !== 'core'; // The Core has no generic copies or deletions.
   const picking = !!selection?.picking;
   const look = looksOf(columns);
@@ -122,7 +125,7 @@ export function RecordTable({
     />
   );
 
-  return (
+  const table = (
     <table className={`w-full text-start text-[13px] max-lg:block ${inline ? 'lg:table-fixed' : ''}`}>
       {inline && (
         <colgroup className="max-lg:hidden">
@@ -347,52 +350,80 @@ export function RecordTable({
               })}
               <td
                 onClick={(event) => event.stopPropagation()}
-                className={`cursor-default max-lg:order-1 max-lg:ms-auto max-lg:self-start lg:pe-3 ${picking ? 'max-lg:hidden' : ''}`}
+                className={`cursor-default ${row.turn ? 'max-lg:order-last' : 'max-lg:order-1 max-lg:self-start'} max-lg:ms-auto lg:pe-3 ${picking ? 'max-lg:hidden' : ''}`}
               >
-                <span className="flex justify-end gap-0.5 transition-opacity max-lg:hidden lg:opacity-0 lg:group-focus-within/row:opacity-100 lg:group-hover/row:opacity-100 [@media(hover:none)]:opacity-100">
-                  {!inline && own && (
-                    <IconButton label={t('core.records.view')} onClick={view}>
-                      <IconEye />
-                    </IconButton>
+                <div className="flex items-center justify-end gap-1">
+                  {row.turn && (
+                    <Button
+                      className="min-h-9 text-[13px] whitespace-nowrap max-md:min-h-11 lg:order-last"
+                      aria-label={`${moduleText(row.turn.label)}: ${row.title}`}
+                      onClick={() => {
+                        const ask = kind.asks?.find(({ name }) => name === row.turn?.ask);
+                        if (ask) setAsking({ id: row.id, ask });
+                      }}
+                    >
+                      {moduleText(row.turn.label)}
+                    </Button>
                   )}
-                  {!inline && changes && (
-                    <Menu label={t('core.records.change_status')} icon={<IconCircle />} choices={choices(false)} />
+                  <span className="flex justify-end gap-0.5 transition-opacity max-lg:hidden lg:opacity-0 lg:group-focus-within/row:opacity-100 lg:group-hover/row:opacity-100 [@media(hover:none)]:opacity-100">
+                    {!inline && own && (
+                      <IconButton label={t('core.records.view')} onClick={view}>
+                        <IconEye />
+                      </IconButton>
+                    )}
+                    {!inline && changes && (
+                      <Menu label={t('core.records.change_status')} icon={<IconCircle />} choices={choices(false)} />
+                    )}
+                    {shortcuts.map((shortcut) => (
+                      <IconButton key={shortcut.id} label={shortcut.label} onClick={shortcut.onSelect}>
+                        {shortcut.icon}
+                      </IconButton>
+                    ))}
+                  </span>
+                  {(changes || shortcuts.length > 0) && (own || line) && (
+                    <Menu
+                      className="lg:hidden"
+                      label={t('core.records.actions')}
+                      icon={<IconMore />}
+                      choices={[
+                        ...(line
+                          ? line.more
+                          : [
+                              {
+                                id: 'view',
+                                label: t('core.records.view'),
+                                icon: <IconEye />,
+                                onSelect: view,
+                              },
+                            ]),
+                        ...clocks,
+                        ...(log ? [log] : []),
+                        ...(changes ? choices(true) : []),
+                        ...(line?.shortcuts ?? generic),
+                      ]}
+                    />
                   )}
-                  {shortcuts.map((shortcut) => (
-                    <IconButton key={shortcut.id} label={shortcut.label} onClick={shortcut.onSelect}>
-                      {shortcut.icon}
-                    </IconButton>
-                  ))}
-                </span>
-                {(changes || shortcuts.length > 0) && (own || line) && (
-                  <Menu
-                    className="lg:hidden"
-                    label={t('core.records.actions')}
-                    icon={<IconMore />}
-                    choices={[
-                      ...(line
-                        ? line.more
-                        : [
-                            {
-                              id: 'view',
-                              label: t('core.records.view'),
-                              icon: <IconEye />,
-                              onSelect: view,
-                            },
-                          ]),
-                      ...clocks,
-                      ...(log ? [log] : []),
-                      ...(changes ? choices(true) : []),
-                      ...(line?.shortcuts ?? generic),
-                    ]}
-                  />
-                )}
+                </div>
               </td>
             </tr>
           );
         })}
       </tbody>
     </table>
+  );
+
+  return (
+    <>
+      {table}
+      {asking && (
+        <AskDrawer
+          address={`${path}/${asking.id}`}
+          texts={texts}
+          ask={asking.ask}
+          onClose={() => setAsking(undefined)}
+        />
+      )}
+    </>
   );
 }
 

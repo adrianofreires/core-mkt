@@ -300,6 +300,18 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 			return res.List(ctx, tx, sdk.ListQuery{Search: marker, Filters: map[string][]string{"status": {}}})
 		}})
 	}
+	for _, side := range res.Lists {
+		for _, tab := range append([]string{""}, tabs...) {
+			all = append(all, attempt{"the list " + side.Name + " " + tab, func(ctx context.Context, tx sdk.Tx) (any, error) {
+				return res.List(ctx, tx, sdk.ListQuery{List: side.Name, Tab: tab, Filters: map[string][]string{"status": {}}})
+			}})
+		}
+		if res.Matching != nil {
+			all = append(all, attempt{"Matching of " + side.Name, func(ctx context.Context, tx sdk.Tx) (any, error) {
+				return res.Matching(ctx, tx, sdk.ListQuery{List: side.Name, Filters: map[string][]string{"status": {}}}, 100)
+			}})
+		}
+	}
 	if res.Search != nil {
 		all = append(all, attempt{searchName, func(ctx context.Context, tx sdk.Tx) (any, error) {
 			return res.Search(ctx, tx, sdk.SearchQuery{Text: marker, Limit: 100})

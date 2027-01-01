@@ -231,7 +231,7 @@ func TestTheSummaryOfTheFinances(t *testing.T) {
 
 	// It is the first page of the finances.
 	res := a.open(a.owner, financeSums)
-	if pages := res.Prop[[]map[string]any]("pages"); len(pages) != 4 || pages[0]["path"] != financeSums {
+	if pages := res.Prop[[]map[string]any]("pages"); len(pages) != 5 || pages[0]["path"] != financeSums {
 		t.Errorf("the pages are %v", pages)
 	}
 	if !strings.Contains(res.Body, `"path":"`+financeSums+`","label":"finance.module.name"`) {
@@ -275,7 +275,7 @@ func TestTheSummaryHidesTheTeam(t *testing.T) {
 	a.allow("Team member", "finance.read", "finance.salaries")
 	a.open(bia, financeSums).AssertNotFound()
 	// Whoever reads the entries reads the invoices too, and nothing else.
-	if body := a.open(bia, financePath).AssertPropCount("pages", 2).Body; strings.Contains(body, financeSums) {
+	if body := a.open(bia, financePath).AssertPropCount("pages", 3).Body; strings.Contains(body, financeSums) {
 		t.Error("something leads to the summary")
 	}
 	a.allow("Team member", "finance.read", "finance.results")

@@ -76,7 +76,7 @@ func (r *Registry) share() error {
 				return fmt.Errorf("modules: %s is under %q, which is no list of the menu", first.ListKey(), first.Under)
 			}
 		}
-		if len(lists) == 1 {
+		if len(lists) == 1 && len(first.Lists) == 0 {
 			continue
 		}
 		sums := first.Overview
@@ -90,6 +90,9 @@ func (r *Registry) share() error {
 			for _, one := range lists {
 				if one.Allows(p) {
 					seen = append(seen, Page{Path: "/app/" + one.Path, Label: one.Key(one.Module, "title")})
+					for _, side := range one.Lists {
+						seen = append(seen, Page{Path: one.SidePath(side), Label: one.Key(one.Module, side.Name+"_title")})
+					}
 				}
 			}
 			if len(seen) < 2 {
@@ -105,6 +108,9 @@ func (r *Registry) share() error {
 
 	return nil
 }
+
+// SidePath is the address of one of [Resource.Lists].
+func (r *Resource) SidePath(list sdk.SideList) string { return "/app/" + r.Path + "/" + list.Name }
 
 // OverviewPath is the address of the page of [Resource.Overview].
 func (r *Resource) OverviewPath() string { return "/app/" + r.Path + "/overview" }
@@ -256,7 +262,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
 		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
-	if err := errors.Join(r.checkList(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkPortal(), r.checkReview(), r.checkTimed(), r.checkAutomation(), r.checkPaper(), r.checkAsks(), r.checkWorks(), r.checkOverview(), r.checkStatement(), r.checkReady()); err != nil {
+	if err := errors.Join(r.checkList(), r.checkLists(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkPortal(), r.checkReview(), r.checkTimed(), r.checkAutomation(), r.checkPaper(), r.checkAsks(), r.checkWorks(), r.checkOverview(), r.checkStatement(), r.checkReady()); err != nil {
 		return err
 	}
 	icons := []sdk.Icon{r.Icon}
@@ -317,6 +323,22 @@ func (r *Resource) checkList() error {
 		return errors.New("ListEditor needs a lowercase name of its own, Items, and Save")
 	case !slices.Contains(sdk.Icons, list.Icon):
 		return fmt.Errorf("the Core has no icon %q", list.Icon)
+	}
+
+	return nil
+}
+
+// checkLists also refuses the name of another page of the same kind of record.
+func (r *Resource) checkLists() error {
+	names := []string{"new", "ids", "look", "bulk", "import", "overview", "statement", "ready", "statuses", "templates"}
+	if r.ListEditor != nil {
+		names = append(names, r.ListEditor.Name)
+	}
+	for _, list := range r.Lists {
+		if !kindRe.MatchString(list.Name) || slices.Contains(names, list.Name) || r.List == nil || r.Inside != "" || r.Inline || r.Board != nil {
+			return fmt.Errorf("the list %q needs a lowercase name of its own, and List without Inline or Board", list.Name)
+		}
+		names = append(names, list.Name)
 	}
 
 	return nil

@@ -60,7 +60,7 @@ func CountOf(r *web.Request, who modules.Who, resource *modules.Resource, with m
 func ListOf(r *web.Request, who modules.Who, resource *modules.Resource, with map[string]string) (props inertia.Props, err error) {
 	p := pages{resource}
 	err = services.From(r.Context()).Modules.Read(r.Context(), db.From(r).Pool(), who, resource, func(ctx context.Context, tx sdk.Tx) error {
-		listed, err := p.listing(ctx, tx, r, with, true)
+		listed, err := p.listing(ctx, tx, r, with, true, "")
 		if err != nil {
 			return err
 		}

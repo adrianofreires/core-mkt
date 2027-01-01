@@ -28,6 +28,9 @@ func tabOf(q sdk.ListQuery) string {
 // around are the entries that a page may show: those of its client or of its account, and none that the person may not know.
 func around(tx sdk.Tx, q sdk.ListQuery, set categorySet) *sdk.Where {
 	where := hiding(tx, set)
+	if q.List == payables {
+		where.And(isPayable)
+	}
 	if client := q.With["client"]; client != "" {
 		where.And(`e.client_id = ?::uuid`, client)
 	}
@@ -49,7 +52,12 @@ func which(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet) (*s
 		return nil, err
 	}
 	where := around(tx, q, set)
-	switch tabOf(q) {
+	tab := tabOf(q)
+	if q.List == payables {
+		tab = ""
+		duesIn(where, q, set, today)
+	}
+	switch tab {
 	case tabOpen:
 		where.And(`e.paid_on IS NULL`)
 	case tabPaid:
@@ -90,7 +98,7 @@ func which(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, set categorySet) (*s
 		if err != nil {
 			return nil, err
 		}
-		where.And(`e.client_id = ANY(?::uuid[]) OR `+sdk.InName("e.title"), clients, sdk.Words(search))
+		where.And(`e.client_id = ANY(?::uuid[]) OR `+sdk.InName("e.title || ' ' || e.supplier"), clients, sdk.Words(search))
 	}
 
 	return where, nil
@@ -113,6 +121,9 @@ func matching(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, limit int) ([]str
 }
 
 func list(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
+	if q.List == payables {
+		return listPayables(ctx, tx, q)
+	}
 	page := &sdk.List{
 		Tab: tabOf(q), Rows: []sdk.Row{}, Empty: "finance.entry.none", Hint: "finance.entry.none_help",
 		Columns: []sdk.Column{{Label: "finance.entry.amount"}, {Label: "finance.entry.day"}, {Label: "finance.entry.situation", Wide: true}},
@@ -368,7 +379,7 @@ func search(ctx context.Context, tx sdk.Tx, q sdk.SearchQuery) (*sdk.SearchResul
 		return nil, err
 	}
 	where := hiding(tx, set)
-	where.And(`e.client_id = ANY(?::uuid[]) OR `+sdk.InName("e.title"), clients, q.Words())
+	where.And(`e.client_id = ANY(?::uuid[]) OR `+sdk.InName("e.title || ' ' || e.supplier"), clients, q.Words())
 	result := &sdk.SearchResult{Hits: []sdk.Hit{}, Tab: tabAll}
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id()`+where.String(), where.Args...).Scan(&result.Total); err != nil {
 		return nil, err

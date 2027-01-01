@@ -19,7 +19,9 @@ import { FilterPanel, SAVED } from './FilterPanel';
 import { chosenOf, chosenText, queryOf, usedOf, type Chosen } from './filters';
 import { useHold } from './fresh';
 import { CARD, FLOATING, H2, INPUT, MUTED } from './look';
+import { Amounts } from '../money/Amounts';
 import { inTurn } from './queue';
+import { TONES } from './RecordCell';
 import { RecordTable, type DrawLast, type LineActs } from './RecordTable';
 import { listedParts } from './parts';
 import { nameOf, type Bulk, type List, type Listing, type Period, type Row, type View } from './types';
@@ -47,6 +49,8 @@ interface RecordListingProps extends Listing {
   drawLast?: DrawLast;
   /** A button exports everything that passes the filters, in place of a box to select each record. */
   exportsAll?: boolean;
+  /** The name of the list, when it is another one of the same records: sdk.SideList. */
+  side?: string;
 }
 
 /**
@@ -66,6 +70,7 @@ export function RecordListing(props: RecordListingProps) {
     acts,
     drawLast,
     exportsAll,
+    side,
     ...rest
   } = props;
   const { view, board, period, ...kind } = rest;
@@ -179,6 +184,7 @@ export function RecordListing(props: RecordListingProps) {
   const reachEverything = async (then: (ids: string[]) => void) => {
     const all = new URLSearchParams(query(chosen, search));
     for (const [name, value] of Object.entries(within ?? {})) all.set(`with.${name}`, value);
+    if (side) all.set('list', side);
     setFailed(false);
     try {
       const response = await fetch(`${kind.path}/ids?${all}`, { headers: { Accept: 'application/json' } });
@@ -192,6 +198,7 @@ export function RecordListing(props: RecordListingProps) {
 
   return (
     <div className="space-y-4">
+      {(!!list.sums?.length || !!list.notes?.length) && <ListSums sums={list.sums ?? []} notes={list.notes ?? []} />}
       {list.tabs && (
         <TabLinks
           label={t('core.records.lists')}
@@ -531,6 +538,30 @@ export function RecordListing(props: RecordListingProps) {
       )}
       {actions.dialog}
     </div>
+  );
+}
+
+/** What the records add up to, above the list. */
+function ListSums({ sums, notes }: { sums: NonNullable<List['sums']>; notes: NonNullable<List['notes']> }) {
+  return (
+    <section className="space-y-2 text-start">
+      <dl className="grid gap-4 sm:grid-cols-3">
+        {sums.map((sum) => (
+          <div key={sum.label} className={`${CARD} p-4`}>
+            <dt className={`text-xs ${MUTED}`}>{moduleText(sum.label)}</dt>
+            <dd className="mt-1 text-xl font-semibold tabular-nums">
+              <Amounts all={sum.amounts ?? []} />
+            </dd>
+            <dd className={`mt-0.5 text-xs ${TONES[sum.tone ?? '']}`}>{moduleText(sum.about.key, sum.about.values)}</dd>
+          </div>
+        ))}
+      </dl>
+      {notes.map((note, at) => (
+        <p key={at} className={`text-sm ${TONES[note.tone ?? '']}`}>
+          {moduleText(note.key, note.values)}
+        </p>
+      ))}
+    </section>
   );
 }
 

@@ -77,6 +77,9 @@ var markPaidOnTime string
 //go:embed migrations/0012_bills_alone.sql
 var createBillsAlone string
 
+//go:embed migrations/0013_suppliers.sql
+var nameSuppliers string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -107,6 +110,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0010", Name: "bills", UpSQL: createBills},
 		{ModuleID: "finance", Version: "0011", Name: "paid_on_time", UpSQL: markPaidOnTime},
 		{ModuleID: "finance", Version: "0012", Name: "bills_alone", UpSQL: createBillsAlone},
+		{ModuleID: "finance", Version: "0013", Name: "suppliers", UpSQL: nameSuppliers},
 	}
 }
 
@@ -133,10 +137,11 @@ func (module) Resources() []sdk.Resource {
 		{
 			Kind: entryKind, Path: "finance", Icon: sdk.IconMoney, Read: read, Write: write, OfClient: true, Refills: []string{"account", "to"},
 			ListEditor: categoryEditor(),
+			Lists:      []sdk.SideList{{Name: payables}},
 			List:       list, Matching: matching, Search: search, Show: show, Form: form, Save: save,
 			Delete:  &sdk.Deletion{Permission: erase, Run: removeOne},
 			Actions: []sdk.Action{{Name: repeatFrom, Permission: write, Run: follow}},
-			Asks:    []sdk.Ask{settling()}, Bulk: bulk(), ExportMany: exportMany,
+			Asks:    []sdk.Ask{settling(), receiving()}, Bulk: bulk(), ExportMany: exportMany,
 			Overview:  &sdk.Overview{Sees: sees, Read: overview, First: results},
 			Statement: statement(),
 		},

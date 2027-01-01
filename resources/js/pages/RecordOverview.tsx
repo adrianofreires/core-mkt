@@ -26,7 +26,7 @@ interface Sums {
   start?: Say;
   choices?: SumsChoice[];
   says?: Say[];
-  totals: { label: string; amount: number; about: Said; tone?: Tone }[];
+  totals: { label: string; amount: number; about: Said; tone?: Tone; go?: { label: Said; href: string } }[];
   note?: Said;
   statements?: Statement[];
   trend?: Trend;
@@ -156,7 +156,15 @@ export default function RecordOverview({ sums, pages, heading, ...kind }: Record
               {totals.map((total) => (
                 <div key={total.label} className={`${CARD} p-4`}>
                   <dt className={`text-xs ${MUTED}`}>{moduleText(total.label)}</dt>
-                  <dd className="mt-1 text-xl font-semibold tabular-nums">{formatMoney(total.amount, currency)}</dd>
+                  <dd className="mt-1 text-xl font-semibold tabular-nums">
+                    {total.go ? (
+                      <Link href={total.go.href} className="underline-offset-4 hover:underline">
+                        {formatMoney(total.amount, currency)}
+                      </Link>
+                    ) : (
+                      formatMoney(total.amount, currency)
+                    )}
+                  </dd>
                   <dd className={`mt-0.5 text-xs ${TONES[total.tone ?? '']}`}>
                     {moduleText(total.about.key, total.about.values)}
                   </dd>

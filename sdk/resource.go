@@ -58,6 +58,8 @@ type Resource struct {
 	// Under is the kind of the module on whose place of the menu these records are, or empty. Both lists then share a page, with
 	// a tab for each one that the person reads, whose name is that of the module.
 	Under string
+	// Lists are other lists of these records, each one with a page of its own beside the first, such as what is still to pay.
+	Lists []SideList
 	// Look returns what the form of a record would do, while somebody writes it, or is nil. It goes with a [FieldDeal] that
 	// Changes a deal, and writes nothing.
 	Look func(ctx context.Context, tx Tx, target Target, values Values) (*Outlook, error)
@@ -164,6 +166,15 @@ type Resource struct {
 	// ForClient returns what a client may read of a record, such as an invoice, or is nil. The Core makes the PDF, which the
 	// person downloads and sends on their own. Nothing of the team goes in it, and the Core adds no custom field.
 	ForClient func(ctx context.Context, tx Tx, id string) (name string, doc *Document, err error)
+}
+
+// SideList is another list of the records of a [Resource], with the same permissions, changes, and page of each record. Its
+// address is the name after the path of the records, and [ListQuery.List] has it in List and in Matching. The button that creates
+// a record there sends it to Form in [Target.With], as "list". Its texts are <name>_title, <name>_description, and
+// <name>_create.
+type SideList struct {
+	// Name is lowercase, such as payables.
+	Name string
 }
 
 // Deletion takes a record away, with everything that belongs to it. Nobody brings it back.
@@ -455,6 +466,8 @@ const PageSize = 50
 
 // ListQuery is what a person asks of a list.
 type ListQuery struct {
+	// List is the name of a [SideList], or empty for the first list.
+	List string
 	// Tab is one of the lists that a List names in Tabs, or anything else for the first one.
 	Tab    string
 	Search string
@@ -498,6 +511,9 @@ type List struct {
 	// More reports that there is another page, and Total counts the records of all of them.
 	More  bool `json:"more"`
 	Total int  `json:"total"`
+	// Sums go above the records, and Notes below the sums. They are about the whole list, whatever the filters are.
+	Sums  []ListSum `json:"sums,omitempty"`
+	Notes []Note    `json:"notes,omitempty"`
 	// Parts counts the records of Total that are parts of another one. Nested says that a part is only in
 	// [Row.Parts], and not in Rows, while its whole passes the filters too.
 	Parts  int  `json:"parts,omitzero"`
@@ -507,6 +523,15 @@ type List struct {
 	// Hint is the key of a line below the list, with HintValues.
 	Hint       string         `json:"hint,omitempty"`
 	HintValues map[string]any `json:"hint_values,omitempty"`
+}
+
+// ListSum is what some of the records of a [List] add up to, with one amount for each currency: see [AddUp]. Label is the key of
+// its name.
+type ListSum struct {
+	Label   string  `json:"label"`
+	Amounts []Money `json:"amounts"`
+	About   Notice  `json:"about"`
+	Tone    Tone    `json:"tone,omitempty"`
 }
 
 // Group is a part of a list. Name is that of the rows in it, and Count has those of every page.
@@ -594,6 +619,8 @@ type Row struct {
 	Muted bool   `json:"muted,omitzero"`
 	// Stays is that of [Record].
 	Stays bool `json:"stays,omitzero"`
+	// Turn is an [Ask] that the person may start without opening the record, or nil.
+	Turn *Turn `json:"turn,omitempty"`
 	// Href opens another page in place of that of the record.
 	Href string `json:"href,omitempty"`
 }
@@ -1337,6 +1364,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 		if ask.Run != nil {
 			names = append(names, "ask_"+ask.Name+"_run", "ask_"+ask.Name+"_done")
 		}
+	}
+	for _, list := range r.Lists {
+		names = append(names, list.Name+"_title", list.Name+"_description", list.Name+"_create")
 	}
 	if len(r.Statuses) > 0 {
 		names = append(names, "status")

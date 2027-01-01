@@ -269,7 +269,7 @@ func (b *books) now(ctx context.Context, sums *sdk.Sums) error {
 	sums.Totals = []sdk.Total{
 		{Label: "finance.sums.today", Amount: b.balance, About: sdk.Notice{Key: "finance.sums.accounts", Values: map[string]any{"count": used}}},
 		{Label: "finance.sums.receive", Amount: b.receive, About: aboutIn, Tone: toneIn},
-		{Label: "finance.sums.pay", Amount: b.pay, About: aboutOut, Tone: toneOut},
+		{Label: "finance.sums.pay", Amount: b.pay, About: aboutOut, Tone: toneOut, Go: &sdk.Go{List: payables}},
 		{Label: "finance.sums.expected", Amount: b.balance + b.receive - b.lateIn - b.pay, About: expected},
 	}
 	if len(sums.Currencies) > 1 {

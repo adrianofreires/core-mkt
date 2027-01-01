@@ -5,10 +5,11 @@ import {
   type Format,
   type ModuleIconName,
   type MessageValues,
+  type Money,
 } from '../../../web/ui-kit';
 import type { Checklist } from './checklists';
 import type { AskOf } from './asks/AskDrawer';
-import type { AskForm, Banner, Outlook, Shift, Turn } from './asks/asks';
+import type { AskForm, Banner, Note, Outlook, Shift, Turn } from './asks/asks';
 import type { DealForm } from '../deal/deal';
 import type { Following } from './extras/NoticesBox';
 import type { PaperForm } from './paper/PaperInput';
@@ -271,6 +272,8 @@ export interface Row {
   href?: string;
   /** Nobody deletes it. */
   stays?: boolean;
+  /** A question that the person may answer without opening the record. */
+  turn?: Turn;
 }
 
 export type View = 'board' | 'calendar' | 'timeline';
@@ -362,6 +365,9 @@ export interface List {
   empty: string;
   hint?: string;
   hint_values?: Record<string, number>;
+  /** What the whole list adds up to, whatever the filters are. */
+  sums?: { label: string; amounts: Money[] | null; about: Said; tone?: Tone }[];
+  notes?: Note[];
 }
 
 /** A list of records, alone or in a tab of the record that they belong to. */
