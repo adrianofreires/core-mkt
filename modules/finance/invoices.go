@@ -32,6 +32,9 @@ const (
 	pieceLate   = "late" // Fine and interest, which nobody knew before the payment.
 	pieceTax    = "tax"  // Withheld by the client. It waits as an entry too, because that money will never come.
 	pieceFee    = "fee"  // Kept by a bank or by a payment service.
+
+	pieceBack       = "back" // Given back to the client.
+	pieceBackTheirs = "back_theirs"
 )
 
 // The categories that only the module chooses. Those that an agency took away are still there, out of use: see [categoriesOf].
@@ -55,21 +58,25 @@ type invoice struct {
 	Fine, Interest, Withheld              int64 // Hundredths of a percent.
 	Fiscal, Void                          string
 	paidWork, paidTheirs, paidTax, gotten int64 // What the payments had together. What the agency forgave counts as paid.
-	payments                              int
+	paidFee, backWork, backTheirs         int64
+	payments, refunds                     int
 	last                                  string // The day of the last payment, or empty.
 }
 
 const selectInvoices = `
 	SELECT i.id::text, i.number, i.client_id::text, i.title, i.note, i.account_id::text, i.currency, i.amount, i.credit, i.category_id, i.theirs,
 		COALESCE(i.theirs_category_id, ''), i.belongs_on::text, i.due_on::text, i.fine, i.interest, i.withheld, i.fiscal, COALESCE(i.void_reason, ''),
-		p.work, p.theirs, p.tax, p.arrived, p.times, p.last` + fromInvoices
+		p.work, p.theirs, p.tax, p.fee, p.arrived, p.times, p.last, b.work, b.theirs, b.times` + fromInvoices
 
 // A subquery and not a sum in each row of the list, so that the conditions of a list may use it.
 const fromInvoices = `
 	FROM mod_finance.invoices i CROSS JOIN LATERAL (
-		SELECT COALESCE(SUM(r.work + r.forgiven), 0)::bigint AS work, COALESCE(SUM(r.theirs), 0)::bigint AS theirs, COALESCE(SUM(r.tax), 0)::bigint AS tax,
+		SELECT COALESCE(SUM(r.work + r.forgiven), 0)::bigint AS work, COALESCE(SUM(r.theirs), 0)::bigint AS theirs, COALESCE(SUM(r.tax), 0)::bigint AS tax, COALESCE(SUM(r.fee), 0)::bigint AS fee,
 			COALESCE(SUM(r.arrived), 0)::bigint AS arrived, COUNT(*)::int AS times, COALESCE(MAX(r.day)::text, '') AS last
 		FROM mod_finance.receipts r WHERE r.tenant_id = i.tenant_id AND r.invoice_id = i.id) p
+	CROSS JOIN LATERAL (
+		SELECT COALESCE(SUM(g.amount) FILTER (WHERE NOT g.theirs), 0)::bigint AS work, COALESCE(SUM(g.amount) FILTER (WHERE g.theirs), 0)::bigint AS theirs, COUNT(*)::int AS times
+		FROM mod_finance.refunds g WHERE g.tenant_id = i.tenant_id AND g.invoice_id = i.id) b
 	WHERE i.tenant_id = core.rls_tenant_id()`
 
 // isOwed is the condition of an invoice that waits for money.
@@ -78,7 +85,7 @@ const isOwed = `(i.void_reason IS NULL AND i.amount - i.credit + i.theirs > p.wo
 func scanInvoice(row sdk.Scanner, i *invoice) error {
 	return row.Scan(&i.ID, &i.Number, &i.ClientID, &i.Title, &i.Note, &i.AccountID, &i.Currency, &i.Amount, &i.Credit, &i.CategoryID, &i.Theirs,
 		&i.TheirsCategoryID, &i.Belongs, &i.Due, &i.Fine, &i.Interest, &i.Withheld, &i.Fiscal, &i.Void,
-		&i.paidWork, &i.paidTheirs, &i.paidTax, &i.gotten, &i.payments, &i.last)
+		&i.paidWork, &i.paidTheirs, &i.paidTax, &i.paidFee, &i.gotten, &i.payments, &i.last, &i.backWork, &i.backTheirs, &i.refunds)
 }
 
 func findInvoice(ctx context.Context, tx sdk.Tx, id string) (i invoice, err error) {
@@ -325,6 +332,8 @@ func (i invoice) row(tx sdk.Tx, today string, accounts accountSet) (row sdk.Row,
 	situation := sdk.LabelCell("finance.invoice.is_" + i.situation(today))
 	if held := i.held(); held > 0 {
 		situation.Mark = &sdk.Mark{Label: "finance.invoice.withholds"}
+	} else if i.refunds > 0 {
+		situation.Mark = &sdk.Mark{Label: "finance.invoice.gave_back"}
 	}
 	row = sdk.Row{
 		ID: i.ID, Title: i.Title, Muted: i.Void != "",
@@ -434,6 +443,10 @@ func showInvoice(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 	if err != nil {
 		return nil, err
 	}
+	gone, err := refundsOf(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
 	if tab != tabActivity {
 		tab = tabOverview
 	}
@@ -499,6 +512,9 @@ func showInvoice(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 	record.Panels = []sdk.Panel{i.charged(tx, set, all)}
 	if len(all) > 0 {
 		record.Panels = append(record.Panels, received(accounts, all))
+	}
+	if len(gone) > 0 {
+		record.Panels = append(record.Panels, returned(accounts, gone))
 	}
 	if i.Note != "" {
 		record.Panels = append(record.Panels, sdk.Panel{Kind: sdk.PanelText, Label: "finance.entry.note", Text: i.Note})
@@ -566,7 +582,7 @@ func (i invoice) charged(tx sdk.Tx, set categorySet, all []receipt) sdk.Panel {
 	for _, one := range []struct {
 		label  string
 		amount int64
-	}{{"received", i.gotten}, {"received_late", -late}, {"tax_held", tax}, {"fee_kept", fee}, {"forgiven", forgiven}} {
+	}{{"received", i.gotten}, {"received_late", -late}, {"tax_held", tax}, {"fee_kept", fee}, {"forgiven", forgiven}, {"given_back", -i.backWork - i.backTheirs}} {
 		if one.amount != 0 {
 			foot(one.label, one.amount)
 		}
@@ -962,14 +978,14 @@ func (i invoice) update(ctx context.Context, tx sdk.Tx, before invoice) error {
 		return err
 	}
 	if i.payments > 0 && (i.Title != before.Title || i.CategoryID != before.CategoryID || i.Belongs != before.Belongs) {
-		for _, piece := range []string{pieceWork, pieceTheirs, pieceLate, pieceTax, pieceFee} {
+		for _, piece := range []string{pieceWork, pieceTheirs, pieceLate, pieceTax, pieceFee, pieceBack, pieceBackTheirs} {
 			e, err := i.piece(tx, piece, 1)
 			if err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `
 				UPDATE mod_finance.entries SET title = $3, category_id = $4, belongs_on = CASE WHEN piece = 'late' THEN belongs_on ELSE $5::date END, updated_at = NOW(), updated_by = $6
-				WHERE tenant_id = core.rls_tenant_id() AND invoice_id = $1 AND receipt_id IS NOT NULL AND piece = $2`, i.ID, piece, e.Title, e.CategoryID, i.Belongs, tx.Person().UserID); err != nil {
+				WHERE tenant_id = core.rls_tenant_id() AND invoice_id = $1 AND paid_on IS NOT NULL AND piece = $2`, i.ID, piece, e.Title, e.CategoryID, i.Belongs, tx.Person().UserID); err != nil {
 				return err
 			}
 		}
@@ -995,6 +1011,10 @@ func (i invoice) piece(tx sdk.Tx, piece string, amount int64) (e entry, err erro
 		e.Kind, e.CategoryID = kindOut, taxCategory
 	case pieceFee:
 		e.Kind, e.CategoryID = kindOut, feeCategory
+	case pieceBack: // Less revenue, and not an expense: see [books.result].
+		e.Kind = kindOut
+	case pieceBackTheirs:
+		e.Kind, e.CategoryID = kindOut, cmp.Or(i.TheirsCategoryID, adsCategory)
 	}
 	e.Title, err = tx.Text("finance.invoice.entry_"+piece, map[string]any{"title": i.Title})
 	e.Title = short(e.Title)
@@ -1003,12 +1023,12 @@ func (i invoice) piece(tx sdk.Tx, piece string, amount int64) (e entry, err erro
 }
 
 const insertPiece = `
-	INSERT INTO mod_finance.entries (id, tenant_id, kind, title, account_id, currency, amount, category_id, client_id, belongs_on, due_on, paid_on, invoice_id, receipt_id, piece, created_by, updated_by)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, '')::date, $13, NULLIF($14, '')::uuid, $15, $16, $16)`
+	INSERT INTO mod_finance.entries (id, tenant_id, kind, title, account_id, currency, amount, category_id, client_id, belongs_on, due_on, paid_on, invoice_id, receipt_id, refund_id, piece, created_by, updated_by)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, '')::date, $13, NULLIF($14, '')::uuid, NULLIF($15, '')::uuid, $16, $17, $17)`
 
 func (e entry) postPiece(ctx context.Context, tx sdk.Tx, more string) error {
 	who := tx.Person()
-	_, err := tx.Exec(ctx, insertPiece+more, e.ID, who.TenantID, e.Kind, e.Title, e.AccountID, e.Currency, e.Amount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.InvoiceID, e.ReceiptID, e.Piece, who.UserID)
+	_, err := tx.Exec(ctx, insertPiece+more, e.ID, who.TenantID, e.Kind, e.Title, e.AccountID, e.Currency, e.Amount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.InvoiceID, e.ReceiptID, e.RefundID, e.Piece, who.UserID)
 
 	return err
 }
@@ -1029,14 +1049,14 @@ func (i invoice) post(ctx context.Context, tx sdk.Tx) error {
 		if err != nil {
 			return err
 		}
-		if err := e.postPiece(ctx, tx, ` ON CONFLICT (tenant_id, invoice_id, piece) WHERE invoice_id IS NOT NULL AND receipt_id IS NULL
+		if err := e.postPiece(ctx, tx, ` ON CONFLICT (tenant_id, invoice_id, piece) WHERE invoice_id IS NOT NULL AND receipt_id IS NULL AND refund_id IS NULL
 			DO UPDATE SET title = EXCLUDED.title, account_id = EXCLUDED.account_id, amount = EXCLUDED.amount, category_id = EXCLUDED.category_id, client_id = EXCLUDED.client_id,
 				belongs_on = EXCLUDED.belongs_on, due_on = EXCLUDED.due_on, updated_at = NOW(), updated_by = EXCLUDED.updated_by`); err != nil {
 			return err
 		}
 	}
 
-	return dropPieces(ctx, tx, `invoice_id = $1 AND receipt_id IS NULL AND piece = ANY($2::text[])`, i.ID, gone)
+	return dropPieces(ctx, tx, `invoice_id = $1 AND paid_on IS NULL AND piece = ANY($2::text[])`, i.ID, gone)
 }
 
 func dropPieces(ctx context.Context, tx sdk.Tx, which string, args ...any) error {
@@ -1091,12 +1111,12 @@ func exportInvoices(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*
 
 		return &sdk.Exported{Document: &sdk.Document{Title: title, Parts: []sdk.DocumentPart{part}}}, nil
 	}
-	table := sdk.Table{Name: "invoices", Columns: []string{"number", "client", "description", "currency", "work", "credit", "client_money", "total", "received", "left", "to_withhold", "work_month", "due_on", "situation", "account", "fiscal_number"}}
+	table := sdk.Table{Name: "invoices", Columns: []string{"number", "client", "description", "currency", "work", "credit", "client_money", "total", "received", "given_back", "left", "to_withhold", "work_month", "due_on", "situation", "account", "fiscal_number"}}
 	for _, i := range found {
 		money := func(amount int64) string { return sdk.AmountText(amount, i.Currency) }
 		table.IDs = append(table.IDs, i.ID)
 		table.Rows = append(table.Rows, []string{
-			fmt.Sprint(i.Number), clients[i.ClientID].Name, i.Title, i.Currency, money(i.Amount), money(i.Credit), money(i.Theirs), money(i.total()), money(i.gotten), money(i.left()), money(i.held()),
+			fmt.Sprint(i.Number), clients[i.ClientID].Name, i.Title, i.Currency, money(i.Amount), money(i.Credit), money(i.Theirs), money(i.total()), money(i.gotten), money(i.backWork + i.backTheirs), money(i.left()), money(i.held()),
 			i.Belongs[:len("2027-03")], i.Due, i.situation(today), accounts.find(i.AccountID).Name, i.Fiscal,
 		})
 	}

@@ -27,7 +27,7 @@ type entry struct {
 	Bill                                       string // The month in which the bill of a card is due, or empty.
 	Series                                     string // The repetition that it is a part of, or empty.
 	AreaID                                     string // Of an expense, or empty.
-	InvoiceID, ReceiptID, Piece                string // Of an entry that an invoice owns, or empty.
+	InvoiceID, ReceiptID, RefundID, Piece      string // Of an entry that an invoice owns, or empty.
 	Brought                                    bool   // A statement creates it now. The database does not say it.
 }
 
@@ -35,7 +35,7 @@ const entryColumns = `
 	e.id::text, e.kind, e.title, e.note, e.account_id::text, e.currency, e.amount, COALESCE(e.to_account_id::text, ''), COALESCE(e.to_currency, ''), COALESCE(e.to_amount, 0),
 		COALESCE(e.category_id, ''), COALESCE(e.client_id::text, ''), e.belongs_on::text, COALESCE(e.due_on::text, ''), COALESCE(e.paid_on::text, ''),
 		COALESCE(e.parts, 0), COALESCE(e.bill_on::text, ''), COALESCE(e.series_id::text, ''), COALESCE(e.area_id::text, ''),
-		COALESCE(e.invoice_id::text, ''), COALESCE(e.receipt_id::text, ''), COALESCE(e.piece, '')`
+		COALESCE(e.invoice_id::text, ''), COALESCE(e.receipt_id::text, ''), COALESCE(e.refund_id::text, ''), COALESCE(e.piece, '')`
 
 const selectEntries = `SELECT ` + entryColumns + ` FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id()`
 
@@ -45,7 +45,7 @@ func scan(row sdk.Scanner, e *entry) error { return row.Scan(e.places()...) }
 func (e *entry) places() []any {
 	return []any{&e.ID, &e.Kind, &e.Title, &e.Note, &e.AccountID, &e.Currency, &e.Amount, &e.ToAccountID, &e.ToCurrency, &e.ToAmount,
 		&e.CategoryID, &e.ClientID, &e.Belongs, &e.Due, &e.Paid, &e.Parts, &e.Bill, &e.Series, &e.AreaID,
-		&e.InvoiceID, &e.ReceiptID, &e.Piece}
+		&e.InvoiceID, &e.ReceiptID, &e.RefundID, &e.Piece}
 }
 
 // hiding leaves out the entries of the team for who may not know about them. Every query that finds entries has it. A bill of a
@@ -112,6 +112,8 @@ func (e entry) situation() string {
 		return "will_hold"
 	case e.isHeld(), e.Piece == pieceFee:
 		return "held"
+	case e.RefundID != "":
+		return "given_back"
 	case e.isBill() && e.Paid != "":
 		return "paid_bill"
 	case e.isBill():
@@ -342,7 +344,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 			return nil, err
 		}
 		if target.Operation == sdk.Copy { // The next one of the same expense, which nobody paid yet.
-			e.Belongs, e.Series, e.InvoiceID, e.ReceiptID, e.Piece = "", "", "", "", ""
+			e.Belongs, e.Series, e.InvoiceID, e.ReceiptID, e.RefundID, e.Piece = "", "", "", "", "", ""
 			switch {
 			case e.isPurchase():
 				e.Paid = today

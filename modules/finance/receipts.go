@@ -177,7 +177,7 @@ type invoiceAsk struct {
 }
 
 func (i invoice) stamp() string {
-	return strings.Join([]string{strconv.Itoa(i.payments), strconv.FormatInt(i.left(), 10), i.Due, i.Fiscal, "."}, "|") // Never a space at an end, which a form takes away.
+	return strings.Join([]string{strconv.Itoa(i.payments), strconv.Itoa(i.refunds), strconv.FormatInt(i.left(), 10), i.Due, i.Fiscal, "."}, "|") // Never a space at an end, which a form takes away.
 }
 
 func (q invoiceAsk) ask() sdk.Ask {
@@ -243,6 +243,7 @@ func invoiceAsks() []sdk.Ask {
 		{name: "due", permission: write, allowed: invoice.owes, form: dueForm, run: putOff},
 		{name: "credit", permission: write, allowed: func(i invoice) bool { return i.leftWork() > 0 }, form: creditForm, run: credit},
 		{name: "fiscal", permission: write, allowed: func(invoice) bool { return true }, form: fiscalForm, run: keepFiscal},
+		{name: "refund", permission: write, allowed: invoice.givesBack, form: refundForm, look: refundLook, run: giveBack},
 		{name: "unreceive", permission: write, danger: true, allowed: invoice.paid, form: unreceiveForm, run: unreceive},
 		{name: "void", permission: erase, danger: true, allowed: func(i invoice) bool { return !i.paid() }, form: voidForm, run: void},
 	} {
@@ -267,7 +268,11 @@ func (i invoice) turns(tx sdk.Tx, all []receipt) []sdk.Turn {
 	add("due", i.owes())
 	add("credit", i.leftWork() > 0)
 	add("fiscal", true)
+	add("refund", i.givesBack())
 	add("unreceive", len(all) > 0)
+	if i.refunds > 0 {
+		turns[len(turns)-1].Label = "finance.invoice.turn_undo"
+	}
 	add("void", len(all) == 0 && tx.Can(erase))
 
 	return turns
@@ -282,12 +287,6 @@ func receiveForm(ctx context.Context, tx sdk.Tx, i invoice, all []receipt) (*sdk
 	if err != nil {
 		return nil, err
 	}
-	options := []sdk.Option{}
-	for _, a := range accounts.banks() {
-		if a.ID == i.AccountID || a.State == stateActive && a.Currency == i.Currency {
-			options = append(options, sdk.Option{Value: a.ID, Text: a.Name})
-		}
-	}
 	places := sdk.CurrencyPlaces(i.Currency)
 	rest, who := "", ""
 	if i.held() > 0 { // Nobody explains every month what the invoice already says.
@@ -296,7 +295,7 @@ func receiveForm(ctx context.Context, tx sdk.Tx, i invoice, all []receipt) (*sdk
 	choose := sdk.Option{Label: "finance.entry.choose"}
 	fields := []sdk.Field{
 		{Name: "day", Kind: sdk.FieldDate, Label: "finance.invoice.day", Required: true, Value: []string{today}, Half: true},
-		{Name: "account", Kind: sdk.FieldSelect, Label: "finance.entry.account_in", Required: true, Options: options, Value: []string{i.AccountID}, Half: true},
+		{Name: "account", Kind: sdk.FieldSelect, Label: "finance.entry.account_in", Required: true, Options: accounts.receiving(i), Value: []string{i.AccountID}, Half: true},
 		{Name: "amount", Kind: sdk.FieldDecimal, Label: "finance.invoice.arrived", Hint: "finance.invoice.arrived_help", Required: true, Unit: i.Currency, Decimals: places, Value: []string{sdk.AmountText(i.toCome()+i.lateOn(today, all).total(), i.Currency)}},
 		{Name: "rest", Kind: sdk.FieldSelect, Label: "finance.invoice.rest", Hint: "finance.invoice.rest_help", Value: []string{rest}, Options: []sdk.Option{
 			{Label: "finance.invoice.rest_none"}, {Value: restOpen, Label: "finance.invoice.rest_open"}, {Value: restKept, Label: "finance.invoice.rest_kept"}, {Value: restForgiven, Label: "finance.invoice.rest_forgiven"},
@@ -467,6 +466,9 @@ func (i invoice) takeBack(ctx context.Context, tx sdk.Tx, r receipt) error {
 	if err != nil {
 		return err
 	}
+	if now.mayGiveBack(false) < 0 || now.mayGiveBack(true) < 0 { // The agency would have given back what it never had.
+		return &sdk.FieldError{Field: "receipt", Key: "finance.errors.refund_first", Values: map[string]any{"number": strconv.Itoa(i.Number)}}
+	}
 	if err := now.post(ctx, tx); err != nil {
 		return err
 	}
@@ -589,6 +591,21 @@ func unreceiveForm(ctx context.Context, tx sdk.Tx, i invoice, all []receipt) (*s
 		}
 		options = append(options, sdk.Option{Value: r.ID, Text: strings.Join([]string{day, tx.Amount(r.Arrived, r.Currency), accounts.find(r.AccountID).Name}, ", ")})
 	}
+	gone, err := refundsOf(ctx, tx, i.ID)
+	if err != nil {
+		return nil, err
+	}
+	for n, r := range slices.Backward(gone) { // The last thing that somebody did is the first one.
+		day, err := tx.Date(r.Day)
+		if err != nil {
+			return nil, err
+		}
+		text, err := tx.Text("finance.invoice.refund_of", map[string]any{"date": day, "amount": tx.Amount(r.Amount, r.Currency), "account": accounts.find(r.AccountID).Name})
+		if err != nil {
+			return nil, err
+		}
+		options = slices.Insert(options, len(gone)-1-n, sdk.Option{Value: r.ID, Text: text})
+	}
 
 	return &sdk.AskForm{
 		About:  []sdk.Notice{{Key: "finance.invoice.unreceive_help"}},
@@ -597,9 +614,18 @@ func unreceiveForm(ctx context.Context, tx sdk.Tx, i invoice, all []receipt) (*s
 }
 
 func unreceive(ctx context.Context, tx sdk.Tx, i invoice, all []receipt, values sdk.Values) error {
-	at := slices.IndexFunc(all, func(r receipt) bool { return r.ID == values.Get("receipt") })
+	chosen := values.Get("receipt")
+	at := slices.IndexFunc(all, func(r receipt) bool { return r.ID == chosen })
 	if at < 0 {
-		return sdk.ErrNotFound
+		gone, err := refundsOf(ctx, tx, i.ID)
+		if err != nil {
+			return err
+		}
+		if at = slices.IndexFunc(gone, func(r refund) bool { return r.ID == chosen }); at < 0 {
+			return sdk.ErrNotFound
+		}
+
+		return i.undoRefund(ctx, tx, gone[at])
 	}
 
 	return i.takeBack(ctx, tx, all[at])
