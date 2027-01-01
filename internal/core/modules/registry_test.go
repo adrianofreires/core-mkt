@@ -47,7 +47,7 @@ func TestTheApplicationDoesNotStartWithABrokenModule(t *testing.T) {
 		"another version than modules.yaml": func(m *fixture.Module) { m.Declared.Version = "0.2.0" },
 		"another id than modules.yaml":      func(m *fixture.Module) { m.Declared.ID = "other" },
 		"the id of the Core":                func(m *fixture.Module) { m.Declared.ID = "core" },
-		"a newer SDK":                       func(m *fixture.Module) { m.Declared.CoreSDKVersion = "0.38.0" },
+		"a newer SDK":                       func(m *fixture.Module) { m.Declared.CoreSDKVersion = "0.39.0" },
 		"a requirement that is not there":   func(m *fixture.Module) { m.Declared.Requires = []string{"missing"} },
 		"a permission of the Core":          func(m *fixture.Module) { m.Declared.Permissions.Agency = []string{"core.roles.manage"} },
 		"a repeated permission":             func(m *fixture.Module) { m.Declared.Permissions.Agency = []string{"notes.read", "notes.read"} },

@@ -16,6 +16,16 @@ type Ready struct {
 	Look func(ctx context.Context, tx Tx, month string) (*ReadyPage, error)
 	// Save makes those that a person confirmed, all or none. A [RowError] has the position of the answer.
 	Save func(ctx context.Context, tx Tx, month string, answers []ReadyAnswer) error
+	// Turn lets the system make on its own what a person has already checked before, with a [Chore] of the module, or is nil. It
+	// starts off. Its texts are ready_auto and ready_auto_about, which says what still waits for a person.
+	Turn func(ctx context.Context, tx Tx, on bool) error
+}
+
+// ReadyAuto says whether the system makes some of them on its own, who turned it on, and the civil date of the agency on which they did.
+type ReadyAuto struct {
+	On    bool   `json:"on"`
+	By    string `json:"by"`
+	Since string `json:"since"`
 }
 
 // ReadyPage has what is ready in a month. Out are those that somebody left out before.
@@ -24,6 +34,8 @@ type ReadyPage struct {
 	Months []Option    `json:"months"`
 	Items  []ReadyItem `json:"items"`
 	Out    []ReadyItem `json:"out"`
+	// Auto is nil for who may not turn it on or off.
+	Auto *ReadyAuto `json:"auto"`
 }
 
 // ReadyItem is a record that does not exist yet.

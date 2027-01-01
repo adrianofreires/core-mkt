@@ -311,13 +311,21 @@ func (module) Chores(ctx context.Context, tx sdk.Tx, today string) ([]sdk.Chore,
 	rows, err := tx.Query(ctx, `
 		SELECT r.id::text, r.set_by::text FROM mod_finance.repeats r
 		WHERE r.tenant_id = core.rls_tenant_id() AND r.born_on <= $1::date ORDER BY r.born_on, r.id LIMIT 200`, today)
+	all, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *sdk.Chore) error { return row.Scan(&c.ID, &c.By) })
+	if err != nil {
+		return nil, err
+	}
+	bills, err := aloneChores(ctx, tx, today)
 
-	return sdk.Collect(rows, err, func(row sdk.Scanner, c *sdk.Chore) error { return row.Scan(&c.ID, &c.By) })
+	return append(all, bills...), err
 }
 
 // RunChore creates the next one of a series. It holds the card before the series, as people do, and leaves what somebody holds
 // for the next time.
 func (module) RunChore(ctx context.Context, tx sdk.Tx, today, id string) error {
+	if id == billsChore {
+		return runAlone(ctx, tx, today)
+	}
 	var card string
 	err := tx.QueryRow(ctx, `
 		SELECT CASE WHEN e.parts IS NULL THEN '' ELSE e.account_id::text END FROM mod_finance.repeats r

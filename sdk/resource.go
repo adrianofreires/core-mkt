@@ -1430,6 +1430,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Ready != nil {
 		names = append(names, "ready", "ready_about", "ready_waiting", "ready_none", "ready_make", "ready_done")
+		if r.Ready.Turn != nil {
+			names = append(names, "ready_auto", "ready_auto_about")
+		}
 	}
 	if r.Copy != nil {
 		names = append(names, "copied")
