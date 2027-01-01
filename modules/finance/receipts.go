@@ -17,6 +17,7 @@ const (
 	restOpen     = "open"     // The client still owes it.
 	restKept     = "kept"     // Somebody on the way kept it, and the invoice is paid.
 	restForgiven = "forgiven" // The agency gave up, and has less revenue.
+	restEarly    = "early"    // The client paid on time, and the invoice has a discount for that.
 )
 
 // Who kept it.
@@ -37,15 +38,16 @@ type receipt struct {
 	Tax, Fee                           int64
 	Work, Theirs                       int64 // What it paid of each part, before what somebody kept.
 	Forgiven                           int64
+	OnTime                             bool // Forgiven is the discount for who pays on time.
 }
 
 func receiptsOf(ctx context.Context, tx sdk.Tx, invoice string) ([]receipt, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT id::text, invoice_id::text, account_id::text, currency, day::text, arrived, late, late_left, tax, fee, work, theirs, forgiven
+		SELECT id::text, invoice_id::text, account_id::text, currency, day::text, arrived, late, late_left, tax, fee, work, theirs, forgiven, on_time
 		FROM mod_finance.receipts WHERE tenant_id = core.rls_tenant_id() AND invoice_id = $1::uuid ORDER BY day, id`, invoice)
 
 	return sdk.Collect(rows, err, func(row sdk.Scanner, r *receipt) error {
-		return row.Scan(&r.ID, &r.InvoiceID, &r.AccountID, &r.Currency, &r.Day, &r.Arrived, &r.Late, &r.LateLeft, &r.Tax, &r.Fee, &r.Work, &r.Theirs, &r.Forgiven)
+		return row.Scan(&r.ID, &r.InvoiceID, &r.AccountID, &r.Currency, &r.Day, &r.Arrived, &r.Late, &r.LateLeft, &r.Tax, &r.Fee, &r.Work, &r.Theirs, &r.Forgiven, &r.OnTime)
 	})
 }
 
@@ -107,6 +109,13 @@ func (i invoice) reckon(tx sdk.Tx, a answer, all []receipt) (r receipt, gap int6
 		if r.Forgiven > i.leftWork() { // The money of the client is not for the agency to forgive.
 			return refuse("rest", "receipt_theirs", i.leftTheirs())
 		}
+	case a.rest == restEarly:
+		off := i.early(a.day)
+		if gap < off || off == 0 || gap > off && i.held() == 0 {
+			return refuse("rest", "receipt_early", off)
+		}
+		r.Forgiven, r.Tax, r.OnTime = off, gap-off, true
+		paid = left - off
 	case a.rest == restKept && a.who == whoFee:
 		r.Fee = gap
 	case a.rest == restKept && a.who == whoTax:
@@ -136,9 +145,9 @@ func (i invoice) reckon(tx sdk.Tx, a answer, all []receipt) (r receipt, gap int6
 func (r receipt) post(ctx context.Context, tx sdk.Tx, i invoice) error {
 	who := tx.Person()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.receipts (id, tenant_id, invoice_id, account_id, currency, day, arrived, late, late_left, tax, fee, work, theirs, forgiven, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-		r.ID, who.TenantID, i.ID, r.AccountID, r.Currency, r.Day, r.Arrived, r.Late, r.LateLeft, r.Tax, r.Fee, r.Work, r.Theirs, r.Forgiven, who.UserID); err != nil {
+		INSERT INTO mod_finance.receipts (id, tenant_id, invoice_id, account_id, currency, day, arrived, late, late_left, tax, fee, work, theirs, forgiven, on_time, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+		r.ID, who.TenantID, i.ID, r.AccountID, r.Currency, r.Day, r.Arrived, r.Late, r.LateLeft, r.Tax, r.Fee, r.Work, r.Theirs, r.Forgiven, r.OnTime, who.UserID); err != nil {
 		return err
 	}
 	for _, one := range []struct {
@@ -292,11 +301,15 @@ func receiveForm(ctx context.Context, tx sdk.Tx, i invoice, all []receipt) (*sdk
 	if i.held() > 0 { // Nobody explains every month what the invoice already says.
 		rest, who = restKept, whoTax
 	}
+	off := i.early(today)
+	if off > 0 {
+		rest, who = restEarly, ""
+	}
 	choose := sdk.Option{Label: "finance.entry.choose"}
 	fields := []sdk.Field{
 		{Name: "day", Kind: sdk.FieldDate, Label: "finance.invoice.day", Required: true, Value: []string{today}, Half: true},
 		{Name: "account", Kind: sdk.FieldSelect, Label: "finance.entry.account_in", Required: true, Options: accounts.receiving(i), Value: []string{i.AccountID}, Half: true},
-		{Name: "amount", Kind: sdk.FieldDecimal, Label: "finance.invoice.arrived", Hint: "finance.invoice.arrived_help", Required: true, Unit: i.Currency, Decimals: places, Value: []string{sdk.AmountText(i.toCome()+i.lateOn(today, all).total(), i.Currency)}},
+		{Name: "amount", Kind: sdk.FieldDecimal, Label: "finance.invoice.arrived", Hint: "finance.invoice.arrived_help", Required: true, Unit: i.Currency, Decimals: places, Value: []string{sdk.AmountText(i.toCome()-off+i.lateOn(today, all).total(), i.Currency)}},
 		{Name: "rest", Kind: sdk.FieldSelect, Label: "finance.invoice.rest", Hint: "finance.invoice.rest_help", Value: []string{rest}, Options: []sdk.Option{
 			{Label: "finance.invoice.rest_none"}, {Value: restOpen, Label: "finance.invoice.rest_open"}, {Value: restKept, Label: "finance.invoice.rest_kept"}, {Value: restForgiven, Label: "finance.invoice.rest_forgiven"},
 		}},
@@ -304,6 +317,10 @@ func receiveForm(ctx context.Context, tx sdk.Tx, i invoice, all []receipt) (*sdk
 			choose, {Value: whoFee, Label: "finance.invoice.who_fee"}, {Value: whoTax, Label: "finance.invoice.who_tax"}, {Value: whoBoth, Label: "finance.invoice.who_both"},
 		}},
 		{Name: "tax", Kind: sdk.FieldDecimal, Label: "finance.invoice.tax", Hint: "finance.invoice.tax_help", Unit: i.Currency, Decimals: places, Value: []string{""}, When: "who", Is: []string{whoBoth}},
+	}
+	if i.early(i.Due) > 0 { // Whoever registers it later may still choose the day on which the client paid.
+		options := &fields[3].Options
+		*options = slices.Insert(*options, 1, sdk.Option{Value: restEarly, Label: "finance.invoice.rest_early"})
 	}
 	if i.Withheld == 0 {
 		fields = append(fields, sdk.Field{Name: "keep", Kind: sdk.FieldCheck, Label: "finance.invoice.keep", Hint: "finance.invoice.keep_help", Value: []string{""}, When: "who", Is: []string{whoTax, whoBoth}})
@@ -393,7 +410,9 @@ func receiveLook(ctx context.Context, tx sdk.Tx, i invoice, all []receipt, value
 	if r.Fee > 0 {
 		note("", "fee_counts", map[string]any{"amount": tx.Amount(r.Fee, i.Currency), "month": month})
 	}
-	if r.Forgiven > 0 {
+	if r.OnTime {
+		note("", "early_counts", map[string]any{"amount": tx.Amount(r.Forgiven, i.Currency), "month": month})
+	} else if r.Forgiven > 0 {
 		note("", "forgiven_counts", map[string]any{"amount": tx.Amount(r.Forgiven, i.Currency), "month": month})
 	}
 	if kept := r.Tax + r.Fee; kept > share(i.total(), muchKept, 100_00) {

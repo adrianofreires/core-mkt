@@ -324,3 +324,59 @@ func TestWhoSeesTheInvoices(t *testing.T) {
 		t.Error("someone wrote an invoice of a client that they do not see")
 	}
 }
+
+func TestTheDiscountForWhoPaysOnTime(t *testing.T) {
+	a := newFinanceTeam(t)
+	itau := a.newAccount("Itaú", "0 BRL")
+	client := a.newClient(a.owner, "Padaria Sol")
+	due, month := monthBack(1, 10), monthBack(1, 1)[:7]
+	bill := func(title string, more url.Values) string {
+		more["discount"] = []string{"5"}
+
+		return a.newInvoice(a.owner, billed(client, itau, title, "1000", more))
+	}
+	early := url.Values{"rest": {"early"}}
+
+	// The discount is over the work only, and the profit has what the agency receives for it.
+	site := bill("Site", url.Values{"theirs": {"200"}})
+	profit := a.profit(month)
+	a.getsPaid(site, due, "1150", early)
+	assertText(t, "paid on time", a.foot(site), "total 120000, received 115000, discounted 5000")
+	if got := a.profit(month); got != profit-5000 {
+		t.Errorf("the profit went from %d to %d", profit, got)
+	}
+
+	// With the tax that the client withholds.
+	held := bill("Social", url.Values{"withheld": {"3"}})
+	a.getsPaid(held, due, "920", early)
+	assertText(t, "with a tax", a.foot(held), "total 100000, received 92000, tax_held 3000, discounted 5000")
+
+	// Not after the due date, nor for another amount.
+	late := bill("Logo", url.Values{})
+	for day, amount := range map[string]string{monthBack(1, 11): "950", due: "960", monthBack(1, 9): "940"} {
+		a.resolve(a.owner, late, "receive", url.Values{"day": {day}, "amount": {amount}, "rest": {"early"}, "who": {""}}).AssertPropCount("errors", 1)
+	}
+	assertText(t, "what is still owed", a.invoices(a.owner, "?tab=late"), "Logo 100000 is_late")
+}
+
+func TestTheStatementKnowsTheDiscount(t *testing.T) {
+	a := newFinanceTeam(t)
+	itau := a.newAccount("Itaú", "0 BRL")
+	due := monthBack(1, 10)
+	for name, withheld := range map[string]string{"Padaria Sol": "", "Oficina Lua": "3", "Clinica Mar": "5"} {
+		a.newInvoice(a.owner, billed(a.newClient(a.owner, name), itau, "Social", "1000", url.Values{"discount": {"5"}, "withheld": {withheld}}))
+	}
+	// For the last one, 50 may be the discount or the tax, and only a person knows.
+	file := moved(itau, due+" 95000 PIX PADARIA SOL", due+" 92000 PIX OFICINA LUA", due+" 95000 PIX CLINICA MAR")
+	reading, _ := a.compared(a.owner, file)
+	for n, want := range []string{"finance.statement.why_invoice_early", "finance.statement.why_invoice_early", "finance.statement.why_owes"} {
+		if why := reading.Lines[n].Why; why == nil || why.Key != want {
+			t.Errorf("line %d says %+v, want %s", n, why, want)
+		}
+	}
+	assertText(t, "the choices of the last one", choicesOf(reading.Lines[2]), "invoice 5000, invoice 5000, owing 5000, early 5000, fee 5000, tax 5000")
+	_, said := a.brought(a.owner, file, map[int]string{0: reading.Lines[0].Answer, 1: reading.Lines[1].Answer, 2: reading.Lines[2].Options[3].Value})
+	assertText(t, "what it did", said, "paid 3")
+	a.assertBalances("Itaú 282000 BRL")
+	assertText(t, "nobody owes", a.invoices(a.owner, "?tab=late"), "")
+}

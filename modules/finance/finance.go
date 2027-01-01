@@ -71,6 +71,9 @@ var sayHowToPay string
 //go:embed migrations/0010_bills.sql
 var createBills string
 
+//go:embed migrations/0011_paid_on_time.sql
+var markPaidOnTime string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -99,6 +102,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0008", Name: "refunds", UpSQL: createRefunds},
 		{ModuleID: "finance", Version: "0009", Name: "how_to_pay", UpSQL: sayHowToPay},
 		{ModuleID: "finance", Version: "0010", Name: "bills", UpSQL: createBills},
+		{ModuleID: "finance", Version: "0011", Name: "paid_on_time", UpSQL: markPaidOnTime},
 	}
 }
 
