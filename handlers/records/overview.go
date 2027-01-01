@@ -11,6 +11,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/sdk"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 var currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
@@ -26,6 +27,7 @@ func (p pages) overview(r *web.Request) *web.Response {
 		}
 	}
 	var sums *sdk.Sums
+	var shared []modules.Page
 
 	return p.read(r, func(ctx context.Context, tx sdk.Tx) (err error) {
 		if !p.Overview.Sees(tx) {
@@ -35,12 +37,13 @@ func (p pages) overview(r *web.Request) *web.Response {
 			return err
 		}
 		p.lead(r, sums)
+		shared, err = services.From(r.Context()).Modules.PagesIn(ctx, tx, p.Resource)
 
-		return nil
+		return err
 	}, func(who modules.Who) *web.Response {
 		props := inertia.Props{"sums": sums}
 		if p.Overview.First != "" && p.Pages != nil {
-			props["pages"], props["heading"] = p.Pages(who.Principal), p.Heading
+			props["pages"], props["heading"] = shared, p.Heading
 		}
 
 		return page.Render(r, "RecordOverview", p.key("overview_title"), p.about(r, who), props)

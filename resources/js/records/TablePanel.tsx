@@ -16,14 +16,15 @@ export function TablePanel({ panel, start }: Pick<PanelProps, 'panel' | 'start'>
     rows.some(({ cells }) => AMOUNTS.includes(cells[at]?.kind)) ? 'text-end' : 'text-start';
   // On a phone, what is between the first column and the last one goes below them, on a line of its own.
   const stacks = columns.length > 2;
+  const last = columns.findLastIndex(({ wide }) => !wide);
   const phone = (at: number) => {
     if (columns[at]?.wide) return 'max-sm:hidden';
     if (!stacks) return '';
     if (at === 0) return 'max-sm:min-w-0 max-sm:flex-1';
 
-    return at < columns.length - 1
+    return at < last
       ? 'max-sm:order-1 max-sm:basis-full max-sm:px-5 max-sm:pt-0 max-sm:text-xs max-sm:text-[var(--text-secondary)]'
-      : '';
+      : 'max-sm:pe-5';
   };
 
   return (

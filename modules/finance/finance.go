@@ -86,6 +86,9 @@ var keepRests string
 //go:embed migrations/0015_splits.sql
 var keepSplits string
 
+//go:embed migrations/0016_client_money.sql
+var keepClientMoney string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -119,6 +122,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0013", Name: "suppliers", UpSQL: nameSuppliers},
 		{ModuleID: "finance", Version: "0014", Name: "payments", UpSQL: keepRests},
 		{ModuleID: "finance", Version: "0015", Name: "splits", UpSQL: keepSplits},
+		{ModuleID: "finance", Version: "0016", Name: "client_money", UpSQL: keepClientMoney},
 	}
 }
 
@@ -135,6 +139,7 @@ func sees(tx sdk.Tx) bool {
 func (module) Resources() []sdk.Resource {
 	return []sdk.Resource{
 		invoiceResource(), // Before the accounts, in the order of the tabs.
+		clientMoney(),
 		{
 			Kind: accountKind, Path: "finance-accounts", Icon: sdk.IconMoney, Read: results, Write: configure, Under: entryKind,
 			Statuses: accountStates, SetStatus: setState, ListEditor: areaEditor(),

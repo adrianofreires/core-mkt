@@ -34,7 +34,9 @@ type entry struct {
 	RestOf                                     string // The expense whose payment left this one to pay, or empty.
 	SplitID                                    string // The expense in parts that it is one of, or empty.
 	SplitNo, SplitCount                        int
-	Brought                                    bool // A statement creates it now. The database does not say it.
+	SwapID                                     string // The change of owner of the money of a client that it is half of, or empty.
+	ReceiptOn                                  string // Of an expense of a client: who has the tax invoice in their name, if somebody said it.
+	Brought                                    bool   // A statement creates it now. The database does not say it.
 }
 
 const entryColumns = `
@@ -43,7 +45,8 @@ const entryColumns = `
 		COALESCE(e.parts, 0), COALESCE(e.bill_on::text, ''), COALESCE(e.series_id::text, ''), COALESCE(e.area_id::text, ''),
 		COALESCE(e.invoice_id::text, ''), COALESCE(e.receipt_id::text, ''), COALESCE(e.refund_id::text, ''), COALESCE(e.piece, ''),
 		e.supplier, e.supplier_receipt, e.no_receipt, COALESCE(e.rest_of::text, ''),
-		COALESCE(e.split_id::text, ''), COALESCE(e.split_no, 0), COALESCE(e.split_count, 0)`
+		COALESCE(e.split_id::text, ''), COALESCE(e.split_no, 0), COALESCE(e.split_count, 0),
+		COALESCE(e.swap_id::text, ''), COALESCE(e.receipt_on, '')`
 
 const selectEntries = `SELECT ` + entryColumns + ` FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id()`
 
@@ -54,7 +57,7 @@ func (e *entry) places() []any {
 	return []any{&e.ID, &e.Kind, &e.Title, &e.Note, &e.AccountID, &e.Currency, &e.Amount, &e.ToAccountID, &e.ToCurrency, &e.ToAmount,
 		&e.CategoryID, &e.ClientID, &e.Belongs, &e.Due, &e.Paid, &e.Parts, &e.Bill, &e.Series, &e.AreaID,
 		&e.InvoiceID, &e.ReceiptID, &e.RefundID, &e.Piece, &e.Supplier, &e.Receipt, &e.NoReceipt, &e.RestOf,
-		&e.SplitID, &e.SplitNo, &e.SplitCount}
+		&e.SplitID, &e.SplitNo, &e.SplitCount, &e.SwapID, &e.ReceiptOn}
 }
 
 // hiding leaves out the entries of the team for who may not know about them. Every query that finds entries has it. A bill of a
@@ -97,6 +100,9 @@ func lock(ctx context.Context, tx sdk.Tx, id string) (entry, error) {
 	}
 	if e.InvoiceID != "" {
 		return e, &sdk.FieldError{Field: "form", Key: "finance.errors.of_invoice"}
+	}
+	if e.SwapID != "" {
+		return e, &sdk.FieldError{Field: "form", Key: "finance.errors.of_swap"}
 	}
 	if e.isBill() {
 		err = lockCard(ctx, tx, e.ToAccountID)
@@ -178,6 +184,7 @@ func changesOf(from, to entry) (all changes) {
 		}
 		all = append(all, change{action: action})
 	}
+	all.add("receipt_on", from.ReceiptOn, to.ReceiptOn)
 	all.add("due", from.Due, to.Due)
 	all.add("paid", from.Paid, to.Paid)
 	all.add("belongs", from.Belongs, to.Belongs)
@@ -266,6 +273,9 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 		if cell, ok := e.receiptCell(set, today); ok {
 			fact("supplier_receipt", cell)
 		}
+		if e.ReceiptOn != "" {
+			fact("receipt_on", sdk.LabelCell(receiptNames[e.ReceiptOn]))
+		}
 		if e.takesReceipt() && tx.Can(write) {
 			record.Turns = []sdk.Turn{{Ask: "receipt", Label: "finance.entry.ask_receipt"}}
 		}
@@ -324,6 +334,9 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 		record.Locked, record.Stays, record.Tabs = true, true, record.Tabs[:1]
 		record.Banners = []sdk.Banner{{Note: sdk.Note{Notice: sdk.Notice{Key: "finance.entry.of_invoice"}}, Turns: []sdk.Turn{{Kind: invoiceKind, ID: e.InvoiceID, Label: "finance.entry.open_invoice"}}}}
 		tab = tabOverview
+	} else if e.SwapID != "" {
+		record.Locked = true
+		record.Banners = []sdk.Banner{{Note: sdk.Note{Notice: sdk.Notice{Key: "finance.entry.of_swap"}}}}
 	} else if e.Paid == "" && tx.Can(write) {
 		kind := e.Kind
 		if e.isBill() {
@@ -339,6 +352,9 @@ func show(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, error) {
 			note.Key, note.Tone = "finance.entry.late_"+kind, sdk.ToneWarning
 		}
 		record.Banners = []sdk.Banner{{Note: note, Turns: []sdk.Turn{turn}}}
+	}
+	if err := e.clientBanner(ctx, tx, set, record); err != nil {
+		return nil, err
 	}
 	if tab == tabActivity {
 		panel, err := history(ctx, tx, "entry_id", id)
@@ -381,8 +397,8 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 			return nil, err
 		}
 		if target.Operation == sdk.Copy { // The next one of the same expense, which nobody paid yet.
-			e.Receipt, e.NoReceipt, e.RestOf = "", false, ""
-			e.SplitID, e.SplitNo, e.SplitCount = "", 0, 0
+			e.Receipt, e.NoReceipt, e.ReceiptOn, e.RestOf = "", false, "", ""
+			e.SplitID, e.SplitNo, e.SplitCount, e.SwapID = "", 0, 0, ""
 			e.Belongs, e.Series, e.InvoiceID, e.ReceiptID, e.RefundID, e.Piece = "", "", "", "", "", ""
 			switch {
 			case e.isPurchase():
@@ -395,7 +411,8 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		}
 	}
 	edits := target.Operation == sdk.Edit
-	if edits && e.InvoiceID != "" {
+	owes := target.Operation == sdk.Create && target.With["list"] == payables // Somebody writes what there is to pay, and nothing else.
+	if edits && (e.InvoiceID != "" || e.SwapID != "") {
 		return nil, sdk.ErrNotFound
 	}
 	if edits && e.isBill() {
@@ -435,7 +452,7 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	// kinds says for which of them a field exists. One that exists already has its kind, and nothing to ask about it.
 	kinds := func(field sdk.Field, of ...string) {
 		switch {
-		case !edits:
+		case !edits && !owes:
 			field.When, field.Is = "kind", of
 		case !slices.Contains(of, e.Kind):
 			return
@@ -444,13 +461,16 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 	}
 	// Who works only with some clients would not see an entry of the agency, nor a transfer, after writing it.
 	onlyClients := tx.Person().DataScope == sdk.DataScopeAssignedAccounts
-	if !edits {
+	if !edits && !owes {
 		options := []sdk.Option{{Value: kindOut, Label: "finance.entry.kind_out"}, {Value: kindIn, Label: "finance.entry.kind_in"}}
 		about := ""
 		if !onlyClients {
 			options, about = append(options, sdk.Option{Value: kindMove, Label: "finance.entry.kind_move"}), "finance.entry.kind_help"
 		}
 		fields = append(fields, sdk.Field{Name: "kind", Kind: sdk.FieldSelect, Label: "finance.entry.kind", Hint: about, Required: true, Value: []string{e.Kind}, Options: options})
+	}
+	if owes {
+		fields = append(fields, e.whoseField(set))
 	}
 	fields = append(fields, sdk.Field{Name: "title", Kind: sdk.FieldText, Label: "finance.entry.name", Hint: "finance.entry.name_help", Required: true, Max: maxTitle, Value: []string{e.Title}})
 	supplier, err := supplierField(ctx, tx, set, e.Supplier)
@@ -481,6 +501,10 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 			field.Value = []string{e.CategoryID}
 		}
 		field.Options = append([]sdk.Option{{Label: "finance.entry.choose"}}, set.options(tx, kind, e.CategoryID)...)
+		if owes && kind == kindOut {
+			field.When, field.Is = "whose", []string{whoseAgency}
+			field.Options = slices.DeleteFunc(field.Options, func(one sdk.Option) bool { return slices.Contains(set.passing(), one.Value) })
+		}
 		kinds(field, kind)
 	}
 	if target.Operation == sdk.Create {
@@ -497,6 +521,10 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 		clients[0], client = sdk.Option{Label: "finance.entry.choose"}, "finance.entry.client_only"
 	}
 	kinds(sdk.Field{Name: "client", Kind: sdk.FieldSelect, Label: "finance.entry.client", Hint: client, Required: onlyClients, Options: clients, Value: []string{e.ClientID}, Half: true}, kindIn, kindOut)
+	if owes {
+		fields[len(fields)-1].When, fields[len(fields)-1].Is = "whose", []string{whoseAgency}
+		fields = append(fields, e.theirFields(set, clients)...)
+	}
 	areas, err := areasOf(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -544,12 +572,21 @@ func form(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field, error
 			again[0].When, again[0].Is = "parts", []string{"1"}
 		} else if !edits {
 			again = splitFields(again)
-			again[0].When, again[0].Is = "kind", []string{kindOut}
+			if !owes {
+				again[0].When, again[0].Is = "kind", []string{kindOut}
+			}
 		}
 		fields = append(fields, again...)
 	}
 	for _, field := range e.receiptFields() {
 		kinds(field, kindOut)
+	}
+	if on := e.receiptOnField(); owes {
+		on.When, on.Is = "whose", []string{whoseClient}
+		fields = append(fields, on)
+	} else if !edits || e.Kind == kindOut {
+		on.When, on.Is = "category_out", set.passing()
+		fields = append(fields, on)
 	}
 
 	return append(fields, sdk.Field{Name: "note", Kind: sdk.FieldRich, Label: "finance.entry.note", Value: []string{e.Note}}), nil
@@ -634,6 +671,9 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 		return "", err
 	}
 	before := entry{Kind: values.Get("kind")}
+	if target.Operation == sdk.Create && target.With["list"] == payables {
+		before.Kind = kindOut
+	}
 	var err error
 	switch target.Operation {
 	case sdk.Edit:
@@ -677,7 +717,13 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 		}
 	} else {
 		e.CategoryID, e.ClientID = values.Get("category_"+e.Kind), values.Get("client")
+		if values.Get("whose") == whoseClient {
+			e.CategoryID, e.ClientID = values.Get("category_theirs"), values.Get("client_theirs")
+		}
 		if e.Kind == kindOut {
+			if e.ReceiptOn = values.Get("receipt_on"); e.ClientID == "" {
+				e.ReceiptOn = ""
+			}
 			e.Supplier = strings.Join(strings.Fields(values.Get("supplier")), " ")
 			e.takeReceipt(values)
 		}
@@ -755,9 +801,9 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 func (e entry) insert(ctx context.Context, tx sdk.Tx) error {
 	who := tx.Person()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.entries (id, tenant_id, kind, title, note, account_id, currency, amount, to_account_id, to_currency, to_amount, category_id, client_id, belongs_on, due_on, paid_on, parts, series_id, area_id, created_by, updated_by, supplier, supplier_receipt, no_receipt, rest_of, split_id, split_no, split_count)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, ''), NULLIF($11::bigint, 0), NULLIF($12, ''), NULLIF($13, '')::uuid, $14, NULLIF($15, '')::date, NULLIF($16, '')::date, NULLIF($17, 0), NULLIF($18, '')::uuid, NULLIF($19, '')::uuid, $20, $20, $21, $22, $23, NULLIF($24, '')::uuid, NULLIF($25, '')::uuid, NULLIF($26, 0), NULLIF($27, 0))`,
-		e.ID, who.TenantID, e.Kind, e.Title, e.Note, e.AccountID, e.Currency, e.Amount, e.ToAccountID, e.ToCurrency, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.Series, e.AreaID, who.UserID, e.Supplier, e.Receipt, e.NoReceipt, e.RestOf, e.SplitID, e.SplitNo, e.SplitCount); err != nil {
+		INSERT INTO mod_finance.entries (id, tenant_id, kind, title, note, account_id, currency, amount, to_account_id, to_currency, to_amount, category_id, client_id, belongs_on, due_on, paid_on, parts, series_id, area_id, created_by, updated_by, supplier, supplier_receipt, no_receipt, rest_of, split_id, split_no, split_count, swap_id, receipt_on)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, ''), NULLIF($11::bigint, 0), NULLIF($12, ''), NULLIF($13, '')::uuid, $14, NULLIF($15, '')::date, NULLIF($16, '')::date, NULLIF($17, 0), NULLIF($18, '')::uuid, NULLIF($19, '')::uuid, $20, $20, $21, $22, $23, NULLIF($24, '')::uuid, NULLIF($25, '')::uuid, NULLIF($26, 0), NULLIF($27, 0), NULLIF($28, '')::uuid, NULLIF($29, ''))`,
+		e.ID, who.TenantID, e.Kind, e.Title, e.Note, e.AccountID, e.Currency, e.Amount, e.ToAccountID, e.ToCurrency, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.Series, e.AreaID, who.UserID, e.Supplier, e.Receipt, e.NoReceipt, e.RestOf, e.SplitID, e.SplitNo, e.SplitCount, e.SwapID, e.ReceiptOn); err != nil {
 		return err
 	}
 
@@ -787,6 +833,9 @@ func (e *entry) arrive(to account, values sdk.Values) error {
 }
 
 func (e entry) update(ctx context.Context, tx sdk.Tx, before entry) error {
+	if e.ClientID == "" {
+		e.ReceiptOn = ""
+	}
 	all := changesOf(before, e)
 	if len(all) == 0 {
 		return nil
@@ -794,8 +843,8 @@ func (e entry) update(ctx context.Context, tx sdk.Tx, before entry) error {
 	if _, err := tx.Exec(ctx, `
 		UPDATE mod_finance.entries SET title = $2, note = $3, account_id = $4, amount = $5, to_account_id = NULLIF($6, '')::uuid, to_amount = NULLIF($7::bigint, 0),
 			category_id = NULLIF($8, ''), client_id = NULLIF($9, '')::uuid, belongs_on = $10, due_on = NULLIF($11, '')::date, paid_on = NULLIF($12, '')::date, parts = NULLIF($13, 0), area_id = NULLIF($14, '')::uuid, updated_at = NOW(), updated_by = $15,
-			supplier = $16, supplier_receipt = $17, no_receipt = $18
-		WHERE id = $1`, e.ID, e.Title, e.Note, e.AccountID, e.Amount, e.ToAccountID, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.AreaID, tx.Person().UserID, e.Supplier, e.Receipt, e.NoReceipt); err != nil {
+			supplier = $16, supplier_receipt = $17, no_receipt = $18, receipt_on = NULLIF($19, '')
+		WHERE id = $1`, e.ID, e.Title, e.Note, e.AccountID, e.Amount, e.ToAccountID, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.AreaID, tx.Person().UserID, e.Supplier, e.Receipt, e.NoReceipt, e.ReceiptOn); err != nil {
 		return err
 	}
 
@@ -803,6 +852,9 @@ func (e entry) update(ctx context.Context, tx sdk.Tx, before entry) error {
 }
 
 func remove(ctx context.Context, tx sdk.Tx, id string) (title, code string, err error) {
+	if swap, err := find(ctx, tx, id); err != nil || swap.SwapID != "" {
+		return swap.Title, "", cmp.Or(err, swap.takeBack(ctx, tx))
+	}
 	e, err := lock(ctx, tx, id)
 	if err != nil {
 		return "", "", err

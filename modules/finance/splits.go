@@ -98,7 +98,7 @@ func (e entry) splitFact(ctx context.Context, tx sdk.Tx) (sdk.Fact, error) {
 
 // shareReceipt gives the tax invoice of a part to the others, because the supplier gives one for all of them.
 func (e entry) shareReceipt(ctx context.Context, tx sdk.Tx, before entry) error {
-	if e.SplitID == "" || e.Receipt == before.Receipt && e.NoReceipt == before.NoReceipt {
+	if e.SplitID == "" || e.Receipt == before.Receipt && e.NoReceipt == before.NoReceipt && e.ReceiptOn == before.ReceiptOn {
 		return nil
 	}
 	rows, err := tx.Query(ctx, selectEntries+` AND e.split_id = $1 AND e.id <> $2 ORDER BY e.split_no FOR UPDATE`, e.SplitID, e.ID)
@@ -108,7 +108,7 @@ func (e entry) shareReceipt(ctx context.Context, tx sdk.Tx, before entry) error 
 	}
 	for _, other := range others {
 		now := other
-		now.Receipt, now.NoReceipt = e.Receipt, e.NoReceipt
+		now.Receipt, now.NoReceipt, now.ReceiptOn = e.Receipt, e.NoReceipt, e.ReceiptOn
 		if err := now.update(ctx, tx, other); err != nil {
 			return err
 		}

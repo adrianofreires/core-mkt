@@ -126,6 +126,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.ForClient != nil {
 				route.Get(p.path()+"/{record}/for-client", p.forClient)
 			}
+			if resource.Gathers != nil {
+				return
+			}
 			route.Middleware(middleware.RequireModule{Permission: resource.Write}).Group(func(route *routing.Router) {
 				route.Post(p.path(), p.store)
 				if resource.Copy != nil {
@@ -362,7 +365,11 @@ func (p pages) index(side string) func(*web.Request) *web.Response {
 func (p pages) listed(r *web.Request, side string) *web.Response {
 	var props inertia.Props
 	var counts map[string]int
+	var shared []modules.Page
 	return p.read(r, func(ctx context.Context, tx sdk.Tx) (err error) {
+		if shared, err = services.From(r.Context()).Modules.PagesIn(ctx, tx, p.Resource); err != nil {
+			return err
+		}
 		if p.Counts != nil {
 			if counts, err = p.Counts(ctx, tx); err != nil {
 				return err
@@ -392,7 +399,6 @@ func (p pages) listed(r *web.Request, side string) *web.Response {
 		return err
 	}, func(who modules.Who) *web.Response {
 		if p.Pages != nil {
-			shared := p.Pages(who.Principal)
 			for i := range shared {
 				if count, ok := counts[shared[i].Path]; ok {
 					shared[i].Count = &count
@@ -860,9 +866,9 @@ func (p pages) run(r *web.Request) *web.Response {
 // from "texts".
 func (p pages) about(r *web.Request, who modules.Who) inertia.Props {
 	props := inertia.Props{
-		"refills": p.Refills, "path": p.path(), "texts": p.key(""), "statuses": p.Statuses, "canWrite": who.Principal.HasPermission(p.Write),
+		"refills": p.Refills, "path": p.path(), "texts": p.key(""), "statuses": p.Statuses, "canWrite": p.Gathers == nil && who.Principal.HasPermission(p.Write),
 		"inline": p.Inline, "copiesAtOnce": p.Copy != nil, "bulk": p.bulks(r, who), "module": p.Module,
-		"copies": p.copies(), "looks": p.Look != nil, "reviews": p.Review != nil, "creates": !p.StartsElsewhere && who.Principal.HasPermission(p.Write),
+		"copies": p.copies(), "looks": p.Look != nil, "reviews": p.Review != nil, "creates": !p.StartsElsewhere && p.Gathers == nil && who.Principal.HasPermission(p.Write),
 	}
 	if p.Board != nil {
 		props["views"] = sdk.Views
