@@ -1468,7 +1468,7 @@ func (r *Resource) TextKeys(moduleID string) []string {
 		names = append(names, "import_into_client", "import_into_existing", "import_into_file", "import_into_help", "import_into_name", "import_into_new", "import_into_none")
 	}
 	if r.Statement != nil {
-		names = append(names, "statement", "statement_about")
+		names = append(names, "statement", "statement_about", "statement_many_in", "statement_many_out", "statement_which_in", "statement_which_out")
 	}
 	if r.Ready != nil {
 		names = append(names, "ready", "ready_about", "ready_waiting", "ready_none", "ready_make", "ready_done")

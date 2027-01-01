@@ -1,4 +1,5 @@
 import { SKIP, type Match, type Reading, type Sent } from './server';
+import { MANY, type Picked } from './several';
 
 export type Answers = Record<number, string>;
 
@@ -21,6 +22,7 @@ export const common = (reading: Reading, amount: number) => (amount > 0 ? readin
 const offers = (reading: Reading, file: Sent, at: number, answer: string) =>
   waits(reading.lines[at]) &&
   (answer === SKIP ||
+    answer.startsWith(MANY) ||
     [...(reading.lines[at].options ?? []), ...common(reading, file.lines[at].amount)].some(
       (option) => option.value === answer,
     ));
@@ -36,7 +38,7 @@ export function answer(
   value: string,
 ): { answers: Answers; also: number } {
   const next = { ...answers, [at]: value };
-  const own = reading.lines[at].options?.some((option) => option.value === value);
+  const own = value.startsWith(MANY) || reading.lines[at].options?.some((option) => option.value === value);
   const { alike } = reading.lines[at];
   let also = 0;
   if (value && alike && !own)
@@ -50,11 +52,14 @@ export function answer(
 }
 
 /** The balance of the account once the person confirms, on the last day of the comparison. */
-export const balanceAfter = (reading: Reading, file: Sent, answers: Answers) =>
+export const balanceAfter = (reading: Reading, file: Sent, answers: Answers, picked: Picked = {}) =>
   file.lines.reduce((sum, line, at) => {
     const chosen = answers[at];
     if (!chosen || chosen === SKIP || line.day > reading.until || reading.lines[at].counted?.includes(chosen))
       return sum;
 
-    return sum + line.amount;
+    // Of many records, some may be in the balance already.
+    const counted = (picked[chosen]?.parts ?? []).reduce((all, one) => all + (one.counted ? one.amount : 0), 0);
+
+    return sum + line.amount - Math.sign(line.amount) * counted;
   }, reading.balance);

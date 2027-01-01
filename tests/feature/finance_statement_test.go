@@ -36,6 +36,7 @@ func moved(account string, lines ...string) sdk.StatementFile {
 
 type statementAnswer struct {
 	Reading *sdk.StatementReading `json:"reading"`
+	Pool    *sdk.StatementPool    `json:"pool"`
 	ID      string                `json:"id"`
 	Said    []sdk.Notice          `json:"said"`
 	Refused struct {
@@ -273,7 +274,7 @@ func TestWhatAStatementRefuses(t *testing.T) {
 		a.allow("Team member", permissions...)
 		a.open(bia, financePath).AssertPropMissing("statement")
 		a.open(bia, statementPath).AssertNotFound()
-		for _, path := range []string{"", "/read"} {
+		for _, path := range []string{"", "/read", "/pool"} {
 			if status := a.json(bia, statementPath+path, map[string]string{"statement": string(sent)}).Status; status != http.StatusNotFound && status != http.StatusForbidden {
 				t.Errorf("%v at %q: %d", permissions, path, status)
 			}

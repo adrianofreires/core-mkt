@@ -6,9 +6,16 @@ import { Options } from '../Options';
 import type { Option } from '../types';
 import { answer, balanceAfter, common, type Answers } from './answers';
 import type { BankFile } from './bank';
-import { SKIP, type Match, type Reading, type Sent } from './server';
+import { SKIP, type Match, type Part, type Reading, type Sent } from './server';
+import { MANY, free, uses, type Picked } from './several';
+import { SeveralDrawer } from './SeveralDrawer';
 
 interface ReviewProps {
+  path: string;
+  /** The start of the keys of the texts of the module. */
+  texts: string;
+  picked: Picked;
+  onPick: (answer: string, pick: Picked[string]) => void;
   sent: Sent;
   file: BankFile;
   reading: Reading;
@@ -30,6 +37,7 @@ const PAGE = 50;
 export function Review(props: ReviewProps) {
   const { sent, file, reading, account, answers, onAnswers, refused, busy, onSend } = props;
   const [also, setAlso] = useState({ at: -1, count: 0 });
+  const [several, setSeveral] = useState(-1);
 
   const by = (...states: Match['state'][]) =>
     reading.lines.flatMap((line, at) => (states.includes(line.state) ? [at] : []));
@@ -38,7 +46,7 @@ export function Review(props: ReviewProps) {
   const left = by('left');
   const known = by('known');
   const out = by('out');
-  const used = new Map(Object.entries(answers).map(([at, value]) => [value, +at]));
+  const used = uses(answers);
   const waiting = fresh.filter((at) => !answers[at]).length;
   const count = fresh.length - waiting;
   const changed = [...there, ...left].filter((at) => answers[at] !== reading.lines[at].answer).length;
@@ -48,6 +56,11 @@ export function Review(props: ReviewProps) {
     setAlso({ at, count: next.also });
     onAnswers(next.answers);
   };
+  const pick = (answer: string, parts: Part[], why: string) => {
+    props.onPick(answer, { parts, why });
+    choose(several, answer);
+    setSeveral(-1);
+  };
   const line = (at: number) => (
     <Line
       key={at}
@@ -55,16 +68,18 @@ export function Review(props: ReviewProps) {
       currency={reading.currency}
       match={reading.lines[at]}
       // What another line already is cannot be this one too.
-      own={(reading.lines[at].options ?? []).filter((one) => (used.get(one.value) ?? at) === at)}
+      own={(reading.lines[at].options ?? []).filter((one) => free(reading, answers, used, at, one.value))}
       shared={common(reading, sent.lines[at].amount)}
       value={answers[at] ?? ''}
-      onChange={(value) => choose(at, value)}
+      many={moduleText(`${props.texts}statement_many_${sent.lines[at].amount > 0 ? 'in' : 'out'}`)}
+      pick={props.picked[answers[at]]}
+      onChange={(value) => (value === MANY ? setSeveral(at) : choose(at, value))}
       also={also.at === at ? also.count : 0}
       error={refused?.row === at ? refused.message : ''}
     />
   );
 
-  const here = balanceAfter(reading, sent, answers);
+  const here = balanceAfter(reading, sent, answers, props.picked);
   const money = (amount: number) => formatMoney(amount, reading.currency);
   const day = formatDate(reading.until);
   const same = here === sent.balance;
@@ -78,6 +93,19 @@ export function Review(props: ReviewProps) {
           {t('core.import.change_file')}
         </button>
       </div>
+      {several >= 0 && (
+        <SeveralDrawer
+          path={props.path}
+          texts={props.texts}
+          sent={sent}
+          at={several}
+          currency={reading.currency}
+          value={answers[several]?.startsWith(MANY) ? answers[several] : ''}
+          isFree={(value) => free(reading, answers, used, several, value)}
+          onClose={() => setSeveral(-1)}
+          onUse={pick}
+        />
+      )}
       {reading.notes.map((note) =>
         note.tone === 'warning' ? (
           <Notice key={note.key} tone="warning">
@@ -187,13 +215,16 @@ interface LineProps {
   own: Option[];
   shared: Option[];
   value: string;
+  /** The choice of many records, and those of the answer. */
+  many: string;
+  pick?: Picked[string];
   onChange: (value: string) => void;
   /** How many other lines took the same answer. */
   also: number;
   error: string;
 }
 
-function Line({ sent, currency, match, own, shared, value, onChange, also, error }: LineProps) {
+function Line({ sent, currency, match, own, shared, value, many, pick, onChange, also, error }: LineProps) {
   return (
     <li className="grid gap-x-6 gap-y-2 px-4 py-3 text-sm lg:grid-cols-[1fr_22rem] lg:items-start">
       <Movement sent={sent} currency={currency} />
@@ -203,15 +234,32 @@ function Line({ sent, currency, match, own, shared, value, onChange, also, error
             text: sent.text || formatDate(sent.day),
           })}
           aria-invalid={error ? true : undefined}
-          value={value}
+          value={value.startsWith(MANY) ? MANY : value}
           onChange={(event) => onChange(event.target.value)}
           className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-base)] px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-solid)]"
         >
           <option value="">{t('core.statement.choose')}</option>
           <Options options={own} />
+          <option value={MANY}>{many}</option>
           <Options options={shared} />
           <option value={SKIP}>{t('core.statement.skip')}</option>
         </select>
+        {value.startsWith(MANY) && (
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-3 py-2">
+            <ul className="space-y-1">
+              {pick?.parts.map((one) => (
+                <li key={one.value} className="flex justify-between gap-3">
+                  <bdi className="min-w-0 break-words">{one.text}</bdi>
+                  <span className="whitespace-nowrap tabular-nums">{formatMoney(one.amount, currency)}</span>
+                </li>
+              ))}
+            </ul>
+            {pick?.why && <p className={`mt-1 ${MUTED}`}>{pick.why}</p>}
+            <button type="button" onClick={() => onChange(MANY)} className={`${TEXT_BUTTON} ${MUTED}`}>
+              {t('core.statement.many_change')}
+            </button>
+          </div>
+        )}
         {error ? (
           <p className="text-xs text-[var(--status-danger)]">{error}</p>
         ) : also > 0 ? (

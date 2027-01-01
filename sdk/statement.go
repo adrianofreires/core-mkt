@@ -1,6 +1,9 @@
 package sdk
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // The answers of a statement that no module chooses: to leave a line out, and none yet.
 const (
@@ -8,11 +11,62 @@ const (
 	StatementNoIdea = ""
 )
 
+// StatementMany starts an answer that is many records at once, such as a payment for three invoices. See [StatementSeveral].
+const StatementMany = "many:"
+
+// StatementSeveral is an answer with many records. When together they are not worth what the line has, it also says why.
+type StatementSeveral struct {
+	// Parts are values of [StatementPart].
+	Parts []string
+	// Less is the value of the [StatementGap] that explains why less money moved, and Which the part that it is about.
+	Less, Which string
+	// More is the answer, one of [StatementPool.More], for the money that moved besides the parts.
+	More string
+}
+
+// ReadSeveral reads an answer that [StatementSeveral.Answer] wrote. The browser writes the same.
+func ReadSeveral(answer string) (s StatementSeveral, ok bool) {
+	rest, ok := strings.CutPrefix(answer, StatementMany)
+	if !ok {
+		return s, false
+	}
+	parts, why, _ := strings.Cut(rest, "|")
+	if parts == "" {
+		return s, false
+	}
+	s.Parts = strings.Split(parts, ",")
+	if more, found := strings.CutPrefix(why, "more="); found {
+		s.More = more
+	} else if less, found := strings.CutPrefix(why, "less="); found {
+		s.Less, s.Which, _ = strings.Cut(less, "=")
+	}
+
+	return s, true
+}
+
+// Answer writes it as one text. No value of a part, a gap, or an answer may have a comma, a bar, or an equals sign.
+func (s StatementSeveral) Answer() string {
+	text := StatementMany + strings.Join(s.Parts, ",")
+	if s.More != "" {
+		return text + "|more=" + s.More
+	}
+	if s.Less != "" {
+		text += "|less=" + s.Less
+		if s.Which != "" {
+			text += "=" + s.Which
+		}
+	}
+
+	return text
+}
+
 // BankStatement compares what a bank says with the records of a kind (EM-125). The browser reads the file of the bank, and only
 // its lines arrive. The module says what it knows about each one and suggests an answer, and nothing changes until a person
 // confirms.
 //
-// Its texts are statement, for the button that opens it, and statement_about, which explains it.
+// Its texts are statement, for the button that opens it, and statement_about, which explains it. For money that came in and that went
+// out, statement_many_in and statement_many_out are the choice of many records for one line, and statement_which_in and
+// statement_which_out the question about which ones.
 type BankStatement struct {
 	// Sees says for whom it is. For the others its address answers 404.
 	Sees func(tx Tx) bool
@@ -20,6 +74,8 @@ type BankStatement struct {
 	Accounts func(ctx context.Context, tx Tx) ([]Option, error)
 	// Read says what the lines are, and changes nothing. A file that cannot be of the account is a [FieldError].
 	Read func(ctx context.Context, tx Tx, file StatementFile) (*StatementReading, error)
+	// Pool has the records that the only line of a file may be together with others. The person adds them up.
+	Pool func(ctx context.Context, tx Tx, file StatementFile) (*StatementPool, error)
 	// Save does what a person answered for some lines, by their position. ID names this statement: the same one again does
 	// nothing. A [RowError] refuses everything. It returns what it did, one sentence each.
 	Save func(ctx context.Context, tx Tx, id string, file StatementFile, answers map[int]string) ([]Notice, error)
@@ -75,6 +131,10 @@ type StatementMatch struct {
 	Why     *Notice  `json:"why,omitempty"`
 	// Counted are the answers whose money is already in the balance.
 	Counted []string `json:"counted,omitempty"`
+	// Again are the answers that other lines may have too, such as an invoice that somebody pays in two times.
+	Again []string `json:"again,omitempty"`
+	// Parts are those of Answer, when it is a [StatementSeveral].
+	Parts []StatementPart `json:"parts,omitempty"`
 	// Alike is the same for lines that probably have the same answer, or is empty.
 	Alike string `json:"alike,omitempty"`
 }
@@ -100,4 +160,39 @@ type PastStatement struct {
 	At      string `json:"at"`
 	Lines   int    `json:"lines"`
 	Undone  bool   `json:"undone"`
+}
+
+// StatementPart is a record that a line may be together with others.
+type StatementPart struct {
+	Value string `json:"value"`
+	Text  string `json:"text"`
+	// Detail says more about it, and Group is whose it is, by which the person may filter.
+	Detail string `json:"detail,omitempty"`
+	Group  string `json:"group,omitempty"`
+	// Amount is what it moves, never negative.
+	Amount int64 `json:"amount"`
+	// Counted says that its money is already in the balance.
+	Counted bool `json:"counted,omitempty"`
+	// Gaps are the reasons for less money that it may have, by [StatementGap.Value]. One with an amount above zero is only for
+	// exactly that amount.
+	Gaps map[string]int64 `json:"gaps,omitempty"`
+}
+
+// StatementGap is a reason for less money than what the parts are worth. It is a choice when some part has it in Gaps and, when
+// they say amounts, when these add up to what is missing.
+type StatementGap struct {
+	Value string `json:"value"`
+	// Label and Hint are keys of texts. Hint says what the reason does.
+	Label string `json:"label"`
+	Hint  string `json:"hint"`
+	// Which asks which part it is about.
+	Which bool `json:"which,omitempty"`
+}
+
+// StatementPool is what a line may be.
+type StatementPool struct {
+	Parts []StatementPart `json:"parts"`
+	Gaps  []StatementGap  `json:"gaps"`
+	// More are the answers for money that moved besides the parts.
+	More []Option `json:"more"`
 }
