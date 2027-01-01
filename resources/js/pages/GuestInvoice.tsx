@@ -25,6 +25,8 @@ const ENDS: Partial<Record<PayState, [title: MessageKey, help: MessageKey]>> = {
   returned: ['core.pay.returned_title', 'core.pay.returned_help'],
   returned_partly: ['core.pay.returned_title', 'core.pay.returned_partly_help'],
   void: ['core.pay.void_title', 'core.pay.void_help'],
+  coming: ['core.pay.coming_title', 'core.pay.coming'],
+  disputed: ['core.pay.disputed_title', 'core.pay.disputed_help'],
 };
 
 interface GuestInvoiceProps {
@@ -123,7 +125,9 @@ function Invoice({ page, offer, pays, file }: InvoiceProps) {
         {end ? (
           <>
             <h2 className="flex items-center gap-2 text-lg font-semibold">
-              {page.state === 'paid' && <IconCheck className="size-5 shrink-0 text-[var(--status-positive)]" />}
+              {(page.state === 'paid' || page.state === 'coming') && (
+                <IconCheck className="size-5 shrink-0 text-[var(--status-positive)]" />
+              )}
               {t(end[0])}
             </h2>
             <p className={`text-sm ${MUTED}`}>{t(end[1])}</p>

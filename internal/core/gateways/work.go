@@ -79,14 +79,19 @@ func (s *Store) settle(ctx context.Context, c charge, by connection, found sdk.G
 func (s *Store) settleOnce(ctx context.Context, c charge, by connection, found sdk.GatewayCharged, registers bool) error {
 	return s.system(ctx, c.of.Tenant, false, func(ctx context.Context, tx *sql.Tx) error {
 		var state string
-		if err := tx.QueryRowContext(ctx, `SELECT state FROM core.gateway_charges WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, c.of.Tenant, c.id).Scan(&state); err != nil {
+		var disputed bool
+		if err := tx.QueryRowContext(ctx, `SELECT state, disputed FROM core.gateway_charges WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, c.of.Tenant, c.id).Scan(&state, &disputed); err != nil {
 			return err
 		}
 		next := state
-		if state == making { // A warning came before the answer.
+		if state == making || state == coming && found.State == sdk.GatewayWaits { // A warning came before the answer, or the bank took its word back.
 			next = open
 		}
 		switch found.State {
+		case sdk.GatewayHeld:
+			if found.Disputed && state != paid && state != ended { // The client paid, and the system did not know.
+				next = coming
+			}
 		case sdk.GatewayComing:
 			if next = coming; state == paid {
 				next = paid
@@ -107,11 +112,14 @@ func (s *Store) settleOnce(ctx context.Context, c charge, by connection, found s
 				next = paid
 			}
 		}
-		// A charge that is open is asked about often in the beginning, and then once an hour. One that somebody paid or that ended is
-		// only asked about when the service warns.
+		// A charge that is open is asked about often in the beginning, and then once an hour. Somebody may still contest one that is
+		// paid, or give it back on the website of the service, so it is asked about once a day, and a refund on its way as one that is open.
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE core.gateway_charges SET state = $3, next_at = CASE WHEN $3 IN ('open', 'coming') OR $4 THEN NOW() + LEAST(INTERVAL '1 hour', GREATEST(INTERVAL '2 minutes', (NOW() - created_at) / 4)) END
-			WHERE tenant_id = $1 AND id = $2`, c.of.Tenant, c.id, next, found.State == sdk.GatewayComing); err != nil {
+			UPDATE core.gateway_charges SET state = $3, disputed = $6, way = $7, gross = NULLIF($8::bigint, 0), fee = $9, paid_on = NULLIF($10, '')::date, day = NULLIF($11, '')::date, next_at = CASE
+				WHEN $3 IN ('open', 'coming') OR $4 OR EXISTS (
+					SELECT 1 FROM core.gateway_refunds r WHERE r.tenant_id = $1 AND r.charge_id = $2 AND r.state = 'asked' AND r.asked_at > NOW() - INTERVAL '30 days') THEN NOW() + LEAST(INTERVAL '1 hour', GREATEST(INTERVAL '2 minutes', (NOW() - created_at) / 4))
+				WHEN $3 = 'paid' AND created_at > NOW() - $5 * INTERVAL '1 second' THEN NOW() + INTERVAL '1 day' END
+			WHERE tenant_id = $1 AND id = $2`, c.of.Tenant, c.id, next, found.State == sdk.GatewayComing || found.Disputed || found.Moving > 0, int64(watches/time.Second), found.Disputed, string(found.Way), found.Gross, found.Fee, found.PaidOn, found.Day); err != nil {
 			return err
 		}
 		if found.State == sdk.GatewayPaid {
@@ -119,7 +127,20 @@ func (s *Store) settleOnce(ctx context.Context, c charge, by connection, found s
 				return err
 			}
 		}
-		if next == state {
+		changed, err := s.returns(ctx, tx, c, by, found, registers, disputed)
+		if err != nil {
+			return err
+		}
+		if registers && (state == coming || next == coming || found.Disputed || disputed) {
+			now := sdk.PayAwaited{Disputed: found.Disputed}
+			if next == coming {
+				now.Day = found.Day
+			}
+			if err := s.Reg.Awaits(ctx, tx, c.of, by.author, now); err != nil && !errors.Is(err, sdk.ErrNotFound) {
+				return err
+			}
+		}
+		if next == state && !changed && found.Disputed == disputed {
 			return nil
 		}
 		module, _, _ := strings.Cut(c.of.Key, ".")
@@ -127,6 +148,9 @@ func (s *Store) settleOnce(ctx context.Context, c charge, by connection, found s
 		return live.Tell(ctx, tx, c.of.Tenant, module)
 	})
 }
+
+// watches is for how long a charge that is paid is still asked about: the client has months to contest a card.
+const watches = 180 * 24 * time.Hour
 
 func (s *Store) register(ctx context.Context, tx *sql.Tx, c charge, by connection, found sdk.GatewayCharged, registers bool) error {
 	id := sdk.NewID()
@@ -252,7 +276,7 @@ func (s *Store) ask(ctx context.Context, c charge) error {
 	case err != nil:
 		return err
 	}
-	if found.State != sdk.GatewayWaits {
+	if found.State != sdk.GatewayWaits || c.state == coming || c.state == paid {
 		return s.settle(ctx, c, by, found)
 	}
 	right := false
@@ -394,7 +418,8 @@ func (s *Store) leave(ctx context.Context, c connection, to call) error {
 	return s.system(ctx, c.tenant, false, func(ctx context.Context, tx *sql.Tx) error {
 		// Money that is still coming keeps the key until it arrives.
 		var waits bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM core.gateway_charges WHERE tenant_id = $1 AND gateway_id = $2 AND state = 'coming')`, c.tenant, c.id).Scan(&waits); err != nil || waits && works {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM core.gateway_charges c WHERE c.tenant_id = $1 AND c.gateway_id = $2 AND (c.state = 'coming'
+			OR EXISTS (SELECT 1 FROM core.gateway_refunds f WHERE f.tenant_id = c.tenant_id AND f.charge_id = c.id AND f.state = 'asked')))`, c.tenant, c.id).Scan(&waits); err != nil || waits && works {
 			return err
 		}
 		for _, statement := range []string{

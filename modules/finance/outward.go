@@ -112,7 +112,7 @@ func (i invoice) outward(ctx context.Context, tx sdk.Tx) (o outward, err error) 
 	o.line(o.text("invoice.total", nil), total, true)
 	if paid := total - i.left(); paid > 0 {
 		o.line(o.text("invoice.paper_paid", nil), -paid, false)
-		o.line(o.text("invoice.left", nil), i.left(), true)
+		o.line(o.text("invoice."+i.leftLabel(), nil), i.left(), true)
 	}
 
 	return o, nil
@@ -176,7 +176,7 @@ func forClient(ctx context.Context, tx sdk.Tx, id string) (string, *sdk.Document
 	}
 
 	last := sdk.DocumentPart{}
-	if how := o.account.HowToPay; how != "" && i.left() > 0 {
+	if how := o.account.HowToPay; how != "" && i.owes() {
 		last.Facts = append(last.Facts, sdk.DocumentFact{Name: o.text("invoice.paper_how", nil), Value: how})
 	}
 	last.Note = o.text("invoice.paper_no_fiscal", nil)
@@ -196,6 +196,10 @@ func (i invoice) payState(today string) sdk.PayState {
 		return sdk.PayVoid
 	case "paid":
 		return sdk.PayPaid
+	case "coming":
+		return sdk.PayComing
+	case "disputed":
+		return sdk.PayDisputed
 	case "late":
 		return sdk.PayLate
 	case "partly":
@@ -223,7 +227,7 @@ func payPage(ctx context.Context, tx sdk.Tx, id string) (*sdk.PayPage, error) {
 	if i.Void != "" {
 		return page, o.err
 	}
-	if i.left() > 0 {
+	if i.owes() {
 		page.How, page.Pay = o.account.HowToPay, i.toCome()
 		before := len(o.lines)
 		if late := i.lateOn(o.today, o.receipts).total(); late > 0 {
@@ -257,7 +261,7 @@ func (i invoice) reminder(ctx context.Context, tx sdk.Tx, today string, accounts
 	if !i.isLate(today) {
 		return nil, nil
 	}
-	rows, err := tx.Query(ctx, selectInvoices+` AND i.client_id = $1::uuid AND `+isOwed+` AND i.due_on < $2::date ORDER BY i.due_on, i.id`, i.ClientID, today)
+	rows, err := tx.Query(ctx, selectInvoices+` AND i.client_id = $1::uuid AND `+isDebt+` AND i.due_on < $2::date ORDER BY i.due_on, i.id`, i.ClientID, today)
 	late, err := sdk.Collect(rows, err, scanInvoice)
 	if err != nil {
 		return nil, err

@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Public API (`/api/v1/*`), Machine-to-Machine Auth (`api_client`), Outbound & Inbound Webhooks, External Apps (`iframe sandbox`)
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-05, ADR-07
-- **Incorporated Amendments:** `EM-24`, `EM-25`, `EM-26`, `EM-27`, `EM-31`, `EM-33`, `EM-34`, `EM-80`, `EM-149`
+- **Incorporated Amendments:** `EM-24`, `EM-25`, `EM-26`, `EM-27`, `EM-31`, `EM-33`, `EM-34`, `EM-80`, `EM-149`, `EM-150`
 
 ## Context
 
@@ -64,6 +64,7 @@ Serviços externos (gateways de pagamento, provedores fiscais em *Country Packs*
 - **Verificação na borda:** o Core (ou verificador registrado pelo módulo/pack no SDK) valida a assinatura criptográfica usando o segredo em `core.tenant_secrets` (ou segredo global de infraestrutura) e aplica janela anti-replay.
 - **Deduplicação e enfileiramento rápido:** o Core registra `(provider, tenant_id, external_event_id)` em `core.inbound_webhook_events` (evitando reprocessamento duplicado), enfileira o payload bruto para o `worker` e responde **`202 Accepted`** imediatamente — sem executar lógica pesada de negócio na requisição HTTP.
 - **Serviços que recebem dinheiro (`EM-149`):** `/webhooks/in/{serviço}/{conexão}`, no domínio da agência. O Core confere o segredo daquela conexão, guarda só o ID do aviso e marca a cobrança para o worker, que pergunta ao serviço o que aconteceu. Não guarda o payload, que tem dados de clientes, e responde `200`, porque o Asaas para de avisar quem responde outra coisa. Um aviso sobre uma cobrança de outro sistema é aceito e esquecido.
+- **Devolução e contestação (`EM-150`):** os avisos de devolução e de contestação também só marcam a cobrança. Uma cobrança paga continua sendo perguntada uma vez por dia, por 180 dias, porque o cliente tem meses para contestar um cartão.
 
 ### 5. Protocolo de Widgets Nível 2B (`iframe sandbox` + `postMessage`, `EM-33`)
 Completa a fronteira visual do ADR-04 para extensões externas não auditadas:

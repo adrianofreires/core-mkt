@@ -81,7 +81,7 @@ func history(ctx context.Context, tx sdk.Tx, column, id string) (sdk.Panel, erro
 	}
 	for _, e := range events {
 		entry := sdk.Entry{ID: e.id, Person: n.people[e.person].Name, Label: "finance.activity." + e.action, At: e.at, Mine: e.person == tx.Person().MembershipID}
-		if e.action == "received_alone" { // By a service that somebody connected, who had no part in it.
+		if slices.Contains([]string{"received_alone", "refunded_alone", "coming", "disputed"}, e.action) { // By a service that somebody connected, who had no part in it.
 			entry.Person, entry.Mine = "", false
 		}
 		if e.from != e.to {
@@ -105,11 +105,11 @@ type names struct {
 func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 	cell := sdk.TextCell(value)
 	switch action {
-	case "due", "paid", "opened_on", "bill", "repeat_until":
+	case "due", "coming", "paid", "opened_on", "bill", "repeat_until":
 		cell = sdk.DateCell(value)
 	case "belongs":
 		cell = sdk.TextCell(monthName(tx, value))
-	case "amount", "arrived", "opening", "theirs", "credited", "received", "received_alone", "unreceived", "left", "refunded", "unrefunded":
+	case "amount", "arrived", "opening", "theirs", "credited", "received", "received_alone", "unreceived", "left", "refunded", "refunded_alone", "unrefunded":
 		number, currency, _ := strings.Cut(value, " ")
 		amount, _ := strconv.ParseInt(number, 10, 64) // amountText wrote it.
 		cell = sdk.MoneyCell(amount, currency)
@@ -124,6 +124,8 @@ func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 	case "fine", "interest", "withheld":
 		rate, _ := strconv.ParseInt(value, 10, 64) // percentText wrote it.
 		cell = sdk.TextCell(tx.Percent(rate))
+	case "disputed":
+		cell = sdk.LabelCell("finance.activity.disputed_" + value)
 	case "kind":
 		cell = sdk.LabelCell("finance.account.kind_" + value)
 	case "repeat":

@@ -11,9 +11,13 @@ type Paying struct {
 	Page func(ctx context.Context, tx Tx, id string) (*PayPage, error)
 	// Places are where the money of a [Gateway] may go, such as the accounts of the agency, and Paid registers a payment that came
 	// by one (EM-149). The Core calls Paid once for each payment, in the name of who connected the service. A [Refusal] says why the
-	// payment does not fit the record: then nothing changes, and a person looks at it. Both or none.
+	// payment does not fit the record: then nothing changes, and a person looks at it.
 	Places func(ctx context.Context, tx Tx) ([]PayPlace, error)
 	Paid   func(ctx context.Context, tx Tx, id string, paid Payment) error
+	// Awaits keeps what is not decided yet, such as the money of a card that arrives in a month: the client owes nothing meanwhile.
+	// Returned registers money that went back to the client, and may be a Refusal too. A record has the four, or none.
+	Awaits   func(ctx context.Context, tx Tx, id string, now PayAwaited) error
+	Returned func(ctx context.Context, tx Tx, id string, back PayReturn) error
 }
 
 // PayPlace is where money arrives. Only the records of the same company, and in the same currency, go there.
@@ -32,6 +36,21 @@ type Payment struct {
 	Place       string
 	Gross, Fee  int64
 	PaidOn, Day string
+}
+
+// PayAwaited is money that is not in the balance yet. Day is when it should arrive, or empty for none. Disputed says that the client
+// contested the purchase with their bank.
+type PayAwaited struct {
+	Day      string
+	Disputed bool
+}
+
+// PayReturn is money that went back to the client today, out of Place. Reason is what a person wrote, for the team alone, and empty
+// when nobody asked for it here. Disputed says that the client contested the purchase, and won.
+type PayReturn struct {
+	Place, Reason string
+	Amount        int64
+	Disputed      bool
 }
 
 // PayTerms are what a [Gateway] charges for a record, so that one charge is right on any day until somebody pays it.
@@ -57,6 +76,8 @@ const (
 	PayReturned       PayState = "returned"
 	PayReturnedPartly PayState = "returned_partly"
 	PayVoid           PayState = "void"
+	PayComing         PayState = "coming"   // The client paid, and the money is on its way.
+	PayDisputed       PayState = "disputed" // The client contested the payment.
 )
 
 // PayPage is what a client reads of a record. A void one has only the texts.

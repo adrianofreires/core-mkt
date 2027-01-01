@@ -228,6 +228,43 @@ func Waits(ctx context.Context, tx *sql.Tx, of Of) ([]Waiting, error) {
 	return sdk.Collect(rows, err, func(row sdk.Scanner, w *Waiting) error { return row.Scan(&w.PaidOn, &w.Gross, &w.Why) })
 }
 
+// Payment is money of a client that a service received, or that is on its way (EM-150). ID is that of the charge.
+type Payment struct {
+	ID       string `json:"id"`
+	Provider string `json:"-"`
+	Name     string `json:"name"` // Of the service.
+	Way      string `json:"way"`
+	Gross    int64  `json:"gross"`
+	Fee      int64  `json:"fee"`
+	Back     int64  `json:"back"`
+	PaidOn   string `json:"paidOn"`
+	Day      string `json:"day"`
+	Coming   bool   `json:"coming"`
+	Disputed bool   `json:"disputed"`
+	// Whole says that the service only gives back everything, and Gone that somebody disconnected it.
+	Whole bool `json:"whole"`
+	Gone  bool `json:"gone"`
+	// Asked is the last refund that a person asked for: asked, done, or denied. Amount and Link are of it.
+	Asked  string `json:"asked"`
+	Amount int64  `json:"amount"`
+	Link   string `json:"link"`
+}
+
+// Payments are those of a record, from the oldest one.
+func Payments(ctx context.Context, tx *sql.Tx, of Of) ([]Payment, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT c.id::text, g.provider, COALESCE(y.way, c.way), COALESCE(y.gross, c.gross), COALESCE(y.fee, c.fee), COALESCE(y.back, 0), COALESCE(y.paid_on, c.paid_on)::text, COALESCE(y.day, c.day)::text,
+			y.id IS NULL, c.disputed, g.erased_at IS NOT NULL, COALESCE(f.state, ''), COALESCE(f.amount, 0), COALESCE(f.link, '')
+		FROM core.gateway_charges c JOIN core.gateways g ON g.tenant_id = c.tenant_id AND g.id = c.gateway_id
+		LEFT JOIN core.gateway_payments y ON y.tenant_id = c.tenant_id AND y.charge_id = c.id
+		LEFT JOIN LATERAL (SELECT f.state, f.amount, f.link FROM core.gateway_refunds f WHERE f.tenant_id = c.tenant_id AND f.charge_id = c.id ORDER BY f.asked_at DESC, f.id DESC LIMIT 1) f ON TRUE
+		WHERE c.tenant_id = $1 AND c.record_key = $2 AND c.record_id = $3 AND (y.id IS NOT NULL OR c.state = 'coming' AND c.gross IS NOT NULL) ORDER BY c.created_at, c.id`, of.Tenant, of.Key, of.ID)
+
+	return sdk.Collect(rows, err, func(row sdk.Scanner, p *Payment) error {
+		return row.Scan(&p.ID, &p.Provider, &p.Way, &p.Gross, &p.Fee, &p.Back, &p.PaidOn, &p.Day, &p.Coming, &p.Disputed, &p.Gone, &p.Asked, &p.Amount, &p.Link)
+	})
+}
+
 // Services are those that the agency uses to charge a kind of record, and whether the client has the number that some of them need.
 func Services(ctx context.Context, tx *sql.Tx, tenant, key, client string) (providers []string, document bool, err error) {
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT provider FROM core.gateways WHERE tenant_id = $1 AND record_key = $2 AND closed_at IS NULL ORDER BY provider`, tenant, key)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
@@ -21,8 +22,11 @@ func (r *Resource) checkPaying() error {
 	if r.Paying != nil && (r.Paying.Page == nil || r.ForClient == nil || r.Write == "") {
 		return errors.New("Paying needs Page, Write, and ForClient")
 	}
-	if r.Paying != nil && (r.Paying.Places == nil) != (r.Paying.Paid == nil) {
-		return errors.New("Paying needs both Places and Paid, or none")
+	if p := r.Paying; p != nil {
+		with := p.Places != nil
+		if (p.Paid != nil) != with || (p.Awaits != nil) != with || (p.Returned != nil) != with {
+			return errors.New("Paying needs Places, Paid, Awaits, and Returned, or none")
+		}
 	}
 
 	return nil
@@ -57,6 +61,9 @@ type PayDesk struct {
 	// number.
 	Waits    []paylinks.Waiting `json:"waits"`
 	Nameless bool               `json:"nameless"`
+	// Payments came by a service, or are on their way, and Refunds says that the person may give them back.
+	Payments []paylinks.Payment `json:"payments"`
+	Refunds  bool               `json:"refunds"`
 	Currency string             `json:"currency"`
 }
 
@@ -86,11 +93,25 @@ func PayDeskOf(ctx context.Context, tx sdk.Tx, res *Resource, id string) (*PayDe
 	door := r.reg.door
 	desk := &PayDesk{Asks: page.Asks(), Closed: !door.Exists(), Mails: door.Mails, Copies: door.Mode == portal.Open, Max: paylinks.MaxMessage, Currency: page.Currency}
 	desk.Stops = r.Can(res.Write) && !r.who.Principal.IsPreview
+	desk.Refunds = r.reg.Charged(r.who.Principal) == res
 	desk.Sends = desk.Asks && !desk.Closed && desk.Stops
 
 	return desk, rls.AsSystem(ctx, r.tx, func() (err error) {
 		if desk.Waits, err = paylinks.Waits(ctx, r.tx, r.payOf(res.Kind, id)); err != nil {
 			return err
+		}
+		if desk.Payments, err = paylinks.Payments(ctx, r.tx, r.payOf(res.Kind, id)); err != nil {
+			return err
+		}
+		for i := range desk.Payments {
+			one := &desk.Payments[i]
+			of := r.reg.Gateway(one.Provider)
+			if one.Name = one.Provider; of == nil {
+				one.Gone = true
+
+				continue
+			}
+			one.Name, one.Whole = of.Name, one.Coming || slices.Contains(of.Whole, sdk.PayWay(one.Way))
 		}
 		if desk.Sent, err = paylinks.All(ctx, r.tx, r.payOf(res.Kind, id)); err != nil || !desk.Sends {
 			return err

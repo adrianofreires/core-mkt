@@ -87,6 +87,11 @@ func paidBy(ctx context.Context, tx sdk.Tx, id string, p sdk.Payment) error {
 	if err != nil {
 		return err
 	}
+	before := i // The money of the card is here, and nobody waits for it anymore.
+	i.Coming, i.Disputed = "", false
+	if err := i.update(ctx, tx, before); err != nil {
+		return err
+	}
 	r.ID, r.AccountID, r.Day, r.Arrived, r.Fee = sdk.NewID(), p.Place, p.Day, p.Gross-p.Fee, p.Fee
 	_, err = i.settle(ctx, tx, r, "received_alone")
 
@@ -117,4 +122,91 @@ func (i invoice) fit(tx sdk.Tx, p sdk.Payment, all []receipt) (r receipt, err er
 	}
 
 	return r, nil
+}
+
+// awaitsBy keeps that the client paid and that the money is still to come, or that they contested the payment.
+func awaitsBy(ctx context.Context, tx sdk.Tx, id string, now sdk.PayAwaited) error {
+	if err := lockCategories(ctx, tx, false); err != nil {
+		return err
+	}
+	before, err := lockInvoice(ctx, tx, id)
+	if err != nil || before.Void != "" {
+		return err
+	}
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return err
+	}
+	i := before
+	i.Coming, i.Disputed = now.Day, now.Disputed
+	switch {
+	case i.left() == 0:
+		i.Coming = ""
+	case i.Coming != "" && i.Coming < today: // The service is late, and nobody expects money in the past.
+		i.Coming = today
+	}
+
+	return i.update(ctx, tx, before)
+}
+
+// returnedBy registers money that a service gave back.
+func returnedBy(ctx context.Context, tx sdk.Tx, id string, p sdk.PayReturn) error {
+	if err := lockCategories(ctx, tx, false); err != nil {
+		return err
+	}
+	i, err := lockInvoice(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	accounts, err := accountsOf(ctx, tx)
+	if err != nil {
+		return err
+	}
+	from := accounts.find(p.Place)
+	if from.ID == "" || from.isCard() || from.State != stateActive || from.Currency != i.Currency {
+		return unfit("account")
+	}
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return err
+	}
+	if p.Reason == "" {
+		key := "finance.invoice.back_alone"
+		if p.Disputed {
+			key = "finance.invoice.back_disputed"
+		}
+		if p.Reason, err = tx.Text(key, nil); err != nil {
+			return err
+		}
+	}
+	work, theirs, ok := i.parts(p.Amount)
+	if !ok {
+		return unfit("back")
+	}
+	for _, one := range []refund{{Amount: work}, {Amount: theirs, Theirs: true}} {
+		if one.Amount == 0 {
+			continue
+		}
+		one.ID, one.AccountID, one.Currency, one.Day, one.Reason = sdk.NewID(), p.Place, i.Currency, today, p.Reason
+		if err := i.goesBack(ctx, tx, one, "refunded_alone"); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// parts says which money went back: that of the agency, or that of the client. When it may be any of the two, only a person knows.
+func (i invoice) parts(amount int64) (work, theirs int64, ok bool) {
+	ours, lent := max(0, i.mayGiveBack(false)), max(0, i.mayGiveBack(true))
+	switch {
+	case amount == ours+lent:
+		return ours, lent, true
+	case amount > ours+lent, ours > 0 && lent > 0:
+		return 0, 0, false
+	case ours > 0:
+		return amount, 0, true
+	}
+
+	return 0, amount, true
 }

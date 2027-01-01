@@ -57,7 +57,7 @@ func (c *comparison) findDebts(ctx context.Context) error {
 	if !slices.ContainsFunc(c.file.Lines, func(line sdk.StatementLine) bool { return line.Amount > 0 }) {
 		return nil
 	}
-	rows, err := c.tx.Query(ctx, selectInvoices+` AND `+isOwed+` AND i.currency = $1 AND i.due_on <= $2::date ORDER BY i.due_on, i.id LIMIT $3`,
+	rows, err := c.tx.Query(ctx, selectInvoices+` AND `+isDebt+` AND i.currency = $1 AND i.due_on <= $2::date ORDER BY i.due_on, i.id LIMIT $3`,
 		c.account.Currency, sdk.AddDays(c.last, dueAhead), maxDebts)
 	all, err := sdk.Collect(rows, err, scanInvoice)
 	if err != nil {
@@ -427,7 +427,7 @@ func (e entry) warnOfDebts(ctx context.Context, tx sdk.Tx) error {
 	if e.Kind != kindIn || e.Paid == "" || e.ClientID == "" {
 		return nil
 	}
-	rows, err := tx.Query(ctx, selectInvoices+` AND `+isOwed+` AND i.client_id = $1::uuid AND i.currency = $2 ORDER BY i.due_on, i.id LIMIT 1`, e.ClientID, e.Currency)
+	rows, err := tx.Query(ctx, selectInvoices+` AND `+isDebt+` AND i.client_id = $1::uuid AND i.currency = $2 ORDER BY i.due_on, i.id LIMIT 1`, e.ClientID, e.Currency)
 	all, err := sdk.Collect(rows, err, scanInvoice)
 	if err != nil || len(all) == 0 {
 		return err

@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Secrets Management, Active Media Security, Session Hardening, White-Label Email, Multi-Tenant Operations, Backup & Observability
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-05, ADR-06
-- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-91`, `EM-92`, `EM-93`, `EM-94`, `EM-95`, `EM-98`, `EM-100`, `EM-102`, `EM-107`, `EM-149`
+- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-91`, `EM-92`, `EM-93`, `EM-94`, `EM-95`, `EM-98`, `EM-100`, `EM-102`, `EM-107`, `EM-149`, `EM-150`
 
 ## Context
 
@@ -32,6 +32,7 @@ Credenciais sensíveis (tokens de anúncios, chaves de gateways, senhas SMTP, se
 - **Textos que o banco não aceita (`EM-100`):** o caractere zero e bytes fora do UTF-8 respondem 404 ou 422, sem registro de falha, e nunca são retirados do texto.
 
 - **Chaves de serviços que recebem dinheiro (`EM-149`):** ficam em `core.tenant_secrets`, no namespace `core.gateway`, com o segredo dos avisos. Nenhuma página, log ou erro as mostra. Trocar ou guardar uma pede a confirmação da identidade, e o worker apaga a de um serviço desconectado depois de cancelar o que estava aberto nele. A chave só vai ao endereço fixo que o módulo declara, e nenhum redirecionamento é seguido.
+- **Dinheiro que sai (`EM-150`):** devolver é o único pedido que tira dinheiro da conta da agência, e só para quem pagou. Ele pede `core.secrets.manage`, ver a fatura e a confirmação da identidade, e fica na auditoria. O pedido é gravado antes de o serviço ouvir dele e nunca é repetido, nem quando a resposta se perde. O número do cartão é digitado na página do serviço e nunca passa por este servidor.
 
 ### 2. Segurança de Mídia Ativa e Endurecimento de Sessão
 

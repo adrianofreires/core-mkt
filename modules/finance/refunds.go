@@ -148,8 +148,14 @@ func giveBack(ctx context.Context, tx sdk.Tx, i invoice, _ []receipt, values sdk
 	if err := lockCategories(ctx, tx, false); err != nil {
 		return err
 	}
-	who := tx.Person()
 	r.ID = sdk.NewID()
+
+	return i.goesBack(ctx, tx, r, "refunded")
+}
+
+// goesBack registers a refund. action is the one of the history.
+func (i invoice) goesBack(ctx context.Context, tx sdk.Tx, r refund, action string) error {
+	who := tx.Person()
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO mod_finance.refunds (id, tenant_id, invoice_id, account_id, currency, day, amount, theirs, reason, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
@@ -170,7 +176,7 @@ func giveBack(ctx context.Context, tx sdk.Tx, i invoice, _ []receipt, values sdk
 		return err
 	}
 
-	return changes{{"refunded", "", amountText(r.Amount, r.Currency)}, {"refund_reason", "", r.Reason}}.log(ctx, tx, "invoice_id", i.ID)
+	return changes{{action, "", amountText(r.Amount, r.Currency)}, {"refund_reason", "", r.Reason}}.log(ctx, tx, "invoice_id", i.ID)
 }
 
 // undoRefund takes back a refund that somebody registered by mistake.

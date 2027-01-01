@@ -746,6 +746,15 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), f.id(53)}
 		},
 	},
+	"gateway_refunds": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `link = ''`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.gateway_refunds (id, tenant_id, charge_id, amount, reason, state, denied, asked_by) VALUES ($1, $2, $3, 1, 'x', 'done', 0, $4)`,
+				[]any{f.fresh(), f.tenant(), f.id(40), f.memberAdmin()}
+		},
+	},
 	"inbound_webhook_events": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "ID"},
@@ -1543,6 +1552,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				f.id(40), tid, f.id(39), f.resource(), f.party1(), f.id(53))
 			exec(tx, `INSERT INTO core.gateway_payments (id, tenant_id, charge_id, way, gross, fee, paid_on, day, state) VALUES ($1, $2, $1, 'pix', 100, 1, '2026-01-01', '2026-01-01', 'registered')`, f.id(40), tid)
 			exec(tx, `INSERT INTO core.inbound_webhook_events (tenant_id, gateway_id, event_id, charge_id) VALUES ($1, $2, 'evt_1', $3)`, tid, f.id(39), f.id(40))
+			exec(tx, `INSERT INTO core.gateway_refunds (id, tenant_id, charge_id, amount, reason, denied, asked_by) VALUES ($1, $2, $1, 1, 'x', 0, $3)`, f.id(40), tid, f.memberAdmin())
 			exec(tx, `INSERT INTO core.index_months (tenant_id, module_id, name, month, rate, asked_on) VALUES ($1, 'brazil', 'IPCA', '2026-01-01', 33, '2026-03-10')`, tid)
 			exec(tx, `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'logos', '[]')`, tid, f.party1())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())

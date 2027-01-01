@@ -73,13 +73,15 @@ type invoice struct {
 	Discount                              int64  // For who pays until the due date, in hundredths of a percent of the work.
 	Source, SourceID                      string // The charge of a contract that it came from, and the contract, or empty.
 	Alone                                 bool   // The system created it, and nobody checked it before.
+	Coming                                string // When the money of a card should arrive, or empty. The client already paid.
+	Disputed                              bool   // The client contested the payment with their bank.
 }
 
 const selectInvoices = `
 	SELECT i.id::text, i.number, i.client_id::text, i.title, i.note, i.account_id::text, i.currency, i.amount, i.credit, i.category_id, i.theirs,
 		COALESCE(i.theirs_category_id, ''), i.belongs_on::text, i.due_on::text, i.fine, i.interest, i.withheld, i.fiscal, COALESCE(i.void_reason, ''),
 		p.work, p.theirs, p.tax, p.fee, p.arrived, p.times, p.last, b.work, b.theirs, b.times,
-		i.discount, COALESCE(i.source, ''), COALESCE(i.source_id::text, ''), i.alone` + fromInvoices
+		i.discount, COALESCE(i.source, ''), COALESCE(i.source_id::text, ''), i.alone, COALESCE(i.coming_on::text, ''), i.disputed` + fromInvoices
 
 // A subquery and not a sum in each row of the list, so that the conditions of a list may use it.
 const fromInvoices = `
@@ -95,11 +97,14 @@ const fromInvoices = `
 // isOwed is the condition of an invoice that waits for money.
 const isOwed = `(i.void_reason IS NULL AND i.amount - i.credit + i.theirs > p.work + p.theirs)`
 
+// isDebt is that of an invoice whose client still has to pay: see [invoice.owes].
+const isDebt = `(` + isOwed + ` AND i.coming_on IS NULL AND NOT i.disputed)`
+
 func scanInvoice(row sdk.Scanner, i *invoice) error {
 	return row.Scan(&i.ID, &i.Number, &i.ClientID, &i.Title, &i.Note, &i.AccountID, &i.Currency, &i.Amount, &i.Credit, &i.CategoryID, &i.Theirs,
 		&i.TheirsCategoryID, &i.Belongs, &i.Due, &i.Fine, &i.Interest, &i.Withheld, &i.Fiscal, &i.Void,
 		&i.paidWork, &i.paidTheirs, &i.paidTax, &i.paidFee, &i.gotten, &i.payments, &i.last, &i.backWork, &i.backTheirs, &i.refunds,
-		&i.Discount, &i.Source, &i.SourceID, &i.Alone)
+		&i.Discount, &i.Source, &i.SourceID, &i.Alone, &i.Coming, &i.Disputed)
 }
 
 func findInvoice(ctx context.Context, tx sdk.Tx, id string) (i invoice, err error) {
@@ -166,19 +171,26 @@ func (i invoice) early(today string) int64 {
 	return share(i.Amount-i.Credit, i.Discount, 100_00)
 }
 
-func (i invoice) isLate(today string) bool { return i.left() > 0 && i.Due < today }
+// owes reports whether the client still has to pay. One who paid by card does not, although the money is not here yet.
+func (i invoice) owes() bool { return i.left() > 0 && i.Coming == "" && !i.Disputed }
+
+func (i invoice) isLate(today string) bool { return i.owes() && i.Due < today }
 
 // situation is the end of the key of a text, such as finance.invoice.is_open.
 func (i invoice) situation(today string) string {
 	switch {
 	case i.Void != "":
 		return "void"
+	case i.Disputed:
+		return "disputed"
 	case i.left() == 0 && i.refunds > 0 && !i.givesBack():
 		return "returned"
 	case i.left() == 0 && i.refunds > 0:
 		return "returned_partly"
 	case i.left() == 0:
 		return "paid"
+	case i.Coming != "":
+		return "coming"
 	case i.isLate(today):
 		return "late"
 	case i.payments > 0:
@@ -199,7 +211,7 @@ func invoiceResource() sdk.Resource {
 		Refills: []string{"account", "client", "charges"},
 		List:    listInvoices, Matching: matchInvoices, Search: searchInvoices, Show: showInvoice, Form: invoiceForm, Save: saveInvoice,
 		Asks: invoiceAsks(), ExportMany: exportInvoices, ForClient: forClient, Ready: ready(),
-		Paying: &sdk.Paying{Page: payPage, Places: payPlaces, Paid: paidBy}, Bulk: []sdk.Bulk{sendInvoices()},
+		Paying: &sdk.Paying{Page: payPage, Places: payPlaces, Paid: paidBy, Awaits: awaitsBy, Returned: returnedBy}, Bulk: []sdk.Bulk{sendInvoices()},
 	}
 }
 
@@ -244,7 +256,7 @@ func whichInvoices(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where,
 	case tabOpen:
 		where.And(isOwed)
 	case tabLate:
-		where.And(isOwed+` AND i.due_on < ?::date`, today)
+		where.And(isDebt+` AND i.due_on < ?::date`, today)
 	case tabPaid:
 		where.And(`i.void_reason IS NULL AND NOT ` + isOwed)
 	}
@@ -253,7 +265,7 @@ func whichInvoices(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where,
 			where.And(column+` = ANY(?::text[])`, chosen)
 		}
 	}
-	where.Day("i.due_on", sdk.DayChoice(q.Filters["due"]), today, isOwed)
+	where.Day("i.due_on", sdk.DayChoice(q.Filters["due"]), today, isDebt)
 	where.Day("i.belongs_on", sdk.DayChoice(q.Filters["belongs"]), today, "FALSE")
 	where.Narrow(q, "i.id", "")
 	if strings.TrimSpace(q.Search) != "" {
@@ -291,7 +303,7 @@ func listInvoices(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, e
 	some := invoicesAround(q)
 	day := some.Arg(today)
 	var all, open, late, paid int
-	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE `+isOwed+`), count(*) FILTER (WHERE `+isOwed+` AND i.due_on < `+day+`::date), count(*) FILTER (WHERE i.void_reason IS NULL AND NOT `+isOwed+`)`+
+	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE `+isOwed+`), count(*) FILTER (WHERE `+isDebt+` AND i.due_on < `+day+`::date), count(*) FILTER (WHERE i.void_reason IS NULL AND NOT `+isOwed+`)`+
 		fromInvoices+some.String(), some.Args...).Scan(&all, &open, &late, &paid); err != nil {
 		return nil, err
 	}
@@ -376,7 +388,7 @@ func (i invoice) row(tx sdk.Tx, today string, accounts accountSet) (row sdk.Row,
 }
 
 func (i invoice) dueCell(today string) sdk.Cell {
-	if i.left() == 0 {
+	if !i.owes() {
 		return sdk.DateCell(i.Due)
 	}
 
@@ -586,8 +598,16 @@ func (i invoice) banners(tx sdk.Tx, today string, all []receipt) ([]sdk.Banner, 
 	if i.Void != "" {
 		return []sdk.Banner{{Note: sdk.Note{Notice: sdk.Notice{Key: "finance.invoice.voided", Values: map[string]any{"reason": i.Void}}}}}, nil
 	}
+	if i.Disputed {
+		return []sdk.Banner{{Note: sdk.Note{Notice: sdk.Notice{Key: "finance.invoice.disputed_about"}, Tone: sdk.ToneWarning}}}, nil
+	}
 	if i.left() == 0 {
 		return nil, nil
+	}
+	if i.Coming != "" {
+		day, err := tx.Date(i.Coming)
+
+		return []sdk.Banner{{Note: sdk.Note{Notice: sdk.Notice{Key: "finance.invoice.coming_about", Values: map[string]any{"date": day}}}}}, err
 	}
 	day, err := tx.Date(i.Due)
 	if err != nil {
@@ -653,8 +673,8 @@ func (i invoice) charged(tx sdk.Tx, today string, set categorySet, all []receipt
 		}
 	}
 	if i.left() > 0 {
-		foot("left", i.left())
-		if off := i.early(today); off > 0 {
+		foot(i.leftLabel(), i.left())
+		if off := i.early(today); off > 0 && i.owes() {
 			foot("if_early", i.left()-off)
 		}
 		if held := i.held(); held > 0 {
@@ -664,6 +684,18 @@ func (i invoice) charged(tx sdk.Tx, today string, set categorySet, all []receipt
 	}
 
 	return sdk.Panel{Kind: sdk.PanelTable, Label: "finance.invoice.charged", Table: grid}
+}
+
+// leftLabel says what the rest of an invoice is, because the client owes nothing of what they paid by card.
+func (i invoice) leftLabel() string {
+	switch {
+	case i.Disputed:
+		return "left_disputed"
+	case !i.owes():
+		return "left_coming"
+	}
+
+	return "left"
 }
 
 func received(accounts accountSet, all []receipt) sdk.Panel {
@@ -735,7 +767,7 @@ func invoiceForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 		}
 		i.TheirsCategoryID = cmp.Or(i.TheirsCategoryID, adsCategory)
 		if !edits {
-			i.Belongs, i.Due = monthOf(today), ""
+			i.Belongs, i.Due, i.Coming, i.Disputed = monthOf(today), "", "", false
 		}
 	} else if i.ClientID, err = seenClient(ctx, tx, i.ClientID); err != nil {
 		return nil, err
@@ -781,7 +813,7 @@ func invoiceForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 	}
 
 	fields := []sdk.Field{}
-	untouched := !edits || i.payments == 0 && i.Credit == 0 // Then nothing yet counts on what it charges.
+	untouched := !edits || i.payments == 0 && i.Credit == 0 && (i.owes() || i.Void != "") // Then nothing yet counts on what it charges.
 	if untouched {
 		clients, err := clientOptions(ctx, tx, i.ClientID)
 		if err != nil {
@@ -1008,7 +1040,7 @@ func saveInvoice(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 		if i.Currency != before.Currency {
 			return "", &sdk.FieldError{Field: "account", Key: "finance.errors.other_currency"}
 		}
-		if before.payments > 0 && (i.Amount != before.Amount || i.Theirs != before.Theirs) { // Somebody registered a payment while this form was open.
+		if (before.payments > 0 || !before.owes()) && (i.Amount != before.Amount || i.Theirs != before.Theirs) { // Somebody registered a payment while this form was open.
 			return "", &sdk.FieldError{Field: "form", Key: "finance.errors.invoice_changed"}
 		}
 
@@ -1118,11 +1150,21 @@ func (i invoice) changesTo(to invoice) (all changes) {
 	all.add("discount", percentText(i.Discount), percentText(to.Discount))
 	all.add("fiscal", i.Fiscal, to.Fiscal)
 	all.add("void", i.Void, to.Void)
+	all.add("coming", i.Coming, to.Coming)
+	all.add("disputed", yes(i.Disputed), yes(to.Disputed))
 	if i.Note != to.Note {
 		all = append(all, change{action: "note"})
 	}
 
 	return all
+}
+
+func yes(is bool) string {
+	if is {
+		return "yes"
+	}
+
+	return ""
 }
 
 func percentText(rate int64) string {
@@ -1141,9 +1183,9 @@ func (i invoice) update(ctx context.Context, tx sdk.Tx, before invoice) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE mod_finance.invoices SET client_id = $2, title = $3, note = $4, account_id = $5, amount = $6, credit = $7, category_id = $8, theirs = $9, theirs_category_id = NULLIF($10, ''),
-			belongs_on = $11, due_on = $12, fine = $13, interest = $14, withheld = $15, fiscal = $16, void_reason = NULLIF($17, ''), updated_at = NOW(), updated_by = $18, discount = $19
+			belongs_on = $11, due_on = $12, fine = $13, interest = $14, withheld = $15, fiscal = $16, void_reason = NULLIF($17, ''), updated_at = NOW(), updated_by = $18, discount = $19, coming_on = NULLIF($20, '')::date, disputed = $21
 		WHERE id = $1`, i.ID, i.ClientID, i.Title, i.Note, i.AccountID, i.Amount, i.Credit, i.CategoryID, i.Theirs, i.TheirsCategoryID,
-		i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, i.Fiscal, i.Void, tx.Person().UserID, i.Discount); err != nil {
+		i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, i.Fiscal, i.Void, tx.Person().UserID, i.Discount, i.Coming, i.Disputed); err != nil {
 		return err
 	}
 	if err := i.post(ctx, tx); err != nil {
@@ -1224,6 +1266,7 @@ func (i invoice) post(ctx context.Context, tx sdk.Tx) error {
 		if err != nil {
 			return err
 		}
+		e.Due = cmp.Or(i.Coming, e.Due) // When to expect the money.
 		if err := e.postPiece(ctx, tx, ` ON CONFLICT (tenant_id, invoice_id, piece) WHERE invoice_id IS NOT NULL AND receipt_id IS NULL AND refund_id IS NULL
 			DO UPDATE SET title = EXCLUDED.title, account_id = EXCLUDED.account_id, amount = EXCLUDED.amount, category_id = EXCLUDED.category_id, client_id = EXCLUDED.client_id,
 				belongs_on = EXCLUDED.belongs_on, due_on = EXCLUDED.due_on, updated_at = NOW(), updated_by = EXCLUDED.updated_by`); err != nil {
