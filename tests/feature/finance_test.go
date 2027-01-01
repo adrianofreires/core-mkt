@@ -113,7 +113,7 @@ func TestTheBalanceOfAnAccount(t *testing.T) {
 	}
 
 	// Paying late keeps the month of the work.
-	a.json(a.owner, open+"/asks/settle", map[string]any{"values": map[string][]string{"paid_on": {"2026-03-02"}, "account": {idIn(nubank)}}, "run": true})
+	a.pays(a.owner, open, url.Values{"paid_on": {"2026-03-02"}, "account": {idIn(nubank)}, "amount": {"400"}})
 	a.assertBalances("Itaú 302720 BRL, Nubank -25050 BRL, Wise 500 USD")
 	if cell := a.fact(a.owner, open, "finance.entry.belongs"); cell.Text != "February 2026" {
 		t.Errorf("the work was in %q", cell.Text)
