@@ -561,6 +561,9 @@ func (l *lab) reads(one record, id string) []attempt {
 			return []any{name, doc}, err
 		}})
 	}
+	if res.Paying != nil {
+		all = append(all, attempt{"Paying", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Paying.Page(ctx, tx, id) }})
+	}
 	if res.ForClient != nil {
 		all = append(all, attempt{"ForClient", func(ctx context.Context, tx sdk.Tx) (any, error) {
 			name, doc, err := res.ForClient(ctx, tx, id)

@@ -173,6 +173,8 @@ type Resource struct {
 	// ForClient returns what a client may read of a record, such as an invoice, or is nil. The Core makes the PDF, which the
 	// person downloads and sends on their own. Nothing of the team goes in it, and the Core adds no custom field.
 	ForClient func(ctx context.Context, tx Tx, id string) (name string, doc *Document, err error)
+	// Paying lets a client read a record on a page of the agency, by a link, or is nil.
+	Paying *Paying
 }
 
 // SideList is another list of the records of a [Resource], with the same permissions, changes, and page of each record. Its
@@ -1168,6 +1170,9 @@ type Tx interface {
 	// ClientsHear reports whether clients hear of that kind of news at all, so that nobody looks for it in vain.
 	TellClient(ctx context.Context, kind, id string, news ClientNews) error
 	ClientsHear(ctx context.Context, kind string, news ClientNews) (bool, error)
+	// SendPage sends the client of a record the link of its page by e-mail: see [Paying]. The address is that of the last time,
+	// or that of the main contact. A [Refusal] says why nothing goes, in words for the person.
+	SendPage(ctx context.Context, kind, id string) error
 	// Publish says what happened, for automations. It leaves together with the change, or not at all.
 	Publish(ctx context.Context, all ...Happening) error
 	// DueChanged moves the reminders that follow the date of a record. Without a date they stay where they

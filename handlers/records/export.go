@@ -67,7 +67,7 @@ func (p pages) export(r *web.Request) *web.Response {
 		return id, err
 	}, func() *web.Response {
 		if document != nil {
-			file, err := draw(r, document, day)
+			file, err := Draw(r, document, day)
 			if err != nil {
 				return web.Fail(err)
 			}
@@ -103,7 +103,7 @@ func (p pages) forClient(r *web.Request) *web.Response {
 
 		return id, err
 	}, func() *web.Response {
-		file, err := draw(r, document, day)
+		file, err := Draw(r, document, day)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -112,8 +112,8 @@ func (p pages) forClient(r *web.Request) *web.Response {
 	})
 }
 
-// draw makes the PDF of a document, with the name of the agency and the date on it.
-func draw(r *web.Request, document *sdk.Document, day string) ([]byte, error) {
+// Draw makes the PDF of a document, with the name of the agency and the date on it.
+func Draw(r *web.Request, document *sdk.Document, day string) ([]byte, error) {
 	around, err := sheetOf(r, day)
 	if err != nil {
 		return nil, err

@@ -39,3 +39,8 @@ func (Locale) Handle(r *web.Request, next web.Next) *web.Response {
 func CurrentLocale(ctx context.Context) string {
 	return i18n.Core().Match(lang.Locale(ctx))
 }
+
+// InLocale is the same request in another language: that of a client whom the agency wrote to.
+func InLocale(r *web.Request, locale string) *web.Request {
+	return r.WithContext(lang.WithLocale(r.Context(), strings.ReplaceAll(i18n.Core().Match(locale), "-", "_")))
+}

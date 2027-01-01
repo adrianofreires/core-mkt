@@ -550,6 +550,19 @@ try {
   const charge = (title, more) => send(page, '/app/finance-invoices', values({ client: id(client), charges: 'work', title, account: id(bank), amount: '1000', category: 'retainers', belongs: month(1), theirs: '300', theirs_category: 'client-ads', due_on: month(1), parts: '1', fine: '2', interest: '1', withheld: '4.65', ...more }));
   const charged = await charge('Campaign');
   const received = await charge('Site', { due_on: month(0) });
+  // The page where the client reads it, by a link.
+  await page.goto(address + charged);
+  await page.getByRole('button', { name: 'Send to the client' }).click();
+  await page.getByRole('dialog').waitFor();
+  await check(page, 'light an invoice to send');
+  await page.keyboard.press('Escape');
+  const payLink = page.waitForResponse((answer) => answer.url().endsWith('/paying/link'));
+  await page.getByRole('button', { name: 'Copy the link' }).click();
+  const payer = await browser.open((await (await payLink).json()).link);
+  await payer.getByRole('heading', { name: 'How to pay' }).waitFor();
+  await check(payer, 'light an invoice by a link');
+  await payer.setViewportSize(PHONE);
+  await check(payer, 'light an invoice by a link on a phone');
   await page.goto(address + received);
   await page.getByRole('button', { name: 'Register payment' }).first().click();
   await page.getByRole('dialog').getByLabel('How much arrived').fill('1200');
@@ -559,7 +572,7 @@ try {
   await page.getByText('The payment was registered.').waitFor();
 
   const paths = [
-    '/app/finance-invoices', '/app/finance-invoices?tab=all', '/app/finance-invoices/new', `/app/finance-invoices/new?charges=client&client=${id(client)}`, '/app/finance-invoices/ready', charged, `${charged}/edit`, received, `${received}?tab=activity`, `${client}/finance-invoices`,
+    '/app/finance-invoices', '/app/finance-invoices?tab=all', '/app/finance-invoices/new', `/app/finance-invoices/new?charges=client&client=${id(client)}`, '/app/finance-invoices/ready', charged, `${charged}/paying`, `${charged}/edit`, received, `${received}?tab=activity`, `${client}/finance-invoices`,
     card, `${card}/edit`, `/app/finance/new?account=${id(card)}`, purchase, `${purchase}/edit`, bill, `${bill}/edit`,
     '/app/finance/overview', '/app/finance/overview?by=money', '/app/finance/reports', '/app/finance/reports?mode=accounting', '/app/finance/reports?mode=accounting&per=before', '/app/finance/reports?view=clients', '/app/finance/reports?mode=accounting&view=clients', '/app/finance/reports?mode=accounting&view=risks', '/app/finance/reports?view=cash', '/app/finance/reports?mode=accounting&view=cash', '/app/finance/reports?view=close', '/app/finance/statement', '/app/finance/payables', '/app/finance/payables?tab=receipt', '/app/finance/new?list=payables', '/app/finance-clients', entrusted, '/app/finance', '/app/finance?repeat=yes', '/app/finance/new', unpaid, `${unpaid}/edit`, `${unpaid}?tab=activity`, '/app/finance/categories', '/app/finance-accounts/areas', '/app/finance-accounts', '/app/finance-accounts/new', bank, `${client}/finance`,
     '/app/settings/portal', '/app/approvals', '/app/approvals?tab=all', '/app/approvals?new=1', '/app/approvals/reasons', piece, `${client}/approvals`,

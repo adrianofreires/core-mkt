@@ -21,6 +21,8 @@ type Bulk struct {
 	Permission string
 	// Danger is for what nobody can undo: the person writes how many records it takes.
 	Danger bool
+	// Outward sends something to the client, so the action is not there while the server keeps its pages for them closed.
+	Outward bool
 	// Only offers the action while some of the chosen records have this [Row.State], or it is empty.
 	Only string
 	// Fields are what the person fills in for these records, or nil.

@@ -684,6 +684,32 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.sign_reads (tenant_id, signing_id, membership_id) VALUES ($1, $2, $3)`, []any{f.tenant(), f.id(18), f.memberStaff()}
 		},
 	},
+	// The client of an invoice has no account, and the Core knows them only by what the link says (EM-148).
+	"pay_links": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IU"},
+		update: `stopped_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.pay_links (id, tenant_id, record_key, record_id, client_id, email, locale, author_id) VALUES ($1, $2, 'finance.invoice', $3, $4, 'new@example.com', 'en', $5)`,
+				[]any{f.fresh(), f.tenant(), f.resource(), f.party1(), f.memberAdmin()}
+		},
+	},
+	"pay_tokens": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "I"},
+		update: `created_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.pay_tokens (token_hash, tenant_id, link_id) VALUES ($1::text, $2, $3)`, []any{f.fresh(), f.tenant(), f.id(37)}
+		},
+	},
+	"pay_mails": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IU"},
+		update: `mail_at = NULL`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.pay_mails (id, tenant_id, link_id, asked_by) VALUES ($1, $2, $3, $4)`, []any{f.fresh(), f.tenant(), f.id(37), f.memberAdmin()}
+		},
+	},
 	"signed_files": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "I"},
@@ -1463,6 +1489,10 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.attachments (id, tenant_id, record_key, record_id, kind, name, state) VALUES ($1, $2, 'contracts.contract', $3, 'file', 'signed.pdf', 'ready')`, f.id(20), tid, f.resource())
 			exec(tx, `INSERT INTO core.signed_files (id, tenant_id, record_key, record_id, attachment_id, author_id) VALUES ($1, $2, 'contracts.contract', $3, $4, $5)`, f.id(9), tid, f.resource(), f.id(20), f.memberAdmin())
 			exec(tx, `INSERT INTO core.signed_gone (tenant_id, record_key, record_id, ended_on, author_id) VALUES ($1, 'contracts.contract', $2, '2010-01-01', $3)`, tid, f.id(8), f.memberAdmin())
+			exec(tx, `INSERT INTO core.pay_links (id, tenant_id, record_key, record_id, client_id, email, locale, author_id) VALUES ($1, $2, 'finance.invoice', $3, $4, 'ana@example.com', 'en', $5)`,
+				f.id(37), tid, f.resource(), f.party1(), f.memberAdmin())
+			exec(tx, `INSERT INTO core.pay_tokens (token_hash, tenant_id, link_id) VALUES ($1::text, $2, $3)`, f.id(37), tid, f.id(37))
+			exec(tx, `INSERT INTO core.pay_mails (id, tenant_id, link_id, asked_by) VALUES ($1, $2, $3, $4)`, f.id(38), tid, f.id(37), f.memberAdmin())
 			exec(tx, `INSERT INTO core.index_months (tenant_id, module_id, name, month, rate, asked_on) VALUES ($1, 'brazil', 'IPCA', '2026-01-01', 33, '2026-03-10')`, tid)
 			exec(tx, `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'logos', '[]')`, tid, f.party1())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())

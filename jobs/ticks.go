@@ -17,6 +17,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/heard"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
+	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
 	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/internal/core/push"
 	"github.com/adrianofreires/core-mkt/internal/core/signings"
@@ -35,6 +36,7 @@ const (
 	NewsTick    = "core.announcements"
 	PushTick    = "core.push"
 	SignTick    = "core.signings"
+	PayTick     = "core.pay_links"
 	TidyTick    = "core.contact_notices_tidy"
 )
 
@@ -72,6 +74,11 @@ func Ticks(registry *modules.Registry) []laravel.Tick {
 		{Name: SignTick, Every: 20 * time.Second, When: worker, Run: func(ctx context.Context) error {
 			return signingsOf(ctx, registry).Work(ctx, time.Now(), sendToSigner)
 		}},
+		{Name: PayTick, Every: 20 * time.Second, When: worker, Run: func(ctx context.Context) error {
+			all := services.From(ctx)
+
+			return (&paylinks.Store{DB: db.From(ctx).Pool(), Reg: registry, Door: all.Portal}).Work(ctx, time.Now(), sendToPayer)
+		}},
 		{Name: PushTick, Every: 10 * time.Second, When: worker, Run: func(ctx context.Context) error {
 			return browsers(ctx).Work(ctx, time.Now(), services.From(ctx).PushSender(db.From(ctx).Pool(), config.From(ctx).App.URL))
 		}},
@@ -104,6 +111,16 @@ func sendToSigner(ctx context.Context, letter signings.Letter) error {
 	}
 
 	return mail.To(mail.Address{Email: letter.Email}).Send(ctx, mails.ToSigner{Letter: letter, URL: address})
+}
+
+// sendToPayer returns the error as it is, as [sendToClient].
+func sendToPayer(ctx context.Context, letter paylinks.Letter) error {
+	address, err := portal.Address(ctx, db.From(ctx).Pool(), letter.Tenant, config.From(ctx).App.URL)
+	if err != nil {
+		return err
+	}
+
+	return mail.To(mail.Address{Email: letter.Email}).Send(ctx, mails.ToPayer{Letter: letter, URL: address})
 }
 
 // sendToClient returns the error as it is: the notice itself keeps when to try again.

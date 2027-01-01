@@ -19,7 +19,7 @@ export interface MessageField {
 
 export interface MessageTemplate {
   id: string;
-  group: 'work' | 'reminders' | 'clients' | 'signing' | 'access';
+  group: 'work' | 'reminders' | 'clients' | 'signing' | 'paying' | 'access';
   /** Nobody can turn it off. */
   fixed: boolean;
   /** A code goes in the place of the button. */

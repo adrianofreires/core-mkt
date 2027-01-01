@@ -245,7 +245,7 @@ func (p pages) exportMany(r *web.Request) *web.Response {
 		return "", nil
 	}, func() *web.Response {
 		if out.Document != nil {
-			file, err := draw(r, out.Document, day)
+			file, err := Draw(r, out.Document, day)
 			if err != nil {
 				return web.Fail(err)
 			}

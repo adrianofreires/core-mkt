@@ -12,6 +12,7 @@ import (
 
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/migrator"
+	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -33,7 +34,8 @@ type Registry struct {
 	resources  []*Resource
 	unlisted   []*Resource
 	packs      []*Pack
-	noPortal   bool // The server keeps the Client Portal closed: see WithoutPortal.
+	noPortal   bool        // The server keeps the Client Portal closed: see WithoutPortal.
+	door       portal.Door // Who of the clients the server lets in: see Behind.
 }
 
 type module struct {

@@ -10,6 +10,7 @@ const GROUPS = [
   { name: 'reminders', help: undefined },
   { name: 'clients', help: 'core.messages.group_clients_help' },
   { name: 'signing', help: 'core.messages.group_signing_help' },
+  { name: 'paying', help: 'core.messages.group_paying_help' },
   { name: 'access', help: 'core.messages.group_access_help' },
 ] as const;
 

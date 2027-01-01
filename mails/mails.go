@@ -16,6 +16,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/messages"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
+	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
 	"github.com/adrianofreires/core-mkt/internal/core/signings"
 )
 
@@ -197,6 +198,19 @@ func (m ToSigner) Build(ctx context.Context) mail.Message {
 	}
 
 	return message
+}
+
+// ToPayer is an e-mail with the link of the page where a client reads an invoice and how to pay it (EM-148).
+type ToPayer struct {
+	paylinks.Letter
+	URL string // Address of the portal.
+}
+
+func (m ToPayer) Build(ctx context.Context) mail.Message {
+	return notice(ctx, letter{
+		template: messages.Invoice, locale: m.Locale, agency: m.Agency, own: m.Own, said: m.Said, replyTo: m.ReplyTo, link: m.URL + m.Path,
+		values: map[string]any{"client": m.Client, "invoice": m.Number, "work": m.Title, "amount": m.Amount, "date": m.Due, "agency": m.Agency},
+	})
 }
 
 // Sample shows a template with the data of an example, to who writes it. Its button works for nothing else.

@@ -36,7 +36,7 @@ func TestMoneyThatGoesBackToAClient(t *testing.T) {
 	}
 	a.finances(a.owner, url.Values{"month": {month}, "by": {"money"}}) // Every sum closes there too.
 	assertText(t, "the account of the invoice", a.foot(site), "total 150000, received 147000, fee_kept 3000, given_back -25000")
-	assertText(t, "it owes nothing again", a.invoices(a.owner, "?tab=paid"), "Site 150000 is_paid")
+	assertText(t, "it owes nothing again", a.invoices(a.owner, "?tab=paid"), "Site 150000 is_returned_partly")
 	flow := ""
 	for _, one := range a.finances(a.owner, url.Values{"month": {month}}).Statements {
 		flow += sumLines(one)
