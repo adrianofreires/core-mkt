@@ -5,9 +5,11 @@
     "asaas.gateway.asaas_cost_pix": "Pix: R$ 1.99 for each payment, in the public price of January 2027",
     "asaas.gateway.asaas_how": "Enter the site of Asaas with the user who administers the account. The application of the phone does not have it.\nOpen the menu of your user, and then Integrations.\nIn API keys, create a key called Core MKT. Asaas shows it only once, so copy it then.\nIn the security of Asaas, if your server has a fixed address, allow only that address. Whoever runs the server knows it.",
     "asaas.gateway.asaas_key_wrong": "Asaas did not accept this key. Check whether you copied all of it, whether it is active, and whether Asaas allows the address of this server.",
-    "asaas.gateway.asaas_refund_refused": "Asaas did not give the money back. The usual reason is that the balance there is not enough. See also whether the key may make refunds.",
+    "asaas.gateway.asaas_refund_refused": "Asaas did not give the money back. The usual reason is that the balance there is not enough. A payment of a few minutes ago may also have to wait a little. See also whether the key may make refunds.",
     "asaas.gateway.asaas_stays": "Erase the key on the site of Asaas too. The balance stays there, and the account stays in the finances.",
     "asaas.gateway.no_document": "Asaas needs the CPF or the CNPJ of the client.",
+    "asaas.gateway.no_pix_key": "Your account in Asaas has no Pix key yet, and without one nobody can pay by Pix. Create one on the site of Asaas, in the menu Pix, or take Pix out of here for now.",
+    "asaas.gateway.refund_contact": "To give a boleto back, Asaas asks for a mobile phone of Brazil and an e-mail of the client. Write both in the main contact of the client, and try again.",
     "asaas.gateway.wrong_payer": "Asaas did not accept the data of the client. Check the CPF or the CNPJ.",
     "asaas.module.description": "Receives Pix, boletos, and cards, and marks the invoices as paid.",
     "asaas.module.name": "Asaas"

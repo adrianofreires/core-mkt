@@ -42,8 +42,10 @@ type asaas struct {
 	payments map[string]map[string]any
 	order    []string
 	payers   int
+	reached  map[string]any // How to reach a client, for the refund of a boleto.
 	hooks    map[string]map[string]any
 	refusing bool // It has no balance to give back.
+	keyless  bool // The account has no Pix key.
 	stuck    bool // It gives back, and its answer gets lost.
 	asked    []string
 	events   int
@@ -77,6 +79,17 @@ func (s *asaas) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch what {
 	case "GET myAccount", "GET of myAccount":
 		return say(http.StatusOK, map[string]any{"companyName": "Aurora Ltda", "cpfCnpj": s.document})
+	case "GET of pix":
+		keys := 1
+		if s.keyless {
+			keys = 0
+		}
+
+		return say(http.StatusOK, map[string]any{"totalCount": keys})
+	case "PUT of customers":
+		s.reached = sent
+
+		return say(http.StatusOK, sent)
 	case "POST customers":
 		s.payers++
 
@@ -294,6 +307,9 @@ func TestConnectingAsaas(t *testing.T) {
 	a.connects(account, "pix").AssertProp("errors.identity", "Confirm that it is you to go on")
 	a.owner.From(a.url(paymentsPath)).Post(a.url(identityPath), url.Values{"code": {tests.RecoveryCode(t, a.domain, a.email("owner"))}}).AssertPropMissing("errors.code")
 
+	service.keyless = true
+	a.refuses(a.connects(account, "boleto", "pix"), "ways", "no Pix key yet")
+	service.keyless = false
 	page := a.connects(account, "boleto", "pix", "card").AssertPropCount("errors", 0)
 	desk := a.gateways()
 	if len(desk.Connected) != 1 || !slices.Equal(desk.Connected[0].Ways, []string{"pix", "boleto", "card"}) || !desk.Connected[0].Test || desk.Connected[0].Document != "11222333000181" {
@@ -696,7 +712,15 @@ func TestGivingMoneyBackByTheService(t *testing.T) {
 	// The client of a boleto says first where they want the money.
 	invoice, one = paid("Logo", "BOLETO", 500, nil)
 	a.refuses(a.givesBack(a.owner, invoice, 100_00), "amount", "only go back whole")
+	a.refuses(a.givesBack(a.owner, invoice, 0), "amount", "a mobile phone of Brazil and an e-mail")
+	if got := a.payDesk(a.owner, invoice).Payments[0]; got.Asked != "" || service.reached != nil {
+		t.Errorf("the service heard of %v, and the page says %+v", service.reached, got)
+	}
+	a.run(`UPDATE core.parties SET primary_email = 'sol@example.com', primary_phone = '+55 (11) 98765-4321' WHERE tenant_id = $1 AND id = $2`, a.tenant(), idIn(sol))
 	a.givesBack(a.owner, invoice, 0).AssertPropCount("errors", 0)
+	if service.reached["mobilePhone"] != "11987654321" || service.reached["email"] != "sol@example.com" {
+		t.Errorf("got %v", service.reached)
+	}
 	if got := a.payDesk(a.owner, invoice).Payments[0]; got.Asked != "asked" || got.Link != "https://pays.example/back" || got.Amount != 500_00 {
 		t.Errorf("got %+v", got)
 	}

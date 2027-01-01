@@ -123,7 +123,7 @@ func account(ctx context.Context, call sdk.GatewayCall) (sdk.GatewayAccount, err
 // the other key may charge.
 func pair(ctx context.Context, call, public sdk.GatewayCall) error {
 	var made intent
-	fields := form("amount", "100", "currency", "usd", "payment_method_types[]", "card", "description", "Core MKT")
+	fields := form("amount", "100", "currency", "usd", "allowed_payment_method_types[]", "card", "description", "Core MKT")
 	if err := call.Do(ctx, "POST", "/payment_intents", sdk.GatewayForm{Fields: fields}, &made); err != nil {
 		return err
 	}
@@ -235,7 +235,7 @@ func charge(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharge) (sdk
 	about := []rune(c.About)
 	var made intent
 	err := call.Do(ctx, "POST", "/payment_intents", sdk.GatewayForm{Once: c.Ref, Fields: form(
-		"amount", strconv.FormatInt(c.Today, 10), "currency", strings.ToLower(c.Amount.Currency), "payment_method_types[]", "card",
+		"amount", strconv.FormatInt(c.Today, 10), "currency", strings.ToLower(c.Amount.Currency), "allowed_payment_method_types[]", "card",
 		"description", string(about[:min(len(about), 500)]), "metadata["+reference+"]", c.Ref,
 	)}, &made)
 
@@ -374,6 +374,6 @@ func show(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharged, way s
 	return sdk.GatewayShown{Secret: found.Secret}, err
 }
 
-func refund(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharged, amount sdk.Money, _ string) (string, error) {
-	return "", call.Do(ctx, "POST", "/refunds", sdk.GatewayForm{Fields: form("payment_intent", c.ID, "amount", strconv.FormatInt(amount.AmountMinor, 10))}, nil)
+func refund(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharged, back sdk.GatewayRefund) (string, error) {
+	return "", call.Do(ctx, "POST", "/refunds", sdk.GatewayForm{Fields: form("payment_intent", c.ID, "amount", strconv.FormatInt(back.Amount.AmountMinor, 10))}, nil)
 }

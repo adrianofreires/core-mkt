@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -54,7 +55,7 @@ func (module) Gateways() []sdk.Gateway {
 		Sign:    func(key string) (string, string) { return "access_token", key },
 		Account: account, Listen: listen, Hears: hears, Deafen: deafen, Warned: warned,
 		Payer: payer, Charge: charge, Find: find, Cancel: cancel, Show: show,
-		Refund: refund, Whole: []sdk.PayWay{sdk.PayBoleto},
+		Refund: refund, Ready: ready, Whole: []sdk.PayWay{sdk.PayBoleto},
 	}}
 }
 
@@ -292,17 +293,74 @@ func show(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharged, way s
 	return sdk.GatewayShown{Code: line.Number, Link: c.Link}, err
 }
 
-// refund gives money back. That of a boleto starts with a page where the client says in which account they want it.
-func refund(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharged, amount sdk.Money, about string) (string, error) {
+// refund gives money back. That of a boleto starts with a page where the client says in which account they want it, and Asaas only makes
+// it for a client with a mobile phone and an e-mail. It gets them here, because nothing else needs the phone.
+func refund(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharged, back sdk.GatewayRefund) (string, error) {
 	at := "/payments/" + url.PathEscape(c.ID)
-	if c.Way == sdk.PayBoleto {
-		var asked struct {
-			Link string `json:"requestUrl"`
-		}
-		err := call.Do(ctx, "POST", at+"/bankSlip/refund", map[string]any{}, &asked)
+	if c.Way != sdk.PayBoleto {
+		return "", call.Do(ctx, "POST", at+"/refund", map[string]any{"value": decimal(back.Amount.AmountMinor), "description": back.About}, nil)
+	}
+	phone, email := "", ""
+	for _, one := range back.Contacts {
+		if number := mobile(one.Phone); number != "" && one.Email != "" {
+			phone, email = number, one.Email // Both of the same person, when somebody has the two.
 
-		return asked.Link, err
+			break
+		} else if phone = cmp.Or(phone, number); email == "" {
+			email = one.Email
+		}
+	}
+	if phone == "" || email == "" {
+		return "", &sdk.Refusal{Key: "asaas.gateway.refund_contact"}
+	}
+	var paid struct {
+		Customer string `json:"customer"`
+	}
+	if err := call.Do(ctx, "GET", at, nil, &paid); err != nil {
+		return "", err
+	}
+	if err := call.Do(ctx, "PUT", "/customers/"+url.PathEscape(paid.Customer), map[string]any{"mobilePhone": phone, "email": email}, nil); err != nil {
+		return "", err
+	}
+	var asked struct {
+		Link string `json:"requestUrl"`
+	}
+	err := call.Do(ctx, "POST", at+"/bankSlip/refund", map[string]any{}, &asked)
+
+	return asked.Link, err
+}
+
+// mobile is a mobile phone of Brazil as Asaas takes it, without the code of the country, or an empty text.
+func mobile(phone string) string {
+	digits := strings.Map(func(c rune) rune {
+		if c < '0' || c > '9' {
+			return -1
+		}
+
+		return c
+	}, phone)
+	if len(digits) == 13 {
+		digits = strings.TrimPrefix(digits, "55")
+	}
+	digits = strings.TrimPrefix(digits, "0")
+	if len(digits) != 11 || digits[2] != '9' || strings.HasPrefix(strings.TrimSpace(phone), "+") && !strings.HasPrefix(strings.TrimSpace(phone), "+55") {
+		return ""
 	}
 
-	return "", call.Do(ctx, "POST", at+"/refund", map[string]any{"value": decimal(amount.AmountMinor), "description": about}, nil)
+	return digits
+}
+
+// ready looks for a Pix key, without which Asaas makes no code. A key that may not read them says nothing about it.
+func ready(ctx context.Context, call sdk.GatewayCall, ways []sdk.PayWay) error {
+	if !slices.Contains(ways, sdk.PayPix) {
+		return nil
+	}
+	var found struct {
+		Total *int `json:"totalCount"`
+	}
+	if err := call.Do(ctx, "GET", "/pix/addressKeys?status=ACTIVE&limit=1", nil, &found); err == nil && found.Total != nil && *found.Total == 0 {
+		return &sdk.Refusal{Key: "asaas.gateway.no_pix_key"}
+	}
+
+	return nil
 }

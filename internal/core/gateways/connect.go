@@ -303,6 +303,23 @@ func (s *Store) check(ctx context.Context, p *auth.Principal, of *modules.Gatewa
 	})
 }
 
+// ready asks the service whether the agency may receive in these ways.
+func ready(ctx context.Context, to call, ways []string) error {
+	if to.of.Ready == nil {
+		return nil
+	}
+	wanted := make([]sdk.PayWay, len(ways))
+	for i, way := range ways {
+		wanted[i] = sdk.PayWay(way)
+	}
+	err := to.of.Ready(ctx, to, wanted)
+	if lacks, ok := errors.AsType[*sdk.Refusal](err); ok {
+		return &sdk.FieldError{Field: "ways", Key: lacks.Key, Values: lacks.Values}
+	}
+
+	return err
+}
+
 // Connect keeps a key, and asks the service to warn this server. The person confirmed who they are just before.
 func (s *Store) Connect(ctx context.Context, p *auth.Principal, of *modules.Gateway, res *modules.Resource, c Choice, ip string) error {
 	if c.Key, c.Public = strings.TrimSpace(c.Key), strings.TrimSpace(c.Public); of.Inside == nil {
@@ -314,6 +331,9 @@ func (s *Store) Connect(ctx context.Context, p *auth.Principal, of *modules.Gate
 	}
 	ways, err := s.check(ctx, p, of, res, c, "")
 	if err != nil {
+		return err
+	}
+	if err := ready(ctx, call{s.Client, of, c.Key}, ways); err != nil {
 		return err
 	}
 	id, word := sdk.NewID(), make([]byte, 32)
@@ -417,6 +437,13 @@ func (s *Store) Change(ctx context.Context, p *auth.Principal, res *modules.Reso
 	}
 	ways, err := s.check(ctx, p, of, res, c, id)
 	if err != nil {
+		return err
+	}
+	to, _, err := s.reach(ctx, before)
+	if err != nil {
+		return err
+	}
+	if err := ready(ctx, to, ways); err != nil {
 		return err
 	}
 

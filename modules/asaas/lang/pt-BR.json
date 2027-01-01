@@ -5,9 +5,11 @@
     "asaas.gateway.asaas_cost_pix": "Pix: R$ 1,99 por pagamento, no preço público de janeiro de 2027",
     "asaas.gateway.asaas_how": "Entre no site do Asaas com o usuário que administra a conta. No aplicativo do celular não tem.\nAbra o menu do seu usuário e depois Integrações.\nEm Chaves de API, crie uma chave chamada Core MKT. O Asaas mostra a chave uma vez só, então copie na hora.\nNa segurança do Asaas, se o seu servidor tem um endereço fixo, libere só esse endereço. Quem cuida do servidor sabe qual é.",
     "asaas.gateway.asaas_key_wrong": "O Asaas não aceitou esta chave. Confira se você copiou ela inteira, se está ativa, e se o Asaas permite o endereço deste servidor.",
-    "asaas.gateway.asaas_refund_refused": "O Asaas não devolveu o dinheiro. O motivo mais comum é faltar saldo lá. Veja também se a chave tem permissão para devolver.",
+    "asaas.gateway.asaas_refund_refused": "O Asaas não devolveu o dinheiro. O motivo mais comum é faltar saldo lá. Um pagamento de poucos minutos atrás também pode precisar esperar um pouco. Veja também se a chave tem permissão para devolver.",
     "asaas.gateway.asaas_stays": "Apague a chave também no site do Asaas. O saldo continua lá, e a conta continua no financeiro.",
     "asaas.gateway.no_document": "O Asaas precisa do CPF ou do CNPJ do cliente.",
+    "asaas.gateway.no_pix_key": "Sua conta no Asaas ainda não tem uma chave Pix, e sem ela ninguém consegue pagar por Pix. Crie uma no site do Asaas, no menu Pix, ou tire o Pix daqui por enquanto.",
+    "asaas.gateway.refund_contact": "Para devolver um boleto, o Asaas pede um celular do Brasil e um e-mail do cliente. Preencha os dois no contato principal do cliente e tente de novo.",
     "asaas.gateway.wrong_payer": "O Asaas não aceitou os dados do cliente. Confira o CPF ou o CNPJ.",
     "asaas.module.description": "Recebe Pix, boletos e cartões, e marca as faturas como pagas.",
     "asaas.module.name": "Asaas"

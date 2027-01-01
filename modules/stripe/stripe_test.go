@@ -101,10 +101,10 @@ func TestReadingACharge(t *testing.T) {
 func TestChargingSaysEverything(t *testing.T) {
 	a := &answers{by: map[string]string{"POST /payment_intents": `{"id":"pi_1","status":"requires_payment_method"}`}}
 	got, err := service.Charge(t.Context(), a, sdk.GatewayCharge{Ref: "a", About: "Invoice 12: Site", Amount: sdk.Money{AmountMinor: 100_00, Currency: "USD"}, Today: 102_00})
-	if want := "amount=10200&currency=usd&description=Invoice+12%3A+Site&metadata%5Bcore_mkt%5D=a&payment_method_types%5B%5D=card"; err != nil || got.ID != "pi_1" || a.forms[0].Fields.Encode() != want || a.forms[0].Once != "a" {
+	if want := "allowed_payment_method_types%5B%5D=card&amount=10200&currency=usd&description=Invoice+12%3A+Site&metadata%5Bcore_mkt%5D=a"; err != nil || got.ID != "pi_1" || a.forms[0].Fields.Encode() != want || a.forms[0].Once != "a" {
 		t.Errorf("got %+v, %v, %+v", got, err, a.forms)
 	}
-	if _, err := service.Refund(t.Context(), a, sdk.GatewayCharged{ID: "pi_1"}, sdk.Money{AmountMinor: 50, Currency: "USD"}, "x"); err != nil || a.forms[1].Fields.Encode() != "amount=50&payment_intent=pi_1" {
+	if _, err := service.Refund(t.Context(), a, sdk.GatewayCharged{ID: "pi_1"}, sdk.GatewayRefund{Amount: sdk.Money{AmountMinor: 50, Currency: "USD"}}); err != nil || a.forms[1].Fields.Encode() != "amount=50&payment_intent=pi_1" {
 		t.Errorf("got %v, %+v", err, a.forms)
 	}
 	// The smallest unit of each currency has to be that of Stripe.
