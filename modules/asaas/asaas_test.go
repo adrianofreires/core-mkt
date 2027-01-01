@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -13,11 +14,13 @@ import (
 type answers struct {
 	method, path, sent, answer string
 	err                        error
+	all                        []string
 }
 
 func (a *answers) Do(_ context.Context, method, path string, in, out any) error {
 	sent, _ := json.Marshal(in)
 	a.method, a.path, a.sent = method, path, string(sent)
+	a.all = append(a.all, method+path+a.sent)
 	if a.err != nil || out == nil {
 		return a.err
 	}
@@ -133,13 +136,45 @@ func TestWhatIsGoneIsNoMistake(t *testing.T) {
 }
 
 func TestGivingBack(t *testing.T) {
-	a := &answers{answer: `{"requestUrl":"https://asaas/refund/1"}`}
-	some := sdk.Money{AmountMinor: 10_05, Currency: "BRL"}
-	if link, err := service.Refund(t.Context(), a, sdk.GatewayCharged{ID: "pay_1", Way: sdk.PayPix}, some, "Invoice 1"); err != nil || link != "" ||
+	a := &answers{answer: `{"requestUrl":"https://asaas/refund/1","customer":"cus_1"}`}
+	back := sdk.GatewayRefund{Amount: sdk.Money{AmountMinor: 10_05, Currency: "BRL"}, About: "Invoice 1"}
+	if link, err := service.Refund(t.Context(), a, sdk.GatewayCharged{ID: "pay_1", Way: sdk.PayPix}, back); err != nil || link != "" ||
 		a.method+a.path+a.sent != `POST/payments/pay_1/refund{"description":"Invoice 1","value":10.05}` {
 		t.Errorf("got %q, %v, %s %s", link, err, a.path, a.sent)
 	}
-	if link, err := service.Refund(t.Context(), a, sdk.GatewayCharged{ID: "pay_1", Way: sdk.PayBoleto}, some, ""); err != nil || link != "https://asaas/refund/1" || a.path != "/payments/pay_1/bankSlip/refund" {
-		t.Errorf("got %q, %v, %s", link, err, a.path)
+	boleto := sdk.GatewayCharged{ID: "pay_1", Way: sdk.PayBoleto}
+	for _, one := range []struct {
+		why, want string
+		contacts  []sdk.GatewayContact
+	}{
+		{"nobody", "", nil},
+		{"only a landline", "", []sdk.GatewayContact{{Email: "a@example.com", Phone: "(11) 3333-4444"}}},
+		{"no e-mail", "", []sdk.GatewayContact{{Phone: "(11) 98765-4321"}}},
+		{"another country", "", []sdk.GatewayContact{{Email: "a@example.com", Phone: "+1 415 955 0100"}, {Phone: "+41 98 765 43 21 1"}}},
+		{"the first one with both", `{"email":"b@example.com","mobilePhone":"11987654321"}`, []sdk.GatewayContact{{Email: "a@example.com", Phone: "1133334444"}, {Email: "b@example.com", Phone: "+55 (11) 98765-4321"}}},
+		{"one of each", `{"email":"b@example.com","mobilePhone":"11987654321"}`, []sdk.GatewayContact{{Phone: "011 98765-4321"}, {Email: "b@example.com", Phone: "1133334444"}}},
+	} {
+		a.all, back.Contacts = nil, one.contacts
+		link, err := service.Refund(t.Context(), a, boleto, back)
+		if lacks, ok := errors.AsType[*sdk.Refusal](err); one.want == "" && (!ok || lacks.Key != "asaas.gateway.refund_contact" || a.all != nil) {
+			t.Errorf("%s: got %q, %v, %v", one.why, link, err, a.all)
+		}
+		if one.want != "" && (err != nil || link != "https://asaas/refund/1" || !slices.Equal(a.all, []string{"GET/payments/pay_1null", "PUT/customers/cus_1" + one.want, "POST/payments/pay_1/bankSlip/refund{}"})) {
+			t.Errorf("%s: got %q, %v, %v", one.why, link, err, a.all)
+		}
+	}
+}
+
+func TestPixNeedsAKey(t *testing.T) {
+	for answer, want := range map[string]bool{`{"totalCount":0}`: false, `{"totalCount":1}`: true, `{}`: true} {
+		if err := service.Ready(t.Context(), &answers{answer: answer}, []sdk.PayWay{sdk.PayPix, sdk.PayBoleto}); (err == nil) != want {
+			t.Errorf("%s: got %v", answer, err)
+		}
+	}
+	if err := service.Ready(t.Context(), &answers{answer: `{"totalCount":0}`}, []sdk.PayWay{sdk.PayBoleto}); err != nil {
+		t.Errorf("a boleto needs no Pix key: %v", err)
+	}
+	if err := service.Ready(t.Context(), &answers{err: sdk.ErrGatewayDown}, []sdk.PayWay{sdk.PayPix}); err != nil {
+		t.Errorf("nobody knows whether there is a key: %v", err)
 	}
 }

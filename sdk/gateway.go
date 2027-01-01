@@ -77,9 +77,12 @@ type Gateway struct {
 	Cancel func(ctx context.Context, call GatewayCall, id string) error
 	// Refund gives money back to the client, out of the balance of the agency. Only a person asks for it, and once: the Core never
 	// repeats it. The link is a page where the client says where they want the money, or empty. Whole are the ways that only give
-	// back everything.
-	Refund func(ctx context.Context, call GatewayCall, charge GatewayCharged, amount Money, about string) (link string, err error)
+	// back everything. A [Refusal] says what is missing, before the service hears of anything.
+	Refund func(ctx context.Context, call GatewayCall, charge GatewayCharged, refund GatewayRefund) (link string, err error)
 	Whole  []PayWay
+	// Ready says what the account of the agency still lacks for these ways, as a [Refusal], so that no client finds it first. It may
+	// be nil.
+	Ready func(ctx context.Context, call GatewayCall, ways []PayWay) error
 	// Show returns what the client needs to pay a charge in one way.
 	Show func(ctx context.Context, call GatewayCall, charge GatewayCharged, way PayWay) (GatewayShown, error)
 }
@@ -194,6 +197,17 @@ type GatewayWarning struct{ ID, Charge, Ref string }
 
 // GatewayPayer is a client. Ref is how the Core calls it.
 type GatewayPayer struct{ Ref, Name, Document, Email string }
+
+// GatewayRefund is what to give back. About is what the client reads next to the money. Contacts are who the service may have to speak
+// to: the main contact of the client, and then the client. A module sends one of them only when the service asks for it.
+type GatewayRefund struct {
+	Amount   Money
+	About    string
+	Contacts []GatewayContact
+}
+
+// GatewayContact is how to reach somebody, as the agency wrote it. Both may be empty.
+type GatewayContact struct{ Email, Phone string }
 
 // GatewayCharge is what to charge.
 type GatewayCharge struct {

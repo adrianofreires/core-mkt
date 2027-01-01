@@ -56,7 +56,7 @@ export function Payments({ desk, home }: { desk: PayDesk; home: string }) {
                 </Notice>
               )}
               {one.asked === 'asked' && !one.link && (
-                <p role="status">{t('core.pay.back_waits', { amount: money(one.amount) })}</p>
+                <p role="status">{t('core.pay.back_waits', { name: one.name, amount: money(one.amount) })}</p>
               )}
               {one.asked === 'asked' && one.link && (
                 <TextField

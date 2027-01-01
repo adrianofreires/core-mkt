@@ -137,7 +137,14 @@ func (s *Store) Refund(ctx context.Context, p *auth.Principal, res *modules.Reso
 
 	// The person may leave now, and what the service answers still counts.
 	ctx = context.WithoutCancel(ctx)
-	link, err := to.of.Refund(ctx, to, found, wanted, s.about(ctx, c, by.author))
+	with := sdk.GatewayRefund{Amount: wanted, About: s.about(ctx, c, by.author)}
+	if with.Contacts, err = s.contacts(ctx, c); err != nil {
+		return back, drop(err)
+	}
+	link, err := to.of.Refund(ctx, to, found, with)
+	if lacks, ok := errors.AsType[*sdk.Refusal](err); ok {
+		return back, drop(refuse("amount", lacks.Key, lacks.Values))
+	}
 	_, refused := errors.AsType[*sdk.GatewayRefusal](err)
 	refused = refused || errors.Is(err, sdk.ErrGatewayKey) || errors.Is(err, sdk.ErrNotFound)
 	state := "asked"
@@ -164,6 +171,21 @@ func (s *Store) Refund(ctx context.Context, p *auth.Principal, res *modules.Reso
 	_ = s.ask(ctx, c) // Most services already did it. The worker asks again about the others.
 
 	return back, nil
+}
+
+// contacts are the main contact of the client, and the client.
+func (s *Store) contacts(ctx context.Context, c charge) (all []sdk.GatewayContact, err error) {
+	err = s.system(ctx, c.of.Tenant, true, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT COALESCE(p.primary_email, ''), COALESCE(p.primary_phone, '') FROM core.parties p
+			LEFT JOIN core.party_relationships r ON r.tenant_id = p.tenant_id AND r.source_party_id = p.id AND r.target_party_id = $2 AND r.relation_type = 'contact_of' AND r.is_primary
+			WHERE p.tenant_id = $1 AND p.deleted_at IS NULL AND (p.id = $2 OR r.source_party_id IS NOT NULL) ORDER BY p.id = $2`, c.of.Tenant, c.client)
+		all, err = sdk.Collect(rows, err, func(row sdk.Scanner, one *sdk.GatewayContact) error { return row.Scan(&one.Email, &one.Phone) })
+
+		return err
+	})
+
+	return all, err
 }
 
 // about is what the client reads next to the money: how the agency calls the record, and never the reason.
