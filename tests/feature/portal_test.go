@@ -534,7 +534,7 @@ func TestSeeingAsAClient(t *testing.T) {
 func TestTheAccountOfAContact(t *testing.T) {
 	a := newPortalTeam(t)
 	client := a.newClient(a.owner, "Aurora")
-	browser, _ := a.contact(client, "Marina")
+	browser, contact := a.contact(client, "Marina")
 	email := "marina@client-" + a.domain
 	account := portalPath + "/account"
 	a.open(browser, account).AssertInertia("PortalAccount").AssertProp("own.profile.name", "Marina").AssertPropCount("own.devices", 1)
@@ -546,6 +546,11 @@ func TestTheAccountOfAContact(t *testing.T) {
 	a.open(browser, photo).AssertOK().AssertHeader("Content-Type", "image/png")
 	stranger, _ := a.contact(client, "Rafael")
 	a.open(stranger, photo).AssertNotFound()
+
+	// The face of the menu, on every page, and only for them: whoever previews cannot open it.
+	a.open(browser, portalPath).AssertProp("user.photo", photo)
+	a.open(stranger, portalPath).AssertProp("user.photo", "")
+	a.open(a.previews(a.owner, client, contact[strings.LastIndex(contact, "/")+1:]), portalPath).AssertProp("user.photo", "")
 
 	other := a.client.NewBrowser()
 	a.signInPortal(other, email, newPassword).AssertInertia("PortalHome")

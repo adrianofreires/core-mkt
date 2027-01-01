@@ -14,8 +14,9 @@ import type { Theme } from '../theme';
 export interface PortalProps {
   /** Without a symbol, logo is empty. */
   agency: { name: string; logo: string };
-  /** In a preview, the name is that of the contact, or empty for someone who sees every area. */
-  user: { name: string; email: string; timeZone: string; theme: Theme; hasSecondFactor: boolean };
+  /** In a preview, the name is that of the contact, or empty for someone who sees every area. Without a photo, and in
+   *  every preview, photo is empty. */
+  user: { name: string; photo: string; email: string; timeZone: string; theme: Theme; hasSecondFactor: boolean };
   portal: { client: string; others: PortalClient[]; areas: string[]; works: Works[]; preview: boolean };
   /** Another text each time that somebody enters. Absent in a preview. */
   entrance?: string;
@@ -53,6 +54,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
       bell={portal.preview ? undefined : <PortalBell />}
       person={{
         name: user.name,
+        image: user.photo,
         onAccount: () => router.visit(PORTAL_ACCOUNT),
         onSignOut: () => router.post('/auth/portal/logout'),
       }}

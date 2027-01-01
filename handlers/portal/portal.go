@@ -84,9 +84,14 @@ func Shared(r *web.Request, p *auth.Principal) (inertia.Props, error) {
 		return nil, err
 	}
 
+	photo, err := clients.NewStore(db.From(r).Pool()).OwnPhoto(r, p, PhotoPath)
+	if err != nil {
+		return nil, err
+	}
+
 	return inertia.Props{
 		"user": map[string]any{
-			"name": p.FullName, "email": p.Email, "timeZone": p.Timezone, "theme": p.Theme, "hasSecondFactor": p.HasSecondFactor,
+			"name": p.FullName, "photo": photo, "email": p.Email, "timeZone": p.Timezone, "theme": p.Theme, "hasSecondFactor": p.HasSecondFactor,
 		},
 		"portal": map[string]any{
 			"client": p.ClientName, "others": others, "areas": openAreas(r, p), "works": menu, "preview": p.IsPreview,
