@@ -60,3 +60,25 @@ func TestWhatAServiceCharges(t *testing.T) {
 		t.Error("a change to the invoice keeps the charge")
 	}
 }
+
+func TestWhichMoneyWentBack(t *testing.T) {
+	both := invoice{gotten: 295_00, paidFee: 5_00, paidTheirs: 100_00}
+	work := invoice{gotten: 200_00, backWork: 50_00}
+	for _, one := range []struct {
+		why                  string
+		i                    invoice
+		amount, work, theirs int64
+		ok                   bool
+	}{
+		{"everything", both, 300_00, 200_00, 100_00, true},
+		{"a part that may be of any", both, 100_00, 0, 0, false},
+		{"a part of the work", work, 30_00, 30_00, 0, true},
+		{"what was left", work, 150_00, 150_00, 0, true},
+		{"more than it had", work, 150_01, 0, 0, false},
+		{"only of the client", invoice{gotten: 100_00, paidTheirs: 100_00}, 40_00, 0, 40_00, true},
+	} {
+		if w, l, ok := one.i.parts(one.amount); w != one.work || l != one.theirs || ok != one.ok {
+			t.Errorf("%s: got %d, %d, %v", one.why, w, l, ok)
+		}
+	}
+}

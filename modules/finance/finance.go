@@ -107,6 +107,9 @@ var addProfitTaxes string
 //go:embed migrations/0022_closings.sql
 var createClosings string
 
+//go:embed migrations/0023_awaited.sql
+var addAwaited string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -147,6 +150,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0020", Name: "explained", UpSQL: explainChecks},
 		{ModuleID: "finance", Version: "0021", Name: "profit_taxes", UpSQL: addProfitTaxes},
 		{ModuleID: "finance", Version: "0022", Name: "closings", UpSQL: createClosings},
+		{ModuleID: "finance", Version: "0023", Name: "awaited", UpSQL: addAwaited},
 	}
 }
 

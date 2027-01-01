@@ -35,12 +35,18 @@ func TestReadingACharge(t *testing.T) {
 		{"nobody paid", `{"id":"pay_1","externalReference":"a","status":"PENDING","value":100.1,"netValue":98.11,"billingType":"UNDEFINED"}`,
 			sdk.GatewayCharged{ID: "pay_1", Ref: "a", State: sdk.GatewayWaits}},
 		{"late", `{"id":"pay_1","status":"OVERDUE","value":100,"billingType":"BOLETO"}`, sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayWaits, Way: sdk.PayBoleto}},
-		{"a situation that came later", `{"id":"pay_1","status":"NEW_ONE","value":100}`, sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayWaits}},
+		{"a situation that came later", `{"id":"pay_1","status":"NEW_ONE","value":100,"netValue":100}`, sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayHeld, Gross: 100_00}},
 		{"Pix", `{"id":"pay_1","status":"RECEIVED","value":94.51,"netValue":92.52,"billingType":"PIX","paymentDate":"2027-01-04","clientPaymentDate":"2027-01-03"}`,
 			sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayPaid, Way: sdk.PayPix, Gross: 94_51, Fee: 1_99, PaidOn: "2027-01-03", Day: "2027-01-04"}},
 		{"a boleto that the bank confirmed", `{"id":"pay_1","status":"CONFIRMED","value":1000,"netValue":998.01,"billingType":"BOLETO","clientPaymentDate":"2027-01-03","creditDate":"2027-01-05"}`,
 			sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayComing, Way: sdk.PayBoleto, Gross: 1000_00, Fee: 1_99, PaidOn: "2027-01-03", Day: "2027-01-05"}},
-		{"it went back", `{"id":"pay_1","status":"REFUNDED","value":10}`, sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayBack}},
+		{"a card", `{"id":"pay_1","status":"CONFIRMED","value":100,"netValue":96.52,"billingType":"CREDIT_CARD","confirmedDate":"2027-01-03","clientPaymentDate":"2027-01-03","estimatedCreditDate":"2027-02-04","invoiceUrl":"https://asaas/i/1"}`,
+			sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayComing, Way: sdk.PayCard, Gross: 100_00, Fee: 3_48, PaidOn: "2027-01-03", Day: "2027-02-04", Page: "https://asaas/i/1"}},
+		{"contested", `{"id":"pay_1","status":"CHARGEBACK_REQUESTED","value":10,"netValue":10}`, sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayHeld, Gross: 10_00, Disputed: true}},
+		{"it lost", `{"id":"pay_1","status":"AWAITING_CHARGEBACK_REVERSAL","value":10,"netValue":10}`, sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayHeld, Gross: 10_00, Disputed: true}},
+		{"parts went back", `{"id":"pay_1","status":"RECEIVED","value":10,"netValue":10,"refunds":[{"status":"DONE","value":1.5},{"status":"DONE","value":2},{"status":"PENDING","value":3},{"status":"CANCELLED","value":4}]}`,
+			sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayPaid, Gross: 10_00, Back: 3_50, Moving: 3_00, Denied: 1}},
+		{"it went back", `{"id":"pay_1","status":"REFUNDED","value":10,"netValue":10,"refunds":null}`, sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayBack, Gross: 10_00, Back: 10_00}},
 		{"somebody deleted it", `{"id":"pay_1","status":"PENDING","value":10,"deleted":true}`, sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayEnded}},
 		{"in cash", `{"id":"pay_1","status":"RECEIVED_IN_CASH","value":10}`, sdk.GatewayCharged{ID: "pay_1", State: sdk.GatewayEnded}},
 	} {
@@ -123,5 +129,17 @@ func TestWhatIsGoneIsNoMistake(t *testing.T) {
 	}
 	if !service.IsTest("$aact_hmlg_1") || service.IsTest("$aact_prod_1") || !service.IsTest("") {
 		t.Error("only a key of the real environment reaches it")
+	}
+}
+
+func TestGivingBack(t *testing.T) {
+	a := &answers{answer: `{"requestUrl":"https://asaas/refund/1"}`}
+	some := sdk.Money{AmountMinor: 10_05, Currency: "BRL"}
+	if link, err := service.Refund(t.Context(), a, sdk.GatewayCharged{ID: "pay_1", Way: sdk.PayPix}, some, "Invoice 1"); err != nil || link != "" ||
+		a.method+a.path+a.sent != `POST/payments/pay_1/refund{"description":"Invoice 1","value":10.05}` {
+		t.Errorf("got %q, %v, %s %s", link, err, a.path, a.sent)
+	}
+	if link, err := service.Refund(t.Context(), a, sdk.GatewayCharged{ID: "pay_1", Way: sdk.PayBoleto}, some, ""); err != nil || link != "https://asaas/refund/1" || a.path != "/payments/pay_1/bankSlip/refund" {
+		t.Errorf("got %q, %v, %s", link, err, a.path)
 	}
 }

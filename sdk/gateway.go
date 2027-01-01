@@ -60,15 +60,20 @@ type Gateway struct {
 	Charge func(ctx context.Context, call GatewayCall, charge GatewayCharge) (GatewayCharged, error)
 	Find   func(ctx context.Context, call GatewayCall, id string) (GatewayCharged, error)
 	Cancel func(ctx context.Context, call GatewayCall, id string) error
+	// Refund gives money back to the client, out of the balance of the agency. Only a person asks for it, and once: the Core never
+	// repeats it. The link is a page where the client says where they want the money, or empty. Whole are the ways that only give
+	// back everything.
+	Refund func(ctx context.Context, call GatewayCall, charge GatewayCharged, amount Money, about string) (link string, err error)
+	Whole  []PayWay
 	// Show returns what the client needs to pay a charge in one way.
 	Show func(ctx context.Context, call GatewayCall, charge GatewayCharged, way PayWay) (GatewayShown, error)
 }
 
 // Texts are the keys that the module needs, after its ID: what the service is for, what each way costs, the steps to find the
-// key, one in each line, and what to check when the service refuses the key.
+// key, one in each line, what to check when the service refuses the key, and why it refuses to give money back.
 func (g *Gateway) Texts() []string {
 	all := []string{}
-	for _, name := range []string{"about", "how", "key_wrong", "stays"} {
+	for _, name := range []string{"about", "how", "key_wrong", "stays", "refund_refused"} {
 		all = append(all, "gateway."+g.ID+"_"+name)
 	}
 	for _, way := range g.Ways {
@@ -146,7 +151,7 @@ type GatewayCharge struct {
 // GatewayState is the situation of a charge.
 type GatewayState string
 
-// The situations. Anything that the module does not know is [GatewayWaits].
+// The situations. Nobody paid one that waits, so anything that the module does not know is [GatewayHeld].
 const (
 	GatewayWaits GatewayState = "waits"
 	// GatewayPaid is money that is in the balance of the agency, and GatewayComing that the client paid and that is still to come.
@@ -154,6 +159,7 @@ const (
 	GatewayComing GatewayState = "coming"
 	GatewayBack   GatewayState = "back" // All of it went back to the client.
 	GatewayEnded  GatewayState = "ended"
+	GatewayHeld   GatewayState = "held" // The service is looking at it, such as at a card that the client contested.
 )
 
 // GatewayCharged is a charge as the service says it is.
@@ -162,16 +168,21 @@ type GatewayCharged struct {
 	State   GatewayState
 	Way     PayWay
 	// Gross is what the client paid, and Fee what the service kept of it. PaidOn is when the client paid, and Day when the money
-	// reached the balance.
+	// reached the balance, or will reach it.
 	Gross, Fee  int64
 	PaidOn, Day string
-	// Link is a page of the service, or empty.
-	Link string
+	// Disputed says that the client told their bank that they do not recognize the purchase, and that nobody decided yet.
+	Disputed bool
+	// Back is what went back to the client, Moving what is on its way, and Denied how many times the service gave up.
+	Back, Moving int64
+	Denied       int
+	// Link is the PDF of a boleto, and Page where the client pays with a card. Both are of the service, or empty.
+	Link, Page string
 }
 
 // GatewayShown is what a client needs to pay.
 type GatewayShown struct {
-	// Code is what they copy: that of Pix, or the number of a boleto.
+	// Code is what they copy: that of Pix, or the number of a boleto. A card has none.
 	Code string `json:"code"`
 	// Image is a PNG of the code, in base64, or empty.
 	Image string `json:"image,omitempty"`

@@ -18,6 +18,7 @@ import { FormDrawer } from '../FormDrawer';
 import { useHold } from '../fresh';
 import { CARD, H2, MUTED } from '../look';
 import type { PayDesk, Sent } from './pay';
+import { Payments } from './Payments';
 
 interface PayCardProps {
   desk: PayDesk;
@@ -121,6 +122,7 @@ export function PayCard({ desk, address }: PayCardProps) {
           </Button>
         )}
       </div>
+      {!!desk.payments?.length && <Payments desk={desk} home={home} />}
       {doing === 'send' && <SendDrawer desk={desk} home={home} onClose={() => setDoing(undefined)} />}
       {doing === 'stop' && <Stop home={home} onClose={() => setDoing(undefined)} />}
     </section>

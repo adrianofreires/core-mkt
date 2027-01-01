@@ -40,7 +40,7 @@ func (r *Registry) addGateways(m module) error {
 		case slices.ContainsFunc(one.Currencies, func(code string) bool { return !slices.Contains(clients.Currencies, code) }):
 			return fail("has something that is not a currency")
 		case one.IsTest == nil || one.Sign == nil || one.Account == nil || one.Listen == nil || one.Hears == nil || one.Deafen == nil || one.Warned == nil ||
-			one.Payer == nil || one.Charge == nil || one.Find == nil || one.Cancel == nil || one.Show == nil:
+			one.Payer == nil || one.Charge == nil || one.Find == nil || one.Cancel == nil || one.Show == nil || one.Refund == nil:
 			return fail("has to have every function")
 		}
 		for _, text := range one.Texts() {
@@ -111,6 +111,28 @@ func (r *Registry) Paid(ctx context.Context, tx *sql.Tx, of paylinks.Of, author 
 			return sdk.ErrNotFound
 		}
 		if err := res.Paying.Paid(ctx, run, of.ID, payment); err != nil {
+			return err
+		}
+
+		return run.leave(ctx)
+	})
+}
+
+// Awaits tells the module what is not decided yet about the payment of a record, and Returned that money went back to the client.
+func (r *Registry) Awaits(ctx context.Context, tx *sql.Tx, of paylinks.Of, author string, now sdk.PayAwaited) error {
+	return r.outside(ctx, tx, paylinks.Link{Of: of, Author: author}, func(run *request, res *Resource) error {
+		if err := res.Paying.Awaits(ctx, run, of.ID, now); err != nil {
+			return err
+		}
+
+		return run.leave(ctx)
+	})
+}
+
+// Returned is explained in [Registry.Awaits].
+func (r *Registry) Returned(ctx context.Context, tx *sql.Tx, of paylinks.Of, author string, back sdk.PayReturn) error {
+	return r.outside(ctx, tx, paylinks.Link{Of: of, Author: author}, func(run *request, res *Resource) error {
+		if err := res.Paying.Returned(ctx, run, of.ID, back); err != nil {
 			return err
 		}
 

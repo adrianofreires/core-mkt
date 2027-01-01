@@ -1,6 +1,7 @@
 // The types of sdk/paying.go and internal/core/modules/paying.go, as the server sends them.
 
-export type PayState = 'open' | 'late' | 'partly' | 'paid' | 'returned' | 'returned_partly' | 'void';
+export type PayState =
+  'open' | 'late' | 'partly' | 'paid' | 'returned' | 'returned_partly' | 'void' | 'coming' | 'disputed';
 
 export type PayWay = 'pix' | 'boleto' | 'card';
 
@@ -39,6 +40,29 @@ export interface Sent {
   opened?: string;
 }
 
+/** paylinks.Payment. */
+export interface Payment {
+  id: string;
+  /** The service. */
+  name: string;
+  way: PayWay | '';
+  gross: number;
+  fee: number;
+  back: number;
+  paidOn: string;
+  day: string;
+  coming: boolean;
+  disputed: boolean;
+  /** Only everything goes back. */
+  whole: boolean;
+  /** Somebody disconnected the service. */
+  gone: boolean;
+  /** The last refund that somebody asked for, with its amount and the page where the client says which account they want. */
+  asked: '' | 'asked' | 'done' | 'denied';
+  amount: number;
+  link: string;
+}
+
 /** What the team does with the page of a record. */
 export interface PayDesk {
   asks: boolean;
@@ -54,6 +78,10 @@ export interface PayDesk {
   sent: Sent[];
   /** Payments that came by a service and did not fit. */
   waits: { paidOn: string; gross: number; why: string }[] | null;
+  /** Money that came by a service, or that is on its way. */
+  payments: Payment[] | null;
+  /** The person may give it back. */
+  refunds: boolean;
   /** The client cannot pay by a service without the number of their company. */
   nameless: boolean;
   currency: string;

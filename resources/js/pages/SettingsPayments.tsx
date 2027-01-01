@@ -257,7 +257,10 @@ function useChoice(gateway: Gateway, places: Place[], one?: Connected) {
     one ? fit.id === one.place : fit.name.toLowerCase().includes(gateway.name.toLowerCase()),
   );
   const [place, setPlace] = useState(usual?.id ?? '');
-  const [ways, setWays] = useState<PayWay[]>(one?.ways ?? gateway.ways);
+  const [ways, setWays] = useState<PayWay[]>(
+    // A card costs more and the money takes weeks, so nobody starts with it without choosing it.
+    one?.ways ?? gateway.ways.filter((way) => way !== 'card' || gateway.ways.length === 1),
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const fields = (
     <>

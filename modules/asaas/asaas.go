@@ -1,5 +1,5 @@
-// Package asaas receives Pix and boletos through Asaas (EM-149). It has no table and never touches the network: it says what to
-// ask, and the Core asks it. The addresses and the fields are those of docs.asaas.com, version 3.
+// Package asaas receives Pix, boletos, and cards through Asaas (EM-149, EM-150). It has no table and never touches the network: it
+// says what to ask, and the Core asks it. The addresses and the fields are those of docs.asaas.com, version 3.
 package asaas
 
 import (
@@ -47,13 +47,14 @@ const liveKey = "$aact_prod_"
 
 func (module) Gateways() []sdk.Gateway {
 	return []sdk.Gateway{{
-		ID: "asaas", Name: "Asaas", Currencies: []string{"BRL"}, Ways: []sdk.PayWay{sdk.PayPix, sdk.PayBoleto},
+		ID: "asaas", Name: "Asaas", Currencies: []string{"BRL"}, Ways: []sdk.PayWay{sdk.PayPix, sdk.PayBoleto, sdk.PayCard},
 		NeedsDocument: true,
 		Live:          "https://api.asaas.com/v3", Test: "https://api-sandbox.asaas.com/v3",
 		IsTest:  func(key string) bool { return !strings.HasPrefix(key, liveKey) },
 		Sign:    func(key string) (string, string) { return "access_token", key },
 		Account: account, Listen: listen, Hears: hears, Deafen: deafen, Warned: warned,
 		Payer: payer, Charge: charge, Find: find, Cancel: cancel, Show: show,
+		Refund: refund, Whole: []sdk.PayWay{sdk.PayBoleto},
 	}}
 }
 
@@ -73,6 +74,7 @@ func account(ctx context.Context, call sdk.GatewayCall) (sdk.GatewayAccount, err
 // events are those that may change what the system knows of a charge.
 var events = []string{
 	"PAYMENT_CONFIRMED", "PAYMENT_RECEIVED", "PAYMENT_OVERDUE", "PAYMENT_DELETED", "PAYMENT_REFUNDED", "PAYMENT_PARTIALLY_REFUNDED",
+	"PAYMENT_REFUND_IN_PROGRESS", "PAYMENT_REFUND_DENIED", "PAYMENT_REPROVED_BY_RISK_ANALYSIS",
 	"PAYMENT_CHARGEBACK_REQUESTED", "PAYMENT_CHARGEBACK_DISPUTE", "PAYMENT_AWAITING_CHARGEBACK_REVERSAL",
 }
 
@@ -164,9 +166,9 @@ func percent(hundredths int64) map[string]any {
 }
 
 func charge(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharge) (sdk.GatewayCharged, error) {
-	kind := "UNDEFINED" // The client chooses between the two, in one charge, so nobody pays twice.
+	kind := "UNDEFINED" // The client chooses among them, in one charge, so nobody pays twice.
 	if len(c.Ways) == 1 {
-		kind = map[sdk.PayWay]string{sdk.PayPix: "PIX", sdk.PayBoleto: "BOLETO"}[c.Ways[0]]
+		kind = map[sdk.PayWay]string{sdk.PayPix: "PIX", sdk.PayBoleto: "BOLETO", sdk.PayCard: "CREDIT_CARD"}[c.Ways[0]]
 	}
 	about := []rune(c.About)
 	// Fine and interest always go, also as zero: without them, Asaas uses those of the account.
@@ -196,24 +198,47 @@ type payment struct {
 	ConfirmedOn string      `json:"confirmedDate"`
 	Deleted     bool        `json:"deleted"`
 	Slip        string      `json:"bankSlipUrl"`
+	Page        string      `json:"invoiceUrl"`
+	ExpectedOn  string      `json:"estimatedCreditDate"`
+	Refunds     []struct {
+		Status string      `json:"status"`
+		Value  json.Number `json:"value"`
+	} `json:"refunds"`
 }
 
 func (p payment) read() sdk.GatewayCharged {
-	c := sdk.GatewayCharged{ID: p.ID, Ref: p.Ref, State: sdk.GatewayWaits, Link: p.Slip, Way: map[string]sdk.PayWay{"PIX": sdk.PayPix, "BOLETO": sdk.PayBoleto, "CREDIT_CARD": sdk.PayCard}[p.Kind]}
+	c := sdk.GatewayCharged{ID: p.ID, Ref: p.Ref, State: sdk.GatewayHeld, Link: p.Slip, Page: p.Page, Way: map[string]sdk.PayWay{"PIX": sdk.PayPix, "BOLETO": sdk.PayBoleto, "CREDIT_CARD": sdk.PayCard, "DEBIT_CARD": sdk.PayCard}[p.Kind]}
 	switch {
+	case p.Deleted, p.Status == "RECEIVED_IN_CASH": // Somebody said in Asaas that they were paid in another way.
+		c.State = sdk.GatewayEnded
+	case p.Status == "PENDING", p.Status == "OVERDUE":
+		c.State = sdk.GatewayWaits
 	case p.Status == "RECEIVED":
 		c.State = sdk.GatewayPaid
 	case p.Status == "CONFIRMED":
 		c.State = sdk.GatewayComing
 	case p.Status == "REFUNDED":
 		c.State = sdk.GatewayBack
-	case p.Deleted, p.Status == "RECEIVED_IN_CASH": // Somebody said in Asaas that they were paid in another way.
-		c.State = sdk.GatewayEnded
+	case strings.Contains(p.Status, "CHARGEBACK"):
+		c.Disputed = true
 	}
-	if c.State == sdk.GatewayPaid || c.State == sdk.GatewayComing {
+	for _, one := range p.Refunds {
+		switch one.Status {
+		case "DONE":
+			c.Back += minor(one.Value)
+		case "CANCELLED":
+			c.Denied++
+		default:
+			c.Moving += minor(one.Value)
+		}
+	}
+	if c.State == sdk.GatewayBack { // A purchase that the client contested has no refund in the list.
+		c.Back, c.Moving = minor(p.Value), 0
+	}
+	if c.State != sdk.GatewayWaits && c.State != sdk.GatewayEnded {
 		c.Gross = minor(p.Value)
 		c.Fee = max(0, c.Gross-minor(p.Net))
-		c.Day = cmp.Or(p.CreditedOn, p.PaidOn, p.ConfirmedOn)
+		c.Day = cmp.Or(p.CreditedOn, p.ExpectedOn, p.PaidOn, p.ConfirmedOn)
 		c.PaidOn = cmp.Or(p.SentOn, p.PaidOn, p.ConfirmedOn, c.Day)
 	}
 
@@ -249,6 +274,13 @@ func show(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharged, way s
 
 		return sdk.GatewayShown{Code: code.Payload, Image: code.Image}, err
 	}
+	if way == sdk.PayCard { // The number of a card never comes here: the client writes it on the page of Asaas.
+		if !strings.HasPrefix(c.Page, "https://") {
+			return shown, sdk.ErrGatewayDown
+		}
+
+		return sdk.GatewayShown{Link: c.Page}, nil
+	}
 	if way != sdk.PayBoleto {
 		return shown, sdk.ErrNotFound
 	}
@@ -258,4 +290,19 @@ func show(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharged, way s
 	err = call.Do(ctx, "GET", at+"/identificationField", nil, &line)
 
 	return sdk.GatewayShown{Code: line.Number, Link: c.Link}, err
+}
+
+// refund gives money back. That of a boleto starts with a page where the client says in which account they want it.
+func refund(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharged, amount sdk.Money, about string) (string, error) {
+	at := "/payments/" + url.PathEscape(c.ID)
+	if c.Way == sdk.PayBoleto {
+		var asked struct {
+			Link string `json:"requestUrl"`
+		}
+		err := call.Do(ctx, "POST", at+"/bankSlip/refund", map[string]any{}, &asked)
+
+		return asked.Link, err
+	}
+
+	return "", call.Do(ctx, "POST", at+"/refund", map[string]any{"value": decimal(amount.AmountMinor), "description": about}, nil)
 }

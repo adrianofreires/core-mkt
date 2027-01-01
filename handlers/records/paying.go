@@ -4,11 +4,14 @@ import (
 	"context"
 	"net/http"
 
+	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
 	"github.com/adrianofreires/core-mkt/handlers/page"
+	"github.com/adrianofreires/core-mkt/handlers/secondfactor"
+	"github.com/adrianofreires/core-mkt/internal/core/gateways"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
@@ -26,6 +29,8 @@ func (p pages) payRoutes(route *routing.Router) {
 	route.Post(at, p.paySend)
 	route.Post(at+"/link", p.payLink)
 	route.Post(at+"/stop", p.payStop)
+	// It takes money out of the account of the agency, and nobody takes it back.
+	route.Middleware(secondfactor.RequireIdentity{}).Post(at+"/{charge}/refund", p.payBack)
 }
 
 // payPage shows the page as the client reads it, in their language.
@@ -121,4 +126,43 @@ func (p pages) payStop(r *web.Request) *web.Response {
 	return p.change(r, p.Write, "pay_stopped", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
 		return id, modules.StopPay(ctx, tx, p.Resource, id)
 	}, func() *web.Response { return p.back(r, outcome, "core.pay.stopped", nil) })
+}
+
+// payBack gives money back to the client by the service that received it.
+func (p pages) payBack(r *web.Request) *web.Response {
+	var sent struct {
+		Amount *int64  `json:"amount"`
+		Reason *string `json:"reason"`
+	}
+	if err := r.BindInto(&sent); err != nil {
+		return web.Fail(err)
+	}
+	given := gateways.Given{Reason: clean(textOf(sent.Reason))}
+	if sent.Amount != nil {
+		given.Amount = *sent.Amount
+	}
+	id := r.PathValue("record")
+	if !sdk.IsID(id) {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	return p.read(r, func(ctx context.Context, tx sdk.Tx) error { // Only what the person sees.
+		_, err := p.Paying.Page(ctx, tx, id)
+
+		return err
+	}, func(who modules.Who) *web.Response {
+		store := services.From(r.Context()).GatewayStore(db.From(r).Pool(), "")
+		back, err := store.Refund(r.Context(), who.Principal, p.Resource, id, r.PathValue("charge"), given, who.IP)
+		if err != nil {
+			return failure(r, err)
+		}
+		said := "core.pay.back_done"
+		if back.Unsure {
+			said = "core.pay.back_unsure"
+		} else if back.Link != "" {
+			said = "core.pay.back_link"
+		}
+
+		return p.back(r, modules.Outcome{}, said, nil)
+	})
 }

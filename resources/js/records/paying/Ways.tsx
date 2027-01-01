@@ -46,7 +46,7 @@ export function Ways({ ways, path, how }: WaysProps) {
       });
       const answer = (await response.json().catch(() => ({}))) as Shown & { error?: string };
       if (mine !== asked.current) return; // They chose another one by now.
-      if (response.ok && answer.code) setGot(answer);
+      if (response.ok && (answer.code || answer.link)) setGot(answer);
       else setWrong(answer.error ?? t('core.pay.way_failed'));
       if (!response.ok) router.reload(); // Something changed, or somebody has just paid.
     } catch {
@@ -99,7 +99,7 @@ export function Ways({ ways, path, how }: WaysProps) {
         {way && path && !got && !wrong && <p className={MUTED}>{t('core.pay.way_making')}</p>}
         {wrong && <p className="text-[var(--status-danger)]">{wrong}</p>}
         {wrong && how && <p className="break-words whitespace-pre-line">{how}</p>}
-        {got && <p className="sr-only">{t('core.pay.way_ready')}</p>}
+        {got && <p className="sr-only">{t(way === 'card' ? 'core.pay.way_card_ready' : 'core.pay.way_ready')}</p>}
       </div>
       {got && (
         <>
@@ -111,6 +111,24 @@ export function Ways({ ways, path, how }: WaysProps) {
               className="mx-auto size-56 rounded-md border border-[var(--border-subtle)]"
             />
           )}
+          {way === 'card' && (
+            <>
+              <p>{t('core.pay.way_card_help')}</p>
+              <a
+                href={got.link}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 items-center rounded-md [background:var(--accent-fill)] px-4 font-medium text-[var(--accent-on-fill)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-solid)]"
+              >
+                {t('core.pay.way_open_card')}
+              </a>
+              <p className={`text-xs ${MUTED}`}>{t('core.pay.way_card_after')}</p>
+            </>
+          )}
+        </>
+      )}
+      {got && way !== 'card' && (
+        <>
           <p>{t(way === 'pix' ? 'core.pay.way_pix_help' : 'core.pay.way_boleto_help')}</p>
           <p
             dir="ltr"

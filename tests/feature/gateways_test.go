@@ -43,6 +43,8 @@ type asaas struct {
 	order    []string
 	payers   int
 	hooks    map[string]map[string]any
+	refusing bool // It has no balance to give back.
+	stuck    bool // It gives back, and its answer gets lost.
 	asked    []string
 	events   int
 }
@@ -68,8 +70,12 @@ func (s *asaas) RoundTrip(r *http.Request) (*http.Response, error) {
 		_ = json.NewDecoder(r.Body).Decode(&sent)
 	}
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/v3"), "/"), "/")
-	switch what := r.Method + " " + parts[0]; what {
-	case "GET myAccount":
+	what := r.Method + " " + parts[0]
+	if len(parts) > 1 {
+		what = r.Method + " of " + parts[0]
+	}
+	switch what {
+	case "GET myAccount", "GET of myAccount":
 		return say(http.StatusOK, map[string]any{"companyName": "Aurora Ltda", "cpfCnpj": s.document})
 	case "POST customers":
 		s.payers++
@@ -80,7 +86,7 @@ func (s *asaas) RoundTrip(r *http.Request) (*http.Response, error) {
 		s.hooks[id] = sent
 
 		return say(http.StatusOK, map[string]any{"id": id})
-	case "GET webhooks", "DELETE webhooks":
+	case "GET of webhooks", "DELETE of webhooks":
 		hook := s.hooks[parts[1]]
 		if hook == nil {
 			return say(http.StatusNotFound, nil)
@@ -95,7 +101,7 @@ func (s *asaas) RoundTrip(r *http.Request) (*http.Response, error) {
 			return say(http.StatusBadRequest, nil)
 		}
 		id := "pay_" + sdk.NewID()
-		sent["id"], sent["status"], sent["netValue"] = id, "PENDING", sent["value"]
+		sent["id"], sent["status"], sent["netValue"], sent["invoiceUrl"] = id, "PENDING", sent["value"], "https://pays.example/"+id
 		s.payments[id], s.order = sent, append(s.order, id)
 
 		return say(http.StatusOK, sent)
@@ -106,7 +112,12 @@ func (s *asaas) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	switch {
 	case r.Method == http.MethodDelete:
+		if one["status"] != "PENDING" {
+			s.t.Errorf("the Core deletes a charge that is %v", one["status"])
+		}
 		one["deleted"] = true
+	case parts[len(parts)-1] == "refund":
+		return s.refunds(one, sent, parts, say)
 	case len(parts) == 3 && parts[2] == "pixQrCode":
 		return say(http.StatusOK, map[string]any{"payload": "pix-of-" + parts[1], "encodedImage": base64.StdEncoding.EncodeToString([]byte("png"))})
 	case len(parts) == 3:
@@ -114,6 +125,35 @@ func (s *asaas) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 
 	return say(http.StatusOK, one)
+}
+
+// refunds gives money back at once, except that of a boleto, which waits for the client.
+func (s *asaas) refunds(one, sent map[string]any, parts []string, say func(int, any) (*http.Response, error)) (*http.Response, error) {
+	if s.refusing {
+		return say(http.StatusBadRequest, nil)
+	}
+	if parts[2] == "bankSlip" {
+		return say(http.StatusOK, map[string]any{"requestUrl": "https://pays.example/back"})
+	}
+	s.givesBack(one, sent["value"].(float64))
+	if s.stuck {
+		return say(http.StatusBadGateway, nil)
+	}
+
+	return say(http.StatusOK, one)
+}
+
+// givesBack is what somebody does on the website of the service, or what the Core asks for.
+func (s *asaas) givesBack(one map[string]any, amount float64) {
+	done, _ := one["refunds"].([]any)
+	one["refunds"] = append(done, map[string]any{"status": "DONE", "value": amount})
+	total := 0.0
+	for _, each := range one["refunds"].([]any) {
+		total += each.(map[string]any)["value"].(float64)
+	}
+	if total >= one["value"].(float64) {
+		one["status"] = "REFUNDED"
+	}
 }
 
 // last is the charge that came last.
@@ -256,7 +296,7 @@ func TestConnectingAsaas(t *testing.T) {
 
 	page := a.connects(account, "boleto", "pix", "card").AssertPropCount("errors", 0)
 	desk := a.gateways()
-	if len(desk.Connected) != 1 || !slices.Equal(desk.Connected[0].Ways, []string{"pix", "boleto"}) || !desk.Connected[0].Test || desk.Connected[0].Document != "11222333000181" {
+	if len(desk.Connected) != 1 || !slices.Equal(desk.Connected[0].Ways, []string{"pix", "boleto", "card"}) || !desk.Connected[0].Test || desk.Connected[0].Document != "11222333000181" {
 		t.Fatalf("got %+v", desk.Connected)
 	}
 	if strings.Contains(page.Body, asaasKey) || strings.Contains(a.open(a.owner, paymentsPath).Body, asaasKey) {
@@ -392,8 +432,8 @@ func TestPaymentsOfMoreThanOneKind(t *testing.T) {
 	}
 	// The bank says that somebody paid, and the money comes later.
 	pay(one, "CONFIRMED", "BOLETO", float64(due)/100)
-	if got := a.offered(browser); !got.Coming || len(got.Ways) > 0 {
-		t.Errorf("got %+v", got)
+	if got, page := a.offered(browser), a.paysAt(browser); page.State != sdk.PayComing || page.Pay != 0 || len(got.Ways) > 0 {
+		t.Errorf("got %+v, %+v", got, page)
 	}
 	a.assertBalances("Asaas 0 BRL")
 	a.choosesWay(browser, "pix").AssertNotFound()
@@ -495,5 +535,197 @@ func TestTheTeamLooksWithoutCharging(t *testing.T) {
 	}
 	if desk := a.open(a.owner, invoice).Prop[*modules.PayDesk]("paying"); desk.Nameless || desk.Currency != "BRL" {
 		t.Errorf("got %+v", desk)
+	}
+}
+
+// givesBack asks for a refund, in cents, or for everything with zero.
+func (a *agencyTeam) givesBack(by *laraveltest.Client, invoice string, amount int64) *webtest.Response {
+	a.t.Helper()
+	desk := a.payDesk(a.owner, invoice)
+	if len(desk.Payments) == 0 {
+		a.t.Fatal("nobody paid anything")
+	}
+
+	return a.sendFrom(by, invoice, http.MethodPost, invoice+"/paying/"+desk.Payments[len(desk.Payments)-1].ID+"/refund", map[string]any{"amount": amount, "reason": "It was too much"})
+}
+
+func TestTheMoneyOfACardArrivesLater(t *testing.T) {
+	a, service, account := newAsaas(t)
+	sol := a.withDocument("Padaria Sol")
+	a.connects(account, "pix", "card").AssertPropCount("errors", 0)
+	service.works(a, 2)
+	invoice, browser := a.billsBy(sol, account, "Site", "1000", url.Values{"due_on": {inDays(-3)}})
+	a.open(a.owner, invoice).AssertSee("finance.invoice.is_late")
+	res := a.choosesWay(browser, "card").AssertOK()
+	one := service.last()
+	if !strings.Contains(res.Body, "pays.example/"+one["id"].(string)) {
+		t.Errorf("got %s", res.Body)
+	}
+	tells := func(status string) {
+		one["status"] = status
+		service.warns(a, one, "")
+		service.works(a, 0)
+	}
+	service.pays(one, "", "CREDIT_CARD", 1000)
+	one["creditDate"], one["estimatedCreditDate"] = nil, inDays(32)
+	tells("AWAITING_RISK_ANALYSIS") // Nobody knows yet, and the client does not pay twice.
+	a.choosesWay(browser, "pix").AssertStatus(http.StatusConflict)
+	tells("CONFIRMED")
+	page := a.open(a.owner, invoice)
+	page.AssertSee("finance.invoice.is_coming").AssertSee("finance.invoice.coming_about")
+	if strings.Contains(page.Body, "finance.invoice.message_start") || strings.Contains(page.Body, `"ask":"receive"`) || strings.Contains(page.Body, `"ask":"void"`) {
+		t.Error("the page still charges the client")
+	}
+	if got := a.paysAt(browser); got.State != sdk.PayComing || got.Pay != 0 {
+		t.Errorf("got %+v", got)
+	}
+	if got := a.payDesk(a.owner, invoice).Payments; len(got) != 1 || !got[0].Coming || got[0].Gross != 1000_00 || got[0].Fee != 1_99 || got[0].Day != inDays(32) {
+		t.Errorf("got %+v", got)
+	}
+	a.assertBalances("Asaas 0 BRL")
+	a.open(a.owner, "/app/finance-invoices?tab=late").AssertDontSee("Site")
+	a.open(a.owner, "/app/finance-invoices").AssertSee("Site")
+
+	// The client contests it, and then the agency wins.
+	tells("CHARGEBACK_REQUESTED")
+	a.open(a.owner, invoice).AssertSee("finance.invoice.is_disputed")
+	if got := a.paysAt(browser); got.State != sdk.PayDisputed || got.Pay != 0 {
+		t.Errorf("got %+v", got)
+	}
+	a.refuses(a.givesBack(a.owner, invoice, 0), "amount", "contested")
+	one["creditDate"] = inDays(0)
+	tells("RECEIVED")
+	a.open(a.owner, invoice).AssertSee("finance.invoice.is_paid")
+	a.assertBalances("Asaas 99801 BRL")
+
+	// Another time the client wins, and the money goes back.
+	tells("CHARGEBACK_DISPUTE")
+	a.open(a.owner, invoice).AssertSee("finance.invoice.is_disputed")
+	a.assertBalances("Asaas 99801 BRL")
+	tells("REFUNDED")
+	a.open(a.owner, invoice).AssertSee("finance.invoice.is_returned").AssertSee("contested the purchase and won")
+	a.assertBalances("Asaas -199 BRL")
+	if len(a.gateways().Checks) > 0 {
+		t.Error("it waits for somebody")
+	}
+}
+
+func TestACardThatNeverArrives(t *testing.T) {
+	a, service, account := newAsaas(t)
+	sol := a.withDocument("Padaria Sol")
+	a.connects(account, "card").AssertPropCount("errors", 0)
+	service.works(a, 2)
+	invoice, browser := a.billsBy(sol, account, "Site", "1000", nil)
+	a.choosesWay(browser, "card").AssertOK()
+	one := service.last()
+	if one["billingType"] != "CREDIT_CARD" {
+		t.Errorf("got %v", one)
+	}
+	service.pays(one, "CONFIRMED", "CREDIT_CARD", 1000)
+	service.warns(a, one, "")
+	service.works(a, 0)
+	a.refuses(a.givesBack(a.owner, invoice, 100_00), "amount", "only go back whole")
+	a.givesBack(a.owner, invoice, 0).AssertPropCount("errors", 0)
+	a.open(a.owner, invoice).AssertDontSee("finance.invoice.is_coming")
+	if page := a.paysAt(browser); page.Pay == 0 || len(a.payDesk(a.owner, invoice).Payments) != 0 {
+		t.Errorf("got %+v, %+v", page, a.payDesk(a.owner, invoice).Payments)
+	}
+	a.assertBalances("Asaas 0 BRL")
+}
+
+func TestGivingMoneyBackByTheService(t *testing.T) {
+	a, service, account := newAsaas(t)
+	sol := a.withDocument("Padaria Sol")
+	a.connects(account, "pix", "boleto").AssertPropCount("errors", 0)
+	service.works(a, 2)
+	paid := func(title, kind string, amount float64, more url.Values) (string, map[string]any) {
+		invoice, browser := a.billsBy(sol, account, title, fmt.Sprint(amount), more)
+		a.choosesWay(browser, "pix").AssertOK()
+		one := service.last()
+		service.pays(one, "RECEIVED", kind, amount)
+		service.warns(a, one, "")
+		service.works(a, 0)
+
+		return invoice, one
+	}
+	invoice, one := paid("Site", "PIX", 1000, nil)
+
+	// Nobody does it without the permission of who connects, nor without saying who they are.
+	a.allow("Team member", "core.parties.read", "finance.read", "finance.write")
+	bia := a.limited("bia", "all")
+	if desk := a.open(bia, invoice).Prop[modules.PayDesk]("paying"); desk.Refunds || !a.payDesk(a.owner, invoice).Refunds {
+		t.Error("who may give back is wrong")
+	}
+	a.givesBack(bia, invoice, 0)
+	asSystem(t, a.domain, forgetIdentity)
+	a.givesBack(a.owner, invoice, 0).AssertProp("errors.identity", "Confirm that it is you to go on")
+	if one["refunds"] != nil {
+		t.Fatal("somebody gave money back who may not")
+	}
+	a.owner.From(a.url(paymentsPath)).Post(a.url(identityPath), url.Values{"code": {tests.RecoveryCode(t, a.domain, a.email("owner"))}}).AssertPropMissing("errors.code")
+
+	service.refusing = true
+	a.refuses(a.givesBack(a.owner, invoice, 300_00), "amount", "balance there is not enough")
+	if got := a.payDesk(a.owner, invoice).Payments[0]; got.Asked != "denied" || got.Back != 0 {
+		t.Errorf("got %+v", got)
+	}
+	service.refusing = false
+	a.refuses(a.givesBack(a.owner, invoice, 1000_01), "amount", "more than what is left")
+	a.givesBack(a.owner, invoice, 300_00).AssertPropCount("errors", 0)
+	a.assertBalances("Asaas 69801 BRL")
+	a.open(a.owner, invoice).AssertSee("finance.invoice.is_returned_partly").AssertSee("It was too much")
+
+	// Somebody gives back another part on the website of the service, and its warning may come twice.
+	service.givesBack(one, 200)
+	for range 2 {
+		service.warns(a, one, "")
+		service.works(a, 0)
+	}
+	a.assertBalances("Asaas 49801 BRL")
+
+	// An answer that got lost is not a reason to do it again.
+	service.stuck = true
+	a.givesBack(a.owner, invoice, 0).AssertPropCount("errors", 0)
+	service.stuck = false
+	a.assertBalances("Asaas -199 BRL")
+	a.refuses(a.givesBack(a.owner, invoice, 0), "amount", "nothing to give back")
+	if got := len(one["refunds"].([]any)); got != 3 {
+		t.Errorf("there are %d refunds", got)
+	}
+
+	// The client of a boleto says first where they want the money.
+	invoice, one = paid("Logo", "BOLETO", 500, nil)
+	a.refuses(a.givesBack(a.owner, invoice, 100_00), "amount", "only go back whole")
+	a.givesBack(a.owner, invoice, 0).AssertPropCount("errors", 0)
+	if got := a.payDesk(a.owner, invoice).Payments[0]; got.Asked != "asked" || got.Link != "https://pays.example/back" || got.Amount != 500_00 {
+		t.Errorf("got %+v", got)
+	}
+	a.refuses(a.givesBack(a.owner, invoice, 0), "amount", "still working")
+	one["refunds"] = []any{map[string]any{"status": "CANCELLED", "value": 500.0}}
+	service.works(a, 2)
+	if got := a.payDesk(a.owner, invoice).Payments[0]; got.Asked != "denied" {
+		t.Errorf("got %+v", got)
+	}
+	a.givesBack(a.owner, invoice, 0).AssertPropCount("errors", 0)
+	service.givesBack(one, 500)
+	service.works(a, 2)
+	a.open(a.owner, invoice).AssertSee("finance.invoice.is_returned")
+	a.assertBalances("Asaas -398 BRL")
+
+	// Money of the agency and of the client together: only a person knows which one went back.
+	invoice, one = paid("Ads", "PIX", 300, url.Values{"amount": {"200"}, "theirs": {"100"}})
+	service.givesBack(one, 50)
+	service.works(a, 30)
+	if got := a.gateways().Checks; len(got) != 1 || got[0].Why != "finance.invoice.unfit_back" {
+		t.Errorf("got %+v", got)
+	}
+
+	// Everything is no doubt: each part goes back where it came from.
+	invoice, one = paid("Banners", "PIX", 300, url.Values{"amount": {"200"}, "theirs": {"100"}})
+	a.givesBack(a.owner, invoice, 0).AssertPropCount("errors", 0)
+	a.open(a.owner, invoice).AssertSee("finance.invoice.is_returned")
+	a.assertBalances(fmt.Sprintf("Asaas %d BRL", -398-199-199+300_00))
+	if one["status"] != "REFUNDED" {
+		t.Errorf("got %v", one)
 	}
 }

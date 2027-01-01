@@ -213,7 +213,7 @@ type invoiceAsk struct {
 }
 
 func (i invoice) stamp() string {
-	return strings.Join([]string{strconv.Itoa(i.payments), strconv.Itoa(i.refunds), strconv.FormatInt(i.left(), 10), i.Due, i.Fiscal, "."}, "|") // Never a space at an end, which a form takes away.
+	return strings.Join([]string{strconv.Itoa(i.payments), strconv.Itoa(i.refunds), strconv.FormatInt(i.left(), 10), i.Due, i.Coming, yes(i.Disputed), i.Fiscal, "."}, "|") // Never a space at an end, which a form takes away.
 }
 
 func (q invoiceAsk) ask() sdk.Ask {
@@ -269,19 +269,22 @@ func (q invoiceAsk) ask() sdk.Ask {
 	return one
 }
 
-func (i invoice) owes() bool { return i.left() > 0 }
 func (i invoice) paid() bool { return i.payments > 0 }
+
+// credits reports whether the agency may still give up some of it, and voids whether all of it: not while money is on its way.
+func (i invoice) credits() bool { return i.owes() && i.leftWork() > 0 }
+func (i invoice) voids() bool   { return i.owes() && !i.paid() }
 
 func invoiceAsks() []sdk.Ask {
 	all := []sdk.Ask{}
 	for _, one := range []invoiceAsk{
 		{name: "receive", permission: write, allowed: invoice.owes, form: receiveForm, look: receiveLook, run: receive},
 		{name: "due", permission: write, allowed: invoice.owes, form: dueForm, run: putOff},
-		{name: "credit", permission: write, allowed: func(i invoice) bool { return i.leftWork() > 0 }, form: creditForm, run: credit},
+		{name: "credit", permission: write, allowed: invoice.credits, form: creditForm, run: credit},
 		{name: "fiscal", permission: write, allowed: func(invoice) bool { return true }, form: fiscalForm, run: keepFiscal},
 		{name: "refund", permission: write, allowed: invoice.givesBack, form: refundForm, look: refundLook, run: giveBack},
 		{name: "unreceive", permission: write, danger: true, allowed: invoice.paid, form: unreceiveForm, run: unreceive},
-		{name: "void", permission: erase, danger: true, allowed: func(i invoice) bool { return !i.paid() }, form: voidForm, run: void},
+		{name: "void", permission: erase, danger: true, allowed: invoice.voids, form: voidForm, run: void},
 	} {
 		all = append(all, one.ask())
 	}
@@ -302,14 +305,14 @@ func (i invoice) turns(tx sdk.Tx, all []receipt) []sdk.Turn {
 	}
 	add("receive", i.owes())
 	add("due", i.owes())
-	add("credit", i.leftWork() > 0)
+	add("credit", i.credits())
 	add("fiscal", true)
 	add("refund", i.givesBack())
 	add("unreceive", len(all) > 0)
 	if i.refunds > 0 {
 		turns[len(turns)-1].Label = "finance.invoice.turn_undo"
 	}
-	add("void", len(all) == 0 && tx.Can(erase))
+	add("void", i.voids() && tx.Can(erase))
 
 	return turns
 }
