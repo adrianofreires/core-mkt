@@ -168,7 +168,7 @@ func invoiceResource() sdk.Resource {
 		Kind: invoiceKind, Path: "finance-invoices", Icon: sdk.IconMoney, Read: read, Write: write, Under: entryKind, OfClient: true,
 		Refills: []string{"account", "client"},
 		List:    listInvoices, Matching: matchInvoices, Search: searchInvoices, Show: showInvoice, Form: invoiceForm, Save: saveInvoice,
-		Asks: invoiceAsks(), ExportMany: exportInvoices,
+		Asks: invoiceAsks(), ExportMany: exportInvoices, ForClient: forClient,
 	}
 }
 
@@ -505,11 +505,21 @@ func showInvoice(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 	if tx.Can(write) {
 		record.Turns = i.turns(tx, all)
 	}
+	if i.Void == "" {
+		record.ForClient = "finance.invoice.for_client"
+	}
 	set, err := categoriesOf(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	record.Panels = []sdk.Panel{i.charged(tx, set, all)}
+	message, err := i.reminder(ctx, tx, today, accounts)
+	if err != nil {
+		return nil, err
+	}
+	if message != nil {
+		record.Panels = append(record.Panels, *message)
+	}
 	if len(all) > 0 {
 		record.Panels = append(record.Panels, received(accounts, all))
 	}

@@ -117,6 +117,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.Export != nil {
 				route.Get(p.path()+"/{record}/export", p.export)
 			}
+			if resource.ForClient != nil {
+				route.Get(p.path()+"/{record}/for-client", p.forClient)
+			}
 			route.Middleware(middleware.RequireModule{Permission: resource.Write}).Group(func(route *routing.Router) {
 				route.Post(p.path(), p.store)
 				if resource.Copy != nil {
@@ -516,7 +519,9 @@ func (p pages) parentPath(r *web.Request, parent *sdk.Parent) string {
 func purify(record *sdk.Record) {
 	for i := range record.Panels {
 		panel := &record.Panels[i]
-		panel.Text = sdk.Rich(panel.Text)
+		if panel.Kind != sdk.PanelCopy { // Which the page writes as plain text.
+			panel.Text = sdk.Rich(panel.Text)
+		}
 		for j := range panel.Entries {
 			switch entry := &panel.Entries[j]; panel.Kind {
 			case sdk.PanelNotes:

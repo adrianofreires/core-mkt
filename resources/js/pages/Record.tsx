@@ -97,6 +97,8 @@ interface RecordProps extends Kind {
     panels: Panel[] | null;
     own?: boolean;
     pending?: number;
+    /** The text of the button that downloads what a client may read of it. */
+    for_client?: string;
     hint?: string;
     note?: string;
     parent?: { title: string; href: string };
@@ -286,6 +288,16 @@ export default function RecordPage({
             label: moduleText(`${texts}${record.goes}`),
             icon: record.goes === 'part_out' ? <IconOut /> : <IconListTree />,
             onSelect: () => (record.goes === 'part_out' ? editor.run('part_out') : setMoving(true)),
+          },
+        ]
+      : []),
+    ...(record.for_client
+      ? [
+          {
+            id: 'for_client',
+            label: moduleText(record.for_client),
+            icon: <IconDownload />,
+            onSelect: () => window.location.assign(`${address}/for-client`),
           },
         ]
       : []),

@@ -17,6 +17,15 @@ type DocumentPart struct {
 	Rich       string
 	Checklists []Checklist
 	Entries    []DocumentEntry
+	// Lines are amounts, or other short values, one below the other, and Note is a small text at the end.
+	Lines []DocumentLine
+	Note  string
+}
+
+// DocumentLine is a name with its value on the other side of the page. Strong is for a sum.
+type DocumentLine struct {
+	Name, Value string
+	Strong      bool
 }
 
 // DocumentFact is a value and its name.

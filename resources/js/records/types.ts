@@ -600,7 +600,8 @@ export interface Panel {
     | 'parts'
     | 'table'
     | 'ask'
-    | 'outlook';
+    | 'outlook'
+    | 'copy';
   label: string;
   hint?: string;
   empty?: string;
