@@ -153,6 +153,10 @@ type Resource struct {
 	Import *Import
 	// Statement compares these records with what a bank says, or is nil. It needs the permission Write.
 	Statement *BankStatement
+	// Ready has records that the system prepared for a person to confirm, or is nil.
+	Ready *Ready
+	// Bills says what these records charge, for the module that makes the invoices, or is nil.
+	Bills *Bills
 	// Export returns the chosen parts of a record, and a name for the file.
 	Export func(ctx context.Context, tx Tx, id string, parts []string) (name string, tables []Table, err error)
 	// Document returns the same parts to read on paper, or is nil. The Core makes the PDF.
@@ -1173,6 +1177,10 @@ type Tx interface {
 	// gets nothing from OfClient and States.
 	Works(key string) *Works
 
+	// Bills says what the records of another kind charge, such as those of contracts.contract. It is nil for a module that is
+	// off, and for who may not know the amounts.
+	Bills(key string) *Bills
+
 	// Services are those of the catalog of the agency, by name, with their prices: offer them only to who may see the
 	// prices of the record. KeepServices adds what someone wrote in a record, for who has [PermissionServices], and
 	// returns the ID of each one. One whose name is there already stays as it is.
@@ -1419,6 +1427,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Statement != nil {
 		names = append(names, "statement", "statement_about")
+	}
+	if r.Ready != nil {
+		names = append(names, "ready", "ready_about", "ready_waiting", "ready_none", "ready_make", "ready_done")
 	}
 	if r.Copy != nil {
 		names = append(names, "copied")

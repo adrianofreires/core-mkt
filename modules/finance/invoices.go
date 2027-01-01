@@ -61,12 +61,15 @@ type invoice struct {
 	paidFee, backWork, backTheirs         int64
 	payments, refunds                     int
 	last                                  string // The day of the last payment, or empty.
+	Discount                              int64  // For who pays until the due date, in hundredths of a percent of the work.
+	Source, SourceID                      string // The charge of a contract that it came from, and the contract, or empty.
 }
 
 const selectInvoices = `
 	SELECT i.id::text, i.number, i.client_id::text, i.title, i.note, i.account_id::text, i.currency, i.amount, i.credit, i.category_id, i.theirs,
 		COALESCE(i.theirs_category_id, ''), i.belongs_on::text, i.due_on::text, i.fine, i.interest, i.withheld, i.fiscal, COALESCE(i.void_reason, ''),
-		p.work, p.theirs, p.tax, p.fee, p.arrived, p.times, p.last, b.work, b.theirs, b.times` + fromInvoices
+		p.work, p.theirs, p.tax, p.fee, p.arrived, p.times, p.last, b.work, b.theirs, b.times,
+		i.discount, COALESCE(i.source, ''), COALESCE(i.source_id::text, '')` + fromInvoices
 
 // A subquery and not a sum in each row of the list, so that the conditions of a list may use it.
 const fromInvoices = `
@@ -85,7 +88,8 @@ const isOwed = `(i.void_reason IS NULL AND i.amount - i.credit + i.theirs > p.wo
 func scanInvoice(row sdk.Scanner, i *invoice) error {
 	return row.Scan(&i.ID, &i.Number, &i.ClientID, &i.Title, &i.Note, &i.AccountID, &i.Currency, &i.Amount, &i.Credit, &i.CategoryID, &i.Theirs,
 		&i.TheirsCategoryID, &i.Belongs, &i.Due, &i.Fine, &i.Interest, &i.Withheld, &i.Fiscal, &i.Void,
-		&i.paidWork, &i.paidTheirs, &i.paidTax, &i.paidFee, &i.gotten, &i.payments, &i.last, &i.backWork, &i.backTheirs, &i.refunds)
+		&i.paidWork, &i.paidTheirs, &i.paidTax, &i.paidFee, &i.gotten, &i.payments, &i.last, &i.backWork, &i.backTheirs, &i.refunds,
+		&i.Discount, &i.Source, &i.SourceID)
 }
 
 func findInvoice(ctx context.Context, tx sdk.Tx, id string) (i invoice, err error) {
@@ -140,6 +144,15 @@ func share(amount, of, all int64) int64 {
 	return part
 }
 
+// early is what the client does not have to pay when they pay all of it until the due date.
+func (i invoice) early(today string) int64 {
+	if i.payments > 0 || i.left() == 0 || i.Due < today {
+		return 0
+	}
+
+	return share(i.Amount-i.Credit, i.Discount, 100_00)
+}
+
 func (i invoice) isLate(today string) bool { return i.left() > 0 && i.Due < today }
 
 // situation is the end of the key of a text, such as finance.invoice.is_open.
@@ -168,7 +181,7 @@ func invoiceResource() sdk.Resource {
 		Kind: invoiceKind, Path: "finance-invoices", Icon: sdk.IconMoney, Read: read, Write: write, Under: entryKind, OfClient: true,
 		Refills: []string{"account", "client"},
 		List:    listInvoices, Matching: matchInvoices, Search: searchInvoices, Show: showInvoice, Form: invoiceForm, Save: saveInvoice,
-		Asks: invoiceAsks(), ExportMany: exportInvoices, ForClient: forClient,
+		Asks: invoiceAsks(), ExportMany: exportInvoices, ForClient: forClient, Ready: ready(),
 	}
 }
 
@@ -487,6 +500,18 @@ func showInvoice(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 	if i.Withheld > 0 {
 		fact("invoice.withheld", sdk.TextCell(tx.Percent(i.Withheld)))
 	}
+	if i.Discount > 0 {
+		fact("invoice.discount", sdk.TextCell(tx.Percent(i.Discount)))
+	}
+	if i.SourceID != "" { // Only for who sees the contract.
+		contracts, err := tx.Others(ctx, contractKey, i.SourceID)
+		if err != nil {
+			return nil, err
+		}
+		if one, seen := contracts[i.SourceID]; seen {
+			fact("invoice.contract", sdk.RecordCell(one.Title, one.Href))
+		}
+	}
 	if i.Fiscal != "" {
 		fact("invoice.fiscal", sdk.TextCell(i.Fiscal))
 	} else {
@@ -512,7 +537,7 @@ func showInvoice(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 	if err != nil {
 		return nil, err
 	}
-	record.Panels = []sdk.Panel{i.charged(tx, set, all)}
+	record.Panels = []sdk.Panel{i.charged(tx, today, set, all)}
 	message, err := i.reminder(ctx, tx, today, accounts)
 	if err != nil {
 		return nil, err
@@ -564,7 +589,7 @@ func (i invoice) banners(tx sdk.Tx, today string, all []receipt) ([]sdk.Banner, 
 }
 
 // charged is the account of the invoice, from what was charged to what is still to arrive.
-func (i invoice) charged(tx sdk.Tx, set categorySet, all []receipt) sdk.Panel {
+func (i invoice) charged(tx sdk.Tx, today string, set categorySet, all []receipt) sdk.Panel {
 	money := func(amount int64) sdk.Cell { return sdk.MoneyCell(amount, i.Currency) }
 	grid := &sdk.Grid{Columns: []sdk.Column{{Label: "finance.invoice.what"}, {Label: "finance.entry.amount"}}}
 	line := func(cell, about, amount sdk.Cell) {
@@ -599,6 +624,9 @@ func (i invoice) charged(tx sdk.Tx, set categorySet, all []receipt) sdk.Panel {
 	}
 	if i.left() > 0 {
 		foot("left", i.left())
+		if off := i.early(today); off > 0 {
+			foot("if_early", i.left()-off)
+		}
 		if held := i.held(); held > 0 {
 			foot("will_hold", -held)
 			foot("to_come", i.toCome())
@@ -753,7 +781,7 @@ func invoiceForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 	for _, one := range []struct {
 		name  string
 		value int64
-	}{{"withheld", i.Withheld}, {"fine", i.Fine}, {"interest", i.Interest}} {
+	}{{"withheld", i.Withheld}, {"fine", i.Fine}, {"interest", i.Interest}, {"discount", i.Discount}} {
 		fields = append(fields, percent(one.name, one.value))
 	}
 
@@ -825,7 +853,7 @@ func saveInvoice(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 		field string
 		into  *int64
 		most  int64
-	}{{"fine", &i.Fine, 100_00}, {"interest", &i.Interest, 100_00}, {"withheld", &i.Withheld, 99_99}} {
+	}{{"fine", &i.Fine, 100_00}, {"interest", &i.Interest, 100_00}, {"withheld", &i.Withheld, 99_99}, {"discount", &i.Discount, 99_99}} {
 		if *one.into, err = percentIn(values, one.field, one.most); err != nil {
 			return "", err
 		}
@@ -926,9 +954,9 @@ func short(title string) string {
 func (i invoice) insert(ctx context.Context, tx sdk.Tx) error {
 	who := tx.Person()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.invoices (id, tenant_id, number, client_id, title, note, account_id, currency, amount, category_id, theirs, theirs_category_id, belongs_on, due_on, fine, interest, withheld, created_by, updated_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $13, $14, $15, $16, $17, $18, $18)`,
-		i.ID, who.TenantID, i.Number, i.ClientID, i.Title, i.Note, i.AccountID, i.Currency, i.Amount, i.CategoryID, i.Theirs, i.TheirsCategoryID, i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, who.UserID); err != nil {
+		INSERT INTO mod_finance.invoices (id, tenant_id, number, client_id, title, note, account_id, currency, amount, category_id, theirs, theirs_category_id, belongs_on, due_on, fine, interest, withheld, created_by, updated_by, discount, source, source_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $13, $14, $15, $16, $17, $18, $18, $19, NULLIF($20, ''), NULLIF($21, '')::uuid)`,
+		i.ID, who.TenantID, i.Number, i.ClientID, i.Title, i.Note, i.AccountID, i.Currency, i.Amount, i.CategoryID, i.Theirs, i.TheirsCategoryID, i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, who.UserID, i.Discount, i.Source, i.SourceID); err != nil {
 		return err
 	}
 	if err := i.post(ctx, tx); err != nil {
@@ -954,6 +982,7 @@ func (i invoice) changesTo(to invoice) (all changes) {
 	all.add("fine", percentText(i.Fine), percentText(to.Fine))
 	all.add("interest", percentText(i.Interest), percentText(to.Interest))
 	all.add("withheld", percentText(i.Withheld), percentText(to.Withheld))
+	all.add("discount", percentText(i.Discount), percentText(to.Discount))
 	all.add("fiscal", i.Fiscal, to.Fiscal)
 	all.add("void", i.Void, to.Void)
 	if i.Note != to.Note {
@@ -979,9 +1008,9 @@ func (i invoice) update(ctx context.Context, tx sdk.Tx, before invoice) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE mod_finance.invoices SET client_id = $2, title = $3, note = $4, account_id = $5, amount = $6, credit = $7, category_id = $8, theirs = $9, theirs_category_id = NULLIF($10, ''),
-			belongs_on = $11, due_on = $12, fine = $13, interest = $14, withheld = $15, fiscal = $16, void_reason = NULLIF($17, ''), updated_at = NOW(), updated_by = $18
+			belongs_on = $11, due_on = $12, fine = $13, interest = $14, withheld = $15, fiscal = $16, void_reason = NULLIF($17, ''), updated_at = NOW(), updated_by = $18, discount = $19
 		WHERE id = $1`, i.ID, i.ClientID, i.Title, i.Note, i.AccountID, i.Amount, i.Credit, i.CategoryID, i.Theirs, i.TheirsCategoryID,
-		i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, i.Fiscal, i.Void, tx.Person().UserID); err != nil {
+		i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, i.Fiscal, i.Void, tx.Person().UserID, i.Discount); err != nil {
 		return err
 	}
 	if err := i.post(ctx, tx); err != nil {

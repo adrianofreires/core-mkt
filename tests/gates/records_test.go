@@ -379,6 +379,24 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 			return res.Statement.Past(ctx, tx)
 		}})
 	}
+	if res.Ready != nil {
+		all = append(all, attempt{"Ready.Look", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			if !res.Ready.Sees(tx) {
+				return nil, nil
+			}
+
+			return res.Ready.Look(ctx, tx, "")
+		}})
+	}
+	if res.Bills != nil {
+		all = append(all, attempt{"Bills.Due", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			if !res.Bills.Sees(tx) {
+				return nil, nil
+			}
+
+			return res.Bills.Due(ctx, tx, "2000-01-01", "2099-12-31")
+		}})
+	}
 	if res.Works != nil {
 		all = append(all, attempt{"Works.OfClient", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Works.OfClient(ctx, tx, l.client) }},
 			attempt{"Works.States", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Works.States(ctx, tx, []string{id}) }})

@@ -1,7 +1,7 @@
 {
     "id": "contracts",
     "version": "0.1.0",
-    "core_sdk_version": "0.36.0",
+    "core_sdk_version": "0.37.0",
     "kind": "domain_module",
     "license": "LicenseRef-Core-MKT",
     "db_schema": "mod_contracts",

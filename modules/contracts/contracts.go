@@ -97,8 +97,8 @@ func (module) Resources() []sdk.Resource {
 		Kind: kind, Path: "contracts", Icon: sdk.IconContract, Read: read, Write: write, OfClient: true,
 		List: list, Matching: matching, Search: search, Show: show, Form: form, Save: save,
 		Delete:     &sdk.Deletion{Permission: erase, Typed: true, Run: remove},
-		ListEditor: typeEditor(),
-		Exports:    exports, Export: export, ExportMany: exportMany,
+		ListEditor: typeEditor(), Bills: bills(),
+		Exports: exports, Export: export, ExportMany: exportMany,
 		Briefs: briefs, Notices: []sdk.NoticeKind{sdk.NoticeStatus, sdk.NoticeDeadline}, Talk: &sdk.Talk{Tab: "comments", Crowd: crowd},
 		// A file of a contract says how much it costs.
 		Files:        &sdk.Files{Tab: "files", Sees: sees, Keeps: keeps, OfClient: ofClient, Clients: clientsOf},

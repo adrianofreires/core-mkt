@@ -3,7 +3,9 @@ package sdk
 import "testing"
 
 func TestAPageOfThePortalKeepsItsLimit(t *testing.T) {
-	three := func() *PortalList { return &PortalList{Items: []PortalItem{{ID: "1", Text: "a"}, {ID: "2"}, {ID: "3"}}} }
+	three := func() *PortalList {
+		return &PortalList{Items: []PortalItem{{ID: "1", Text: "a"}, {ID: "2"}, {ID: "3"}}}
+	}
 
 	if l := three().Cut(2); len(l.Items) != 2 || !l.More {
 		t.Errorf("got %d records and more %v, want 2 and true", len(l.Items), l.More)
