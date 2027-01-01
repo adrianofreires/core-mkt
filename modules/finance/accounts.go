@@ -126,7 +126,7 @@ func companyName(companies []sdk.Company, id string) string {
 
 func listAccounts(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {
 	page := &sdk.List{
-		Filters: []sdk.Filter{}, Columns: []sdk.Column{{Label: "finance.account.balance"}, {Label: "finance.account.kind", Wide: true}}, Rows: []sdk.Row{},
+		Filters: []sdk.Filter{}, Columns: []sdk.Column{{Label: "finance.account.balance"}, {Label: "finance.account.check"}, {Label: "finance.account.kind", Wide: true}}, Rows: []sdk.Row{},
 		Empty: "finance.account.none", Hint: "finance.account.none_help",
 	}
 	where := sdk.NewWhere()
@@ -163,10 +163,22 @@ func listAccounts(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, e
 	if err != nil {
 		return nil, err
 	}
+	checked := map[string]check{}
+	if sees(tx) {
+		if checked, err = lastChecks(ctx, tx, ids...); err != nil {
+			return nil, err
+		}
+	}
 	for _, a := range found {
+		until := sdk.TextCell("")
+		if sees(tx) && !a.isCard() {
+			if until, err = checked[a.ID].cell(tx, a.Currency); err != nil {
+				return nil, err
+			}
+		}
 		row := sdk.Row{
 			ID: a.ID, Title: a.Name, Muted: a.State == stateClosed, Within: companyName(companies, a.CompanyID),
-			Cells: []sdk.Cell{a.balanceCell(tx, has), sdk.LabelCell("finance.account.kind_" + a.Kind)},
+			Cells: []sdk.Cell{a.balanceCell(tx, has), until, sdk.LabelCell("finance.account.kind_" + a.Kind)},
 		}
 		if a.State == stateClosed {
 			row.Status = a.State // One in use needs no word about it.
@@ -203,7 +215,7 @@ func showAccount(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 	if err != nil {
 		return nil, err
 	}
-	if tab != tabActivity {
+	if tab != tabActivity && (tab != tabChecks || a.isCard() || !sees(tx)) {
 		tab = tabEntries
 	}
 	record := &sdk.Record{
@@ -241,6 +253,9 @@ func showAccount(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 		if some { // The lines would not add up to the balance, and nobody would know why.
 			record.Hint = "finance.account.team_left_out"
 		}
+	}
+	if err := a.showChecks(ctx, tx, record); err != nil {
+		return nil, err
 	}
 	if tab == tabActivity {
 		panel, err := history(ctx, tx, "account_id", id)

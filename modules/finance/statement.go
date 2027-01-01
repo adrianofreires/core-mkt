@@ -433,13 +433,8 @@ func (c *comparison) reading(ctx context.Context) (*sdk.StatementReading, error)
 	for _, line := range c.lines {
 		r.Lines = append(r.Lines, line.StatementMatch)
 	}
-	if err := c.tx.QueryRow(ctx, `
-		SELECT (a.opening
-			+ COALESCE((SELECT SUM(CASE WHEN e.kind = 'in' THEN e.amount ELSE -e.amount END) FROM mod_finance.entries e
-				WHERE e.tenant_id = a.tenant_id AND e.account_id = a.id AND e.paid_on BETWEEN a.opened_on AND $2::date), 0)
-			+ COALESCE((SELECT SUM(e.to_amount) FROM mod_finance.entries e
-				WHERE e.tenant_id = a.tenant_id AND e.to_account_id = a.id AND e.paid_on BETWEEN a.opened_on AND $2::date), 0))::bigint
-		FROM mod_finance.accounts a WHERE a.id = $1`, c.account.ID, r.Until).Scan(&r.Balance); err != nil {
+	var err error
+	if r.Balance, err = balanceOn(ctx, c.tx, c.account.ID, r.Until); err != nil {
 		return nil, err
 	}
 
@@ -540,6 +535,9 @@ func saveStatement(ctx context.Context, tx sdk.Tx, id string, file sdk.Statement
 		} else if err != nil {
 			return nil, err
 		}
+	}
+	if err := c.checkStatement(ctx, id); err != nil {
+		return nil, err
 	}
 
 	return saidOf(ctx, tx, id)
@@ -692,7 +690,12 @@ func saidOf(ctx context.Context, tx sdk.Tx, id string) ([]sdk.Notice, error) {
 		}
 	}
 
-	return said, err
+	if err != nil {
+		return nil, err
+	}
+	checked, err := saidOfCheck(ctx, tx, id)
+
+	return append(said, checked...), err
 }
 
 // statementFacts are the words of the bank for an entry, when they are not its title. Who may not see statements reads none.
@@ -785,6 +788,9 @@ func undoStatement(ctx context.Context, tx sdk.Tx, id string) ([]sdk.Left, error
 		if err := e.update(ctx, tx, before); err != nil {
 			return nil, err
 		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM mod_finance.checks WHERE statement_id = $1`, id); err != nil {
+		return nil, err
 	}
 	if err := takeBackReceipts(ctx, tx, id, wholes); err != nil {
 		return nil, err
