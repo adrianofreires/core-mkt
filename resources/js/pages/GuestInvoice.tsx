@@ -13,7 +13,8 @@ import {
 import { CheckingLink, EntryLayout, useLinkToken } from '../layouts/EntryLayout';
 import type { GuestProps } from '../layouts/GuestLayout';
 import { CARD, H2, MUTED } from '../records/look';
-import type { PayPage, PayState } from '../records/paying/pay';
+import type { Offer, PayPage, PayState } from '../records/paying/pay';
+import { Ways } from '../records/paying/Ways';
 
 const PATH = '/g/invoice';
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-solid)]';
@@ -29,6 +30,7 @@ const ENDS: Partial<Record<PayState, [title: MessageKey, help: MessageKey]>> = {
 interface GuestInvoiceProps {
   step: '' | 'again' | 'dead';
   page?: PayPage;
+  offer?: Offer;
   /** The language of the client, for who came by a link. */
   locale?: string;
   /** The invoice, for who is of the team and looks at the page as the client. */
@@ -36,7 +38,7 @@ interface GuestInvoiceProps {
 }
 
 /** The page where a client reads an invoice and how to pay it, by a link and without an account (EM-148). */
-export default function GuestInvoice({ step, page, locale, back }: GuestInvoiceProps) {
+export default function GuestInvoice({ step, page, offer, locale, back }: GuestInvoiceProps) {
   const opening = useLinkToken(PATH);
   // The texts come with the whole page, so one in another language than the first loads again.
   const other = !opening && !!locale && locale !== document.documentElement.lang;
@@ -84,12 +86,25 @@ export default function GuestInvoice({ step, page, locale, back }: GuestInvoiceP
           </a>
         </div>
       )}
-      <Invoice page={page} file={back ? `${back}/for-client` : `${PATH}/file`} />
+      <Invoice
+        page={page}
+        offer={offer}
+        pays={back ? undefined : `${PATH}/pay`}
+        file={back ? `${back}/for-client` : `${PATH}/file`}
+      />
     </>
   );
 }
 
-function Invoice({ page, file }: { page: PayPage; file: string }) {
+interface InvoiceProps {
+  page: PayPage;
+  offer?: Offer;
+  /** Where the client chooses a way to pay. The team only looks. */
+  pays?: string;
+  file: string;
+}
+
+function Invoice({ page, offer, pays, file }: InvoiceProps) {
   const { agency } = usePage<GuestProps>().props;
   const end = ENDS[page.state];
   const money = (amount: number) => formatMoney(amount, page.currency);
@@ -126,7 +141,16 @@ function Invoice({ page, file }: { page: PayPage; file: string }) {
 
       {!end && (
         <Part title={t('core.pay.how')}>
-          <p className="break-words whitespace-pre-line">{page.how || t('core.pay.how_ask')}</p>
+          {offer?.coming ? (
+            <p>{t('core.pay.coming')}</p>
+          ) : offer && offer.ways.length > 0 ? (
+            <>
+              {offer.test && <p className="font-medium">{t('core.pay.test')}</p>}
+              <Ways key={page.pay} ways={offer.ways} path={pays} how={page.how} />
+            </>
+          ) : (
+            <p className="break-words whitespace-pre-line">{page.how || t('core.pay.how_ask')}</p>
+          )}
           {page.from && (
             <p className="rounded-md bg-[var(--surface-subtle)] px-3 py-2 break-words">
               {page.document
@@ -134,7 +158,7 @@ function Invoice({ page, file }: { page: PayPage; file: string }) {
                 : t('core.pay.who', { name: page.from })}
             </p>
           )}
-          <p className={`text-xs ${MUTED}`}>{t('core.pay.how_after')}</p>
+          {!offer?.coming && !offer?.ways.length && <p className={`text-xs ${MUTED}`}>{t('core.pay.how_after')}</p>}
         </Part>
       )}
 

@@ -12,6 +12,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/backup"
 	"github.com/adrianofreires/core-mkt/internal/core/files"
 	"github.com/adrianofreires/core-mkt/internal/core/fonts"
+	"github.com/adrianofreires/core-mkt/internal/core/gateways"
 	"github.com/adrianofreires/core-mkt/internal/core/heard"
 	"github.com/adrianofreires/core-mkt/internal/core/i18n"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
@@ -41,6 +42,8 @@ type Services struct {
 	Lookups *lookup.Client
 	// Fonts brings those of Google, so that no browser asks for them (EM-87).
 	Fonts *fonts.Client
+	// Gateways asks the services that receive money (EM-149).
+	Gateways *gateways.Client
 	// Push sends to the services of the browsers (EM-98).
 	Push *push.Client
 	// ClientVault says that agencies may keep the passwords of their clients here.
@@ -127,6 +130,7 @@ func New(env *config.Env, registry *modules.Registry) Services {
 		Live:         &live.Hub{},
 		Lookups:      lookup.New(),
 		Fonts:        fonts.New(),
+		Gateways:     gateways.New(),
 		Push:         push.New(),
 		ClientVault:  VaultOn(env),
 		Portal:       door,
@@ -164,6 +168,16 @@ func (s *Services) PushSender(pool *sql.DB, root string) push.Sender {
 				return notices.Unseen(ctx, pool, s.Modules, tenant, member, ids)
 			},
 			push.OfContact: contacts.Unseen, push.OfAnnouncement: news.Unseen,
+		},
+	}
+}
+
+// GatewayStore receives the money of the agencies. root is the address of this installation.
+func (s *Services) GatewayStore(pool *sql.DB, root string) *gateways.Store {
+	return &gateways.Store{
+		DB: pool, Keys: s.VaultKeys, Reg: s.Modules, Client: s.Gateways,
+		Address: func(ctx context.Context, tenant string) (string, error) {
+			return portal.AgencyAddress(ctx, pool, tenant, root)
 		},
 	}
 }

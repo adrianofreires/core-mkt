@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react';
+import { router } from '@inertiajs/react';
+import { Button, t } from '../../../../web/ui-kit';
+import { MUTED } from '../look';
+import type { PayWay } from './pay';
+
+/** What the service gave to pay a charge. */
+interface Shown {
+  code: string;
+  image?: string;
+  link?: string;
+}
+
+const ON =
+  'aria-pressed:bg-[var(--surface-base)] aria-pressed:font-medium aria-pressed:shadow-[var(--shadow-sm)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent-solid)]';
+
+interface WaysProps {
+  ways: PayWay[];
+  /** Where the client chooses, or nothing for the team, which only looks. */
+  path?: string;
+  /** How to pay without a service, for when it does not answer. */
+  how?: string;
+}
+
+/** The ways to pay on the page of an invoice. Nothing is charged before the client chooses one. */
+export function Ways({ ways, path, how }: WaysProps) {
+  const [way, setWay] = useState<PayWay>();
+  const [got, setGot] = useState<Shown>();
+  const [wrong, setWrong] = useState('');
+  const [said, setSaid] = useState('');
+  const asked = useRef(0);
+
+  const choose = async (next: PayWay) => {
+    const mine = ++asked.current;
+    setWay(next);
+    setGot(undefined);
+    setWrong('');
+    setSaid('');
+    if (!path) return;
+    try {
+      const response = await fetch(path, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ way: next }),
+        redirect: 'manual',
+      });
+      const answer = (await response.json().catch(() => ({}))) as Shown & { error?: string };
+      if (mine !== asked.current) return; // They chose another one by now.
+      if (response.ok && answer.code) setGot(answer);
+      else setWrong(answer.error ?? t('core.pay.way_failed'));
+      if (!response.ok) router.reload(); // Something changed, or somebody has just paid.
+    } catch {
+      if (mine === asked.current) setWrong(t('core.pay.way_failed'));
+    }
+  };
+
+  // The page changes on its own when the money arrives.
+  const waits = !!got;
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') router.reload({ only: ['page', 'offer'] });
+    }, 10_000);
+
+    return () => clearInterval(timer);
+  }, [waits]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(got!.code);
+      setSaid(t('core.pay.way_copied'));
+    } catch {
+      setSaid(t('core.pay.way_copy_failed'));
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div
+        role="group"
+        aria-label={t('core.pay.way_choose')}
+        className="flex gap-1 rounded-md bg-[var(--surface-subtle)] p-1"
+      >
+        {ways.map((one) => (
+          <button
+            key={one}
+            type="button"
+            aria-pressed={way === one}
+            className={`min-h-11 flex-1 rounded px-3 ${ON}`}
+            onClick={() => void choose(one)}
+          >
+            {t(`core.pay.way_${one}`)}
+          </button>
+        ))}
+      </div>
+      <div role="status" className="space-y-4">
+        {!way && <p className={MUTED}>{t('core.pay.way_choose_help')}</p>}
+        {way && !path && <p>{t('core.pay.way_team')}</p>}
+        {way && path && !got && !wrong && <p className={MUTED}>{t('core.pay.way_making')}</p>}
+        {wrong && <p className="text-[var(--status-danger)]">{wrong}</p>}
+        {wrong && how && <p className="break-words whitespace-pre-line">{how}</p>}
+        {got && <p className="sr-only">{t('core.pay.way_ready')}</p>}
+      </div>
+      {got && (
+        <>
+          {got.image && (
+            // A camera needs a light square in both themes, which the PNG has.
+            <img
+              src={`data:image/png;base64,${got.image}`}
+              alt={t('core.pay.way_image')}
+              className="mx-auto size-56 rounded-md border border-[var(--border-subtle)]"
+            />
+          )}
+          <p>{t(way === 'pix' ? 'core.pay.way_pix_help' : 'core.pay.way_boleto_help')}</p>
+          <p
+            dir="ltr"
+            className="max-h-24 overflow-y-auto rounded-md bg-[var(--surface-subtle)] px-3 py-2 text-start font-mono text-xs break-all"
+            tabIndex={0}
+          >
+            {got.code}
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" onClick={() => void copy()}>
+              {t(way === 'pix' ? 'core.pay.way_copy_pix' : 'core.pay.way_copy_boleto')}
+            </Button>
+            {got.link && way === 'boleto' && (
+              <a
+                href={got.link}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-solid)]"
+              >
+                {t('core.pay.way_open_boleto')}
+              </a>
+            )}
+            <span role="status" className={`text-xs ${MUTED}`}>
+              {said}
+            </span>
+          </div>
+          <p className={`text-xs ${MUTED}`}>
+            {t(way === 'pix' ? 'core.pay.way_pix_after' : 'core.pay.way_boleto_after')}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

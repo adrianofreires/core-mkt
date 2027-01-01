@@ -7,7 +7,7 @@
 # External proprietary apps connect via `/api/v1/*`, Webhooks, and Level 2B iframe widgets.
 
 schema_version: 1
-core_sdk_version: '0.49.0'
+core_sdk_version: '0.50.0'
 
 modules:
     - id: projects
@@ -27,3 +27,7 @@ modules:
     - id: finance
       source: ./modules/finance
       version: 0.1.0
+    - id: asaas
+      source: ./modules/asaas
+      version: 0.1.0
+      fixed: true

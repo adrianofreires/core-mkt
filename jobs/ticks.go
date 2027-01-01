@@ -37,6 +37,7 @@ const (
 	PushTick    = "core.push"
 	SignTick    = "core.signings"
 	PayTick     = "core.pay_links"
+	MoneyTick   = "core.gateways"
 	TidyTick    = "core.contact_notices_tidy"
 )
 
@@ -78,6 +79,9 @@ func Ticks(registry *modules.Registry) []laravel.Tick {
 			all := services.From(ctx)
 
 			return (&paylinks.Store{DB: db.From(ctx).Pool(), Reg: registry, Door: all.Portal}).Work(ctx, time.Now(), sendToPayer)
+		}},
+		{Name: MoneyTick, Every: 5 * time.Second, When: worker, Run: func(ctx context.Context) error {
+			return services.From(ctx).GatewayStore(db.From(ctx).Pool(), config.From(ctx).App.URL).Work(ctx, time.Now())
 		}},
 		{Name: PushTick, Every: 10 * time.Second, When: worker, Run: func(ctx context.Context) error {
 			return browsers(ctx).Work(ctx, time.Now(), services.From(ctx).PushSender(db.From(ctx).Pool(), config.From(ctx).App.URL))

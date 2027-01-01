@@ -36,6 +36,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/translations"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
+	"github.com/adrianofreires/core-mkt/internal/core/gateways"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
 	"github.com/adrianofreires/core-mkt/internal/core/signings"
@@ -387,6 +388,19 @@ func pages(route *routing.Router, registry *modules.Registry) {
 			})
 		})
 
+		route.Middleware(middleware.Allow{If: (*auth.Principal).CanConnect}).Group(func(route *routing.Router) {
+			route.Get(page.PaymentsPath, settings.Payments)
+			route.Delete(page.PaymentsPath+"/checks/{payment}", settings.SolvePayment)
+			// Whoever changes this decides where the money goes.
+			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
+				route.Post(page.PaymentsPath+"/{gateway}/key", settings.TryGateway)
+				route.Post(page.PaymentsPath+"/{gateway}", settings.ConnectGateway)
+				route.Put(page.PaymentsPath+"/{connection}", settings.ChangeGateway)
+				route.Put(page.PaymentsPath+"/{connection}/key", settings.RenewGateway)
+				route.Delete(page.PaymentsPath+"/{connection}", settings.DisconnectGateway)
+			})
+		})
+
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanManageServices}).Group(func(route *routing.Router) {
 			route.Get(page.ServicesPath, settings.Services)
 			route.Post(page.ServicesPath, settings.StoreService)
@@ -574,6 +588,7 @@ func guestLinks(route *routing.Router) {
 	route.Post(paylinks.Path+"/open", paying.Open)
 	route.Post(paylinks.Path+"/visits", paying.Visit)
 	route.Get(paylinks.Path+"/file", paying.File)
+	route.Post(paylinks.Path+"/pay", paying.Pay)
 	route.Middleware(portal.RequireCode{}).Group(func(route *routing.Router) {
 		route.Get(portal.GuestPath+"/{kind}/{record}", portal.ByLink)
 		route.Get(portal.GuestPath+"/{kind}/{record}/files/{file}/open", portal.ApprovalFile)
@@ -589,6 +604,7 @@ func Bare(route *routing.Router, cfg *config.Config) {
 	route.Get(push.FaviconPath, push.Favicon)
 	route.Get(push.ManifestPath, push.Manifest)
 	route.Get(push.PortalManifestPath, push.PortalManifest)
+	route.Post(gateways.HookPath+"/{provider}/{connection}", paying.Warned)
 	route.Middleware(middleware.RequirePortal{}).Group(func(route *routing.Router) {
 		route.Get(signings.ImagePath+"/{image}", signing.Image)
 	})

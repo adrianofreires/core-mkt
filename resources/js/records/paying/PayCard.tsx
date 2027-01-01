@@ -6,8 +6,11 @@ import {
   Notice,
   TextAreaField,
   TextField,
+  formatDate,
   formatDateTime,
+  formatMoney,
   languageName,
+  moduleText,
   t,
 } from '../../../../web/ui-kit';
 import type { SharedProps } from '../../layouts/AgencyLayout';
@@ -64,6 +67,13 @@ export function PayCard({ desk, address }: PayCardProps) {
       </a>
       {desk.asks && desk.closed && <p className={`text-xs ${MUTED}`}>{t('core.pay.card_closed')}</p>}
       {desk.sends && !desk.copies && <p className={`text-xs ${MUTED}`}>{t('core.pay.card_test')}</p>}
+      {desk.nameless && <p className={`text-xs ${MUTED}`}>{t('core.pay.nameless')}</p>}
+      {(desk.waits ?? []).map((one) => (
+        <Notice key={one.paidOn + one.gross} tone="warning">
+          {t('core.pay.waits', { amount: formatMoney(one.gross, desk.currency), date: formatDate(one.paidOn) })}{' '}
+          {moduleText(one.why)}
+        </Notice>
+      ))}
       {desk.sent.length > 0 && (
         <ul className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
           {desk.sent.map((one) => (

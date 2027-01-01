@@ -556,6 +556,11 @@ try {
   await page.getByRole('dialog').waitFor();
   await check(page, 'light an invoice to send');
   await page.keyboard.press('Escape');
+  await page.goto(address + '/app/settings/payments');
+  await page.getByRole('button', { name: 'Connect Asaas' }).click();
+  await page.getByRole('dialog').waitFor();
+  await check(page, 'light the key of a service');
+  await page.goto(address + charged);
   const payLink = page.waitForResponse((answer) => answer.url().endsWith('/paying/link'));
   await page.getByRole('button', { name: 'Copy the link' }).click();
   const payer = await browser.open((await (await payLink).json()).link);
@@ -590,7 +595,7 @@ try {
     task, `${task}?tab=comments`, `${task}?tab=activity`,
     '/app/hours', '/app/hours/mine', '/app/hours/team', '/app/notices', '/app/reminders', '/app/notices/preferences',
     '/app/account/profile', '/app/account/appearance', '/app/two-factor', '/app/sessions',
-    '/app/settings/agency', companies, company, `${companies}/new`, '/app/settings/brand', '/app/settings/fields', '/app/settings/fields?of=projects.task', '/app/settings/tags', '/app/settings/holidays', '/app/roles',
+    '/app/settings/agency', '/app/settings/payments', companies, company, `${companies}/new`, '/app/settings/brand', '/app/settings/fields', '/app/settings/fields?of=projects.task', '/app/settings/tags', '/app/settings/holidays', '/app/roles',
     '/app/team', person, `${person}/edit`, ...['access', 'projects', 'projects-tasks', 'hours', 'notes'].map((tab) => `${person}/${tab}`),
     '/app/invitations', '/app/invitations?new=1', `/app/roles/new?from=${role}`, '/app/projects-templates',
     '/app/projects-tasks/statuses', '/app/projects-tasks/channels',

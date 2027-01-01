@@ -477,7 +477,7 @@ func receive(ctx context.Context, tx sdk.Tx, i invoice, all []receipt, values sd
 		return err
 	}
 	r.ID, r.AccountID = sdk.NewID(), values.Get("account")
-	if i, err = i.settle(ctx, tx, r); err != nil {
+	if i, err = i.settle(ctx, tx, r, "received"); err != nil {
 		return err
 	}
 	if values.Get("keep") != "" && r.Tax > 0 {
@@ -492,8 +492,9 @@ func receive(ctx context.Context, tx sdk.Tx, i invoice, all []receipt, values sd
 	return nil
 }
 
-// settle registers a payment that [invoice.reckon] calculated, and returns the invoice as it is then.
-func (i invoice) settle(ctx context.Context, tx sdk.Tx, r receipt) (invoice, error) {
+// settle registers a payment that [invoice.reckon] calculated, and returns the invoice as it is then. action is the one of the
+// history.
+func (i invoice) settle(ctx context.Context, tx sdk.Tx, r receipt, action string) (invoice, error) {
 	if err := r.post(ctx, tx, i); err != nil {
 		return i, err
 	}
@@ -505,7 +506,7 @@ func (i invoice) settle(ctx context.Context, tx sdk.Tx, r receipt) (invoice, err
 		return i, err
 	}
 
-	return now, changes{{"received", "", amountText(r.Arrived, r.Currency)}, {"left", amountText(i.left(), i.Currency), amountText(now.left(), i.Currency)}}.log(ctx, tx, "invoice_id", i.ID)
+	return now, changes{{action, "", amountText(r.Arrived, r.Currency)}, {"left", amountText(i.left(), i.Currency), amountText(now.left(), i.Currency)}}.log(ctx, tx, "invoice_id", i.ID)
 }
 
 // takeBack undoes a payment.

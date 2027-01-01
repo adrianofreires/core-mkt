@@ -1,0 +1,129 @@
+package modules
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/clients"
+	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+// This file has the services that receive money, which modules describe, and the records that they charge for (EM-149).
+
+// Gateway is a service of this installation. Module brings it, and has its texts.
+type Gateway struct {
+	Module string
+	sdk.Gateway
+}
+
+func (r *Registry) addGateways(m module) error {
+	provider, ok := m.Module.(sdk.GatewayProvider)
+	if !ok {
+		return nil
+	}
+	for _, one := range provider.Gateways() {
+		fail := func(format string, args ...any) error {
+			return fmt.Errorf("modules: %s: the service %q: "+format, append([]any{m.manifest.ID, one.ID}, args...)...)
+		}
+		switch {
+		case !placeRe.MatchString(one.ID) || r.Gateway(one.ID) != nil:
+			return fail("needs an ID of its own")
+		case one.Name == "" || len(one.Ways) == 0 || len(one.Currencies) == 0:
+			return fail("needs a name, a way to pay, and a currency")
+		case !strings.HasPrefix(one.Live, "https://") || !strings.HasPrefix(one.Test, "https://"):
+			return fail("has to have two addresses with https")
+		case slices.ContainsFunc(one.Currencies, func(code string) bool { return !slices.Contains(clients.Currencies, code) }):
+			return fail("has something that is not a currency")
+		case one.IsTest == nil || one.Sign == nil || one.Account == nil || one.Listen == nil || one.Hears == nil || one.Deafen == nil || one.Warned == nil ||
+			one.Payer == nil || one.Charge == nil || one.Find == nil || one.Cancel == nil || one.Show == nil:
+			return fail("has to have every function")
+		}
+		for _, text := range one.Texts() {
+			if key := m.manifest.ID + "." + text; !r.texts.Has(key) {
+				return fmt.Errorf("%w: %s: %s is missing", ErrTexts, m.manifest.ID, key)
+			}
+		}
+		r.gateways = append(r.gateways, &Gateway{m.manifest.ID, one})
+	}
+
+	return nil
+}
+
+// Gateway returns one by its ID, or nil.
+func (r *Registry) Gateway(id string) *Gateway {
+	at := slices.IndexFunc(r.gateways, func(g *Gateway) bool { return g.ID == id })
+	if at < 0 {
+		return nil
+	}
+
+	return r.gateways[at]
+}
+
+// Gateways are those of the agency of p, of modules that are on.
+func (r *Registry) Gateways(p *auth.Principal) (all []*Gateway) {
+	for _, one := range r.gateways {
+		if r.inUse(p, one.Module) {
+			all = append(all, one)
+		}
+	}
+
+	return all
+}
+
+// Charged is the kind of record that a service charges for, when p may connect one, or nil. Whoever does it answers for the keys of
+// the agency, and already changes the records.
+func (r *Registry) Charged(p *auth.Principal) *Resource {
+	if !p.CanConnect() || p.IsPreview {
+		return nil
+	}
+	for _, one := range r.resources {
+		if one.Paying != nil && one.Paying.Paid != nil && one.Allows(p) && p.HasPermission(one.Write) && sdk.DataScope(p.DataScope) == sdk.DataScopeAll {
+			return one
+		}
+	}
+
+	return nil
+}
+
+// PayPlaces are where the money of a kind of record may go. author is who connected the service, or who is about to.
+func (r *Registry) PayPlaces(ctx context.Context, tx *sql.Tx, tenant, author, key string) (places []sdk.PayPlace, err error) {
+	err = r.outside(ctx, tx, paylinks.Link{Of: paylinks.Of{Tenant: tenant, Key: key}, Author: author}, func(run *request, res *Resource) error {
+		if res.Paying.Places == nil {
+			return sdk.ErrNotFound
+		}
+		places, err = res.Paying.Places(ctx, run)
+
+		return err
+	})
+
+	return places, err
+}
+
+// Paid tells the module that a record was paid, in the name of who connected the service.
+func (r *Registry) Paid(ctx context.Context, tx *sql.Tx, of paylinks.Of, author string, payment sdk.Payment) error {
+	return r.outside(ctx, tx, paylinks.Link{Of: of, Author: author}, func(run *request, res *Resource) error {
+		if res.Paying.Paid == nil {
+			return sdk.ErrNotFound
+		}
+		if err := res.Paying.Paid(ctx, run, of.ID, payment); err != nil {
+			return err
+		}
+
+		return run.leave(ctx)
+	})
+}
+
+// RecordPath is the page of a record, for the team.
+func (r *Registry) RecordPath(key, id string) string {
+	res := r.byKey(key)
+	if res == nil {
+		return ""
+	}
+
+	return "/app/" + res.Path + "/" + id
+}
