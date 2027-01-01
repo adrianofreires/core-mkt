@@ -1221,6 +1221,10 @@ type Tx interface {
 	// off, and for who may not know the amounts.
 	Bills(key string) *Bills
 
+	// HoursByClient are the minutes that the team spent for each client between two days. It is nil for who does not see the hours
+	// of the whole team.
+	HoursByClient(ctx context.Context, from, until string) (map[string]int64, error)
+
 	// Services are those of the catalog of the agency, by name, with their prices: offer them only to who may see the
 	// prices of the record. KeepServices adds what someone wrote in a record, for who has [PermissionServices], and
 	// returns the ID of each one. One whose name is there already stays as it is.

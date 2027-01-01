@@ -406,6 +406,24 @@ func Sums(ctx context.Context, tx *sql.Tx, tenant, key string, ids ...string) (m
 	return found, wrap("add up", err)
 }
 
+// Between returns the minutes of anyone in each record of a kind, from a day until another.
+func Between(ctx context.Context, tx *sql.Tx, tenant, key, from, until string) (map[string]int64, error) {
+	found := map[string]int64{}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT record_id::text, SUM(minutes) FROM core.time_entries
+		WHERE tenant_id = $1 AND record_key = $2 AND day BETWEEN $3::date AND $4::date AND deleted_at IS NULL GROUP BY record_id`, tenant, key, from, until)
+	_, err = sdk.Collect(rows, err, func(s sdk.Scanner, _ *struct{}) error {
+		var id string
+		var minutes int64
+		err := s.Scan(&id, &minutes)
+		found[id] = minutes
+
+		return err
+	})
+
+	return found, wrap("add up by day", err)
+}
+
 // Reprice saves what these entries say of their value now.
 func Reprice(ctx context.Context, tx *sql.Tx, tenant, user string, entries []Entry) error {
 	ids, billable, rates, codes, from := []string{}, []bool{}, []int64{}, []string{}, []string{}

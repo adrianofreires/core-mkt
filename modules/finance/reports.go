@@ -33,8 +33,8 @@ const (
 
 func reports() *sdk.Reports {
 	return &sdk.Reports{Need: results, Sees: sees, Modes: []sdk.ReportMode{
-		{Name: easy, Label: "finance.result.simple", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.by_month", Read: simpleResult}}},
-		{Name: pro, Label: "finance.result.accounting", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.dre", Read: accountingResult}}},
+		{Name: easy, Label: "finance.result.simple", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.by_month", Read: simpleResult}, {Name: "clients", Label: "finance.result.clients", Read: simpleClients}}},
+		{Name: pro, Label: "finance.result.accounting", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.dre", Read: accountingResult}, {Name: "clients", Label: "finance.result.abc", Read: abcClients}, {Name: "risks", Label: "finance.result.risks", Read: riskyClients}}},
 	}}
 }
 
@@ -318,6 +318,11 @@ func (s *sheet) categories(part, number string) ([]sdk.ReportRow, error) {
 
 func (s *sheet) sum(key string, parts ...string) (sdk.ReportRow, error) {
 	cells, err := s.cells(func(months []string) int64 { return s.total(months, ofParts(parts...)) }, true)
+	for n := range cells {
+		if cells[n].Amount != nil && *cells[n].Amount < 0 {
+			cells[n].Tone = sdk.ToneDanger
+		}
+	}
 
 	return sdk.ReportRow{Kind: sdk.RowSum, Label: &sdk.Notice{Key: key}, Cells: cells}, err
 }
@@ -357,6 +362,23 @@ func (l *ledger) ways(label, work, money string) sdk.SumsChoice {
 	return choice
 }
 
+// lastOnes is the choice of the simple pages: the last finished months, or the current one while there is no other, or a year.
+func (l *ledger) lastOnes(q sdk.SumsQuery) (period sdk.SumsChoice, months []string) {
+	now := monthOf(l.today)
+	if months = monthsOf(max(sdk.AddMonths(now, -lastMonths, 0), l.first), sdk.AddMonths(now, -1, 0)); len(months) == 0 {
+		months = []string{now}
+	}
+	period = sdk.SumsChoice{Name: "year", Label: "finance.result.period", Options: []sdk.Option{{Label: "finance.result.last_months"}}}
+	for _, year := range l.years() {
+		period.Options = append(period.Options, sdk.Option{Value: year, Text: year})
+		if year == q.Values["year"] {
+			period.Value, months = year, l.of(year)
+		}
+	}
+
+	return period, months
+}
+
 func simpleResult(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Report, error) {
 	l, report, _, err := openLedger(ctx, tx, q, false)
 	if err != nil {
@@ -366,19 +388,7 @@ func simpleResult(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Report,
 	if l == nil {
 		return report, nil
 	}
-	// The last finished months, or the current one while there is no other.
-	now := monthOf(l.today)
-	months := monthsOf(max(sdk.AddMonths(now, -lastMonths, 0), l.first), sdk.AddMonths(now, -1, 0))
-	if len(months) == 0 {
-		months = []string{now}
-	}
-	period := sdk.SumsChoice{Name: "year", Label: "finance.result.period", Options: []sdk.Option{{Label: "finance.result.last_months"}}}
-	for _, year := range l.years() {
-		period.Options = append(period.Options, sdk.Option{Value: year, Text: year})
-		if year == q.Values["year"] {
-			period.Value, months = year, l.of(year)
-		}
-	}
+	period, months := l.lastOnes(q)
 	if err := l.read(ctx, months); err != nil {
 		return nil, err
 	}
@@ -600,15 +610,8 @@ var lines = []struct {
 	part, sum string
 }{{partRevenue, ""}, {partTax, "net"}, {partJob, "gross"}, {partTeam, ""}, {partFixed, "operating"}, {partBank, ""}, {partGain, ""}}
 
-func accountingResult(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Report, error) {
-	l, report, company, err := openLedger(ctx, tx, q, true)
-	if err != nil {
-		return nil, err
-	}
-	report.Title, report.About = sdk.Notice{Key: "finance.result.dre_title"}, &sdk.Notice{Key: "finance.result.dre_about", Values: map[string]any{"count": len(report.Currencies)}}
-	if l == nil {
-		return report, nil
-	}
+// oneYear is the choice of the accounting pages.
+func (l *ledger) oneYear(q sdk.SumsQuery) (sdk.SumsChoice, string) {
 	years := l.years()
 	// In January, the year that just ended says more than a single month.
 	usual := years[0]
@@ -629,6 +632,20 @@ func accountingResult(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Rep
 	if year != usual {
 		choice.Value = year
 	}
+
+	return choice, year
+}
+
+func accountingResult(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Report, error) {
+	l, report, company, err := openLedger(ctx, tx, q, true)
+	if err != nil {
+		return nil, err
+	}
+	report.Title, report.About = sdk.Notice{Key: "finance.result.dre_title"}, &sdk.Notice{Key: "finance.result.dre_about", Values: map[string]any{"count": len(report.Currencies)}}
+	if l == nil {
+		return report, nil
+	}
+	choice, year := l.oneYear(q)
 	report.Title = sdk.Notice{Key: "finance.result.dre_of", Values: map[string]any{"year": year}}
 	report.Choices = []sdk.SumsChoice{choice}
 	if company != nil {
@@ -636,7 +653,7 @@ func accountingResult(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Rep
 	}
 	months := l.of(year)
 	before := back(months)
-	compares := slices.Contains(years, before[0][:4])
+	compares := slices.Contains(l.years(), before[0][:4])
 	per := sdk.SumsChoice{Name: "per", Label: "finance.result.columns", Buttons: true, Options: []sdk.Option{{Label: "finance.result.months"}, {Value: byQuarter, Label: "finance.result.quarters"}}}
 	if compares {
 		per.Options = append(per.Options, sdk.Option{Value: byYear, Label: "finance.result.year_before"})

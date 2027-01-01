@@ -28,8 +28,20 @@ func (a *agencyTeam) reported(browser *laraveltest.Client, query url.Values) sdk
 	if table == nil {
 		return report
 	}
-	a.foots(table)
+	switch query.Get("view") {
+	case "clients":
+		a.closesWithTheYear(browser, asked, table)
+	case "risks":
+	default:
+		a.foots(table)
+	}
 	for _, row := range table.Rows {
+		if row.Detail != nil {
+			for _, one := range row.Detail.Statements {
+				a.adds(one)
+			}
+			a.open(browser, row.Detail.Go.Href).AssertInertia("RecordList")
+		}
 		if row.Go == nil {
 			continue
 		}

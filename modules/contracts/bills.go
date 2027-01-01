@@ -11,7 +11,30 @@ import (
 
 // What the signed contracts charge in a period, for the module that makes the invoices (EM-131).
 
-func bills() *sdk.Bills { return &sdk.Bills{Sees: sees, Due: dueBills} }
+func bills() *sdk.Bills { return &sdk.Bills{Sees: sees, Due: dueBills, Running: running} }
+
+// running says until when the contracts of each client go, for who may depend on them.
+func running(ctx context.Context, tx sdk.Tx) (map[string]string, error) {
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, selectContracts+` AND `+isSigned+` AND c.starts_on <= $1::date`, today)
+	found, err := sdk.Collect(rows, err, scan)
+	until := map[string]string{}
+	for _, c := range found {
+		payer, goes := cmp.Or(c.PayerID, c.ClientID), c.End == "" || c.ClosedWhy == "" && c.goesOn()
+		last, known := until[payer]
+		switch {
+		case goes:
+			until[payer] = ""
+		case c.End >= today && (!known || last != "" && last < c.End):
+			until[payer] = c.End
+		}
+	}
+
+	return until, err
+}
 
 func dueBills(ctx context.Context, tx sdk.Tx, from, until string) ([]sdk.Bill, error) {
 	rows, err := tx.Query(ctx, selectContracts+` AND `+isSigned+` AND c.starts_on <= $1::date ORDER BY c.code, c.id`, sdk.AddMonths(until, 12, 0)) // What is charged once may be due before the first day.

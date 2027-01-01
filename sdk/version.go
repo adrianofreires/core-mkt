@@ -7,7 +7,7 @@ import (
 )
 
 // Version is the version of the contract between the Core and its modules (ADR-03).
-const Version = "0.44.0"
+const Version = "0.45.0"
 
 // Supports reports why a module written for the SDK version wanted cannot run on this one. A module
 // needs the same major version, or the same minor one before 1.0.0, and nothing newer than Version.
