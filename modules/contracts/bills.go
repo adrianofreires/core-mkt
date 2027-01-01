@@ -11,7 +11,9 @@ import (
 
 // What the signed contracts charge in a period, for the module that makes the invoices (EM-131).
 
-func bills() *sdk.Bills { return &sdk.Bills{Sees: sees, Due: dueBills, Running: running} }
+func bills() *sdk.Bills {
+	return &sdk.Bills{Sees: sees, Due: dueBills, Running: running, Ending: ending}
+}
 
 // running says until when the contracts of each client go, for who may depend on them.
 func running(ctx context.Context, tx sdk.Tx) (map[string]string, error) {
@@ -34,6 +36,38 @@ func running(ctx context.Context, tx sdk.Tx) (map[string]string, error) {
 	}
 
 	return until, err
+}
+
+// ending are those that nobody said that go on, with what they would charge after their last day.
+func ending(ctx context.Context, tx sdk.Tx, until string) ([]sdk.Ending, error) {
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, selectContracts+` AND `+isSigned+` AND c.starts_on <= $1::date AND c.ends_on BETWEEN $1::date AND $2::date ORDER BY c.ends_on, c.id`, today, until)
+	found, err := sdk.Collect(rows, err, scan)
+	if err != nil {
+		return nil, err
+	}
+	if err := load(ctx, tx, found, true); err != nil {
+		return nil, err
+	}
+	all := []sdk.Ending{}
+	for _, c := range found {
+		if c.ClosedWhy != "" || c.goesOn() {
+			continue
+		}
+		one := sdk.Ending{ClientID: cmp.Or(c.PayerID, c.ClientID), CompanyID: c.CompanyID, Currency: c.Currency, Last: c.End, Bills: []sdk.Bill{}}
+		c.End, c.Deal.End = "", ""
+		for _, bill := range c.bills(until) {
+			if bill.From > one.Last && bill.Due <= until {
+				one.Bills = append(one.Bills, bill)
+			}
+		}
+		all = append(all, one)
+	}
+
+	return all, nil
 }
 
 func dueBills(ctx context.Context, tx sdk.Tx, from, until string) ([]sdk.Bill, error) {

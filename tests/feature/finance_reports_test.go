@@ -32,6 +32,14 @@ func (a *agencyTeam) reported(browser *laraveltest.Client, query url.Values) sdk
 	case "clients":
 		a.closesWithTheYear(browser, asked, table)
 	case "risks":
+	case "cash":
+		for _, block := range report.Blocks {
+			if block.Table != nil && block.Table.Label.Key == "finance.result.next_table" {
+				a.forecastCloses(block.Table)
+			} else if block.Table != nil {
+				a.cashCloses(block.Table)
+			}
+		}
 	default:
 		a.foots(table)
 	}
@@ -146,6 +154,9 @@ func (a *agencyTeam) sameInTheResults(browser *laraveltest.Client, query url.Val
 	at := slices.IndexFunc(table.Columns, func(one sdk.ReportColumn) bool { return one.Month == month+"-01" })
 	if at < 0 {
 		return // Before the first entry.
+	}
+	if query.Get("company") == "" {
+		a.sameCash(browser, asked, month, sums)
 	}
 	amounts := map[string]int64{}
 	for _, row := range table.Rows {
