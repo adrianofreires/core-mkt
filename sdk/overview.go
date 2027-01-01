@@ -53,6 +53,8 @@ type SumsChoice struct {
 	Label   string   `json:"label"`
 	Options []Option `json:"options"`
 	Value   string   `json:"value"`
+	// Buttons shows the options of a [Report] side by side, for a few short ones.
+	Buttons bool `json:"buttons,omitempty"`
 }
 
 // Go is a link to records: to a list of a kind of the module with filters, or to the page New. An empty Kind is that of the page.

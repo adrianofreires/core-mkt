@@ -17,6 +17,18 @@ export function formatMoney(minorUnits: bigint | number, currency: string, local
   return format.format(`${units < 0n ? '-' : ''}${decimal}` as Intl.StringNumericLiteral);
 }
 
+/** An amount without its currency, for a table that says it once. With whole, also without the cents. */
+export function formatAmount(minorUnits: number, currency: string, whole = false, locale = currentLocale()): string {
+  const digits =
+    new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  const shown = whole ? 0 : digits;
+  const amount = Number((minorUnits / 10 ** digits).toFixed(shown));
+
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: shown, maximumFractionDigits: shown })
+    .format(amount === 0 ? 0 : amount)
+    .replace('-', '−');
+}
+
 export function formatNumber(value: number | bigint, locale = currentLocale()): string {
   return new Intl.NumberFormat(locale).format(value);
 }
@@ -57,6 +69,13 @@ export function formatMonth(month: string, locale = currentLocale()): string {
 /** Hundredths of a percent, always with two places, such as 3.65% for 365. */
 export function formatPercent(hundredths: number, locale = currentLocale()): string {
   return new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 2 }).format(hundredths / 10000);
+}
+
+/** Tenths of a percent, always with one place, such as 12.5% for 125. */
+export function formatTenths(tenths: number, locale = currentLocale()): string {
+  return new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1 })
+    .format(tenths / 1000)
+    .replace('-', '−');
 }
 
 /** The size of a file, such as 2.4 MB. */

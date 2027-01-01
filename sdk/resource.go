@@ -137,6 +137,8 @@ type Resource struct {
 	Tells []Telling
 	// Overview is a page with the sums of these records, or is nil.
 	Overview *Overview
+	// Reports are pages with the numbers of these records side by side, or nil. They need a second kind of record Under this one.
+	Reports *Reports
 	// Portal shows these records to the clients that they are for, or is nil. It needs Briefs.
 	Portal *Portal
 	// Review lets the team approve these records in versions, or is nil. It needs Briefs, Talk, and Files.

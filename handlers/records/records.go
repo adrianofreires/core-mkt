@@ -59,6 +59,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.Overview != nil {
 				route.Get(p.path()+"/overview", p.overview) // Says by itself for whom it is.
 			}
+			if resource.Reports != nil {
+				route.Get(resource.ReportsPath(), p.reports) // As above.
+			}
 			p.askRoutes(route)
 			if resource.Matching != nil {
 				route.Get(p.path()+"/ids", p.ids)

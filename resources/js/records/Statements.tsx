@@ -11,6 +11,7 @@ export interface SumsChoice {
   label: string;
   options: Option[];
   value: string;
+  buttons?: boolean;
 }
 
 export interface Go {
@@ -71,11 +72,43 @@ export function ChoiceField({ choice, onChange }: { choice: SumsChoice; onChange
   );
 }
 
+/** A few links side by side, of which one is on. */
+export function Segments({
+  label,
+  all,
+  now,
+}: {
+  label: string;
+  all: { value: string; name: string; href: string }[];
+  now: string;
+}) {
+  return (
+    <nav
+      aria-label={label}
+      className="inline-flex flex-wrap rounded-md border border-[var(--border-strong)] bg-[var(--surface-base)] p-0.5"
+    >
+      {all.map(({ value, name, href }) => (
+        <Link
+          key={value}
+          href={href}
+          preserveScroll
+          aria-current={value === now ? 'true' : undefined}
+          className={`inline-flex min-h-[34px] items-center rounded px-2.5 text-[13px] first-letter:uppercase max-md:min-h-11 ${
+            value === now ? 'bg-[var(--surface-subtle)] font-medium' : `hover:text-[var(--text-primary)] ${MUTED}`
+          }`}
+        >
+          {name}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 /** What matters now, the most important first. */
-export function Says({ says }: { says: Say[] }) {
+export function Says({ says, title = t('core.overview.now') }: { says: Say[]; title?: string }) {
   return (
     <section className={`${CARD} p-4`}>
-      <h2 className={H2}>{t('core.overview.now')}</h2>
+      <h2 className={H2}>{title}</h2>
       <ul className="mt-2 divide-y divide-[var(--border-subtle)]">
         {says.map((say, at) => (
           <li key={at} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2.5 text-sm last:pb-0">

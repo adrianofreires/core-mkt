@@ -22,10 +22,11 @@ const (
 	partTeam    = "team" // Salaries and what the partners take, which not everybody sees.
 	partFixed   = "fixed"
 	partBank    = "bank"
+	partGain    = "gain"    // Taxes on the profit, which not every agency pays.
 	partOutside = "outside" // Money that passes by, and is no revenue and no expense.
 )
 
-var parts = []string{partRevenue, partTax, partJob, partTeam, partFixed, partBank, partOutside}
+var parts = []string{partRevenue, partTax, partJob, partTeam, partFixed, partBank, partGain, partOutside}
 
 // category groups entries. Without a name, it has the one of the module.
 type category struct {

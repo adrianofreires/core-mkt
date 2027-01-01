@@ -397,6 +397,13 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 	if res.Overview != nil {
 		all = append(all, attempt{"Overview", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Overview.Read(ctx, tx, sdk.SumsQuery{}) }})
 	}
+	if res.Reports != nil {
+		for _, mode := range res.Reports.Modes {
+			for _, view := range mode.Views {
+				all = append(all, attempt{"Reports " + mode.Name + " " + view.Name, func(ctx context.Context, tx sdk.Tx) (any, error) { return view.Read(ctx, tx, sdk.SumsQuery{}) }})
+			}
+		}
+	}
 	if res.Statement != nil {
 		all = append(all, attempt{"Statement.Past", func(ctx context.Context, tx sdk.Tx) (any, error) {
 			if !res.Statement.Sees(tx) {

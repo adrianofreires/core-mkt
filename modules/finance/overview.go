@@ -31,7 +31,7 @@ const (
 )
 
 // costs are the parts that leave the revenue, in the order in which the page takes them.
-var costs = []string{partTax, partJob, partTeam, partFixed, partBank}
+var costs = []string{partTax, partJob, partTeam, partFixed, partBank, partGain}
 
 // monthly are the parts that an agency pays even in a month without clients.
 var monthly = []string{partTeam, partFixed}
@@ -45,7 +45,8 @@ type books struct {
 	cards           []string
 	all             []string // Accounts and cards. A purchase counts for the profit, but its money leaves with the bill.
 	currency        string
-	company         bool // Whether the person chose one, so that a link needs its accounts.
+	currencies      []string // That the accounts have.
+	company         bool     // Whether the person chose one, so that a link needs its accounts.
 	today           string
 	month, end      string // Of the month that the person looks at.
 	name, before    string // Of that month, and of the one before it.
@@ -63,37 +64,55 @@ func lastDay(month string) string { return sdk.AddDays(sdk.AddMonths(month, 1, 0
 
 func (b *books) money(amount int64) string { return b.tx.Amount(amount, b.currency) }
 
-func overview(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Sums, error) {
+// openBooks reads what every sum needs, for whoever sees the balances. A currency without accounts becomes the first one.
+func openBooks(ctx context.Context, tx sdk.Tx, currency string) (*books, accountSet, error) {
 	if !sees(tx) {
-		return nil, sdk.ErrNotFound
+		return nil, nil, sdk.ErrNotFound
 	}
 	all, err := accountsOf(ctx, tx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	terms, err := tx.Terms(ctx)
 	if err != nil {
+		return nil, nil, err
+	}
+	b := &books{tx: tx, currency: terms.Currency, currencies: []string{terms.Currency}, shows: tx.Can(salaries)}
+	if len(all) == 0 {
+		return b, all, nil
+	}
+	b.currencies = currenciesOf(all, terms.Currency)
+	if b.currency = currency; !slices.Contains(b.currencies, currency) {
+		b.currency = b.currencies[0]
+	}
+	if b.set, err = categoriesOf(ctx, tx); err != nil {
+		return nil, nil, err
+	}
+	b.today, err = tx.Today(ctx)
+
+	return b, all, err
+}
+
+// toStart is what an agency without accounts reads.
+func toStart(tx sdk.Tx) *sdk.Say {
+	start := &sdk.Say{Text: sdk.Notice{Key: "finance.sums.start"}}
+	if tx.Can(configure) {
+		start.Go = &sdk.Go{Label: sdk.Notice{Key: "finance.sums.start_go"}, Kind: accountKind, New: true}
+	}
+
+	return start
+}
+
+func overview(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Sums, error) {
+	b, all, err := openBooks(ctx, tx, q.Currency)
+	if err != nil {
 		return nil, err
 	}
-	sums := &sdk.Sums{Currency: terms.Currency, Currencies: []string{terms.Currency}, Totals: []sdk.Total{}, Shares: []sdk.Shares{}, Waiting: []sdk.Waiting{}}
+	sums := &sdk.Sums{Currency: b.currency, Currencies: b.currencies, Totals: []sdk.Total{}, Shares: []sdk.Shares{}, Waiting: []sdk.Waiting{}}
 	if len(all) == 0 {
-		sums.Start = &sdk.Say{Text: sdk.Notice{Key: "finance.sums.start"}}
-		if tx.Can(configure) {
-			sums.Start.Go = &sdk.Go{Label: sdk.Notice{Key: "finance.sums.start_go"}, Kind: accountKind, New: true}
-		}
+		sums.Start = toStart(tx)
 
 		return sums, nil
-	}
-	sums.Currencies = currenciesOf(all, terms.Currency)
-	if sums.Currency = q.Currency; !slices.Contains(sums.Currencies, q.Currency) {
-		sums.Currency = sums.Currencies[0]
-	}
-	b := &books{tx: tx, currency: sums.Currency, shows: tx.Can(salaries)}
-	if b.set, err = categoriesOf(ctx, tx); err != nil {
-		return nil, err
-	}
-	if b.today, err = tx.Today(ctx); err != nil {
-		return nil, err
 	}
 	company, err := b.choose(ctx, all, q.Values["company"])
 	if err != nil {
@@ -306,10 +325,10 @@ func scanWorked(row sdk.Scanner, w *worked) error {
 
 // movedEntries are the entries whose money came in or went out in the month. That of a purchase with a card goes with each bill.
 const movedEntries = `
-	SELECT e.id, e.category_id, e.area_id, e.kind, e.amount FROM mod_finance.entries e
+	SELECT e.id, e.category_id, e.area_id, e.kind, e.amount, e.paid_on FROM mod_finance.entries e
 	WHERE e.tenant_id = core.rls_tenant_id() AND e.kind <> 'move' AND e.account_id = ANY($1::uuid[]) AND ` + inMoney + `
 	UNION ALL
-	SELECT e.id, e.category_id, e.area_id, e.kind, c.amount FROM mod_finance.charges c
+	SELECT e.id, e.category_id, e.area_id, e.kind, c.amount, b.paid_on FROM mod_finance.charges c
 	JOIN mod_finance.entries e ON e.tenant_id = c.tenant_id AND e.id = c.entry_id
 	JOIN mod_finance.entries b ON b.tenant_id = c.tenant_id AND b.id = c.bill_id
 	WHERE c.tenant_id = core.rls_tenant_id() AND e.account_id = ANY($4::uuid[]) AND b.paid_on BETWEEN $2::date AND $3::date`
@@ -387,6 +406,9 @@ func (b *books) profit(money bool) func(context.Context, *sdk.Sums) error {
 			Ways: &sdk.SumsChoice{Name: "by", Label: "finance.sums.by", Value: way, Options: []sdk.Option{{Value: byWork, Label: "finance.sums.by_work"}, {Value: byMoney, Label: "finance.sums.by_money"}}},
 		}
 		for _, part := range append([]string{partRevenue}, costs...) {
+			if part == partGain && counts[part] == 0 { // Most agencies pay none.
+				continue
+			}
 			line := sdk.SumLine{Label: &sdk.Notice{Key: "finance.part." + part}, About: &sdk.Notice{Key: "finance.part." + part + "_about"}, Amount: amounts[part], Less: part != partRevenue}
 			if part == partTeam && !b.shows {
 				line.About = &sdk.Notice{Key: "finance.sums.team_total"}
@@ -408,12 +430,19 @@ func (b *books) profit(money bool) func(context.Context, *sdk.Sums) error {
 
 // listed are the filters of the list of entries that has exactly those of a line.
 func (b *books) listed(part string, money bool) url.Values {
-	q := url.Values{"currency": {b.currency}}
+	ids := []string{}
 	for _, c := range b.set {
 		if c.part == part {
-			q.Add("category", c.id)
+			ids = append(ids, c.id)
 		}
 	}
+
+	return b.listedOf(ids, money)
+}
+
+// listedOf does the same for some categories.
+func (b *books) listedOf(categories []string, money bool) url.Values {
+	q := url.Values{"currency": {b.currency}, "category": categories}
 	switch days := b.month + ".." + b.end; {
 	case !money:
 		q.Set("belongs", days)

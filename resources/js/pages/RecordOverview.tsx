@@ -11,6 +11,7 @@ import { TONES } from '../records/RecordCell';
 import {
   ChoiceField,
   Says,
+  Segments,
   SignedMoney,
   StatementCard,
   type Say,
@@ -228,38 +229,6 @@ function WaitingCard({ sums }: { sums: Sums }) {
         </p>
       )}
     </section>
-  );
-}
-
-/** A few links side by side, of which one is on. */
-function Segments({
-  label,
-  all,
-  now,
-}: {
-  label: string;
-  all: { value: string; name: string; href: string }[];
-  now: string;
-}) {
-  return (
-    <nav
-      aria-label={label}
-      className="inline-flex flex-wrap rounded-md border border-[var(--border-strong)] bg-[var(--surface-base)] p-0.5"
-    >
-      {all.map(({ value, name, href }) => (
-        <Link
-          key={value}
-          href={href}
-          preserveScroll
-          aria-current={value === now ? 'true' : undefined}
-          className={`inline-flex min-h-[34px] items-center rounded px-2.5 text-[13px] first-letter:uppercase max-md:min-h-11 ${
-            value === now ? 'bg-[var(--surface-subtle)] font-medium' : `hover:text-[var(--text-primary)] ${MUTED}`
-          }`}
-        >
-          {name}
-        </Link>
-      ))}
-    </nav>
   );
 }
 

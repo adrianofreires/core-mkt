@@ -4,8 +4,10 @@ import {
   formatDateTime,
   formatMoney,
   formatMonth,
+  formatAmount,
   formatNumber,
   formatPercent,
+  formatTenths,
   formatSize,
 } from './format';
 
@@ -45,4 +47,16 @@ test('writes months and percentages', () => {
   expect(plain(formatPercent(365, 'pt-BR'))).toBe('3,65%');
   expect(formatPercent(-8, 'en')).toBe('-0.08%');
   expect(formatPercent(0, 'en')).toBe('0.00%');
+});
+
+test('an amount of a table has no currency, and may leave out the cents', () => {
+  expect(formatAmount(-123456, 'BRL', false, 'pt-BR')).toBe('−1.234,56');
+  expect(formatAmount(123456, 'BRL', true, 'pt-BR')).toBe('1.235');
+  expect(formatAmount(-20, 'USD', true, 'en')).toBe('0');
+  expect(formatAmount(1500, 'JPY', false, 'en')).toBe('1,500');
+});
+
+test('a percentage in tenths always has one place', () => {
+  expect(formatTenths(-85, 'en')).toBe('−8.5%');
+  expect(formatTenths(1000, 'en')).toBe('100.0%');
 });
