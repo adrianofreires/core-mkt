@@ -225,6 +225,16 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Post(clients.Path+"/{client}/logo", clients.StoreLogo)
 				route.Delete(clients.Path+"/{client}/logo", clients.DestroyLogo)
 
+				route.Get(clients.Path+"/{client}/channels/new", clients.CreateChannel)
+				route.Get(clients.Path+"/{client}/channels/{channel}", clients.EditChannel)
+				route.Post(clients.Path+"/{client}/channels", clients.StoreChannel)
+				route.Put(clients.Path+"/{client}/channels/{channel}", clients.UpdateChannel)
+				route.Delete(clients.Path+"/{client}/channels/{channel}", clients.DestroyChannel)
+				route.Middleware(clients.RequirePortalAccesses{}).Group(func(route *routing.Router) {
+					route.Put(clients.Path+"/{client}/channels/{channel}/portal", clients.ShowChannel)
+					route.Put(clients.Path+"/{client}/channel-filling", clients.LetFillChannels)
+				})
+
 				route.Put(clients.Path+"/{client}/brand/{section}", brand.Save)
 				route.Post(clients.Path+"/{client}/brand/{section}/undo", brand.Undo)
 
@@ -492,6 +502,9 @@ func clientPortal(route *routing.Router) {
 			route.Post(portal.CompanyPath+"/corrections", portal.AskCorrection)
 			route.Delete(portal.CompanyPath+"/corrections/{correction}", portal.CancelCorrection)
 			route.Post(portal.CompanyPath+"/confirm", portal.ConfirmCompany)
+			route.Post(portal.ChannelsPath, portal.SaveChannel)
+			route.Put(portal.ChannelsPath+"/{channel}", portal.SaveChannel)
+			route.Delete(portal.ChannelsPath+"/{channel}", portal.DestroyChannel)
 			route.Post(portal.MessagesPath, portal.Answer)
 			route.Post(portal.FilesPath, portal.StartFile)
 			route.Post(portal.FilesPath+"/{file}/sent", portal.FileSent)

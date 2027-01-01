@@ -195,7 +195,7 @@ func (o *Outside) Ask(ctx context.Context, params Params) ([]modules.Invalid, er
 		if err := once(saved, err); err != nil {
 			return err
 		}
-		to, err := circle(ctx, o.tx, p.TenantID, o.client.ID)
+		to, err := Circle(ctx, o.tx, p.TenantID, o.client.ID)
 		if err != nil {
 			return err
 		}
@@ -273,9 +273,9 @@ func (o *Outside) Confirm(ctx context.Context, seen string) error {
 	})
 }
 
-// circle are who of the team hears of a request: whoever takes care of the client and may change it or, without any of them,
+// Circle are who of the team hears of a request: whoever takes care of the client and may change it or, without any of them,
 // the owners. tx is of the system.
-func circle(ctx context.Context, tx *sql.Tx, tenant, client string) ([]string, error) {
+func Circle(ctx context.Context, tx *sql.Tx, tenant, client string) ([]string, error) {
 	type person struct {
 		id          string
 		owner, near bool

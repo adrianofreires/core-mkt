@@ -12,6 +12,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/accesses"
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/channels"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/custom"
 	"github.com/adrianofreires/core-mkt/internal/core/directory"
@@ -225,7 +226,7 @@ func portalFields(r *web.Request, p *auth.Principal) ([]portalField, error) {
 	registry := services.From(r.Context()).Modules
 	err := registry.Within(r.Context(), db.From(r).Pool(), whoIn(r, p), func(ctx context.Context, tx sdk.Tx) error {
 		raw, _ := modules.Core(tx)
-		for _, res := range append([]*modules.Resource{registry.Core(directory.Client)}, append(slices.Clone(registry.Resources()), registry.Core(accesses.Kind))...) {
+		for _, res := range append([]*modules.Resource{registry.Core(directory.Client)}, append(slices.Clone(registry.Resources()), registry.Core(accesses.Kind), registry.Core(channels.Kind))...) {
 			if !outward(res) {
 				continue
 			}

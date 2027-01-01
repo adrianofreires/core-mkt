@@ -5,6 +5,8 @@ import type { Brand } from '../clients/brand';
 import { Accesses } from '../clients/Accesses';
 import type { Asking } from '../clients/Asking';
 import type { Access, EditingAccess } from '../clients/vault';
+import { Channels } from '../clients/Channels';
+import type { Channel, ChannelsOut, EditingChannel } from '../clients/channels';
 import { ClientHead } from '../clients/ClientHead';
 import { CorrectionCard } from '../clients/Correction';
 import { ClientTabs } from '../clients/ClientTabs';
@@ -57,13 +59,15 @@ interface ClientProps {
   contacts?: Contact[];
   /** Who enters the portal, or null while the server keeps it closed. */
   portal?: ClientPortal | null;
-  /** The form of a contact, or of an access. */
-  editing?: Editing | EditingAccess;
+  /** The form of a contact, of an access, or of a channel. */
+  editing?: Editing | EditingAccess | EditingChannel;
   /** The records of a module. */
   children?: Listing & { list: List };
   talk?: Talk;
   files?: Folder;
   brand?: Brand;
+  channels?: Channel[];
+  channelsOut?: ChannelsOut;
   notes?: Note[];
   about?: About;
   accesses?: Access[];
@@ -96,6 +100,8 @@ export default function ClientPage(props: ClientProps) {
       'talk',
       'files',
       'brand',
+      'channels',
+      'channelsOut',
       'notes',
       'about',
       'accesses',
@@ -219,6 +225,17 @@ export default function ClientPage(props: ClientProps) {
               </>
             )}
             {props.brand && <BrandView key={client.id} brand={props.brand} />}
+            {props.channels && (
+              <Channels
+                key={client.id}
+                channels={props.channels}
+                out={props.channelsOut}
+                editing={props.editing as EditingChannel | undefined}
+                client={client.id}
+                path={path}
+                canEdit={canEdit}
+              />
+            )}
             {props.files && <Files key={client.id} folder={props.files} />}
             {props.talk && <Comments key={client.id} talk={props.talk} titled />}
             {props.notes && props.about && (
