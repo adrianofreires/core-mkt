@@ -104,6 +104,9 @@ var explainChecks string
 //go:embed migrations/0021_profit_taxes.sql
 var addProfitTaxes string
 
+//go:embed migrations/0022_closings.sql
+var createClosings string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -143,6 +146,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0019", Name: "checks", UpSQL: createChecks},
 		{ModuleID: "finance", Version: "0020", Name: "explained", UpSQL: explainChecks},
 		{ModuleID: "finance", Version: "0021", Name: "profit_taxes", UpSQL: addProfitTaxes},
+		{ModuleID: "finance", Version: "0022", Name: "closings", UpSQL: createClosings},
 	}
 }
 
@@ -157,7 +161,7 @@ func sees(tx sdk.Tx) bool {
 }
 
 func (module) Resources() []sdk.Resource {
-	return []sdk.Resource{
+	return keeping([]sdk.Resource{
 		invoiceResource(), // Before the accounts, in the order of the tabs.
 		clientMoney(),
 		{
@@ -168,7 +172,7 @@ func (module) Resources() []sdk.Resource {
 			CurrenciesUsed: currenciesUsed, Asks: []sdk.Ask{checking(), bringing(), accepting()},
 		},
 		{
-			Kind: entryKind, Path: "finance", Icon: sdk.IconMoney, Read: read, Write: write, OfClient: true, Refills: []string{"account", "to"},
+			Kind: entryKind, Path: "finance", Icon: sdk.IconMoney, Read: read, Write: write, OfClient: true, Refills: []string{"account", "to", "month", "like", "meant"},
 			ListEditor: categoryEditor(),
 			Lists:      []sdk.SideList{{Name: payables}},
 			List:       list, Matching: matching, Search: search, Show: show, Form: form, Save: save,
@@ -179,5 +183,5 @@ func (module) Resources() []sdk.Resource {
 			Reports:   reports(),
 			Statement: statement(),
 		},
-	}
+	})
 }

@@ -2,6 +2,7 @@ package records
 
 import (
 	"context"
+	"slices"
 
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
@@ -62,9 +63,20 @@ func (p pages) leads(r *web.Request, report *sdk.Report) {
 	if report.Start != nil {
 		p.point(r, report.Start.Go)
 	}
-	for _, block := range report.Blocks {
+	for n := range report.Blocks {
+		block := &report.Blocks[n]
 		for _, say := range block.Says {
 			p.point(r, say.Go)
+		}
+		for _, step := range block.Steps {
+			p.point(r, step.Go)
+			p.turnsOn(r, step.Turns)
+		}
+		p.turnsOn(r, block.Turns)
+		if block.Act != nil {
+			act := []sdk.Turn{*block.Act}
+			p.turnsOn(r, act)
+			block.Act = &act[0]
 		}
 		if block.Table != nil {
 			for _, row := range block.Table.Rows {
@@ -73,6 +85,19 @@ func (p pages) leads(r *web.Request, report *sdk.Report) {
 					p.point(r, row.Detail.Go)
 				}
 			}
+		}
+	}
+}
+
+// turnsOn completes the buttons of a report. A question without a kind is one of the reports themselves, about a month.
+func (p pages) turnsOn(r *web.Request, turns []sdk.Turn) {
+	p.fillTurns(r, turns)
+	for i := range turns {
+		turn := &turns[i]
+		at := slices.IndexFunc(p.Reports.Asks, func(ask sdk.Ask) bool { return turn.Kind == "" && ask.Name == turn.Ask })
+		if at >= 0 {
+			ask := p.Reports.Asks[at]
+			turn.Other = &sdk.TurnOther{Address: p.ReportsPath() + "/" + turn.ID, Texts: p.key(""), Danger: ask.Danger, Looks: ask.Look != nil}
 		}
 	}
 }

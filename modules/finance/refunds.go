@@ -118,7 +118,15 @@ func refundLook(ctx context.Context, tx sdk.Tx, i invoice, _ []receipt, values s
 	if r.Theirs {
 		note("refund_theirs_counts", nil)
 	} else {
-		note("refund_counts", map[string]any{"amount": tx.Amount(r.Amount, i.Currency), "month": monthName(tx, i.Belongs)})
+		shut, err := closedOf(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		month := i.Belongs
+		if shut[month] {
+			month = shut.open(max(monthOf(r.Day), month))
+		}
+		note("refund_counts", map[string]any{"amount": tx.Amount(r.Amount, i.Currency), "month": monthName(tx, month)})
 	}
 	note("refund_stays", nil)
 	if i.Fiscal != "" {
@@ -151,6 +159,11 @@ func giveBack(ctx context.Context, tx sdk.Tx, i invoice, _ []receipt, values sdk
 	e, err := i.piece(tx, r.piece(), r.Amount)
 	if err != nil {
 		return err
+	}
+	if shut, err := closedOf(ctx, tx); err != nil {
+		return err
+	} else if shut[i.Belongs] {
+		e.Belongs = shut.open(max(monthOf(r.Day), i.Belongs))
 	}
 	e.AccountID, e.Due, e.Paid, e.RefundID = r.AccountID, r.Day, r.Day, r.ID
 	if err := e.postPiece(ctx, tx, ""); err != nil {

@@ -379,7 +379,11 @@ func (c *comparison) takePart(ctx context.Context, line sdk.StatementLine, one p
 	if off > 0 {
 		values["amount"], values["less"], values["rest_due"] = []string{sdk.AmountText(one.Amount-off, before.Currency)}, []string{lessPart}, []string{before.Due}
 	}
-	p, err := before.pays(c.tx, c.categories, values)
+	shut, err := closedOf(ctx, c.tx)
+	if err != nil {
+		return b, err
+	}
+	p, err := before.pays(c.tx, c.categories, shut, values)
 	if err != nil {
 		return b, err
 	}

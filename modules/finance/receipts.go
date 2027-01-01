@@ -150,10 +150,22 @@ func (r receipt) post(ctx context.Context, tx sdk.Tx, i invoice) error {
 		r.ID, who.TenantID, i.ID, r.AccountID, r.Currency, r.Day, r.Arrived, r.Late, r.LateLeft, r.Tax, r.Fee, r.Work, r.Theirs, r.Forgiven, r.OnTime, who.UserID); err != nil {
 		return err
 	}
-	for _, one := range []struct {
+	shut, err := closedOf(ctx, tx)
+	if err != nil {
+		return err
+	}
+	// A closed month keeps what it expected of the invoice, and what came out different counts in an open one.
+	later := shut[i.Belongs] && !i.onlyTheirs()
+	all := []struct {
 		piece  string
 		amount int64
-	}{{pieceWork, r.Work}, {pieceTheirs, r.Theirs}, {pieceLate, r.Late}, {pieceTax, r.Tax}, {pieceFee, r.Fee}} {
+	}{{pieceWork, r.Work}, {pieceTheirs, r.Theirs}, {pieceLate, r.Late}, {pieceTax, r.Tax}, {pieceFee, r.Fee}, {pieceOff, 0}, {pieceTaxMore, 0}, {pieceTaxLess, 0}}
+	if later {
+		tax := i.taxOf(r)
+		all[0].amount, all[3].amount, all[5].amount = r.Work+r.Forgiven, tax, r.Forgiven
+		all[6].amount, all[7].amount = max(r.Tax-tax, 0), max(tax-r.Tax, 0)
+	}
+	for _, one := range all {
 		if one.amount == 0 {
 			continue
 		}
@@ -162,8 +174,13 @@ func (r receipt) post(ctx context.Context, tx sdk.Tx, i invoice) error {
 			return err
 		}
 		e.AccountID, e.Paid, e.ReceiptID = r.AccountID, r.Day, r.ID
-		if one.piece == pieceLate { // The delay is of the month in which the client paid for it.
-			e.Belongs = monthOf(r.Day)
+		switch one.piece {
+		case pieceLate: // The delay is of the month in which the client paid for it.
+			e.Belongs = shut.open(monthOf(r.Day))
+		case pieceFee, pieceOff, pieceTaxMore, pieceTaxLess:
+			if later {
+				e.Belongs = shut.open(max(monthOf(r.Day), i.Belongs))
+			}
 		}
 		if err := e.postPiece(ctx, tx, ""); err != nil {
 			return err
@@ -171,6 +188,16 @@ func (r receipt) post(ctx context.Context, tx sdk.Tx, i invoice) error {
 	}
 
 	return nil
+}
+
+// taxOf is how much of the tax that the invoice expected is not expected anymore after a payment.
+func (i invoice) taxOf(r receipt) int64 {
+	before := i.held()
+	i.paidWork += r.Work + r.Forgiven
+	i.paidTheirs += r.Theirs
+	i.paidTax += r.Tax
+
+	return before - i.held()
 }
 
 // invoiceAsk is a change to an invoice. Every one of them locks it and refuses answers about an invoice that changed since the
@@ -398,6 +425,14 @@ func receiveLook(ctx context.Context, tx sdk.Tx, i invoice, all []receipt, value
 	} else {
 		note("", "will_be_paid", nil)
 	}
+	shut, err := closedOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if shut[i.Belongs] && r.Tax+r.Fee+r.Forgiven > 0 {
+		note("", "look_month_closed", map[string]any{"month": month, "open": monthName(tx, shut.open(max(monthOf(r.Day), i.Belongs)))})
+		month = monthName(tx, shut.open(max(monthOf(r.Day), i.Belongs)))
+	}
 	known := i.held()
 	if r.Tax > 0 && r.Tax <= known {
 		note("", "tax_known", map[string]any{"amount": tx.Amount(r.Tax, i.Currency), "month": month})
@@ -506,7 +541,14 @@ func (i invoice) keep(ctx context.Context, tx sdk.Tx, tax int64) error {
 	if err != nil {
 		return err
 	}
+	shut, err := closedOf(ctx, tx)
+	if err != nil {
+		return err
+	}
 	for _, one := range all {
+		if shut[one.Belongs] && one.left() > 0 { // It would take from a result that nobody changes anymore.
+			continue
+		}
 		before, err := lockInvoice(ctx, tx, one.ID)
 		if err != nil {
 			return err

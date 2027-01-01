@@ -403,6 +403,17 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 				all = append(all, attempt{"Reports " + mode.Name + " " + view.Name, func(ctx context.Context, tx sdk.Tx) (any, error) { return view.Read(ctx, tx, sdk.SumsQuery{}) }})
 			}
 		}
+		// The ID of these is a month. The one before this is over, whatever the day is.
+		for _, ask := range res.Reports.Asks {
+			all = append(all, attempt{"Reports ask " + ask.Name, func(ctx context.Context, tx sdk.Tx) (any, error) {
+				today, err := tx.Today(ctx)
+				if err != nil {
+					return nil, err
+				}
+
+				return ask.Form(ctx, tx, sdk.AddMonths(today[:len("2006-01")]+"-01", -1, 0))
+			}})
+		}
 	}
 	if res.Statement != nil {
 		all = append(all, attempt{"Statement.Past", func(ctx context.Context, tx sdk.Tx) (any, error) {

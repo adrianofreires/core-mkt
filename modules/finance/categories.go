@@ -267,3 +267,12 @@ func checkCategories(set categorySet, now, sent []sdk.ListItem) (next categorySe
 
 	return next, nil
 }
+
+// found is the revenue of an expense that turned out to be less after its month closed.
+func (s categorySet) found() string {
+	if c, known := s.find("other-revenue"); known {
+		return c.id
+	}
+
+	return lateCategory
+}

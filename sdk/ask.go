@@ -32,8 +32,12 @@ type AskForm struct {
 	Fields []Field  `json:"fields"`
 }
 
-// Goes is a record of the module. Kind is empty for that of the [Ask].
-type Goes struct{ Kind, ID, Tab string }
+// Goes is a record of the module. Kind is empty for that of the [Ask]. Without an ID it is the form of a new one, with With in
+// [Target.With], as in [Turn].
+type Goes struct {
+	Kind, ID, Tab string
+	With          map[string]string
+}
 
 // Outlook is what some answers would do, before anybody saves them.
 type Outlook struct {
@@ -78,7 +82,8 @@ type Turn struct {
 	About string `json:"about,omitempty"`
 	// Kind is that of the other record. With an ID the turn opens it, and without one it opens the form of a new one, with
 	// With in [Target.With]: the kind has to name each of its keys in [Resource.Refills]. With an Ask too, the question is one
-	// of that record, and the person stays on this page: With are then answers that they do not see, each in a [FieldHidden].
+	// of that record, and the person stays on this page: With are then the first
+	// answers, and one that they should not see goes in a [FieldHidden].
 	Kind string            `json:"-"`
 	ID   string            `json:"-"`
 	Tab  string            `json:"-"`

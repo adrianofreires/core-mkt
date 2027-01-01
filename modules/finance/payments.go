@@ -135,7 +135,7 @@ func (s categorySet) ofOthers(id string) bool {
 }
 
 // pays reads the answers about an expense, and says what the payment does. It writes nothing.
-func (e entry) pays(tx sdk.Tx, set categorySet, values sdk.Values) (payment, error) {
+func (e entry) pays(tx sdk.Tx, set categorySet, shut shutMonths, values sdk.Values) (payment, error) {
 	p := payment{now: e}
 	p.now.Paid, p.now.AccountID = values.Get("paid_on"), cmp.Or(values.Get("account"), e.AccountID)
 	if !e.differs() || !values.Has("amount") {
@@ -174,9 +174,30 @@ func (e entry) pays(tx sdk.Tx, set categorySet, values sdk.Values) (payment, err
 		}
 		one := p.extra
 		one.CategoryID, one.ClientID, one.Receipt, one.RestOf = category, "", "", ""
-		one.AccountID, one.Paid, one.Due, one.Belongs = p.now.AccountID, p.now.Paid, "", monthOf(p.now.Paid)
+		one.AccountID, one.Paid, one.Due, one.Belongs = p.now.AccountID, p.now.Paid, "", shut.open(monthOf(p.now.Paid))
 	case moreUp, lessOff:
-		p.now.Amount = paid
+		if !shut[e.Belongs] || set.ofOthers(e.CategoryID) {
+			p.now.Amount = paid
+
+			break
+		}
+		// The closed month keeps the expense as it was, and an open one has the difference.
+		title := "finance.entry.more_title"
+		if p.what == lessOff {
+			title = "finance.entry.off_title"
+		}
+		if p.extra, err = other(title, max(p.gap, -p.gap)); err != nil {
+			return p, err
+		}
+		one := p.extra
+		one.AccountID, one.Paid, one.Due, one.Receipt, one.RestOf = p.now.AccountID, p.now.Paid, "", "", ""
+		one.Belongs, one.Meant = shut.open(max(monthOf(p.now.Paid), e.Belongs)), e.Belongs
+		if p.what == lessOff {
+			if c, _ := set.find(e.CategoryID); c.part == partTeam { // As revenue, who may not see the team would read it.
+				return p, closedError(tx, e.Belongs)
+			}
+			one.Kind, one.CategoryID, one.AreaID, one.Supplier, one.NoReceipt, one.ReceiptOn = kindIn, set.found(), "", "", false, ""
+		}
 	case lessPart, lessTax:
 		p.now.Amount = paid
 		title, due := "finance.entry.rest_title", values.Get("rest_due")
@@ -339,7 +360,11 @@ func settle(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (strin
 	if err != nil {
 		return before.Title, err
 	}
-	p, err := before.pays(tx, set, values)
+	shut, err := closedOf(ctx, tx)
+	if err != nil {
+		return before.Title, err
+	}
+	p, err := before.pays(tx, set, shut, values)
 	if err != nil {
 		return before.Title, err
 	}
@@ -393,7 +418,11 @@ func (e entry) settleLook(ctx context.Context, tx sdk.Tx, values sdk.Values) (*s
 
 		return look, nil
 	}
-	p, err := e.pays(tx, set, values)
+	shut, err := closedOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	p, err := e.pays(tx, set, shut, values)
 	if p.gap != 0 {
 		cell, label := sdk.MoneyCell(p.gap, e.Currency), "finance.entry.gap_more"
 		if p.gap < 0 {
@@ -422,6 +451,8 @@ func (e entry) settleLook(ctx context.Context, tx sdk.Tx, values sdk.Values) (*s
 			return nil, err
 		}
 		note("", "finance.entry.look_"+p.what, map[string]any{"amount": amount, "date": day})
+	case p.extra != nil:
+		note("", "finance.entry.look_closed_"+p.what, map[string]any{"amount": amount, "month": month, "open": monthName(tx, p.extra.Belongs)})
 	case p.gap != 0 && set.ofOthers(e.CategoryID):
 		note("", "finance.entry.look_others", map[string]any{"amount": tx.Amount(p.now.Amount, e.Currency)})
 	case p.gap > 0:
@@ -429,7 +460,7 @@ func (e entry) settleLook(ctx context.Context, tx sdk.Tx, values sdk.Values) (*s
 	case p.gap < 0:
 		note("", "finance.entry.look_off", map[string]any{"amount": amount, "month": month})
 	}
-	if e.Series != "" && (p.what == moreUp || p.what == lessOff) {
+	if e.Series != "" && (p.what == moreUp || p.what == lessOff) && p.extra == nil {
 		s, err := seriesOf(ctx, tx, e)
 		if err != nil {
 			return nil, err

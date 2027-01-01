@@ -32,9 +32,9 @@ const (
 )
 
 func reports() *sdk.Reports {
-	return &sdk.Reports{Need: results, Sees: sees, Modes: []sdk.ReportMode{
-		{Name: easy, Label: "finance.result.simple", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.by_month", Read: simpleResult}, {Name: "clients", Label: "finance.result.clients", Read: simpleClients}, {Name: "cash", Label: "finance.result.next", Read: simpleCash}}},
-		{Name: pro, Label: "finance.result.accounting", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.dre", Read: accountingResult}, {Name: "clients", Label: "finance.result.abc", Read: abcClients}, {Name: "risks", Label: "finance.result.risks", Read: riskyClients}, {Name: "cash", Label: "finance.result.cash", Read: accountingCash}}},
+	return &sdk.Reports{Need: results, Sees: sees, Asks: closingAsks(), Modes: []sdk.ReportMode{
+		{Name: easy, Label: "finance.result.simple", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.by_month", Read: simpleResult}, {Name: "clients", Label: "finance.result.clients", Read: simpleClients}, {Name: "cash", Label: "finance.result.next", Read: simpleCash}, {Name: viewClose, Label: "finance.close.title", Read: closePage}}},
+		{Name: pro, Label: "finance.result.accounting", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.dre", Read: accountingResult}, {Name: "clients", Label: "finance.result.abc", Read: abcClients}, {Name: "risks", Label: "finance.result.risks", Read: riskyClients}, {Name: "cash", Label: "finance.result.cash", Read: accountingCash}, {Name: viewClose, Label: "finance.close.title", Read: closePage}}},
 	}}
 }
 
@@ -46,6 +46,7 @@ type ledger struct {
 	months []string
 	worth  map[string]map[string]int64
 	counts map[string]int // In all of the months.
+	shut   shutMonths
 }
 
 // openLedger reads the accounts and the first month of a currency. The person chooses a company only where choice says so.
@@ -68,6 +69,9 @@ func openLedger(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery, companies bool)
 		return nil, nil, nil, err
 	}
 	l = &ledger{books: b, cash: q.Values["by"] == byMoney}
+	if l.shut, err = closedOf(ctx, tx); err != nil {
+		return nil, nil, nil, err
+	}
 	now := monthOf(b.today)
 	err = tx.QueryRow(ctx, `
 		SELECT LEAST(COALESCE(DATE_TRUNC('month', MIN(LEAST(e.belongs_on, e.paid_on)))::date, $2::date), $2::date)::text
@@ -211,6 +215,8 @@ func (l *ledger) byMonths() []column {
 		one := column{sdk.ReportColumn{Month: month}, []string{month}}
 		if month == monthOf(l.today) {
 			one.About = &sdk.Notice{Key: "finance.result.going"}
+		} else if len(l.shut) > 0 && !l.shut[month] { // An agency that closes none has no use for it.
+			one.About = &sdk.Notice{Key: "finance.result.open"}
 		}
 		all = append(all, one)
 	}
