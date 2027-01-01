@@ -147,8 +147,8 @@ func TestTheStatementOfABank(t *testing.T) {
 	maps.Copy(answers, map[int]string{4: "category:projects", 5: "category:bank-fees", 6: "account:" + idIn(inter)})
 	first := sdk.NewID()
 	sent := map[string]any{"id": first, "file": file, "answers": answers}
-	assertText(t, "the first time", saidIn(a.statement(a.owner, "", sent).Said), "made 3, paid 2, linked 2")
-	assertText(t, "the same request again", saidIn(a.statement(a.owner, "", sent).Said), "made 3, paid 2, linked 2")
+	assertText(t, "the first time", saidIn(a.statement(a.owner, "", sent).Said), "made 3, paid 2, linked 2, same <nil>")
+	assertText(t, "the same request again", saidIn(a.statement(a.owner, "", sent).Said), "made 3, paid 2, linked 2, same <nil>")
 
 	// The balance is that of the bank, and the card owes nothing.
 	a.assertBalances("Cartão 0 BRL, Inter 20000 BRL, Itaú 226300 BRL, Wise 0 EUR")

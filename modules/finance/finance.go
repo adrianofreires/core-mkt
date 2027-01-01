@@ -95,6 +95,9 @@ var chargeOnlyTheirs string
 //go:embed migrations/0018_many_in_a_line.sql
 var takeMany string
 
+//go:embed migrations/0019_checks.sql
+var createChecks string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -131,6 +134,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0016", Name: "client_money", UpSQL: keepClientMoney},
 		{ModuleID: "finance", Version: "0017", Name: "only_theirs", UpSQL: chargeOnlyTheirs},
 		{ModuleID: "finance", Version: "0018", Name: "many_in_a_line", UpSQL: takeMany},
+		{ModuleID: "finance", Version: "0019", Name: "checks", UpSQL: createChecks},
 	}
 }
 
@@ -153,7 +157,7 @@ func (module) Resources() []sdk.Resource {
 			Statuses: accountStates, SetStatus: setState, ListEditor: areaEditor(),
 			List: listAccounts, Show: showAccount, Form: accountForm, Save: saveAccount,
 			Delete:         &sdk.Deletion{Permission: configure, Run: removeAccount},
-			CurrenciesUsed: currenciesUsed,
+			CurrenciesUsed: currenciesUsed, Asks: []sdk.Ask{checking()},
 		},
 		{
 			Kind: entryKind, Path: "finance", Icon: sdk.IconMoney, Read: read, Write: write, OfClient: true, Refills: []string{"account", "to"},

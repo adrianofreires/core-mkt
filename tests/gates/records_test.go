@@ -273,6 +273,10 @@ func (l *lab) fill(fields []sdk.Field, before []record) (sdk.Values, error) {
 			deal := sdk.NewDeal()
 			deal.Lines = []sdk.DealLine{{Name: marker, Scope: sdk.Scope{Includes: marker}, Money: sdk.MoneyAgency, Bill: sdk.BillMonthly, Quantity: 1, Price: 100_00}}
 			value = []string{deal.Value()}
+		case sdk.FieldMoney:
+			if empty && field.Required && len(field.Currencies) > 0 {
+				value = []string{sdk.MoneyText(sdk.Money{AmountMinor: 100_00, Currency: field.Currencies[0]})}
+			}
 		case sdk.FieldNumber, sdk.FieldHours, sdk.FieldDecimal:
 			if empty && field.Required {
 				value = []string{fmt.Sprint(max(field.Min, 1))}
