@@ -92,6 +92,9 @@ var keepClientMoney string
 //go:embed migrations/0017_only_theirs.sql
 var chargeOnlyTheirs string
 
+//go:embed migrations/0018_many_in_a_line.sql
+var takeMany string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -127,6 +130,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0015", Name: "splits", UpSQL: keepSplits},
 		{ModuleID: "finance", Version: "0016", Name: "client_money", UpSQL: keepClientMoney},
 		{ModuleID: "finance", Version: "0017", Name: "only_theirs", UpSQL: chargeOnlyTheirs},
+		{ModuleID: "finance", Version: "0018", Name: "many_in_a_line", UpSQL: takeMany},
 	}
 }
 

@@ -25,7 +25,7 @@ const (
 )
 
 func (r *Resource) checkStatement() error {
-	if one := r.Statement; one != nil && (one.Sees == nil || one.Accounts == nil || one.Read == nil || one.Save == nil || one.Past == nil || one.Undo == nil || r.Inside != "") {
+	if one := r.Statement; one != nil && (one.Sees == nil || one.Accounts == nil || one.Read == nil || one.Pool == nil || one.Save == nil || one.Past == nil || one.Undo == nil || r.Inside != "") {
 		return errors.New("Statement needs all of its functions, and a list that leads to it")
 	}
 

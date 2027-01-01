@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import { answer, balanceAfter, suggested } from './answers';
-import type { Reading, Sent } from './server';
+import type { Part, Pool, Reading, Sent } from './server';
+import { free, readSeveral, reasons, severalAnswer, uses } from './several';
 
 const category = { value: 'category:1', text: 'Fees' };
 const entry = { value: 'paid:9', text: 'Rent' };
@@ -91,4 +92,56 @@ test('a choice survives another reading only while it is possible', () => {
     0: 'category:1',
     2: 'paid:9',
   });
+});
+
+const part = (value: string, amount: number, more: Partial<Part> = {}): Part => ({
+  value,
+  text: value,
+  amount,
+  ...more,
+});
+
+test('an answer with many records is written and read', () => {
+  for (const [several, text] of [
+    [{ parts: ['invoice:1@5', 'open:2@6'] }, 'many:invoice:1@5,open:2@6'],
+    [{ parts: ['open:2@6'], less: 'open', which: 'open:2@6' }, 'many:open:2@6|less=open=open:2@6'],
+    [{ parts: ['open:2@6'], less: 'fee' }, 'many:open:2@6|less=fee'],
+    [{ parts: ['open:2@6'], more: 'category:x' }, 'many:open:2@6|more=category:x'],
+  ] as const) {
+    expect(severalAnswer({ ...several, parts: [...several.parts] })).toBe(text);
+    expect(readSeveral(text)).toEqual(several);
+  }
+});
+
+test('a record is the answer of one line, unless an invoice is paid in two times', () => {
+  const again = { ...reading, lines: reading.lines.map((line) => ({ ...line, again: ['owing:7@5'] })) };
+  const isFree = (answers: Record<number, string>, value: string) => free(again, answers, uses(answers), 1, value);
+  expect(isFree({ 0: 'many:open:3@1,paid:9@2' }, 'paid:9')).toBe(false);
+  expect(isFree({ 1: 'paid:9' }, 'paid:9')).toBe(true);
+  expect(isFree({ 0: 'owing:7@5' }, 'owing:7@5')).toBe(true);
+  expect(isFree({ 0: 'owing:7@5' }, 'invoice:7@0')).toBe(false);
+  expect(isFree({ 0: 'category:x' }, 'owing:7@5')).toBe(true);
+});
+
+test('the balance leaves out the parts that it already has', () => {
+  const picked = { 'many:a': { parts: [part('paid:1', 60, { counted: true }), part('open:2', 40)] } };
+  expect(balanceAfter(reading, file, { 0: 'many:a' }, picked)).toBe(960);
+});
+
+test('a reason has to explain all of what is missing', () => {
+  const pool: Pool = {
+    parts: [],
+    more: [],
+    gaps: [
+      { value: 'late', label: '' },
+      { value: 'fee', label: '' },
+      { value: 'open', label: '', which: true },
+    ],
+  };
+  const parts = [part('1', 100, { gaps: { late: 5, fee: 0, open: 0 } }), part('2', 50, { gaps: { fee: 0, open: 0 } })];
+  const says = (less: number) => reasons(pool, parts, less).map((gap) => gap.value);
+  expect(says(5)).toEqual(['late', 'fee', 'open']);
+  expect(says(6)).toEqual(['fee', 'open']);
+  expect(says(120)).toEqual(['fee']);
+  expect(reasons(pool, [part('3', 50, { counted: true })], 5)).toEqual([]);
 });

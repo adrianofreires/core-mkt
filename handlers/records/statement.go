@@ -29,6 +29,7 @@ func (p pages) statementRoutes(route *routing.Router) {
 	large := route.Limits(web.Limits{Body: statementBody}).Timeout(importTime)
 	large.Post(path+"/read", p.readStatement)
 	large.Post(path, p.storeStatement)
+	route.Post(path+"/pool", p.poolStatement)
 }
 
 func (p pages) statementPath() string { return p.path() + "/statement" }
@@ -121,6 +122,31 @@ func (p pages) readStatement(r *web.Request) *web.Response {
 	}
 
 	return web.JSON(map[string]any{"reading": reading})
+}
+
+// poolStatement has what one line may be together with others.
+func (p pages) poolStatement(r *web.Request) *web.Response {
+	sent, err := statementOf(r)
+	if err != nil {
+		return failure(r, err)
+	}
+	if len(sent.File.Lines) != 1 {
+		return web.Abort(http.StatusNotFound)
+	}
+	who, err := whoOf(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	var pool *sdk.StatementPool
+	if err := services.From(r.Context()).Modules.Read(r.Context(), db.From(r).Pool(), who, p.Resource, p.comparing(r, func(ctx context.Context, tx sdk.Tx) (err error) {
+		pool, err = p.Statement.Pool(ctx, tx, sent.File)
+
+		return err
+	})); err != nil {
+		return refusedStatement(r, err)
+	}
+
+	return web.JSON(map[string]any{"pool": pool})
 }
 
 func (p pages) storeStatement(r *web.Request) *web.Response {

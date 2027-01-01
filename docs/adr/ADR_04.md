@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Frontend (`React`, `TypeScript`, `Inertia`, `Vite`), `@erp/ui-kit`, i18n/l10n, RTL
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-05
-- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-75`, `EM-76`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-96`, `EM-97`, `EM-98`, `EM-101`, `EM-99`, `EM-103`, `EM-104`, `EM-105`, `EM-106`, `EM-108`, `EM-109`, `EM-110`, `EM-111`, `EM-112`, `EM-113`, `EM-115`, `EM-116`, `EM-117`, `EM-118`, `EM-119`, `EM-120`, `EM-121`, `EM-122`, `EM-123`, `EM-124`, `EM-125`, `EM-126`, `EM-127`, `EM-128`, `EM-129`, `EM-130`, `EM-131`, `EM-133`, `EM-134`, `EM-135`, `EM-136`, `EM-137`, `EM-138`
+- **Incorporated Amendments:** `EM-02`, `EM-03`, `EM-05`, `EM-08`, `EM-12`, `EM-13`, `EM-14`, `EM-16`, `EM-17`, `EM-18`, `EM-20`, `EM-36`, `EM-58`, `EM-59`, `EM-60`, `EM-61`, `EM-62`, `EM-63`, `EM-64`, `EM-65`, `EM-66`, `EM-68`, `EM-69`, `EM-70`, `EM-71`, `EM-72`, `EM-75`, `EM-76`, `EM-77`, `EM-78`, `EM-79`, `EM-81`, `EM-82`, `EM-83`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-90`, `EM-91`, `EM-92`, `EM-94`, `EM-95`, `EM-96`, `EM-97`, `EM-98`, `EM-101`, `EM-99`, `EM-103`, `EM-104`, `EM-105`, `EM-106`, `EM-108`, `EM-109`, `EM-110`, `EM-111`, `EM-112`, `EM-113`, `EM-115`, `EM-116`, `EM-117`, `EM-118`, `EM-119`, `EM-120`, `EM-121`, `EM-122`, `EM-123`, `EM-124`, `EM-125`, `EM-126`, `EM-127`, `EM-128`, `EM-129`, `EM-130`, `EM-131`, `EM-133`, `EM-134`, `EM-135`, `EM-136`, `EM-137`, `EM-138`, `EM-139`
 
 ## Context
 
@@ -81,6 +81,7 @@ Invariantes comuns: barra fixa inviolável de *Portal Preview* quando `is_previe
 - **Uma pergunta em vez de duas (`EM-136`):** “Como a agência paga?” junta as parcelas e a repetição, porque um gasto nunca é as duas coisas.
 - **Uma página que só aparece quando há algo nela (`EM-137`):** a aba Dinheiro dos clientes não existe para a agência que nunca pagou nada por um cliente. Em um celular, uma tabela esconde as colunas marcadas como `Wide`, e o número principal da linha é o da última que sobra.
 - **O botão leva o que já se sabe (`EM-138`):** Cobrar do cliente abre a fatura com o cliente, a conta e o valor que falta, e a pessoa só confere e diz o vencimento.
+- **A soma na frente da pessoa (`EM-139`):** quem escolhe várias faturas ou despesas para um movimento vê a soma ao lado do valor do banco. Só quando elas diferem aparece uma pergunta, com os motivos que explicam aquela diferença, e o botão só funciona quando tudo fecha.
 - **Formatação regional:** `Intl` nativo no cliente para moedas (`BIGINT` + ISO 4217), datas UTC (`TIMESTAMPTZ`), datas civis (`DATE`) e início de semana.
 - **RTL estrutural e Superfície Física (`EM-08`):** propriedades lógicas CSS/Tailwind (`start`/`end`) em toda a interface, com exceção oficial de **Superfície Física (`dir="ltr"` isolado)** para mídia (imagem/vídeo), canvas de coordenadas `(x, y)`, timers de player, códigos amigáveis (`PRJ-2026-0014`) e valores monetários.
 

@@ -31,6 +31,7 @@ import {
 } from '../records/statement/bank';
 import { Columns } from '../records/statement/Columns';
 import { Review } from '../records/statement/Review';
+import { MANY, type Picked } from '../records/statement/several';
 import {
   readStatement,
   saveStatement,
@@ -71,6 +72,7 @@ export default function RecordStatement({ path, texts, accounts, past, account: 
   const [table, setTable] = useState<{ name: string; table: Table }>();
   const [seen, setSeen] = useState<Seen>();
   const [answers, setAnswers] = useState<Answers>({});
+  const [picked, setPicked] = useState<Picked>({});
   const [refused, setRefused] = useState<{ row: number; message: string }>();
   const [made, setMade] = useState<{
     id: string;
@@ -91,6 +93,12 @@ export default function RecordStatement({ path, texts, accounts, past, account: 
         why: why?.message ?? '',
       });
     setAnswers(suggested(reading, sent, before));
+    setPicked((known) => ({
+      ...known,
+      ...Object.fromEntries(
+        reading.lines.flatMap(({ answer, parts }) => (answer && parts ? [[answer, { parts }]] : [])),
+      ),
+    }));
     setSeen({ sent, file, reading });
     setRefused(undefined);
     scrollTo(0, 0);
@@ -178,6 +186,12 @@ export default function RecordStatement({ path, texts, accounts, past, account: 
       .finally(() => setBusy(false));
   };
 
+  /** The answers for the same file again. Many records that the server refused have changed, so the person chooses them again. */
+  const kept = () =>
+    Object.fromEntries(
+      Object.entries(answers).filter(([at, answer]) => +at !== refused?.row || !answer.startsWith(MANY)),
+    );
+
   const undo = undoing && (
     <TakeBack
       question={t('core.statement.undo_question')}
@@ -240,6 +254,10 @@ export default function RecordStatement({ path, texts, accounts, past, account: 
     content = (
       <Review
         {...seen}
+        path={path}
+        texts={texts}
+        picked={picked}
+        onPick={(answer, pick) => setPicked({ ...picked, [answer]: pick })}
         account={chosen?.text ?? ''}
         answers={answers}
         onAnswers={(next) => {
@@ -250,7 +268,7 @@ export default function RecordStatement({ path, texts, accounts, past, account: 
         busy={busy}
         error={error}
         onChange={restart}
-        onAgain={() => attempt(() => compare(seen.sent, seen.file, answers))}
+        onAgain={() => attempt(() => compare(seen.sent, seen.file, kept()))}
         onSend={confirm}
       />
     );

@@ -300,6 +300,9 @@ func (c *comparison) offerDebts(one *compared, line sdk.StatementLine, exact, as
 			}
 		}
 		one.Options = append(one.Options, sdk.Option{Value: answerOf(kind, d, missing), Text: text, Group: group})
+		if kind == isOwing {
+			one.Again = append(one.Again, answerOf(kind, d, missing))
+		}
 
 		return nil
 	}
@@ -360,7 +363,7 @@ func (d *debt) answers(kind string, line sdk.StatementLine) answer {
 }
 
 // receive registers the payment of an invoice that a line is, and returns its ID.
-func (c *comparison) receive(ctx context.Context, line sdk.StatementLine, kind, value string) (string, error) {
+func (c *comparison) receive(ctx context.Context, line sdk.StatementLine, kind, value string, again bool) (string, error) {
 	id, seen, _ := strings.Cut(value, "@")
 	i, err := lockInvoice(ctx, c.tx, id)
 	if err != nil {
@@ -371,8 +374,12 @@ func (c *comparison) receive(ctx context.Context, line sdk.StatementLine, kind, 
 		return "", err
 	}
 	// Somebody may have changed the invoice while this waited for it.
-	if missing, closes := d.gap(line); d.left() <= 0 || strconv.FormatInt(missing, 10) != seen || kind == isExact && !closes {
+	missing, closes := d.gap(line)
+	if d.left() <= 0 || !again && strconv.FormatInt(missing, 10) != seen || kind == isExact && !closes {
 		return "", errPaidNow
+	}
+	if again && closes { // With the earlier lines, this one pays everything.
+		kind = isExact
 	}
 	r, _, wrong := d.reckon(c.tx, d.answers(kind, line), d.receipts)
 	if wrong != nil {
@@ -384,12 +391,12 @@ func (c *comparison) receive(ctx context.Context, line sdk.StatementLine, kind, 
 	return r.ID, err
 }
 
-// takeBackReceipts undoes the payments that a statement registered.
-func takeBackReceipts(ctx context.Context, tx sdk.Tx, statement string) error {
+// takeBackReceipts undoes the payments that a statement registered, except those of the movements that stay.
+func takeBackReceipts(ctx context.Context, tx sdk.Tx, statement string, stay []string) error {
 	type back struct{ invoice, receipt string }
 	rows, err := tx.Query(ctx, `
 		SELECT r.invoice_id::text, r.id::text FROM mod_finance.statement_lines l JOIN mod_finance.receipts r ON r.tenant_id = l.tenant_id AND r.id = l.receipt_id
-		WHERE l.tenant_id = core.rls_tenant_id() AND l.statement_id = $1 AND l.how = 'paid' ORDER BY r.invoice_id, r.id`, statement)
+		WHERE l.tenant_id = core.rls_tenant_id() AND l.statement_id = $1 AND l.how = 'paid' AND (l.whole_id IS NULL OR NOT l.whole_id = ANY($2::uuid[])) ORDER BY r.invoice_id, r.id`, statement, stay)
 	all, err := sdk.Collect(rows, err, func(row sdk.Scanner, b *back) error { return row.Scan(&b.invoice, &b.receipt) })
 	if err != nil {
 		return err

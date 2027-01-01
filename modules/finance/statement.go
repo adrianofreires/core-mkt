@@ -1,6 +1,7 @@
 package finance
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -58,6 +59,14 @@ func statement() *sdk.BankStatement {
 
 			return c.reading(ctx)
 		},
+		Pool: func(ctx context.Context, tx sdk.Tx, file sdk.StatementFile) (*sdk.StatementPool, error) {
+			c, err := compare(ctx, tx, file)
+			if err != nil {
+				return nil, err
+			}
+
+			return c.pool(ctx, file.Lines[0])
+		},
 		Save: saveStatement, Past: pastStatements, Undo: undoStatement,
 	}
 }
@@ -92,6 +101,10 @@ type comparison struct {
 	shared     map[string][]sdk.Option
 	lessons    map[string]lesson
 	lines      []compared
+	// For a line that is many records: see many.go.
+	loose   []entry
+	paid    map[string]*debt // By invoice, those of receipts.
+	clients map[string]sdk.Client
 }
 
 type compared struct {
@@ -154,7 +167,7 @@ func alike(line sdk.StatementLine) string {
 func (c *comparison) recall(ctx context.Context) error {
 	rows, err := c.tx.Query(ctx, `
 		SELECT id::text, day::text, amount, alike, bank_id, how FROM mod_finance.statement_lines
-		WHERE tenant_id = core.rls_tenant_id() AND account_id = $1 AND day BETWEEN $2::date AND $3::date ORDER BY day, id`, c.account.ID, c.first, c.last)
+		WHERE tenant_id = core.rls_tenant_id() AND (whole_id IS NULL OR whole_id = id) AND account_id = $1 AND day BETWEEN $2::date AND $3::date ORDER BY day, id`, c.account.ID, c.first, c.last)
 	before, err := sdk.Collect(rows, err, func(row sdk.Scanner, k *kept) error {
 		return row.Scan(&k.ID, &k.Day, &k.Amount, &k.Alike, &k.Bank, &k.How)
 	})
@@ -233,12 +246,12 @@ func (c *comparison) learn(ctx context.Context) error {
 	rows, err := c.tx.Query(ctx, `
 		SELECT alike, answer, client, area FROM (
 			SELECT l.alike, ROW_NUMBER() OVER (PARTITION BY l.alike ORDER BY l.day DESC, l.id DESC) AS turn,
-				CASE WHEN r.id IS NOT NULL THEN '' WHEN e.id IS NULL THEN 'skip' WHEN e.kind <> 'move' THEN 'category:' || e.category_id
+				CASE WHEN r.id IS NOT NULL OR l.whole_id IS NOT NULL THEN '' WHEN e.id IS NULL THEN 'skip' WHEN e.kind <> 'move' THEN 'category:' || e.category_id
 					WHEN e.bill_on IS NOT NULL THEN '' WHEN e.account_id = l.account_id THEN 'account:' || e.to_account_id ELSE 'account:' || e.account_id END AS answer,
 				COALESCE(e.client_id::text, i.client_id::text, '') AS client, COALESCE(e.area_id::text, '') AS area
 			FROM mod_finance.statement_lines l LEFT JOIN mod_finance.entries e ON e.tenant_id = l.tenant_id AND e.id = l.entry_id
 			LEFT JOIN mod_finance.receipts r ON r.tenant_id = l.tenant_id AND r.id = l.receipt_id LEFT JOIN mod_finance.invoices i ON i.tenant_id = r.tenant_id AND i.id = r.invoice_id
-			WHERE l.tenant_id = core.rls_tenant_id() AND l.alike = ANY($1::text[])
+			WHERE l.tenant_id = core.rls_tenant_id() AND l.alike = ANY($1::text[]) AND (l.whole_id IS NULL OR l.how <> 'made')
 		) answered WHERE turn <= $2 ORDER BY alike, turn`, slices.Compact(texts), taught)
 	lessons, err := sdk.Collect(rows, err, func(row sdk.Scanner, one *lesson) error {
 		return row.Scan(&one.alike, &one.answer, &one.client, &one.area)
@@ -330,6 +343,10 @@ func (c *comparison) match(ctx context.Context) error {
 	if err := c.matchDebts(); err != nil {
 		return err
 	}
+	if err := c.matchMany(ctx); err != nil {
+		return err
+	}
+	c.matchHalves()
 	for i, line := range c.file.Lines {
 		one := &c.lines[i]
 		if one.State == sdk.StatementKnown || one.State == sdk.StatementOut {
@@ -475,8 +492,16 @@ func saveStatement(ctx context.Context, tx sdk.Tx, id string, file sdk.Statement
 	if created == 0 { // The answer was lost on its way, and the person sent it again.
 		return saidOf(ctx, tx, id)
 	}
-	used := map[string]bool{}
-	for _, at := range slices.Sorted(maps.Keys(answers)) {
+	used := map[string]string{}
+	// What a client paid in many times enters from the first day to the last one.
+	order := slices.SortedStableFunc(maps.Keys(answers), func(a, b int) int {
+		if min(a, b) < 0 || max(a, b) >= len(c.lines) {
+			return cmp.Compare(a, b)
+		}
+
+		return cmp.Or(cmp.Compare(file.Lines[a].Day, file.Lines[b].Day), cmp.Compare(a, b))
+	})
+	for _, at := range order {
 		if at < 0 || at >= len(c.lines) {
 			return nil, sdk.ErrNotFound
 		}
@@ -488,18 +513,29 @@ func saveStatement(ctx context.Context, tx sdk.Tx, id string, file sdk.Statement
 		refuse := func(key string) error {
 			return &sdk.RowError{Row: at, FieldError: sdk.FieldError{Field: "answer", Key: key}}
 		}
-		if !c.offers(line.amount, answer) && !slices.ContainsFunc(line.Options, func(option sdk.Option) bool { return option.Value == answer }) {
+		if !strings.HasPrefix(answer, sdk.StatementMany) && !c.offers(line.amount, answer) && !slices.ContainsFunc(line.Options, func(option sdk.Option) bool { return option.Value == answer }) {
 			return nil, refuse("finance.errors.statement_changed")
 		}
-		_, named, _ := strings.Cut(answer, ":")
-		named, _, _ = strings.Cut(named, "@")
-		if used[named] {
-			return nil, refuse("finance.errors.statement_twice")
+		several, many := sdk.ReadSeveral(answer)
+		named := several.Parts
+		if !many && answer != sdk.StatementSkip && !strings.HasPrefix(answer, isCategory) && !strings.HasPrefix(answer, isTransfer) {
+			named = []string{answer}
 		}
-		if answer != sdk.StatementSkip && !strings.HasPrefix(answer, isCategory) && !strings.HasPrefix(answer, isTransfer) {
-			used[named] = true
+		again := false
+		for _, one := range named {
+			kind, of := recordIn(one)
+			// Somebody may pay an invoice in many times.
+			if again = used[of] == isOwing && kind == isOwing; used[of] != "" && !again {
+				return nil, refuse("finance.errors.statement_twice")
+			}
+			used[of] = kind
 		}
-		if err := c.take(ctx, id, at, answer); errors.Is(err, sdk.ErrNotFound) || errors.Is(err, errPaidNow) {
+		if many {
+			err = c.takeMany(ctx, id, at, several)
+		} else {
+			err = c.take(ctx, id, at, answer, again)
+		}
+		if errors.Is(err, sdk.ErrNotFound) || errors.Is(err, errPaidNow) {
 			return nil, refuse("finance.errors.statement_changed")
 		} else if err != nil {
 			return nil, err
@@ -518,9 +554,21 @@ func lockStatements(ctx context.Context, tx sdk.Tx, account string) error {
 
 var errPaidNow = errors.New("finance: somebody paid this entry in the meantime")
 
-// take does what somebody answered for a line, and keeps the line.
-func (c *comparison) take(ctx context.Context, statement string, at int, answer string) error {
-	sent, line := c.file.Lines[at], c.lines[at]
+// recordIn is the kind of an answer and the ID of the record that it names.
+func recordIn(answer string) (kind, id string) {
+	kind, id, _ = strings.Cut(answer, ":")
+	id, _, _ = strings.Cut(id, "@")
+
+	return kind + ":", id
+}
+
+// bond is what a line is: an entry or the payment of an invoice, or nothing when it was left out.
+// Rest is what a payment left to pay of the entry.
+type bond struct{ how, entry, was, receipt, rest string }
+
+// take does what somebody answered for a line, and keeps the line. Again says that an earlier line paid a part of the same invoice.
+func (c *comparison) take(ctx context.Context, statement string, at int, answer string, again bool) error {
+	sent := c.file.Lines[at]
 	how, is, was, receipt := "left", "", "", ""
 	kind, value, _ := strings.Cut(answer, ":")
 	switch kind + ":" {
@@ -530,7 +578,7 @@ func (c *comparison) take(ctx context.Context, statement string, at int, answer 
 		how, receipt = "linked", value
 	case isExact, isEarly, isFee, isTax, isOwing, isForgiven:
 		var err error
-		if receipt, err = c.receive(ctx, sent, kind+":", value); err != nil {
+		if receipt, err = c.receive(ctx, sent, kind+":", value, again); err != nil {
 			return err
 		}
 		how = "paid"
@@ -558,17 +606,36 @@ func (c *comparison) take(ctx context.Context, statement string, at int, answer 
 		}
 		how, is = "made", e.ID
 	}
+
+	return c.keep(ctx, statement, at, []bond{{how: how, entry: is, was: was, receipt: receipt}}, false)
+}
+
+// keep writes what a line is. Many of them, or one that has less or more than the line, lead to each other in a ring.
+func (c *comparison) keep(ctx context.Context, statement string, at int, all []bond, ring bool) error {
+	sent, line := c.file.Lines[at], c.lines[at]
 	if line.kept != "" {
 		if _, err := c.tx.Exec(ctx, `DELETE FROM mod_finance.statement_lines WHERE id = $1`, line.kept); err != nil {
 			return err
 		}
 	}
-	_, err := c.tx.Exec(ctx, `
-		INSERT INTO mod_finance.statement_lines (id, tenant_id, statement_id, account_id, day, amount, text, alike, bank_id, how, entry_id, was_account_id, receipt_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, '')::uuid, NULLIF($12, '')::uuid, NULLIF($13, '')::uuid)`,
-		sdk.NewID(), c.tx.Person().TenantID, statement, c.account.ID, sent.Day, sent.Amount, sent.Text, line.Alike, sent.ID, how, is, was, receipt)
+	ids := make([]string, len(all))
+	for i := range ids {
+		ids[i] = sdk.NewID()
+	}
+	for i, one := range all {
+		whole, next := "", ""
+		if ring {
+			whole, next = ids[0], ids[(i+1)%len(ids)]
+		}
+		if _, err := c.tx.Exec(ctx, `
+			INSERT INTO mod_finance.statement_lines (id, tenant_id, statement_id, account_id, day, amount, text, alike, bank_id, how, entry_id, was_account_id, receipt_id, whole_id, next_id, rest_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, '')::uuid, NULLIF($12, '')::uuid, NULLIF($13, '')::uuid, NULLIF($14, '')::uuid, NULLIF($15, '')::uuid, NULLIF($16, '')::uuid)`,
+			ids[i], c.tx.Person().TenantID, statement, c.account.ID, sent.Day, sent.Amount, sent.Text, line.Alike, sent.ID, one.how, one.entry, one.was, one.receipt, whole, next, one.rest); err != nil {
+			return err
+		}
+	}
 
-	return err
+	return nil
 }
 
 // entryOf is a new entry with what the bank says. Its month is that of the money, which the person may change later.
@@ -645,7 +712,7 @@ func statementFacts(ctx context.Context, tx sdk.Tx, e entry) ([]sdk.Fact, error)
 func pastStatements(ctx context.Context, tx sdk.Tx) ([]sdk.PastStatement, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT s.id::text, s.file_name, a.name, to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), s.undone_at IS NOT NULL,
-			(SELECT COUNT(*) FROM mod_finance.statement_lines l WHERE l.tenant_id = s.tenant_id AND l.statement_id = s.id)
+			(SELECT COUNT(*) FROM mod_finance.statement_lines l WHERE l.tenant_id = s.tenant_id AND l.statement_id = s.id AND (l.whole_id IS NULL OR l.whole_id = l.id))
 		FROM mod_finance.statements s JOIN mod_finance.accounts a ON a.tenant_id = s.tenant_id AND a.id = s.account_id
 		WHERE s.tenant_id = core.rls_tenant_id() AND s.created_at >= NOW() - make_interval(days => $1) ORDER BY s.created_at DESC LIMIT 20`, undoDays)
 
@@ -672,24 +739,31 @@ func undoStatement(ctx context.Context, tx sdk.Tx, id string) ([]sdk.Left, error
 		return nil, sdk.ErrNotFound
 	}
 	type back struct {
-		entry, how, was, title string
-		same                   bool
+		entry, how, was, title, whole, rest string
+		same                                bool
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT e.id::text, l.how, COALESCE(l.was_account_id::text, ''), e.title, e.updated_at = s.created_at AND (l.how = 'paid' OR e.series_id IS NULL)
+		SELECT e.id::text, l.how, COALESCE(l.was_account_id::text, ''), e.title, COALESCE(l.whole_id::text, ''), COALESCE(l.rest_id::text, ''), e.updated_at = s.created_at AND (l.how = 'paid' OR e.series_id IS NULL)
 				AND NOT EXISTS (SELECT 1 FROM mod_finance.statement_lines o WHERE o.tenant_id = e.tenant_id AND o.entry_id = e.id AND o.statement_id <> s.id)
+				AND NOT EXISTS (SELECT 1 FROM mod_finance.entries r WHERE r.tenant_id = l.tenant_id AND r.id = l.rest_id AND r.updated_at <> s.created_at)
 		FROM mod_finance.statement_lines l JOIN mod_finance.statements s ON s.tenant_id = l.tenant_id AND s.id = l.statement_id
 		JOIN mod_finance.entries e ON e.tenant_id = l.tenant_id AND e.id = l.entry_id
 		WHERE l.statement_id = $1 AND l.how IN ('made', 'paid') ORDER BY e.day, e.id FOR UPDATE OF e`, id)
 	all, err := sdk.Collect(rows, err, func(row sdk.Scanner, b *back) error {
-		return row.Scan(&b.entry, &b.how, &b.was, &b.title, &b.same)
+		return row.Scan(&b.entry, &b.how, &b.was, &b.title, &b.whole, &b.rest, &b.same)
 	})
 	if err != nil {
 		return nil, err
 	}
 	left, stay, made := []sdk.Left{}, []string{}, []string{}
+	wholes := []string{} // That stay. What one movement paid stays together.
 	for _, one := range all {
-		if !one.same {
+		if !one.same && one.whole != "" {
+			wholes = append(wholes, one.whole)
+		}
+	}
+	for _, one := range all {
+		if !one.same || slices.Contains(wholes, one.whole) {
 			left, stay = append(left, sdk.Left{ID: one.entry, Title: one.title, Why: sdk.ErrChangedSince}), append(stay, one.entry)
 
 			continue
@@ -705,11 +779,14 @@ func undoStatement(ctx context.Context, tx sdk.Tx, id string) ([]sdk.Left, error
 		}
 		e := before
 		e.Paid, e.AccountID = "", one.was
+		if err := e.joinRest(ctx, tx, one.rest); err != nil {
+			return nil, err
+		}
 		if err := e.update(ctx, tx, before); err != nil {
 			return nil, err
 		}
 	}
-	if err := takeBackReceipts(ctx, tx, id); err != nil {
+	if err := takeBackReceipts(ctx, tx, id, wholes); err != nil {
 		return nil, err
 	}
 	if len(made) > 0 {
@@ -720,7 +797,7 @@ func undoStatement(ctx context.Context, tx sdk.Tx, id string) ([]sdk.Left, error
 			return nil, err
 		}
 	}
-	_, err = tx.Exec(ctx, `DELETE FROM mod_finance.statement_lines WHERE statement_id = $1 AND (entry_id IS NULL OR NOT entry_id = ANY($2::uuid[]))`, id, stay)
+	_, err = tx.Exec(ctx, `DELETE FROM mod_finance.statement_lines WHERE statement_id = $1 AND (entry_id IS NULL OR NOT entry_id = ANY($2::uuid[])) AND (whole_id IS NULL OR NOT whole_id = ANY($3::uuid[]))`, id, stay, wholes)
 
 	return left, err
 }
