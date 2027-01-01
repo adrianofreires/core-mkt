@@ -1,0 +1,115 @@
+package sdk
+
+import "context"
+
+// Reports are pages of numbers side by side, such as the result of each month of a year (EM-142). The Core draws them, and they are
+// the last page of the module in the menu. Its texts are reports_title, for the name of the page, and reports_about.
+type Reports struct {
+	// Need is the permission of the page, which also asks for the whole agency. Sees still decides: for who does not see it, its
+	// address answers 404 and no page leads to it.
+	Need string
+	Sees func(tx Tx) bool
+	// Modes are ways of reading the same numbers, such as for who knows accounting and for who does not. The first one is the usual.
+	// The page asks for one only when there are more.
+	Modes []ReportMode
+}
+
+// ReportMode has the pages of a way of reading. A page with the same name in another mode is the same one: who changes the mode
+// stays on it.
+type ReportMode struct {
+	Name  string
+	Label string
+	Views []ReportView
+}
+
+// ReportView is one of the pages. What it reads comes from an address, so it ignores what it does not know.
+type ReportView struct {
+	Name  string
+	Label string
+	Read  func(ctx context.Context, tx Tx, q SumsQuery) (*Report, error)
+}
+
+// Report is what a [ReportView] shows, in a single currency, because amounts of two are never added.
+type Report struct {
+	Title      Notice   `json:"title"`
+	About      *Notice  `json:"about,omitempty"`
+	Currency   string   `json:"currency"`
+	Currencies []string `json:"currencies"`
+	// Start takes the place of the whole page while there is nothing to show.
+	Start *Say `json:"start,omitempty"`
+	// Choices change what the page shows. More are the ones that a small screen keeps folded.
+	Choices []SumsChoice `json:"choices,omitempty"`
+	More    []SumsChoice `json:"more,omitempty"`
+	// Blocks are shown in their order.
+	Blocks []ReportBlock `json:"blocks"`
+}
+
+// ReportBlock has one of these.
+type ReportBlock struct {
+	Says     []Say        `json:"says,omitempty"`
+	Measures []Measure    `json:"measures,omitempty"`
+	Table    *ReportTable `json:"table,omitempty"`
+	Explain  *Explain     `json:"explain,omitempty"`
+}
+
+// Explain is a question and its answer, which stays closed until somebody opens it.
+type Explain struct {
+	Label Notice   `json:"label"`
+	Lines []Notice `json:"lines"`
+}
+
+// Measure is a number that stands out. It is an amount or, with Permille, a percentage in tenths, and nothing when there is no way
+// to calculate it.
+type Measure struct {
+	Label    string   `json:"label"`
+	Amount   *int64   `json:"amount,omitempty"`
+	Permille *int64   `json:"permille,omitempty"`
+	About    Notice   `json:"about"`
+	Explain  *Explain `json:"explain,omitempty"`
+}
+
+// ReportTable has an amount for each line and column. Whole leaves out the cents, for many columns on a page.
+type ReportTable struct {
+	Label   Notice         `json:"label"`
+	About   *Notice        `json:"about,omitempty"`
+	Whole   bool           `json:"whole,omitempty"`
+	Columns []ReportColumn `json:"columns"`
+	Rows    []ReportRow    `json:"rows"`
+}
+
+// ReportColumn has a name, and what the person should know about it. With Month, which is its first day, the browser names it.
+type ReportColumn struct {
+	Month string  `json:"month,omitempty"`
+	Label *Notice `json:"label,omitempty"`
+	Text  string  `json:"text,omitempty"`
+	About *Notice `json:"about,omitempty"`
+}
+
+// What a [ReportRow] is.
+const (
+	RowPlain = ""
+	RowPart  = "part"  // It details the plain one before it.
+	RowSum   = "sum"   // It is the sum of what is above it.
+	RowAside = "aside" // It is not in any sum.
+)
+
+// ReportRow is a line of a [ReportTable], with a cell for each column.
+type ReportRow struct {
+	Kind  string  `json:"kind,omitempty"`
+	Label *Notice `json:"label,omitempty"`
+	Text  string  `json:"text,omitempty"`
+	// Number goes before the name, such as 2.1.
+	Number string  `json:"number,omitempty"`
+	About  *Notice `json:"about,omitempty"`
+	// Folds keeps the parts of a plain line closed until somebody opens them.
+	Folds bool         `json:"folds,omitempty"`
+	Cells []ReportCell `json:"cells"`
+	// Go opens the records of the line, or is nil. Its label says it in words.
+	Go *Go `json:"go,omitempty"`
+}
+
+// ReportCell has an amount, a percentage in tenths, or both. Without any, it says that there is no such number.
+type ReportCell struct {
+	Amount   *int64 `json:"amount,omitempty"`
+	Permille *int64 `json:"permille,omitempty"`
+}

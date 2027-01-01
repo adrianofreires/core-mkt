@@ -16,8 +16,8 @@ import (
 
 var currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
 
-// overview shows what the records of a kind add up to. Whoever may not see it finds nothing at the address.
-func (p pages) overview(r *web.Request) *web.Response {
+// sumsQuery reads what the person chose from the address.
+func sumsQuery(r *web.Request) sdk.SumsQuery {
 	q := sdk.SumsQuery{Values: map[string]string{}}
 	for name, chosen := range r.URL.Query() {
 		if name != "currency" {
@@ -26,6 +26,13 @@ func (p pages) overview(r *web.Request) *web.Response {
 			q.Currency = chosen[0]
 		}
 	}
+
+	return q
+}
+
+// overview shows what the records of a kind add up to. Whoever may not see it finds nothing at the address.
+func (p pages) overview(r *web.Request) *web.Response {
+	q := sumsQuery(r)
 	var sums *sdk.Sums
 	var shared []modules.Page
 
@@ -56,24 +63,7 @@ func (p pages) lead(r *web.Request, sums *sdk.Sums) {
 		one := &sums.Waiting[i]
 		one.Href = p.address(r, cmp.Or(one.Kind, p.Kind), one.ID, one.Tab)
 	}
-	to := func(link *sdk.Go) {
-		if link == nil {
-			return
-		}
-		id := ""
-		if link.New {
-			id = "/new"
-		}
-		if link.List != "" {
-			id = "/" + link.List
-		}
-		if link.Href = p.address(r, link.Kind, "", ""); link.Href != "" {
-			link.Href = link.Href[:len(link.Href)-1] + id
-		}
-		if len(link.Query) > 0 {
-			link.Href += "?" + link.Query.Encode()
-		}
-	}
+	to := func(link *sdk.Go) { p.point(r, link) }
 	if sums.Start != nil {
 		to(sums.Start.Go)
 	}
@@ -87,5 +77,25 @@ func (p pages) lead(r *web.Request, sums *sdk.Sums) {
 		for _, line := range one.Lines {
 			to(line.Go)
 		}
+	}
+}
+
+// point writes the address of a link.
+func (p pages) point(r *web.Request, link *sdk.Go) {
+	if link == nil {
+		return
+	}
+	id := ""
+	if link.New {
+		id = "/new"
+	}
+	if link.List != "" {
+		id = "/" + link.List
+	}
+	if link.Href = p.address(r, link.Kind, "", ""); link.Href != "" {
+		link.Href = link.Href[:len(link.Href)-1] + id
+	}
+	if len(link.Query) > 0 {
+		link.Href += "?" + link.Query.Encode()
 	}
 }

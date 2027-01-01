@@ -231,7 +231,7 @@ func TestWhoSeesTheFinances(t *testing.T) {
 	if got := menu(a.owner); !slices.Equal(got, []string{financeSums + " finance.module.name"}) {
 		t.Errorf("the menu of the owner has %v", got)
 	}
-	a.open(a.owner, accountsPath).AssertPropCount("pages", 5).AssertProp("pages.0.path", financeSums).AssertProp("pages.1.path", financePath).AssertProp("pages.2.path", payablesPath).AssertProp("pages.3.path", invoicesPath).AssertProp("heading", "finance.module.name")
+	a.open(a.owner, accountsPath).AssertPropCount("pages", 6).AssertProp("pages.0.path", financeSums).AssertProp("pages.1.path", financePath).AssertProp("pages.2.path", payablesPath).AssertProp("pages.3.path", invoicesPath).AssertProp("pages.5.path", financeReports).AssertProp("heading", "finance.module.name")
 
 	a.join("bia", "Team member")
 	bia := a.client.NewBrowser()
@@ -269,7 +269,7 @@ func TestTheCategoriesOfTheFinances(t *testing.T) {
 	itau := a.newAccount("Itaú", "0 BRL")
 	a.newEntry(a.owner, spent(itau, "Aluguel", "300", "rent", nil))
 	read := func() []sdk.ListItem {
-		return a.open(a.owner, categoriesPath).AssertInertia("RecordNames").AssertPropCount("groups", 7).Prop[[]sdk.ListItem]("list")
+		return a.open(a.owner, categoriesPath).AssertInertia("RecordNames").AssertPropCount("groups", 8).Prop[[]sdk.ListItem]("list")
 	}
 	seen := read()
 	next := slices.Clone(seen)

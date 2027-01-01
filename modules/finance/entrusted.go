@@ -559,7 +559,7 @@ func swapping(name, kind string) sdk.Ask {
 		return slices.DeleteFunc(set.options(tx, kind, ""), func(one sdk.Option) bool {
 			c, _ := set.find(one.Value)
 
-			return c.part == partOutside || c.part == partTeam || c.part == partTax
+			return c.part == partOutside || c.part == partTeam || c.part == partTax || c.part == partGain
 		})
 	}
 

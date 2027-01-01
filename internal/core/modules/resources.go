@@ -95,6 +95,9 @@ func (r *Registry) share() error {
 					}
 				}
 			}
+			if first.Reports != nil && first.Allows(p) && p.HasPermission(first.Reports.Need) && sdk.DataScope(p.DataScope) == sdk.DataScopeAll {
+				seen = append(seen, Page{Path: first.ReportsPath(), Label: first.Key(first.Module, "reports_title")})
+			}
 			if len(seen) < 2 {
 				return nil
 			}
@@ -137,6 +140,9 @@ func (r *Resource) SidePath(list sdk.SideList) string { return "/app/" + r.Path 
 
 // OverviewPath is the address of the page of [Resource.Overview].
 func (r *Resource) OverviewPath() string { return "/app/" + r.Path + "/overview" }
+
+// ReportsPath is the address of the pages of [Resource.Reports].
+func (r *Resource) ReportsPath() string { return "/app/" + r.Path + "/reports" }
 
 // CoreID takes the place of the module for the records of the Core. Their other pages, besides the list,
 // have handlers of their own.
@@ -288,7 +294,7 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	case r.StatusesOf != nil && len(r.Statuses) == 0, r.StatusEditor != nil && (r.StatusesOf == nil || r.StatusEditor.Used == nil || r.StatusEditor.Save == nil):
 		return errors.New("StatusesOf goes with Statuses, and StatusEditor with StatusesOf, Used, and Save")
 	}
-	if err := errors.Join(r.checkList(), r.checkLists(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkPortal(), r.checkReview(), r.checkTimed(), r.checkAutomation(), r.checkPaper(), r.checkAsks(), r.checkWorks(), r.checkOverview(), r.checkStatement(), r.checkReady()); err != nil {
+	if err := errors.Join(r.checkList(), r.checkLists(), r.checkLibrary(), r.checkBulk(), r.checkTalk(), r.checkFiles(), r.checkPortal(), r.checkReview(), r.checkTimed(), r.checkAutomation(), r.checkPaper(), r.checkAsks(), r.checkWorks(), r.checkOverview(), r.checkReports(), r.checkStatement(), r.checkReady()); err != nil {
 		return err
 	}
 	icons := []sdk.Icon{r.Icon}
@@ -460,6 +466,27 @@ func (r *Resource) checkOverview() error {
 	}
 	if r.Overview != nil && r.Overview.First != "" && r.Under != "" {
 		return errors.New("Overview.First is for the kind that has the place in the menu")
+	}
+
+	return nil
+}
+
+func (r *Resource) checkReports() error {
+	if r.Reports == nil {
+		return nil
+	}
+	if r.Reports.Sees == nil || r.Reports.Need == "" || len(r.Reports.Modes) == 0 || r.Inside != "" || r.Under != "" {
+		return errors.New("Reports needs Sees, Need, a mode, and the place in the menu")
+	}
+	for _, mode := range r.Reports.Modes {
+		if !kindRe.MatchString(mode.Name) || len(mode.Views) == 0 {
+			return fmt.Errorf("the mode %q of Reports needs a lowercase name and a page", mode.Name)
+		}
+		for _, view := range mode.Views {
+			if !kindRe.MatchString(view.Name) || view.Read == nil {
+				return fmt.Errorf("the page %q of Reports needs a lowercase name and Read", view.Name)
+			}
+		}
 	}
 
 	return nil

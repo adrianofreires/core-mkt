@@ -43,6 +43,7 @@ func (a *agencyTeam) finances(browser *laraveltest.Client, query url.Values) sdk
 		}
 	}
 	a.divides(sums)
+	a.sameInTheResults(browser, asked, sums)
 
 	return sums
 }
@@ -231,7 +232,7 @@ func TestTheSummaryOfTheFinances(t *testing.T) {
 
 	// It is the first page of the finances.
 	res := a.open(a.owner, financeSums)
-	if pages := res.Prop[[]map[string]any]("pages"); len(pages) != 6 || pages[0]["path"] != financeSums {
+	if pages := res.Prop[[]map[string]any]("pages"); len(pages) != 7 || pages[0]["path"] != financeSums {
 		t.Errorf("the pages are %v", pages)
 	}
 	if !strings.Contains(res.Body, `"path":"`+financeSums+`","label":"finance.module.name"`) {

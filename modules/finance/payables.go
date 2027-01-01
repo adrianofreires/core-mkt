@@ -34,7 +34,7 @@ const lacksReceipt = `e.kind = 'out' AND e.supplier <> '' AND e.supplier_receipt
 func (s categorySet) withoutReceipts() []string {
 	ids := []string{"rent"}
 	for _, c := range s {
-		if c.part == partTax || c.part == partBank {
+		if c.part == partTax || c.part == partGain || c.part == partBank {
 			ids = append(ids, c.id)
 		}
 	}

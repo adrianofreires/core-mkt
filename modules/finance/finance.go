@@ -101,6 +101,9 @@ var createChecks string
 //go:embed migrations/0020_explained.sql
 var explainChecks string
 
+//go:embed migrations/0021_profit_taxes.sql
+var addProfitTaxes string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -139,6 +142,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0018", Name: "many_in_a_line", UpSQL: takeMany},
 		{ModuleID: "finance", Version: "0019", Name: "checks", UpSQL: createChecks},
 		{ModuleID: "finance", Version: "0020", Name: "explained", UpSQL: explainChecks},
+		{ModuleID: "finance", Version: "0021", Name: "profit_taxes", UpSQL: addProfitTaxes},
 	}
 }
 
@@ -172,6 +176,7 @@ func (module) Resources() []sdk.Resource {
 			Actions: []sdk.Action{{Name: repeatFrom, Permission: write, Run: follow}},
 			Asks:    append([]sdk.Ask{settling(), receiving()}, explaining()...), Bulk: bulk(), ExportMany: exportMany,
 			Overview:  &sdk.Overview{Sees: sees, Read: overview, First: results},
+			Reports:   reports(),
 			Statement: statement(),
 		},
 	}
