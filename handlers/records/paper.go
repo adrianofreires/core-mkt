@@ -49,8 +49,8 @@ func (p pages) paperIn(ctx context.Context, tx sdk.Tx, id, tab string, props ine
 
 // answer reads something about the text of a record, as JSON.
 func (p pages) answer(r *web.Request, read func(ctx context.Context, tx sdk.Tx, id string) (any, error)) *web.Response {
-	id := r.PathValue("record")
-	if id != "" && !sdk.IsID(id) {
+	id, ok := subjectOf(r)
+	if id != "" && !ok {
 		return web.Abort(http.StatusNotFound)
 	}
 	var found any

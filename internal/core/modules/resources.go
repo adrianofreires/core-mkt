@@ -333,6 +333,11 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 	for _, ask := range r.Asks {
 		permissions = append(permissions, ask.Permission)
 	}
+	if r.Reports != nil {
+		for _, ask := range r.Reports.Asks {
+			permissions = append(permissions, ask.Permission)
+		}
+	}
 	for _, action := range r.Bulk {
 		if action.Permission != "" {
 			permissions = append(permissions, action.Permission)
@@ -402,8 +407,11 @@ func (r *Resource) checkLibrary() error {
 
 // checkAsks also looks for two with the same name, because the address of an ask has only it.
 func (r *Resource) checkAsks() error {
-	names := map[string]bool{}
-	for _, ask := range r.Asks {
+	names, all := map[string]bool{}, r.Asks
+	if r.Reports != nil { // Both share the keys of their texts.
+		all = append(slices.Clone(all), r.Reports.Asks...)
+	}
+	for _, ask := range all {
 		if !kindRe.MatchString(ask.Name) || names[ask.Name] || ask.Form == nil || ask.Look == nil && ask.Run == nil || ask.Permission == "" {
 			return fmt.Errorf("the ask %q needs a lowercase name of its own, a permission, Form, and Look or Run", ask.Name)
 		}

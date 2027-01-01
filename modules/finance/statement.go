@@ -610,6 +610,9 @@ func (c *comparison) take(ctx context.Context, statement string, at int, answer 
 		if err != nil {
 			return err
 		}
+		if err := e.elsewhere(ctx, c.tx); err != nil {
+			return err
+		}
 		if err := e.insert(ctx, c.tx); err != nil {
 			return err
 		}

@@ -104,8 +104,8 @@ function Questions({ home, texts, ask, given, title, form, onClose }: QuestionsP
     );
   };
 
-  const about = form.about?.map((line) => (
-    <p key={line.key} className="text-sm">
+  const about = form.about?.map((line, place) => (
+    <p key={place} className="text-sm">
       {moduleText(line.key, line.values)}
     </p>
   ));

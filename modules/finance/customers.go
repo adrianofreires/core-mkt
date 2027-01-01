@@ -84,9 +84,10 @@ func (l *ledger) readCustomers(ctx context.Context) (*customers, error) {
 			c = &customer{id: s.client}
 			by[s.client] = c
 		}
+		if (part == partRevenue) == (s.kind == kindOut) {
+			s.amount = -s.amount
+		}
 		switch {
-		case part == partRevenue && s.kind == kindOut:
-			c.revenue -= s.amount
 		case part == partRevenue:
 			c.revenue += s.amount
 		case part == partJob:

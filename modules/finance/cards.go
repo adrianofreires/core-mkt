@@ -327,6 +327,9 @@ func (e *entry) reckon(ctx context.Context, tx sdk.Tx, card account, values sdk.
 		ID: sdk.NewID(), Kind: kindOut, Title: title, AccountID: card.ID, Currency: card.Currency, Amount: charged - e.Amount,
 		CategoryID: category, Belongs: monthOf(day), Paid: day, Parts: 1,
 	}
+	if err := rest.elsewhere(ctx, tx); err != nil {
+		return err
+	}
 	if err := rest.insert(ctx, tx); err != nil {
 		return err
 	}

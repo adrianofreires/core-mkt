@@ -646,6 +646,9 @@ func (o entrusted) swap(ctx context.Context, tx sdk.Tx, last entry, kind string,
 		Title: text, Note: "<p>" + html.EscapeString(why) + "</p>", AccountID: where.ID, Currency: o.currency, Amount: amount, ClientID: o.client, Paid: today, Belongs: monthOf(today),
 		SwapID: sdk.NewID(),
 	}
+	if err := half.elsewhere(ctx, tx); err != nil {
+		return err
+	}
 	half.ID, half.Kind, half.CategoryID, half.NoReceipt = sdk.NewID(), theirs, last.CategoryID, theirs == kindOut
 	if err := half.insert(ctx, tx); err != nil {
 		return err

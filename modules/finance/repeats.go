@@ -132,7 +132,7 @@ func (e entry) repeats(ctx context.Context, tx sdk.Tx, before entry, card bool, 
 		months = 12
 	}
 	if s == nil {
-		s = &series{ID: sdk.NewID(), EntryID: e.ID, Months: months, Base: e.turn(), Lag: monthsBetween(e.turn(), e.Belongs)}
+		s = &series{ID: sdk.NewID(), EntryID: e.ID, Months: months, Base: e.turn(), Lag: monthsBetween(e.turn(), cmp.Or(e.Meant, e.Belongs))}
 		s.Day, _ = strconv.Atoi(s.Base[8:])
 		if until != "" && until <= e.turn() {
 			return &sdk.FieldError{Field: "repeat_until", Key: "finance.errors.repeat_until"}
@@ -269,7 +269,10 @@ func bear(ctx context.Context, tx sdk.Tx, s series, today string) error {
 		if card {
 			e.Due, e.Paid = "", day
 		}
-		e.Belongs = sdk.AddMonths(monthOf(day), s.Lag, 1)
+		e.Belongs, e.Meant = sdk.AddMonths(monthOf(day), s.Lag, 1), ""
+		if err := e.elsewhere(ctx, tx); err != nil {
+			return err
+		}
 		if err := e.insert(ctx, tx); err != nil {
 			return err
 		}

@@ -116,6 +116,7 @@ type preparer struct {
 	set      categorySet
 	clients  map[string]sdk.Client
 	last     map[string]before
+	shut     shutMonths
 }
 
 func prepare(ctx context.Context, tx sdk.Tx, bills []sdk.Bill) (p preparer, err error) {
@@ -124,6 +125,9 @@ func prepare(ctx context.Context, tx sdk.Tx, bills []sdk.Bill) (p preparer, err 
 	}
 	p.accounts = slices.DeleteFunc(p.accounts.banks(), func(a account) bool { return a.State != stateActive })
 	if p.set, err = categoriesOf(ctx, tx); err != nil {
+		return p, err
+	}
+	if p.shut, err = closedOf(ctx, tx); err != nil {
 		return p, err
 	}
 	clients, contracts := []string{}, []string{}
@@ -195,6 +199,9 @@ func (p preparer) item(ctx context.Context, tx sdk.Tx, b sdk.Bill) (item sdk.Rea
 	}
 	if b.Partial {
 		say("ready_partial", map[string]any{"from": day(b.From), "to": day(b.To)})
+	}
+	if month := belongs(b); p.shut[month] {
+		say("ready_closed", map[string]any{"month": monthName(tx, month), "open": monthName(tx, p.shut.open(month))})
 	}
 	onlyTheirs := b.Amount == 0 && len(b.Shares) == 0
 	if onlyTheirs {
@@ -341,6 +348,10 @@ func makeBills(ctx context.Context, tx sdk.Tx, month string, answers []sdk.Ready
 	if err != nil {
 		return err
 	}
+	shut, err := closedOf(ctx, tx)
+	if err != nil {
+		return err
+	}
 	for n, answer := range answers {
 		refuse := func(field, key string) error {
 			return &sdk.RowError{Row: n, FieldError: sdk.FieldError{Field: field, Key: key}}
@@ -362,7 +373,7 @@ func makeBills(ctx context.Context, tx sdk.Tx, month string, answers []sdk.Ready
 			values := answer.Values
 			i := invoice{
 				ID: sdk.NewID(), Number: number, ClientID: b.ClientID, Title: values.Get("title"), AccountID: values.Get("account"), Currency: accounts.find(values.Get("account")).Currency,
-				Amount: b.Amount, CategoryID: values.Get("category"), Theirs: b.Theirs, Belongs: belongs(b), Due: values.Get("due_on"),
+				Amount: b.Amount, CategoryID: values.Get("category"), Theirs: b.Theirs, Belongs: shut.open(belongs(b)), Due: values.Get("due_on"),
 				Fine: b.Fine, Interest: b.Interest, Discount: b.Discount, Source: b.Key, SourceID: b.Record, Alone: alone,
 			}
 			if i.Currency != b.Currency {

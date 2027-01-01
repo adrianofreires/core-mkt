@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"time"
 
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
@@ -19,8 +20,21 @@ import (
 // askRoutes adds the changes to a record that need answers first, and what the form of one would do: see sdk.Ask and
 // sdk.Resource.
 func (p pages) askRoutes(route *routing.Router) {
-	for _, ask := range p.Asks {
-		base := p.path() + "/{record}/asks/" + ask.Name
+	p.askAt(route, p.path()+"/{record}/asks/", p.Asks)
+	if p.Reports != nil {
+		p.askAt(route, p.ReportsPath()+"/{month}/asks/", p.Reports.Asks)
+	}
+	if p.Look != nil {
+		route.Middleware(middleware.RequireModule{Permission: p.Write}).Group(func(route *routing.Router) {
+			route.Post(p.path()+"/look", p.look(sdk.Create))
+			route.Post(p.path()+"/{record}/look", p.look(sdk.Edit))
+		})
+	}
+}
+
+func (p pages) askAt(route *routing.Router, home string, asks []sdk.Ask) {
+	for _, ask := range asks {
+		base := home + ask.Name
 		route.Middleware(middleware.RequireModule{Permission: ask.Permission}).Group(func(route *routing.Router) {
 			route.Get(base, p.askForm(ask))
 			if ask.Look != nil {
@@ -34,12 +48,18 @@ func (p pages) askRoutes(route *routing.Router) {
 			}
 		})
 	}
-	if p.Look != nil {
-		route.Middleware(middleware.RequireModule{Permission: p.Write}).Group(func(route *routing.Router) {
-			route.Post(p.path()+"/look", p.look(sdk.Create))
-			route.Post(p.path()+"/{record}/look", p.look(sdk.Edit))
-		})
+}
+
+// subjectOf is the ID of what an address is about: a record, or the first day of a month of the reports.
+func subjectOf(r *web.Request) (id string, ok bool) {
+	if month := r.PathValue("month"); month != "" {
+		day, err := time.Parse(time.DateOnly, month)
+
+		return month, err == nil && day.Day() == 1
 	}
+	id = r.PathValue("record")
+
+	return id, sdk.IsID(id)
 }
 
 func (p pages) copies() bool { return p.Inside == "" && p.Gathers == nil }
@@ -80,9 +100,13 @@ func right(fields []sdk.Field, sent sdk.Values) sdk.Values {
 
 func (p pages) askRun(ask sdk.Ask) func(*web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {
-		id := r.PathValue("record")
-		if !sdk.IsID(id) {
+		id, ok := subjectOf(r)
+		if !ok {
 			return web.Abort(http.StatusNotFound)
+		}
+		about := id
+		if !sdk.IsID(id) { // The audit trail has IDs of records.
+			about = ""
 		}
 		sent, err := valuesOf(r)
 		if err != nil {
@@ -90,6 +114,10 @@ func (p pages) askRun(ask sdk.Ask) func(*web.Request) *web.Response {
 		}
 		var goes *sdk.Goes
 		var outcome modules.Outcome
+		if about == "" {
+			outcome.Details = map[string]any{"month": id}
+		}
+
 		return p.change(r, ask.Permission, ask.Name, &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
 			asked, err := ask.Form(ctx, tx, id)
 			if err != nil {
@@ -104,7 +132,7 @@ func (p pages) askRun(ask sdk.Ask) func(*web.Request) *web.Response {
 			}
 			goes, err = ask.Run(ctx, tx, id, values)
 
-			return id, err
+			return about, err
 		}, func() *web.Response {
 			key := p.key("ask_" + ask.Name + "_done")
 			if goes == nil {
@@ -114,7 +142,12 @@ func (p pages) askRun(ask sdk.Ask) func(*web.Request) *web.Response {
 				key = outcome.Key
 			}
 
-			return form.Done(r, p.address(r, goes.Kind, goes.ID, goes.Tab), key, outcome.Values)
+			to := p.address(r, goes.Kind, goes.ID, goes.Tab)
+			if goes.ID == "" {
+				to = p.addressOfNew(r, goes.Kind, goes.With)
+			}
+
+			return form.Done(r, to, key, outcome.Values)
 		})
 	}
 }
@@ -160,6 +193,16 @@ func (p pages) address(r *web.Request, kind, id, tab string) string {
 	return path
 }
 
+// addressOfNew opens the form of a new record of the module.
+func (p pages) addressOfNew(r *web.Request, kind string, with map[string]string) string {
+	query := url.Values{}
+	for name, value := range with {
+		query.Set(name, value)
+	}
+
+	return p.address(r, kind, "new", "") + "?" + query.Encode()
+}
+
 // askOf is what the screen needs for a question of another record of the module.
 func (p pages) askOf(r *web.Request, turn *sdk.Turn) *sdk.TurnOther {
 	res := services.From(r.Context()).Modules.Sibling(p.Resource, turn.Kind)
@@ -174,26 +217,24 @@ func (p pages) askOf(r *web.Request, turn *sdk.Turn) *sdk.TurnOther {
 	return other
 }
 
-// turnsIn completes what a person may start on the page of a record: the addresses, and the fields of an ask in the page.
-func (p pages) turnsIn(ctx context.Context, tx sdk.Tx, r *web.Request, id string, record *sdk.Record) error {
-	fill := func(turns []sdk.Turn) {
-		for i := range turns {
-			turn := &turns[i]
-			switch {
-			case turn.Ask != "" && turn.ID != "":
-				turn.Other = p.askOf(r, turn)
-			case turn.Ask != "":
-			case turn.ID != "":
-				turn.Href = p.address(r, turn.Kind, turn.ID, turn.Tab)
-			default:
-				with := url.Values{}
-				for name, value := range turn.With {
-					with.Set(name, value)
-				}
-				turn.Href = p.address(r, turn.Kind, "new", "") + "?" + with.Encode()
-			}
+func (p pages) fillTurns(r *web.Request, turns []sdk.Turn) {
+	for i := range turns {
+		turn := &turns[i]
+		switch {
+		case turn.Ask != "" && turn.ID != "":
+			turn.Other = p.askOf(r, turn)
+		case turn.Ask != "":
+		case turn.ID != "":
+			turn.Href = p.address(r, turn.Kind, turn.ID, turn.Tab)
+		default:
+			turn.Href = p.addressOfNew(r, turn.Kind, turn.With)
 		}
 	}
+}
+
+// turnsIn completes what a person may start on the page of a record: the addresses, and the fields of an ask in the page.
+func (p pages) turnsIn(ctx context.Context, tx sdk.Tx, r *web.Request, id string, record *sdk.Record) error {
+	fill := func(turns []sdk.Turn) { p.fillTurns(r, turns) }
 	fill(record.Turns)
 	for i := range record.Banners {
 		fill(record.Banners[i].Turns)

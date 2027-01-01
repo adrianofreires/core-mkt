@@ -1385,6 +1385,11 @@ func (r *Resource) TextKeys(moduleID string) []string {
 			names = append(names, "ask_"+ask.Name+"_run", "ask_"+ask.Name+"_done")
 		}
 	}
+	if r.Reports != nil {
+		for _, ask := range r.Reports.Asks {
+			names = append(names, "ask_"+ask.Name, "ask_"+ask.Name+"_run", "ask_"+ask.Name+"_done")
+		}
+	}
 	for _, list := range r.Lists {
 		names = append(names, list.Name+"_title", list.Name+"_description", list.Name+"_create")
 	}

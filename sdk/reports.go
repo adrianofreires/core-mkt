@@ -12,6 +12,9 @@ type Reports struct {
 	// Modes are ways of reading the same numbers, such as for who knows accounting and for who does not. The first one is the usual.
 	// The page asks for one only when there are more.
 	Modes []ReportMode
+	// Asks change something about a month, such as closing it (EM-145). The ID of each one is the first day of that month, which
+	// [Turn.ID] of a [ReportBlock] has. Form, Look, and Run say who may, as for a record.
+	Asks []Ask
 }
 
 // ReportMode has the pages of a way of reading. A page with the same name in another mode is the same one: who changes the mode
@@ -44,7 +47,7 @@ type Report struct {
 	Blocks []ReportBlock `json:"blocks"`
 }
 
-// ReportBlock has one of these.
+// ReportBlock has one of these, in this order when it has more.
 type ReportBlock struct {
 	// Title is for a page with more than one subject.
 	Title    *Notice      `json:"title,omitempty"`
@@ -52,6 +55,22 @@ type ReportBlock struct {
 	Measures []Measure    `json:"measures,omitempty"`
 	Table    *ReportTable `json:"table,omitempty"`
 	Explain  *Explain     `json:"explain,omitempty"`
+	// Lines are sentences with nothing to add up, such as what happened to a month.
+	Lines []Notice `json:"lines,omitempty"`
+	Steps []Check  `json:"steps,omitempty"`
+	// Act is the main button of the page, and Turns are the others.
+	Act   *Turn  `json:"act,omitempty"`
+	Turns []Turn `json:"turns,omitempty"`
+}
+
+// Check is something to look at before the person goes on, which stops nobody. Done has nothing left to see. Turns and Go lead to
+// where somebody settles it.
+type Check struct {
+	Text  Notice  `json:"text"`
+	About *Notice `json:"about,omitempty"`
+	Done  bool    `json:"done,omitempty"`
+	Turns []Turn  `json:"turns,omitempty"`
+	Go    *Go     `json:"go,omitempty"`
 }
 
 // Explain is a question and its answer, which stays closed until somebody opens it.

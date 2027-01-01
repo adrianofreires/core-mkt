@@ -33,7 +33,10 @@ const (
 	pieceTax    = "tax"  // Withheld by the client. It waits as an entry too, because that money will never come.
 	pieceFee    = "fee"  // Kept by a bank or by a payment service.
 
-	pieceBack       = "back" // Given back to the client.
+	pieceOff        = "off"      // What the agency gave up after it closed the month of the work: less revenue, in an open one.
+	pieceTaxMore    = "tax_more" // Withheld besides what a closed month expected.
+	pieceTaxLess    = "tax_less" // Expected by a closed month, and not withheld.
+	pieceBack       = "back"     // Given back to the client.
 	pieceBackTheirs = "back_theirs"
 )
 
@@ -708,6 +711,10 @@ func invoiceForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 	if err != nil {
 		return nil, err
 	}
+	shut, err := closedOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	edits := target.Operation == sdk.Edit
 	i := invoice{AccountID: target.With["account"], ClientID: target.With["client"], Belongs: monthOf(today), TheirsCategoryID: adsCategory}
 	banks := slices.DeleteFunc(accounts.banks(), func(a account) bool { return a.State != stateActive })
@@ -818,7 +825,7 @@ func invoiceForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 	when(chargesWork,
 		sdk.Field{Name: "category", Kind: sdk.FieldSelect, Label: "finance.entry.category", Required: true, Options: append([]sdk.Option{{Label: "finance.entry.choose"}}, ungrouped(set.options(tx, kindIn, i.CategoryID), set, partRevenue)...), Value: []string{i.CategoryID}, Half: true})
 	when(chargesWork,
-		sdk.Field{Name: "belongs", Kind: sdk.FieldSelect, Label: "finance.entry.belongs", Hint: "finance.invoice.belongs_help", Required: true, Options: months(tx, entry{Belongs: i.Belongs}, today)[1:], Value: []string{i.Belongs}, Half: true})
+		sdk.Field{Name: "belongs", Kind: sdk.FieldSelect, Label: "finance.entry.belongs", Hint: "finance.invoice.belongs_help", Required: true, Options: shut.leaves(months(tx, entry{Belongs: i.Belongs}, today), i.Belongs)[1:], Value: []string{i.Belongs}, Half: true})
 	if !edits {
 		times := []sdk.Option{}
 		for n := 1; n <= maxInstallments; n++ {
@@ -985,6 +992,13 @@ func saveInvoice(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 			i.Belongs = monthOf(values.Get("due_on"))
 		}
 	}
+	shut, err := closedOf(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	if shut[i.Belongs] && i.Belongs != before.Belongs && !i.onlyTheirs() {
+		return "", &sdk.FieldError{Field: "belongs", Key: "finance.errors.belongs_closed", Values: map[string]any{"month": monthName(tx, i.Belongs)}}
+	}
 	if target.Operation == sdk.Edit {
 		if i.Currency != before.Currency {
 			return "", &sdk.FieldError{Field: "account", Key: "finance.errors.other_currency"}
@@ -1131,14 +1145,14 @@ func (i invoice) update(ctx context.Context, tx sdk.Tx, before invoice) error {
 		return err
 	}
 	if i.payments > 0 && (i.Title != before.Title || i.CategoryID != before.CategoryID || i.Belongs != before.Belongs) {
-		for _, piece := range []string{pieceWork, pieceTheirs, pieceLate, pieceTax, pieceFee, pieceBack, pieceBackTheirs} {
+		for _, piece := range []string{pieceWork, pieceTheirs, pieceLate, pieceTax, pieceFee, pieceBack, pieceBackTheirs, pieceOff, pieceTaxMore, pieceTaxLess} {
 			e, err := i.piece(tx, piece, 1)
 			if err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `
-				UPDATE mod_finance.entries SET title = $3, category_id = $4, belongs_on = CASE WHEN piece = 'late' THEN belongs_on ELSE $5::date END, updated_at = NOW(), updated_by = $6
-				WHERE tenant_id = core.rls_tenant_id() AND invoice_id = $1 AND paid_on IS NOT NULL AND piece = $2`, i.ID, piece, e.Title, e.CategoryID, i.Belongs, tx.Person().UserID); err != nil {
+				UPDATE mod_finance.entries SET title = $3, category_id = $4, belongs_on = CASE WHEN piece = 'late' OR belongs_on <> $7::date THEN belongs_on ELSE $5::date END, updated_at = NOW(), updated_by = $6
+				WHERE tenant_id = core.rls_tenant_id() AND invoice_id = $1 AND paid_on IS NOT NULL AND piece = $2`, i.ID, piece, e.Title, e.CategoryID, i.Belongs, tx.Person().UserID, before.Belongs); err != nil {
 				return err
 			}
 		}
@@ -1164,7 +1178,10 @@ func (i invoice) piece(tx sdk.Tx, piece string, amount int64) (e entry, err erro
 		e.Kind, e.CategoryID = kindOut, taxCategory
 	case pieceFee:
 		e.Kind, e.CategoryID = kindOut, feeCategory
-	case pieceBack: // Less revenue, and not an expense: see [books.result].
+	case pieceTaxMore:
+		e.Kind, e.CategoryID = kindOut, taxCategory
+	case pieceTaxLess: // The agency received it, and pays the tax by itself.
+	case pieceBack, pieceOff: // Less revenue, and not an expense: see [books.result].
 		e.Kind = kindOut
 	case pieceBackTheirs:
 		e.Kind, e.CategoryID = kindOut, cmp.Or(i.TheirsCategoryID, adsCategory)

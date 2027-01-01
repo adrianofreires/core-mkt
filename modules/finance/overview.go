@@ -355,7 +355,7 @@ func (b *books) result(all []worked) (amounts map[string]int64, counts map[strin
 	for _, w := range all {
 		part := b.partOf(w.category)
 		counts[part] += w.count
-		if part == partRevenue && w.kind == kindOut { // What went back to a client.
+		if (part == partRevenue) == (w.kind == kindOut) { // What went back to a client, or a tax that turned out to be less.
 			amounts[part] -= w.amount
 
 			continue
@@ -638,11 +638,11 @@ func (b *books) flow(ctx context.Context, sums *sdk.Sums) error {
 // the money. For each one it returns the expense and the revenue without it, so that both sides show what the bank shows.
 func (b *books) kept(ctx context.Context) ([]worked, error) {
 	rows, err := b.tx.Query(ctx, `
-		SELECT v.category, v.kind, -SUM(e.amount)::bigint, COUNT(*)::int FROM mod_finance.entries e
+		SELECT v.category, v.kind, SUM(v.worth)::bigint, COUNT(*)::int FROM mod_finance.entries e
 		JOIN mod_finance.accounts a ON a.tenant_id = e.tenant_id AND a.id = e.account_id
 		JOIN mod_finance.invoices i ON i.tenant_id = e.tenant_id AND i.id = e.invoice_id
-		CROSS JOIN LATERAL (VALUES (e.category_id, 'out'), (i.category_id, 'in')) AS v (category, kind)
-		WHERE e.tenant_id = core.rls_tenant_id() AND e.receipt_id IS NOT NULL AND e.kind = 'out' AND e.account_id = ANY($1::uuid[]) AND `+inMoney+` AND e.paid_on >= a.opened_on
+		CROSS JOIN LATERAL (VALUES (e.category_id, e.kind, -e.amount), (i.category_id, 'in', CASE WHEN e.kind = 'out' THEN -e.amount ELSE e.amount END)) AS v (category, kind, worth)
+		WHERE e.tenant_id = core.rls_tenant_id() AND e.receipt_id IS NOT NULL AND (e.kind = 'out' OR e.piece = 'tax_less') AND e.account_id = ANY($1::uuid[]) AND `+inMoney+` AND e.paid_on >= a.opened_on
 		GROUP BY v.category, v.kind`, b.ids, b.month, b.end)
 
 	return sdk.Collect(rows, err, scanWorked)

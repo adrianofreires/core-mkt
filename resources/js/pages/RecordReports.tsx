@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, router } from '@inertiajs/react';
 import {
+  Button,
   Drawer,
   currencyName,
   formatAmount,
@@ -13,6 +14,8 @@ import {
 import { PageLinks } from '../hours/PageLinks';
 import type { Page } from '../hours/types';
 import { AgencyLayout } from '../layouts/AgencyLayout';
+import { TurnButtons, useTurns } from '../records/asks/Turns';
+import type { Turn } from '../records/asks/asks';
 import { dayAs } from '../records/boards/days';
 import { useFresh } from '../records/fresh';
 import { CARD, H2, MUTED, PRIMARY_LINK } from '../records/look';
@@ -93,7 +96,27 @@ interface Report {
   start?: Say;
   choices?: SumsChoice[];
   more?: SumsChoice[];
-  blocks: { title?: Said; says?: Say[]; measures?: Measure[]; table?: Table; explain?: Explanation }[];
+  blocks: {
+    title?: Said;
+    says?: Say[];
+    measures?: Measure[];
+    table?: Table;
+    explain?: Explanation;
+    lines?: Said[];
+    steps?: Check[];
+    /** The main button of the page, and the others. */
+    act?: Turn;
+    turns?: Turn[];
+  }[];
+}
+
+/** Something to look at before the person goes on, which stops nobody: sdk.Check. */
+interface Check {
+  text: Said;
+  about?: Said;
+  done?: boolean;
+  turns?: Turn[];
+  go?: Go;
 }
 
 interface RecordReportsProps extends Kind {
@@ -113,6 +136,7 @@ export default function RecordReports({ report, modes, mode, tabs, tab, pages, h
   const { path, module } = kind;
   const { title, about, currency, currencies, start, choices = [], more = [], blocks } = report;
   useFresh(['report'], module);
+  const { start: ask, drawer } = useTurns('', kind.texts, []);
   const base = `${path}/reports`;
   const at = (changed: Record<string, string>) => {
     const chosen = Object.fromEntries([...choices, ...more].map(({ name, value }) => [name, value]));
@@ -206,17 +230,62 @@ export default function RecordReports({ report, modes, mode, tabs, tab, pages, h
             {picker}
           </Folded>
         )}
-        {blocks.map(({ title: heads, says, measures, table, explain }, place) => (
+        {blocks.map(({ title: heads, says, measures, table, explain, lines, steps, act, turns }, place) => (
           <div key={place}>
             {heads && <h3 className="mb-3 pt-3 font-semibold">{said(heads)}</h3>}
             {says && <Says says={says} title={t('core.reports.says')} />}
             {measures && <Measures measures={measures} currency={currency} />}
             {table && <TableCard key={`${mode} ${said(table.label)}`} table={table} currency={currency} />}
             {explain && <Explain explain={explain} />}
+            {steps && <Checks steps={steps} start={ask} />}
+            {lines && (
+              <div className="mt-3 max-w-prose space-y-1 text-sm">
+                {lines.map((line, at) => (
+                  <p key={at}>{said(line)}</p>
+                ))}
+              </div>
+            )}
+            {(act || turns) && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {act && (
+                  <Button variant="primary" onClick={() => ask(act)}>
+                    {moduleText(act.label)}
+                  </Button>
+                )}
+                {turns && <TurnButtons turns={turns} start={ask} />}
+              </div>
+            )}
           </div>
         ))}
       </div>
+      {drawer}
     </AgencyLayout>
+  );
+}
+
+function Checks({ steps, start }: { steps: Check[]; start: (turn: Turn) => void }) {
+  return (
+    <ul className={`${CARD} divide-y divide-[var(--border-subtle)]`}>
+      {steps.map(({ text, about, done, turns, go }, place) => (
+        <li key={place} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 text-sm">
+          <div className="min-w-0 flex-1 basis-60">
+            <p className="flex flex-wrap items-center gap-2">
+              <span className={`text-xs ${done ? TONES.positive : TONES.warning}`}>
+                {t(done ? 'core.reports.done' : 'core.reports.to_see')}
+              </span>
+              <span className={done ? '' : 'font-medium'}>{said(text)}</span>
+            </p>
+            {about && <p className={MUTED}>{said(about)}</p>}
+          </div>
+          {turns && <TurnButtons turns={turns} start={start} />}
+          {go && (
+            <Link href={go.href} className="inline-flex min-h-11 items-center underline underline-offset-4">
+              {said(go.label)}
+            </Link>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -443,7 +512,10 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
                         <bdi dir="ltr">{formatNumber(ratio / 100, undefined, 2).replace('-', '−')}</bdi>
                       )}
                       {texts?.map((text) => (
-                        <span key={text.key} className={`block ${amount === undefined ? '' : `text-[11px] font-normal ${MUTED}`}`}>
+                        <span
+                          key={text.key}
+                          className={`block ${amount === undefined ? '' : `text-[11px] font-normal ${MUTED}`}`}
+                        >
                           {said(text)}
                         </span>
                       ))}
