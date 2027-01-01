@@ -17,15 +17,26 @@ export function choicesOf(fields: Field[], values: Values, field: Field): Option
 }
 
 /** Those that exist with the other values: see When in sdk.Field. */
-export const shown = (fields: Field[], values: Values): Field[] =>
-  fields.filter((field) => {
+export const shown = (fields: Field[], values: Values): Field[] => {
+  const exists = (field: Field): boolean => {
     if (!field.when) return true;
+    const parent = fields.find(({ name }) => name === field.when);
+    // The choice about a difference that is gone stays in the form.
+    if ((parent?.over || parent?.under) && !exists(parent)) return false;
     const value = values[field.when]?.[0] ?? '';
+    if (field.over || field.under) {
+      const number = value === '' ? NaN : Number(value);
+
+      return field.over ? number > Number(field.over) : number < Number(field.under);
+    }
     if (!field.is) return value !== '';
-    const flow = value && fields.find(({ name }) => name === field.when)?.kind === 'flow';
+    const flow = value && parent?.kind === 'flow';
 
     return !!field.is?.includes(flow ? ((JSON.parse(value) as Flow).from ?? '') : value);
-  });
+  };
+
+  return fields.filter((field) => exists(field));
+};
 
 function membersOf(fields: Field[], values: Values, name?: string): string[] | undefined {
   const other = fields.find((field) => field.name === name);

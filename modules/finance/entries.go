@@ -31,6 +31,7 @@ type entry struct {
 	InvoiceID, ReceiptID, RefundID, Piece      string // Of an entry that an invoice owns, or empty.
 	Supplier, Receipt                          string // Of an expense: whom the agency pays, and the number of their tax invoice.
 	NoReceipt                                  bool   // Somebody said that this expense has none.
+	RestOf                                     string // The expense whose payment left this one to pay, or empty.
 	Brought                                    bool   // A statement creates it now. The database does not say it.
 }
 
@@ -39,7 +40,7 @@ const entryColumns = `
 		COALESCE(e.category_id, ''), COALESCE(e.client_id::text, ''), e.belongs_on::text, COALESCE(e.due_on::text, ''), COALESCE(e.paid_on::text, ''),
 		COALESCE(e.parts, 0), COALESCE(e.bill_on::text, ''), COALESCE(e.series_id::text, ''), COALESCE(e.area_id::text, ''),
 		COALESCE(e.invoice_id::text, ''), COALESCE(e.receipt_id::text, ''), COALESCE(e.refund_id::text, ''), COALESCE(e.piece, ''),
-		e.supplier, e.supplier_receipt, e.no_receipt`
+		e.supplier, e.supplier_receipt, e.no_receipt, COALESCE(e.rest_of::text, '')`
 
 const selectEntries = `SELECT ` + entryColumns + ` FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id()`
 
@@ -49,7 +50,7 @@ func scan(row sdk.Scanner, e *entry) error { return row.Scan(e.places()...) }
 func (e *entry) places() []any {
 	return []any{&e.ID, &e.Kind, &e.Title, &e.Note, &e.AccountID, &e.Currency, &e.Amount, &e.ToAccountID, &e.ToCurrency, &e.ToAmount,
 		&e.CategoryID, &e.ClientID, &e.Belongs, &e.Due, &e.Paid, &e.Parts, &e.Bill, &e.Series, &e.AreaID,
-		&e.InvoiceID, &e.ReceiptID, &e.RefundID, &e.Piece, &e.Supplier, &e.Receipt, &e.NoReceipt}
+		&e.InvoiceID, &e.ReceiptID, &e.RefundID, &e.Piece, &e.Supplier, &e.Receipt, &e.NoReceipt, &e.RestOf}
 }
 
 // hiding leaves out the entries of the team for who may not know about them. Every query that finds entries has it. A bill of a
@@ -733,9 +734,9 @@ func save(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.Values) 
 func (e entry) insert(ctx context.Context, tx sdk.Tx) error {
 	who := tx.Person()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.entries (id, tenant_id, kind, title, note, account_id, currency, amount, to_account_id, to_currency, to_amount, category_id, client_id, belongs_on, due_on, paid_on, parts, series_id, area_id, created_by, updated_by, supplier, supplier_receipt, no_receipt)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, ''), NULLIF($11::bigint, 0), NULLIF($12, ''), NULLIF($13, '')::uuid, $14, NULLIF($15, '')::date, NULLIF($16, '')::date, NULLIF($17, 0), NULLIF($18, '')::uuid, NULLIF($19, '')::uuid, $20, $20, $21, $22, $23)`,
-		e.ID, who.TenantID, e.Kind, e.Title, e.Note, e.AccountID, e.Currency, e.Amount, e.ToAccountID, e.ToCurrency, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.Series, e.AreaID, who.UserID, e.Supplier, e.Receipt, e.NoReceipt); err != nil {
+		INSERT INTO mod_finance.entries (id, tenant_id, kind, title, note, account_id, currency, amount, to_account_id, to_currency, to_amount, category_id, client_id, belongs_on, due_on, paid_on, parts, series_id, area_id, created_by, updated_by, supplier, supplier_receipt, no_receipt, rest_of)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid, NULLIF($10, ''), NULLIF($11::bigint, 0), NULLIF($12, ''), NULLIF($13, '')::uuid, $14, NULLIF($15, '')::date, NULLIF($16, '')::date, NULLIF($17, 0), NULLIF($18, '')::uuid, NULLIF($19, '')::uuid, $20, $20, $21, $22, $23, NULLIF($24, '')::uuid)`,
+		e.ID, who.TenantID, e.Kind, e.Title, e.Note, e.AccountID, e.Currency, e.Amount, e.ToAccountID, e.ToCurrency, e.ToAmount, e.CategoryID, e.ClientID, e.Belongs, e.Due, e.Paid, e.Parts, e.Series, e.AreaID, who.UserID, e.Supplier, e.Receipt, e.NoReceipt, e.RestOf); err != nil {
 		return err
 	}
 

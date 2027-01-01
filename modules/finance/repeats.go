@@ -259,7 +259,13 @@ func bear(ctx context.Context, tx sdk.Tx, s series, today string) error {
 		from, card := e.ID, e.isPurchase()
 		day := s.next()
 		e.ID, e.Note, e.Series, e.Due, e.Paid = sdk.NewID(), "", s.ID, day, ""
-		e.Receipt = "" // Each time has its own.
+		e.Receipt, e.RestOf = "", "" // Each time has its own.
+		// What a payment left to pay is a part of this one, and not of what it costs each time.
+		var rest int64
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(e.amount), 0)::bigint FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id() AND e.rest_of = $1`, from).Scan(&rest); err != nil {
+			return err
+		}
+		e.Amount += rest
 		if card {
 			e.Due, e.Paid = "", day
 		}

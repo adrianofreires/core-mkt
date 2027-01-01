@@ -467,6 +467,9 @@ export interface Field {
   /** The field exists only with one of these values of another one. */
   when?: string;
   is?: string[];
+  /** Or only while the number of that field is greater, or less, than this. */
+  over?: string;
+  under?: string;
   columns?: Field[];
   /** What the services of a deal need. */
   deal?: DealForm;

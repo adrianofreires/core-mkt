@@ -1,8 +1,10 @@
 package modules
 
 import (
+	"cmp"
 	"errors"
 	"math"
+	"math/big"
 	"net/mail"
 	"slices"
 	"strconv"
@@ -69,12 +71,33 @@ func exists(all []sdk.Field, field sdk.Field, sent map[string][]string) bool {
 	if field.When == "" {
 		return true
 	}
+	if at := slices.IndexFunc(all, func(other sdk.Field) bool { return other.Name == field.When }); at >= 0 && compared(all[at]) && !exists(all, all[at], sent) {
+		return false // The choice about a difference that is gone stays in the form.
+	}
 	chosen := chosenIn(all, sent, field.When)
+	if compared(field) {
+		return compares(field, chosen)
+	}
 	if field.Is == nil {
 		return chosen != ""
 	}
 
 	return slices.Contains(field.Is, chosen)
+}
+
+func compared(field sdk.Field) bool { return field.Over != "" || field.Under != "" }
+
+func compares(field sdk.Field, number string) bool {
+	now, ok := new(big.Rat).SetString(number)
+	limit, known := new(big.Rat).SetString(cmp.Or(field.Over, field.Under))
+	if !ok || !known {
+		return false
+	}
+	if field.Over != "" {
+		return now.Cmp(limit) > 0
+	}
+
+	return now.Cmp(limit) < 0
 }
 
 // chosenIn returns what a field has with what a person sent, or what it had if they did not send it.

@@ -9,94 +9,6 @@ import (
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-// settling says that the money of an entry moved.
-func settling() sdk.Ask {
-	return sdk.Ask{
-		Name: "settle", Permission: write,
-		Form: func(ctx context.Context, tx sdk.Tx, id string) (*sdk.AskForm, error) {
-			e, err := find(ctx, tx, id)
-			if err != nil {
-				return nil, err
-			}
-			if e.Paid != "" || e.InvoiceID != "" {
-				return nil, sdk.ErrNotFound
-			}
-			fields, err := settleFields(ctx, tx, nil)
-			if err != nil {
-				return nil, err
-			}
-			accounts, err := accountsOf(ctx, tx)
-			if err != nil {
-				return nil, err
-			}
-			options := []sdk.Option{}
-			for _, a := range accounts {
-				if !a.isCard() && (a.ID == e.AccountID || a.State == stateActive && a.Currency == e.Currency) {
-					options = append(options, sdk.Option{Value: a.ID, Text: a.Name})
-				}
-			}
-
-			fields = append(fields, sdk.Field{Name: "account", Kind: sdk.FieldSelect, Label: "finance.entry.account", Required: true, Options: options, Value: []string{e.AccountID}, Half: true})
-			if e.isBill() {
-				set, err := categoriesOf(ctx, tx)
-				if err != nil {
-					return nil, err
-				}
-				fields = append(fields,
-					sdk.Field{Name: "charged", Kind: sdk.FieldDecimal, Label: "finance.entry.charged", Hint: "finance.entry.charged_help", Required: true, Unit: e.Currency, Decimals: sdk.CurrencyPlaces(e.Currency), Value: []string{sdk.AmountText(e.Amount, e.Currency)}, Half: true},
-					sdk.Field{Name: "difference", Kind: sdk.FieldSelect, Label: "finance.entry.difference", Hint: "finance.entry.difference_help", Options: append([]sdk.Option{{Label: "finance.entry.no_difference"}}, set.options(tx, kindOut, "")...), Value: []string{""}, Half: true},
-				)
-			}
-
-			return &sdk.AskForm{Fields: fields, About: []sdk.Notice{{Key: "finance.entry.settle_what", Values: map[string]any{"title": e.Title, "amount": tx.Amount(e.Amount, e.Currency)}}}}, nil
-		},
-		Run: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (*sdk.Goes, error) {
-			_, err := settle(ctx, tx, id, values)
-
-			return nil, err
-		},
-	}
-}
-
-func settleFields(ctx context.Context, tx sdk.Tx, _ []string) ([]sdk.Field, error) {
-	today, err := tx.Today(ctx)
-
-	return []sdk.Field{{Name: "paid_on", Kind: sdk.FieldDate, Label: "finance.entry.paid_on", Required: true, Value: []string{today}, Half: true}}, err
-}
-
-// settle keeps the month of the work: paying later does not change when the work was.
-func settle(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (string, error) {
-	before, err := lock(ctx, tx, id)
-	if err != nil {
-		return "", err
-	}
-	if before.Paid != "" {
-		return before.Title, &sdk.Refusal{Key: "finance.bulk.already_paid"}
-	}
-	today, err := tx.Today(ctx)
-	if err != nil {
-		return before.Title, err
-	}
-	e := before
-	if e.Paid = values.Get("paid_on"); e.Paid > today {
-		return before.Title, &sdk.FieldError{Field: "paid_on", Key: "finance.errors.paid_later"}
-	}
-	if values.Has("account") {
-		e.AccountID = values.Get("account")
-	}
-	if e.isBill() && values.Has("charged") {
-		accounts, err := accountsOf(ctx, tx)
-		if err != nil {
-			return e.Title, err
-		}
-		if err := e.reckon(ctx, tx, accounts.find(e.ToAccountID), values); err != nil {
-			return e.Title, err
-		}
-	}
-
-	return e.Title, e.update(ctx, tx, before)
-}
-
 func bulk() []sdk.Bulk {
 	said := func(key string) func(context.Context, sdk.Tx, sdk.Values) (sdk.Notice, error) {
 		return func(context.Context, sdk.Tx, sdk.Values) (sdk.Notice, error) { return sdk.Notice{Key: key}, nil }
@@ -105,7 +17,7 @@ func bulk() []sdk.Bulk {
 	return []sdk.Bulk{
 		{
 			Name: "settle", Label: "finance.bulk.settle", Title: "finance.bulk.settle_title", Help: "finance.bulk.settle_help", Icon: sdk.IconDone, Permission: write,
-			Fields: settleFields, Each: settle, Done: said("finance.bulk.settle_done"),
+			Fields: settleFields, Each: settle, Look: settleAllLook, Done: said("finance.bulk.settle_done"),
 		},
 		assigning(),
 		{
