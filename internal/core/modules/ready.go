@@ -67,17 +67,24 @@ func ReadyAnswers(page *sdk.ReadyPage, sent []sdk.ReadyAnswer) error {
 // Bills runs the functions of the module that sold, with its own role, in the transaction of the person.
 func (r *request) Bills(key string) *sdk.Bills {
 	res := r.reg.byKey(key)
-	if res == nil || res.Bills == nil || !r.reg.inUse(r.who.Principal, res.Module) || !res.Allows(r.who.Principal) {
+	if res == nil || res.Bills == nil {
 		return nil
 	}
 	of, in := *res.Bills, r.as(res)
-	if !of.Sees(in) {
+	// A chore is the work of the agency, which goes on without the person who set it up. Its principal has no permissions.
+	if !r.chore && (!r.reg.inUse(r.who.Principal, res.Module) || !res.Allows(r.who.Principal) || !of.Sees(in)) {
 		return nil
 	}
 
 	return &sdk.Bills{
 		Sees: func(sdk.Tx) bool { return true },
 		Due: func(ctx context.Context, _ sdk.Tx, from, until string) ([]sdk.Bill, error) {
+			if r.chore {
+				if on, err := r.reg.enabled(ctx, r.tx, r.tenant()); err != nil || !slices.Contains(on, res.Module) {
+					return nil, err
+				}
+			}
+
 			return of.Due(ctx, in, from, until)
 		},
 	}

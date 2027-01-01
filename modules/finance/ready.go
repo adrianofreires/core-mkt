@@ -23,7 +23,7 @@ const (
 func ready() *sdk.Ready {
 	return &sdk.Ready{
 		Sees:    func(tx sdk.Tx) bool { return tx.Bills(contractKey) != nil },
-		Waiting: waitingBills, Look: lookReady, Save: saveReady,
+		Waiting: waitingBills, Look: lookReady, Save: saveReady, Turn: turnAlone,
 	}
 }
 
@@ -65,17 +65,23 @@ func billsOf(ctx context.Context, tx sdk.Tx, month string) (waiting, out []sdk.B
 	return waiting, out, nil
 }
 
-// waitingBills looks at this month and, when it is almost over, at the next one.
+// monthsToBill are this month and, when it is almost over, the next one.
+func monthsToBill(today string) []string {
+	months := []string{monthOf(today)}
+	if next := monthOf(sdk.AddDays(today, aheadDays)); next != months[0] {
+		months = append(months, next)
+	}
+
+	return months
+}
+
+// waitingBills counts those of the first month that has any.
 func waitingBills(ctx context.Context, tx sdk.Tx) (int, string, error) {
 	today, err := tx.Today(ctx)
 	if err != nil {
 		return 0, "", err
 	}
-	months := []string{monthOf(today)}
-	if next := monthOf(sdk.AddDays(today, aheadDays)); next != months[0] {
-		months = append(months, next)
-	}
-	for _, month := range months {
+	for _, month := range monthsToBill(today) {
 		if some, _, err := billsOf(ctx, tx, month); err != nil || len(some) > 0 {
 			return len(some), month, err
 		}
@@ -84,11 +90,17 @@ func waitingBills(ctx context.Context, tx sdk.Tx) (int, string, error) {
 	return 0, "", nil
 }
 
-// before is what somebody chose for the last invoice of a contract.
+// before is the last invoice of a contract, of what repeats or of what it charges once.
 type before struct {
 	source, account, category string
 	withheld                  int64
+	once                      bool
+	client, currency          string
+	amount, theirs            int64
+	fine, interest, discount  int64
 }
+
+func lastKey(contract string, once bool) string { return contract + strconv.FormatBool(once) }
 
 // preparer has what each invoice of a month needs.
 type preparer struct {
@@ -113,14 +125,14 @@ func prepare(ctx context.Context, tx sdk.Tx, bills []sdk.Bill) (p preparer, err 
 	if p.clients, err = tx.ClientsByID(ctx, clients...); err != nil {
 		return p, err
 	}
-	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (source_id) source_id::text, account_id::text, category_id, withheld FROM mod_finance.invoices
-		WHERE tenant_id = core.rls_tenant_id() AND source_id = ANY($1::uuid[]) AND void_reason IS NULL ORDER BY source_id, number DESC`, contracts)
+	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (source_id, once) source_id::text, account_id::text, category_id, withheld, source LIKE '%:once:%' AS once, client_id::text, currency, amount, theirs, fine, interest, discount
+		FROM mod_finance.invoices WHERE tenant_id = core.rls_tenant_id() AND source_id = ANY($1::uuid[]) AND void_reason IS NULL ORDER BY source_id, once, number DESC`, contracts)
 	last, err := sdk.Collect(rows, err, func(row sdk.Scanner, b *before) error {
-		return row.Scan(&b.source, &b.account, &b.category, &b.withheld)
+		return row.Scan(&b.source, &b.account, &b.category, &b.withheld, &b.once, &b.client, &b.currency, &b.amount, &b.theirs, &b.fine, &b.interest, &b.discount)
 	})
 	p.last = map[string]before{}
 	for _, one := range last {
-		p.last[one.source] = one
+		p.last[lastKey(one.source, one.once)] = one
 	}
 
 	return p, err
@@ -139,7 +151,7 @@ func stampOf(b sdk.Bill) string {
 }
 
 func (p preparer) item(ctx context.Context, tx sdk.Tx, b sdk.Bill) (item sdk.ReadyItem, err error) {
-	last, known := p.last[b.Record]
+	last, known := p.last[lastKey(b.Record, b.Once())]
 	if !known {
 		if last.withheld, err = usuallyWithheld(ctx, tx, b.ClientID); err != nil {
 			return item, err
@@ -263,6 +275,9 @@ func lookReady(ctx context.Context, tx sdk.Tx, month string) (*sdk.ReadyPage, er
 		}
 		page.Month = cmp.Or(page.Month, monthOf(today))
 	}
+	if page.Auto, err = aloneNow(ctx, tx); err != nil {
+		return nil, err
+	}
 	waiting, out, err := billsOf(ctx, tx, page.Month)
 	if err != nil {
 		return nil, err
@@ -293,6 +308,10 @@ func lookReady(ctx context.Context, tx sdk.Tx, month string) (*sdk.ReadyPage, er
 // saveReady makes the invoices. The Core compared each answer with the page, and the charges are read again after the lock, in
 // case somebody else has just confirmed the same ones.
 func saveReady(ctx context.Context, tx sdk.Tx, month string, answers []sdk.ReadyAnswer) error {
+	return makeBills(ctx, tx, month, answers, false)
+}
+
+func makeBills(ctx context.Context, tx sdk.Tx, month string, answers []sdk.ReadyAnswer, alone bool) error {
 	if err := lockCategories(ctx, tx, false); err != nil {
 		return err
 	}
@@ -330,7 +349,7 @@ func saveReady(ctx context.Context, tx sdk.Tx, month string, answers []sdk.Ready
 			i := invoice{
 				ID: sdk.NewID(), Number: number, ClientID: b.ClientID, Title: values.Get("title"), AccountID: values.Get("account"), Currency: accounts.find(values.Get("account")).Currency,
 				Amount: b.Amount, CategoryID: values.Get("category"), Theirs: b.Theirs, Belongs: belongs(b), Due: values.Get("due_on"),
-				Fine: b.Fine, Interest: b.Interest, Discount: b.Discount, Source: b.Key, SourceID: b.Record,
+				Fine: b.Fine, Interest: b.Interest, Discount: b.Discount, Source: b.Key, SourceID: b.Record, Alone: alone,
 			}
 			if i.Currency != b.Currency {
 				return refuse("account", "finance.errors.other_currency")

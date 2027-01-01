@@ -146,3 +146,80 @@ func TestAnInvoiceNeedsAnAccountInTheCurrencyOfTheContract(t *testing.T) {
 	}
 	a.confirm(a.owner, month, sdk.ReadyMake, page.Items, nil).AssertOK().AssertSee(`"refused"`)
 }
+
+func TestTheInvoicesThatRepeatAlone(t *testing.T) {
+	a := newFinanceTeam(t)
+	itau := a.newAccount("Itaú", "0 BRL")
+	client := a.newClient(a.owner, "Padaria Sol")
+	due := url.Values{"deal": {dealOf(func(d *sdk.Deal) { d.Day = 28 }, monthlyLine("Posts", 5000_00))}}
+	a.signedContract(client, "Social media", due)
+	_, _, today := a.signedContract(client, "Never checked", due)
+	month := today[:8] + "01"
+	next, later := sdk.AddMonths(month, 1, 1), sdk.AddMonths(month, 2, 1)
+	turn := func(on bool) *webtest.Response {
+		return a.sendJSON(a.owner, http.MethodPost, readyPath+"/auto", map[string]any{"on": on})
+	}
+	titles := func() string {
+		return a.ask(`SELECT COALESCE(string_agg(concat_ws(' ', title, belongs_on, alone), ', ' ORDER BY number), '') FROM mod_finance.invoices WHERE tenant_id = '` + a.tenant() + `' AND void_reason IS NULL`)
+	}
+	only := func(month, title string) []sdk.ReadyItem {
+		for _, item := range a.prepared(month).Items {
+			if strings.HasPrefix(item.Title, title) {
+				return []sdk.ReadyItem{item}
+			}
+		}
+
+		return nil
+	}
+	a.confirm(a.owner, month, sdk.ReadyMake, only(month, "Social media"), nil).AssertOK().AssertSee(`"made":1`)
+	first := titles()
+
+	// It starts off, and looks only from some days before the month on.
+	a.agenda(moment(sdk.AddDays(next, -5), "12:00"))
+	assertText(t, "while it is off", titles(), first)
+	turn(true).AssertOK()
+	if auto := a.prepared(month).Auto; auto == nil || !auto.On || auto.By == "" || len(auto.Since) != len(today) {
+		t.Errorf("got %+v", auto)
+	}
+	a.agenda(moment(sdk.AddDays(next, -15), "12:00"))
+	assertText(t, "too early", titles(), first)
+	a.agenda(moment(sdk.AddDays(next, -5), "12:00"))
+	a.agenda(moment(sdk.AddDays(next, -5), "12:01"))
+	a.agenda(moment(sdk.AddDays(next, -4), "12:00"))
+	second := titles()
+	if strings.Count(second, "Social media") != 2 || !strings.HasSuffix(second, next+" t") || strings.Contains(second, "Never checked") {
+		t.Fatalf("got %q", second)
+	}
+	if len(only(next, "Never checked")) != 1 || len(only(next, "Social media")) != 0 {
+		t.Error("the one that nobody checked does not wait")
+	}
+	id := a.ask(`SELECT id::text FROM mod_finance.invoices WHERE alone AND tenant_id = '` + a.tenant() + `'`)
+	a.open(a.owner, invoicesPath+"/"+id).AssertOK().AssertSee("finance.invoice.made_alone")
+
+	// What somebody cancelled does not come back on its own, and neither does what changed.
+	a.resolve(a.owner, invoicesPath+"/"+id, "void", url.Values{"reason": {"Wrong"}}).AssertPropCount("errors", 0)
+	a.agenda(moment(sdk.AddDays(next, -3), "12:00"))
+	assertText(t, "after it was cancelled", titles(), first)
+	left := a.ask(`SELECT id::text FROM mod_finance.invoices WHERE void_reason IS NULL AND tenant_id = '` + a.tenant() + `'`)
+	a.form(a.owner, http.MethodPut, invoicesPath+"/"+left, billed(client, itau, "Social media", "4000", url.Values{"belongs": {month}, "due_on": {sdk.AddDays(month, 27)}})).AssertPropCount("errors", 0)
+	first = titles()
+	a.agenda(moment(sdk.AddDays(later, -5), "12:00"))
+	assertText(t, "another amount", titles(), first)
+	turn(false).AssertOK()
+	if auto := a.prepared(month).Auto; auto == nil || auto.On {
+		t.Errorf("got %+v", auto)
+	}
+}
+
+func TestWhoTurnsOnTheInvoicesThatRepeat(t *testing.T) {
+	a := newFinanceTeam(t)
+	a.newAccount("Itaú", "0 BRL")
+	a.signedContract(a.newClient(a.owner, "Padaria Sol"), "Social media", nil)
+	a.allow("Team member", "core.parties.read", "finance.read", "finance.write", "contracts.read", "contracts.values")
+	bia := a.limited("bia", "assigned_accounts")
+	if auto := a.open(bia, readyPath).AssertOK().Prop[sdk.ReadyPage]("ready").Auto; auto != nil {
+		t.Errorf("whoever sees a part of the agency got %+v", auto)
+	}
+	a.sendJSON(bia, http.MethodPost, readyPath+"/auto", map[string]any{"on": true}).AssertNotFound()
+	assertText(t, "nobody turned it on", a.ask(`SELECT count(*)::text FROM mod_finance.auto_bills WHERE tenant_id = '`+a.tenant()+`'`), "0")
+}
