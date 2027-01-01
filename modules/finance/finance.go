@@ -98,6 +98,9 @@ var takeMany string
 //go:embed migrations/0019_checks.sql
 var createChecks string
 
+//go:embed migrations/0020_explained.sql
+var explainChecks string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -135,6 +138,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0017", Name: "only_theirs", UpSQL: chargeOnlyTheirs},
 		{ModuleID: "finance", Version: "0018", Name: "many_in_a_line", UpSQL: takeMany},
 		{ModuleID: "finance", Version: "0019", Name: "checks", UpSQL: createChecks},
+		{ModuleID: "finance", Version: "0020", Name: "explained", UpSQL: explainChecks},
 	}
 }
 
@@ -157,7 +161,7 @@ func (module) Resources() []sdk.Resource {
 			Statuses: accountStates, SetStatus: setState, ListEditor: areaEditor(),
 			List: listAccounts, Show: showAccount, Form: accountForm, Save: saveAccount,
 			Delete:         &sdk.Deletion{Permission: configure, Run: removeAccount},
-			CurrenciesUsed: currenciesUsed, Asks: []sdk.Ask{checking()},
+			CurrenciesUsed: currenciesUsed, Asks: []sdk.Ask{checking(), bringing(), accepting()},
 		},
 		{
 			Kind: entryKind, Path: "finance", Icon: sdk.IconMoney, Read: read, Write: write, OfClient: true, Refills: []string{"account", "to"},
@@ -166,7 +170,7 @@ func (module) Resources() []sdk.Resource {
 			List:       list, Matching: matching, Search: search, Show: show, Form: form, Save: save,
 			Delete:  &sdk.Deletion{Permission: erase, Run: removeOne},
 			Actions: []sdk.Action{{Name: repeatFrom, Permission: write, Run: follow}},
-			Asks:    []sdk.Ask{settling(), receiving()}, Bulk: bulk(), ExportMany: exportMany,
+			Asks:    append([]sdk.Ask{settling(), receiving()}, explaining()...), Bulk: bulk(), ExportMany: exportMany,
 			Overview:  &sdk.Overview{Sees: sees, Read: overview, First: results},
 			Statement: statement(),
 		},

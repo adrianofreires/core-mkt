@@ -77,13 +77,25 @@ type Turn struct {
 	Label string `json:"label"`
 	About string `json:"about,omitempty"`
 	// Kind is that of the other record. With an ID the turn opens it, and without one it opens the form of a new one, with
-	// With in [Target.With]: the kind has to name each of its keys in [Resource.Refills].
+	// With in [Target.With]: the kind has to name each of its keys in [Resource.Refills]. With an Ask too, the question is one
+	// of that record, and the person stays on this page: With are then answers that they do not see, each in a [FieldHidden].
 	Kind string            `json:"-"`
 	ID   string            `json:"-"`
 	Tab  string            `json:"-"`
-	With map[string]string `json:"-"`
-	// Href is filled in by the Core.
-	Href string `json:"href,omitempty"`
+	With map[string]string `json:"with,omitempty"`
+	// Now makes the change at once, for one that the person takes back as easily.
+	Now bool `json:"now,omitzero"`
+	// Href and Other are filled in by the Core.
+	Href  string     `json:"href,omitempty"`
+	Other *TurnOther `json:"other,omitempty"`
+}
+
+// TurnOther is what a screen has to know of the [Ask] of another record.
+type TurnOther struct {
+	Address string `json:"address"`
+	Texts   string `json:"texts"`
+	Danger  bool   `json:"danger,omitzero"`
+	Looks   bool   `json:"looks,omitzero"`
 }
 
 // Banner is something about a record that waits for a decision, above its tabs.

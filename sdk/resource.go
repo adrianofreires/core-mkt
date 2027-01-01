@@ -791,6 +791,8 @@ type GridLine struct {
 	Details []Fact `json:"details,omitempty"`
 	// Shifts are details too: what changed, before and after.
 	Shifts []Shift `json:"shifts,omitempty"`
+	// Turns go below the first cell.
+	Turns []Turn `json:"turns,omitempty"`
 }
 
 // Panel is a block of a record. Label, Hint, and Empty are keys of texts.

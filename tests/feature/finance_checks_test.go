@@ -47,7 +47,7 @@ func TestUntilWhenAnAccountIsChecked(t *testing.T) {
 	assertText(t, "a later day", a.checked(itau), "finance.account.check_same")
 	a.form(a.owner, http.MethodDelete, rent, nil)
 	assertText(t, "an older day", a.checked(itau), "finance.account.check_changed")
-	if page := a.open(a.owner, itau+"?tab=checks").AssertOK(); len(page.Prop[[]sdk.Banner]("record.banners")) != 1 || len(page.Prop[[]sdk.GridLine]("record.panels.0.table.rows")) != 2 {
+	if page := a.open(a.owner, itau+"?tab=checks").AssertOK(); len(page.Prop[[]sdk.Banner]("record.banners")) != 1 || len(page.Prop[[]sdk.GridLine]("record.panels.2.table.rows")) != 2 {
 		t.Error("the page of the account does not say it")
 	}
 

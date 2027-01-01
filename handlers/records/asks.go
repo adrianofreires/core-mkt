@@ -160,12 +160,28 @@ func (p pages) address(r *web.Request, kind, id, tab string) string {
 	return path
 }
 
+// askOf is what the screen needs for a question of another record of the module.
+func (p pages) askOf(r *web.Request, turn *sdk.Turn) *sdk.TurnOther {
+	res := services.From(r.Context()).Modules.Sibling(p.Resource, turn.Kind)
+	if res == nil {
+		return nil
+	}
+	other := &sdk.TurnOther{Address: pages{res}.path() + "/" + turn.ID, Texts: pages{res}.key("")}
+	if at := slices.IndexFunc(res.Asks, func(ask sdk.Ask) bool { return ask.Name == turn.Ask }); at >= 0 {
+		other.Danger, other.Looks = res.Asks[at].Danger, res.Asks[at].Look != nil
+	}
+
+	return other
+}
+
 // turnsIn completes what a person may start on the page of a record: the addresses, and the fields of an ask in the page.
 func (p pages) turnsIn(ctx context.Context, tx sdk.Tx, r *web.Request, id string, record *sdk.Record) error {
 	fill := func(turns []sdk.Turn) {
 		for i := range turns {
 			turn := &turns[i]
 			switch {
+			case turn.Ask != "" && turn.ID != "":
+				turn.Other = p.askOf(r, turn)
 			case turn.Ask != "":
 			case turn.ID != "":
 				turn.Href = p.address(r, turn.Kind, turn.ID, turn.Tab)
@@ -185,6 +201,11 @@ func (p pages) turnsIn(ctx context.Context, tx sdk.Tx, r *web.Request, id string
 	for i := range record.Panels {
 		panel := &record.Panels[i]
 		fill(panel.Turns)
+		if panel.Table != nil {
+			for line := range panel.Table.Rows {
+				fill(panel.Table.Rows[line].Turns)
+			}
+		}
 		if panel.Kind != sdk.PanelAsk {
 			continue
 		}
