@@ -237,10 +237,13 @@ type Payment struct {
 	Gross    int64  `json:"gross"`
 	Fee      int64  `json:"fee"`
 	Back     int64  `json:"back"`
-	PaidOn   string `json:"paidOn"`
-	Day      string `json:"day"`
-	Coming   bool   `json:"coming"`
-	Disputed bool   `json:"disputed"`
+	// Settled is what Gross was worth in the balance, in SettledIn, when the service exchanged it. Then Fee is in that currency.
+	Settled   int64  `json:"settled"`
+	SettledIn string `json:"settledIn"`
+	PaidOn    string `json:"paidOn"`
+	Day       string `json:"day"`
+	Coming    bool   `json:"coming"`
+	Disputed  bool   `json:"disputed"`
 	// Whole says that the service only gives back everything, and Gone that somebody disconnected it.
 	Whole bool `json:"whole"`
 	Gone  bool `json:"gone"`
@@ -254,14 +257,14 @@ type Payment struct {
 func Payments(ctx context.Context, tx *sql.Tx, of Of) ([]Payment, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT c.id::text, g.provider, COALESCE(y.way, c.way), COALESCE(y.gross, c.gross), COALESCE(y.fee, c.fee), COALESCE(y.back, 0), COALESCE(y.paid_on, c.paid_on)::text, COALESCE(y.day, c.day)::text,
-			y.id IS NULL, c.disputed, g.erased_at IS NOT NULL, COALESCE(f.state, ''), COALESCE(f.amount, 0), COALESCE(f.link, '')
+			y.id IS NULL, COALESCE(y.settled, c.settled, 0), COALESCE(y.settled_currency, c.settled_currency, ''), c.disputed, g.erased_at IS NOT NULL, COALESCE(f.state, ''), COALESCE(f.amount, 0), COALESCE(f.link, '')
 		FROM core.gateway_charges c JOIN core.gateways g ON g.tenant_id = c.tenant_id AND g.id = c.gateway_id
 		LEFT JOIN core.gateway_payments y ON y.tenant_id = c.tenant_id AND y.charge_id = c.id
 		LEFT JOIN LATERAL (SELECT f.state, f.amount, f.link FROM core.gateway_refunds f WHERE f.tenant_id = c.tenant_id AND f.charge_id = c.id ORDER BY f.asked_at DESC, f.id DESC LIMIT 1) f ON TRUE
 		WHERE c.tenant_id = $1 AND c.record_key = $2 AND c.record_id = $3 AND (y.id IS NOT NULL OR c.state = 'coming' AND c.gross IS NOT NULL) ORDER BY c.created_at, c.id`, of.Tenant, of.Key, of.ID)
 
 	return sdk.Collect(rows, err, func(row sdk.Scanner, p *Payment) error {
-		return row.Scan(&p.ID, &p.Provider, &p.Way, &p.Gross, &p.Fee, &p.Back, &p.PaidOn, &p.Day, &p.Coming, &p.Disputed, &p.Gone, &p.Asked, &p.Amount, &p.Link)
+		return row.Scan(&p.ID, &p.Provider, &p.Way, &p.Gross, &p.Fee, &p.Back, &p.PaidOn, &p.Day, &p.Coming, &p.Settled, &p.SettledIn, &p.Disputed, &p.Gone, &p.Asked, &p.Amount, &p.Link)
 	})
 }
 

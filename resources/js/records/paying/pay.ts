@@ -12,6 +12,8 @@ export interface Offer {
   coming: boolean;
   /** No money is real. */
   test: boolean;
+  /** What draws the ways that the client finishes on the page. */
+  form?: { kind: 'stripe'; name: string; key: string; script: string; ways: PayWay[] };
 }
 
 export interface PayPage {
@@ -49,6 +51,9 @@ export interface Payment {
   gross: number;
   fee: number;
   back: number;
+  /** What the gross was worth in the balance, when the service exchanged it. Then the fee is in that currency. */
+  settled: number;
+  settledIn: string;
   paidOn: string;
   day: string;
   coming: boolean;

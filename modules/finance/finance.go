@@ -110,6 +110,9 @@ var createClosings string
 //go:embed migrations/0023_awaited.sql
 var addAwaited string
 
+//go:embed migrations/0024_exchanges.sql
+var addExchanges string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -151,6 +154,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0021", Name: "profit_taxes", UpSQL: addProfitTaxes},
 		{ModuleID: "finance", Version: "0022", Name: "closings", UpSQL: createClosings},
 		{ModuleID: "finance", Version: "0023", Name: "awaited", UpSQL: addAwaited},
+		{ModuleID: "finance", Version: "0024", Name: "exchanges", UpSQL: addExchanges},
 	}
 }
 

@@ -514,7 +514,7 @@ func (i invoice) settle(ctx context.Context, tx sdk.Tx, r receipt, action string
 
 // takeBack undoes a payment.
 func (i invoice) takeBack(ctx context.Context, tx sdk.Tx, r receipt) error {
-	if err := dropPieces(ctx, tx, `receipt_id = $1`, r.ID); err != nil {
+	if err := dropPieces(ctx, tx, `(receipt_id = $1 OR exchange_id = $1)`, r.ID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM mod_finance.receipts WHERE id = $1`, r.ID); err != nil {

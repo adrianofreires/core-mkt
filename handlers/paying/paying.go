@@ -61,6 +61,14 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	// The browser keeps the rules of the first answer, which comes before it says which link it is.
+	forms, err := money(r).Forms(r.Context(), tenant)
+	if err != nil {
+		return web.Fail(err)
+	}
+	for _, one := range forms {
+		middleware.UseForm(r.Context(), one.Scripts, one.Frames, one.Connects)
+	}
 	props := inertia.Props{"step": "again"}
 	if token != "" {
 		seen, locale, err := store(r).Read(r.Context(), tenant, token)

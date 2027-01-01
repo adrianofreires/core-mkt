@@ -777,6 +777,7 @@
     "finance.invoice.entry_tax_less": "{title}, less tax withheld than expected",
     "finance.invoice.entry_tax_more": "{title}, more tax withheld than expected",
     "finance.invoice.entry_theirs": "{title}, client's money",
+    "finance.invoice.exchange": "{title}, exchange",
     "finance.invoice.extra_carried": "Fine and interest left from the last payment",
     "finance.invoice.extra_fine": "Fine",
     "finance.invoice.extra_interest": "Interest",

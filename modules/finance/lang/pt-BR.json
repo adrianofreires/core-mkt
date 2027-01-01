@@ -777,6 +777,7 @@
     "finance.invoice.entry_tax_less": "{title}, imposto retido a menos que o esperado",
     "finance.invoice.entry_tax_more": "{title}, imposto retido a mais que o esperado",
     "finance.invoice.entry_theirs": "{title}, dinheiro do cliente",
+    "finance.invoice.exchange": "{title}, câmbio",
     "finance.invoice.extra_carried": "Multa e juros que faltaram no último pagamento",
     "finance.invoice.extra_fine": "Multa",
     "finance.invoice.extra_interest": "Juros",

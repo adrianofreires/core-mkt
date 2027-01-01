@@ -1,0 +1,16 @@
+{
+    "id": "stripe",
+    "version": "0.1.0",
+    "core_sdk_version": "0.52.0",
+    "kind": "domain_module",
+    "license": "LicenseRef-Core-MKT",
+    "db_schema": "mod_stripe",
+    "requires": [],
+    "enhances": [],
+    "ui_mode": "declarative",
+    "supports_guest_links": false,
+    "permissions": {
+        "agency": [],
+        "portal": []
+    }
+}

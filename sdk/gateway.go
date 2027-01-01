@@ -2,9 +2,14 @@ package sdk
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
+	"net/url"
 	"slices"
+	"time"
 )
 
 // This file has the services that receive money on the internet for an agency (EM-149). One module describes each of them, and
@@ -37,6 +42,16 @@ type Gateway struct {
 	Ways       []PayWay
 	// Live and Test are the addresses of the service, with https. Nothing else is ever asked.
 	Live, Test string
+	// Exchanges says that the service charges in any of those currencies, and gives the agency another one: see
+	// [GatewayCharged.Settled]. Then the money may go to an account in another currency than that of the record.
+	Exchanges bool
+	// OnlyToday says that a charge is of the amount of one day, because the service knows no discount, fine, or interest. The Core makes
+	// another one when the amount changes.
+	OnlyToday bool
+	// Headers go in every request, such as the version of the service.
+	Headers map[string]string
+	// Inside is the form of the service in the page of the agency, or nil.
+	Inside *GatewayInside
 	// NeedsDocument says that a client without the number of their company or person cannot pay with it.
 	NeedsDocument bool
 	// IsTest reports whether a key is of the test environment.
@@ -45,9 +60,9 @@ type Gateway struct {
 	Sign func(key string) (header, value string)
 	// Account says whose key it is. An [ErrGatewayKey] says that the service does not accept it.
 	Account func(ctx context.Context, call GatewayCall) (GatewayAccount, error)
-	// Listen asks the service to warn an address of every change, with a secret that only the two know, and returns the ID of
-	// that. Hears reports whether it still does, and Deafen ends it.
-	Listen func(ctx context.Context, call GatewayCall, hook GatewayHook) (id string, err error)
+	// Listen asks the service to warn an address of every change, with a secret that only the two know. Hears reports whether it still
+	// does, and Deafen ends it.
+	Listen func(ctx context.Context, call GatewayCall, hook GatewayHook) (GatewayListening, error)
 	Hears  func(ctx context.Context, call GatewayCall, id string) (bool, error)
 	Deafen func(ctx context.Context, call GatewayCall, id string) error
 	// Warned checks a warning that came, and says what it is about. It is only a hint: the Core always asks the service what
@@ -69,12 +84,39 @@ type Gateway struct {
 	Show func(ctx context.Context, call GatewayCall, charge GatewayCharged, way PayWay) (GatewayShown, error)
 }
 
+// GatewayInside is a form that a service draws in the page of the agency, so that a client pays without leaving it, and what they write
+// goes only to the service. Nothing is charged before they send it.
+type GatewayInside struct {
+	// Kind is the form, which the Core knows how to draw.
+	Kind string
+	Ways []PayWay
+	// Script is the address of the code of the service. Scripts, Frames, and Connects are what the page lets it reach, and only the
+	// page with the form does.
+	Script                    string
+	Scripts, Frames, Connects []string
+	// Fits reports whether a text looks like the public key that the browser needs, of the same environment as the key. Pair makes
+	// sure that both are of the same account, with a call that has the public one.
+	Fits func(public, key string) bool
+	Pair func(ctx context.Context, call, public GatewayCall) error
+}
+
+// FormStripe is the only [GatewayInside.Kind] for now.
+const FormStripe = "stripe"
+
+// Draws reports whether a way has a form in the page.
+func (g *Gateway) Draws(way PayWay) bool {
+	return g.Inside != nil && slices.Contains(g.Inside.Ways, way)
+}
+
 // Texts are the keys that the module needs, after its ID: what the service is for, what each way costs, the steps to find the
-// key, one in each line, what to check when the service refuses the key, and why it refuses to give money back.
+// key, one in each line, what to check when the service refuses the key, or the public one, and why it refuses to give money back.
 func (g *Gateway) Texts() []string {
 	all := []string{}
 	for _, name := range []string{"about", "how", "key_wrong", "stays", "refund_refused"} {
 		all = append(all, "gateway."+g.ID+"_"+name)
+	}
+	if g.Inside != nil {
+		all = append(all, "gateway."+g.ID+"_public_wrong")
 	}
 	for _, way := range g.Ways {
 		all = append(all, "gateway."+g.ID+"_cost_"+string(way))
@@ -92,21 +134,36 @@ func SameSecret(got, want string) bool {
 	return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
+// SignedWith reports whether a signature, in hexadecimal, is the HMAC-SHA256 of a message with a secret.
+func SignedWith(secret, message, signature string) bool {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(message))
+
+	return secret != "" && SameSecret(signature, hex.EncodeToString(mac.Sum(nil)))
+}
+
 // Mistakes of a service.
 var (
 	// ErrGatewayKey says that the service does not accept the key.
 	ErrGatewayKey = errors.New("sdk: the service does not accept the key")
 	// ErrGatewayDown says that it did not answer, or not as it should. Somebody tries again later.
 	ErrGatewayDown = errors.New("sdk: the service does not answer")
-	// ErrGatewayForeign says that a warning did not come from the service.
-	ErrGatewayForeign = errors.New("sdk: the warning is not of the service")
+	// ErrGatewayForeign says that a warning did not come from the service, or that the public key is not of the same account.
+	ErrGatewayForeign = errors.New("sdk: this is not of the service")
 )
 
 // GatewayCall makes a request to the service, with the key of the agency, which the module never sees.
 type GatewayCall interface {
-	// Do sends in as JSON, when there is one, and reads the answer into out, when there is one. path starts with a slash. The
+	// Do sends in as JSON, or as a form when it is a [GatewayForm], and reads the answer into out, when there is one. path starts with a slash. The
 	// error is ErrGatewayKey, ErrNotFound, ErrGatewayDown, or a [GatewayRefusal].
 	Do(ctx context.Context, method, path string, in, out any) error
+}
+
+// GatewayForm is for the services that take forms. With Once, which is the same when somebody sends the same request again, the service
+// does it only one time.
+type GatewayForm struct {
+	Fields url.Values
+	Once   string
 }
 
 // GatewayRefusal is a request that the service understood and refused.
@@ -127,6 +184,10 @@ type GatewayAccount struct {
 // GatewayHook is where the service warns.
 type GatewayHook struct{ URL, Email, Secret string }
 
+// GatewayListening is what the service calls its warnings. Secret is for one that does not take that of the [GatewayHook], and chooses
+// another one.
+type GatewayListening struct{ ID, Secret string }
+
 // GatewayWarning is something that happened. ID is the same when the service repeats it. Charge is the charge, and Ref how the
 // Core calls it: the Core ignores those of what it did not charge.
 type GatewayWarning struct{ ID, Charge, Ref string }
@@ -140,6 +201,8 @@ type GatewayCharge struct {
 	Ref, Payer, About string
 	Amount            Money
 	Due               string
+	// Today is what the client pays today, with all of that. It is the whole charge of a service with [Gateway.OnlyToday].
+	Today int64
 	// Ways are those that the client may choose.
 	Ways []PayWay
 	// Discount is for who pays until Due, and Fine and Interest, in hundredths of a percent, for who pays after it. The interest
@@ -171,6 +234,12 @@ type GatewayCharged struct {
 	// reached the balance, or will reach it.
 	Gross, Fee  int64
 	PaidOn, Day string
+	// PaidAt is for a service that says the moment and not the day, which the Core finds on the clock of the agency.
+	PaidAt time.Time
+	// Settled is what Gross was worth in the balance, when the service exchanged it for another currency. Then Fee is in that one
+	// too, and SettledBack is what left the balance because of Back. Nobody else ever exchanges anything.
+	Settled     Money
+	SettledBack int64
 	// Disputed says that the client told their bank that they do not recognize the purchase, and that nobody decided yet.
 	Disputed bool
 	// Back is what went back to the client, Moving what is on its way, and Denied how many times the service gave up.
@@ -188,4 +257,6 @@ type GatewayShown struct {
 	Image string `json:"image,omitempty"`
 	// Link is a page or a PDF of the service, or empty.
 	Link string `json:"link,omitempty"`
+	// Secret lets the form of [Gateway.Inside] pay this charge, and nothing else.
+	Secret string `json:"secret,omitempty"`
 }

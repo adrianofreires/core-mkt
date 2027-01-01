@@ -31,11 +31,12 @@ type PayPlace struct {
 }
 
 // Payment is money that came by a [Gateway]. Gross is what the client paid on PaidOn, and Fee what the service kept of it. The
-// rest was in the place on Day.
+// rest was in the place on Day. Settled is what Gross was worth there, when the service exchanged it: then Fee is in that currency.
 type Payment struct {
 	Place       string
 	Gross, Fee  int64
 	PaidOn, Day string
+	Settled     Money
 }
 
 // PayAwaited is money that is not in the balance yet. Day is when it should arrive, or empty for none. Disputed says that the client
@@ -50,7 +51,9 @@ type PayAwaited struct {
 type PayReturn struct {
 	Place, Reason string
 	Amount        int64
-	Disputed      bool
+	// Settled is what left Place, when it has another currency.
+	Settled  Money
+	Disputed bool
 }
 
 // PayTerms are what a [Gateway] charges for a record, so that one charge is right on any day until somebody pays it.

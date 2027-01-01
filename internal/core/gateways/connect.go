@@ -48,21 +48,25 @@ type secret struct {
 
 func secretKey(id string) string { return "g" + id }
 
+// hookKey is where the secret of the warnings is, for a service that chooses it.
+func hookKey(id string) string { return "h" + id }
+
 // connection is a row of core.gateways.
 type connection struct {
 	id, tenant, provider, key, place string
 	author, hook                     string
+	public                           string // The key that the browser of a client has, or empty.
 	ways                             []string
-	closed                           bool
+	closed, test                     bool
 }
 
 const selectConnections = `
-	SELECT g.id::text, g.tenant_id::text, g.provider, g.record_key, g.place_id::text, g.author_id::text, g.hook_id, ARRAY_TO_STRING(g.ways, ','), g.closed_at IS NOT NULL
+	SELECT g.id::text, g.tenant_id::text, g.provider, g.record_key, g.place_id::text, g.author_id::text, g.hook_id, ARRAY_TO_STRING(g.ways, ','), g.closed_at IS NOT NULL, g.test, g.public_key
 	FROM core.gateways g WHERE g.tenant_id = $1 AND g.erased_at IS NULL`
 
 func scanConnection(row sdk.Scanner, c *connection) error {
 	var ways string
-	err := row.Scan(&c.id, &c.tenant, &c.provider, &c.key, &c.place, &c.author, &c.hook, &ways, &c.closed)
+	err := row.Scan(&c.id, &c.tenant, &c.provider, &c.key, &c.place, &c.author, &c.hook, &ways, &c.closed, &c.test, &c.public)
 	c.ways = strings.Split(ways, ",")
 
 	return err
@@ -223,11 +227,40 @@ func (s *Store) Look(ctx context.Context, of *modules.Gateway, key string) (sdk.
 	return account, of.IsTest(key), nil
 }
 
+// pair makes sure that the public key is of the same account as the other one. Without it, only a client would find the mistake.
+func (s *Store) pair(ctx context.Context, of *modules.Gateway, key, public string) error {
+	if of.Inside == nil {
+		return nil
+	}
+	wrong := &sdk.FieldError{Field: "public", Key: of.Module + ".gateway." + of.ID + "_public_wrong"}
+	if len(public) > MaxKey || strings.ContainsFunc(public, func(c rune) bool { return c <= ' ' || c > '~' }) || !of.Inside.Fits(public, key) {
+		return wrong
+	}
+	err := of.Inside.Pair(ctx, call{s.Client, of, key}, call{s.Client, of, public})
+	if errors.Is(err, sdk.ErrGatewayForeign) {
+		return wrong
+	}
+
+	return trouble(of, err)
+}
+
+// Try is Look with everything that somebody pasted.
+func (s *Store) Try(ctx context.Context, of *modules.Gateway, c Choice) (sdk.GatewayAccount, bool, error) {
+	account, test, err := s.Look(ctx, of, c.Key)
+	if err == nil {
+		err = s.pair(ctx, of, strings.TrimSpace(c.Key), strings.TrimSpace(c.Public))
+	}
+
+	return account, test, err
+}
+
 // Choice is what somebody answers about a service.
 type Choice struct {
-	Key   string
-	Place string
-	Ways  []string
+	Key string
+	// Public is the key for the browser, for a service with a form in the page.
+	Public string
+	Place  string
+	Ways   []string
 }
 
 // check returns the place and the ways of a choice, in the order of the service.
@@ -267,8 +300,10 @@ func (s *Store) check(ctx context.Context, p *auth.Principal, of *modules.Gatewa
 
 // Connect keeps a key, and asks the service to warn this server. The person confirmed who they are just before.
 func (s *Store) Connect(ctx context.Context, p *auth.Principal, of *modules.Gateway, res *modules.Resource, c Choice, ip string) error {
-	c.Key = strings.TrimSpace(c.Key)
-	account, test, err := s.Look(ctx, of, c.Key)
+	if c.Key, c.Public = strings.TrimSpace(c.Key), strings.TrimSpace(c.Public); of.Inside == nil {
+		c.Public = ""
+	}
+	account, test, err := s.Try(ctx, of, c)
 	if err != nil {
 		return err
 	}
@@ -296,9 +331,9 @@ func (s *Store) Connect(ctx context.Context, p *auth.Principal, of *modules.Gate
 
 	return s.system(ctx, p.TenantID, false, func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO core.gateways (id, tenant_id, provider, test, record_key, place_id, ways, account_name, account_document, hook_id, problem, author_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-			id, p.TenantID, of.ID, test, res.ListKey(), c.Place, ways, account.Name, account.Document, hook, problem, p.MembershipID); err != nil {
+			INSERT INTO core.gateways (id, tenant_id, provider, test, record_key, place_id, ways, account_name, account_document, hook_id, problem, author_id, public_key)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+			id, p.TenantID, of.ID, test, res.ListKey(), c.Place, ways, account.Name, account.Document, hook, problem, p.MembershipID, c.Public); err != nil {
 			return err
 		}
 
@@ -318,12 +353,51 @@ func (s *Store) listen(ctx context.Context, c connection, to call, kept secret, 
 	if err != nil || !strings.HasPrefix(root, "https://") {
 		return ""
 	}
-	id, err := to.of.Listen(ctx, to, sdk.GatewayHook{URL: root + HookPath + "/" + c.provider + "/" + c.id, Email: email, Secret: kept.Hook})
+	made, err := to.of.Listen(ctx, to, sdk.GatewayHook{URL: root + HookPath + "/" + c.provider + "/" + c.id, Email: email, Secret: kept.Hook})
 	if err != nil {
 		return ""
 	}
+	if made.Secret != "" {
+		if err := s.keepHook(ctx, c, made.Secret); err != nil { // Nobody would believe its warnings.
+			_ = to.of.Deafen(ctx, to, made.ID)
 
-	return id
+			return ""
+		}
+	}
+
+	return made.ID
+}
+
+// keepHook keeps the secret that a service chose for its warnings, in place of the one of before.
+func (s *Store) keepHook(ctx context.Context, c connection, word string) error {
+	if err := s.system(ctx, c.tenant, false, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM core.tenant_secrets WHERE tenant_id = $1 AND namespace = $2 AND secret_key = $3`, c.tenant, namespace, hookKey(c.id))
+
+		return err
+	}); err != nil {
+		return err
+	}
+	sealed, err := vault.NewStore(s.DB, s.Keys).Own(ctx, c.tenant, namespace, hookKey(c.id), func() ([]byte, error) { return []byte(word), nil })
+	if err != nil {
+		return err
+	}
+	sealed.Zero()
+
+	return nil
+}
+
+// hookSecret is what the warnings of a connection bring.
+func (s *Store) hookSecret(ctx context.Context, c connection, kept secret) (string, error) {
+	sealed, err := vault.NewStore(s.DB, s.Keys).GetForRuntime(ctx, c.tenant, namespace, hookKey(c.id))
+	if errors.Is(err, vault.ErrSecretNotFound) {
+		return kept.Hook, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer sealed.Zero()
+
+	return string(sealed.Bytes()), nil
 }
 
 // Change is another place, or other ways. The charges that are open are made again when a client comes.
@@ -372,7 +446,12 @@ func (s *Store) NewKey(ctx context.Context, p *auth.Principal, res *modules.Reso
 	}); err != nil {
 		return err
 	}
-	if account.Document != document || test != was { // Its charges and its clients are of the other account.
+	// Its charges and its clients are of the other account.
+	same := account.Document == document
+	if before.public != "" { // Some keys cannot say whose they are, and the public one always can.
+		same = s.pair(ctx, old.of, key, before.public) == nil
+	}
+	if !same || test != was {
 		return &sdk.FieldError{Field: "key", Key: "core.gateways.other_account"}
 	}
 	kept.Key = key

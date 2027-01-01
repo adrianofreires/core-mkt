@@ -27,6 +27,9 @@ type gatewayLine struct {
 	Name       string       `json:"name"`
 	Ways       []sdk.PayWay `json:"ways"`
 	Currencies []string     `json:"currencies"`
+	// Public says that it also needs the key for the browser, and Exchanges that it takes an invoice in another currency than the account.
+	Public    bool `json:"public"`
+	Exchanges bool `json:"exchanges"`
 }
 
 // charging returns what the services charge for the person, or nil.
@@ -59,17 +62,18 @@ func Payments(r *web.Request) *web.Response {
 		if !slices.ContainsFunc(desk.Currencies, one.Charges) && !slices.ContainsFunc(desk.Connected, func(c gateways.Connected) bool { return c.Provider == one.ID }) {
 			continue
 		}
-		lines = append(lines, gatewayLine{one.ID, one.Module, one.Name, one.Ways, one.Currencies})
+		lines = append(lines, gatewayLine{one.ID, one.Module, one.Name, one.Ways, one.Currencies, one.Inside != nil, one.Exchanges})
 	}
 
 	return page.Settings(r, "SettingsPayments", "core.settings.payments", inertia.Props{
-		"gateways": lines, "desk": desk, "portal": services.From(r.Context()).Portal.Exists(), "found": r.Session().Get("found"),
+		"currencies": desk.Currencies, "gateways": lines, "desk": desk, "portal": services.From(r.Context()).Portal.Exists(), "found": r.Session().Get("found"),
 	})
 }
 
 type gatewayFields struct {
-	Place *string  `json:"place"`
-	Ways  []string `json:"ways"`
+	Place  *string  `json:"place"`
+	Public *string  `json:"public"`
+	Ways   []string `json:"ways"`
 	// Secrets never stay in the session: see DontFlash in bootstrap.
 	Secrets struct {
 		Key *string `json:"key"`
@@ -85,6 +89,9 @@ func withGateways(r *web.Request, done string, fn func(p *auth.Principal, res *m
 	c := gateways.Choice{Ways: fields.Ways}
 	if fields.Secrets.Key != nil {
 		c.Key = *fields.Secrets.Key
+	}
+	if fields.Public != nil {
+		c.Public = *fields.Public
 	}
 	if fields.Place != nil {
 		c.Place = *fields.Place
@@ -126,7 +133,7 @@ func TryGateway(r *web.Request) *web.Response {
 		if err != nil {
 			return err
 		}
-		account, test, err := store.Look(r.Context(), of, c.Key)
+		account, test, err := store.Try(r.Context(), of, c)
 		found = map[string]any{"name": account.Name, "document": account.Document, "test": test}
 
 		return err
