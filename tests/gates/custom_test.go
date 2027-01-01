@@ -19,8 +19,9 @@ const customValue = marker + " extra"
 // withoutFields are the lists of the Core that are not registers, and why. Whatever someone registers has custom
 // fields (EM-81), so a new line here needs a reason.
 var withoutFields = map[string]string{
-	"core.hours":         "a report of what the timer and the tasks already have",
-	"contracts.addendum": "a change to a contract, which has the fields",
+	"core.hours":           "a report of what the timer and the tasks already have",
+	"finance.client_money": "what the entries of each client add up to",
+	"contracts.addendum":   "a change to a contract, which has the fields",
 }
 
 func TestEveryRegisterHasCustomFields(t *testing.T) {

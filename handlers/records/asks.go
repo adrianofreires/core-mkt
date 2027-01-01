@@ -42,7 +42,7 @@ func (p pages) askRoutes(route *routing.Router) {
 	}
 }
 
-func (p pages) copies() bool { return p.Inside == "" }
+func (p pages) copies() bool { return p.Inside == "" && p.Gathers == nil }
 
 func (p pages) askForm(ask sdk.Ask) func(*web.Request) *web.Response {
 	return func(r *web.Request) *web.Response {

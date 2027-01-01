@@ -43,7 +43,7 @@ func (s categorySet) withoutReceipts() []string {
 }
 
 // takesReceipt reports whether somebody may say the tax invoice of an entry.
-func (e entry) takesReceipt() bool { return e.Kind == kindOut && e.InvoiceID == "" }
+func (e entry) takesReceipt() bool { return e.Kind == kindOut && e.InvoiceID == "" && e.SwapID == "" }
 
 // lacks is [lacksReceipt] for an entry that is already here.
 func (e entry) lacks(set categorySet, today string) bool {
@@ -109,7 +109,16 @@ func receiving() sdk.Ask {
 				return nil, sdk.ErrNotFound
 			}
 
-			return &sdk.AskForm{Fields: e.receiptFields()}, nil
+			set, err := categoriesOf(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			fields := e.receiptFields()
+			if e.ofClient(set) {
+				fields = append(fields, e.receiptOnField())
+			}
+
+			return &sdk.AskForm{Fields: fields}, nil
 		},
 		Run: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (*sdk.Goes, error) {
 			before, err := lock(ctx, tx, id)
@@ -118,6 +127,9 @@ func receiving() sdk.Ask {
 			}
 			e := before
 			e.takeReceipt(values)
+			if values.Has("receipt_on") {
+				e.ReceiptOn = values.Get("receipt_on")
+			}
 			if err := e.update(ctx, tx, before); err != nil {
 				return nil, err
 			}
@@ -324,30 +336,6 @@ func addDues(ctx context.Context, tx sdk.Tx, page *sdk.List, q sdk.ListQuery, se
 	}
 
 	return cover(ctx, tx, page, set, accounts, all, terms.Currency)
-}
-
-// entrusted is what a client sent for the agency to spend in their name, without what it already spent.
-type entrusted struct {
-	client, currency string
-	held, toSpend    int64
-}
-
-// entrustedTo reads them. It needs [sees]. What partners and lenders bring is of no client.
-func entrustedTo(ctx context.Context, tx sdk.Tx, set categorySet) ([]entrusted, error) {
-	ids := []string{}
-	for _, c := range set {
-		if c.part == partOutside && c.id != "partners-money" && c.id != "loans" {
-			ids = append(ids, c.id)
-		}
-	}
-	rows, err := tx.Query(ctx, `
-		SELECT e.client_id::text, e.currency, COALESCE(SUM(CASE WHEN e.kind = 'in' THEN e.amount ELSE -e.amount END) FILTER (WHERE e.paid_on IS NOT NULL), 0)::bigint,
-			COALESCE(SUM(e.amount) FILTER (WHERE e.paid_on IS NULL AND e.kind = 'out'), 0)::bigint
-		FROM mod_finance.entries e WHERE e.tenant_id = core.rls_tenant_id() AND e.client_id IS NOT NULL AND e.category_id = ANY($1::text[]) GROUP BY e.client_id, e.currency`, ids)
-
-	return sdk.Collect(rows, err, func(row sdk.Scanner, o *entrusted) error {
-		return row.Scan(&o.client, &o.currency, &o.held, &o.toSpend)
-	})
 }
 
 // cover compares what the accounts have with what there is to pay, in each currency. Money that is of a client pays only what the

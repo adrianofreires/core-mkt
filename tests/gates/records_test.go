@@ -41,6 +41,14 @@ func (l *lab) try(t *testing.T, found problems) {
 	owner := l.who(l.mine, l.owner, sdk.DataScopeAll, nil)
 	var records []record
 	kinds := slices.DeleteFunc(slices.Clone(l.registry.Resources()), func(res *modules.Resource) bool { return res.Module != l.manifest.ID })
+	gathered := []record{} // Nobody creates one of these, and the client of the lab is theirs.
+	kinds = slices.DeleteFunc(kinds, func(res *modules.Resource) bool {
+		if res.Gathers != nil {
+			gathered = append(gathered, record{res: res, id: l.client})
+		}
+
+		return res.Gathers != nil
+	})
 	first := len(kinds)
 	for i := 0; i < len(kinds); i++ {
 		res, target := kinds[i], sdk.Target{Operation: sdk.Create}
@@ -71,6 +79,9 @@ func (l *lab) try(t *testing.T, found problems) {
 	}
 	for i := range records {
 		l.ask(t, found, owner, &records[i])
+	}
+	for _, one := range gathered {
+		l.strangersDoNot(t, found, one)
 	}
 
 	for _, one := range records {
@@ -465,7 +476,7 @@ func (l *lab) keepsFiles(t *testing.T, who modules.Who, one record) (keeps bool)
 
 // copiesInForm reports that a copy starts in the form, and not at once.
 func copiesInForm(res *modules.Resource) bool {
-	return res.Copy == nil && !res.Inline && res.Inside == ""
+	return res.Copy == nil && !res.Inline && res.Inside == "" && res.Gathers == nil
 }
 
 // partsOf are the parts of an export that the module writes itself.
@@ -484,9 +495,11 @@ func (l *lab) reads(one record, id string) []attempt {
 	res := one.res
 	all := []attempt{
 		{"Show", func(ctx context.Context, tx sdk.Tx) (any, error) { return res.Show(ctx, tx, id, "") }},
-		{"the form to change it", func(ctx context.Context, tx sdk.Tx) (any, error) {
+	}
+	if res.Form != nil {
+		all = append(all, attempt{"the form to change it", func(ctx context.Context, tx sdk.Tx) (any, error) {
 			return res.Form(ctx, tx, sdk.Target{Operation: sdk.Edit, ID: id})
-		}},
+		}})
 	}
 	if copiesInForm(res) {
 		all = append(all, attempt{"the form to copy it", func(ctx context.Context, tx sdk.Tx) (any, error) {
@@ -538,6 +551,9 @@ func (l *lab) reads(one record, id string) []attempt {
 // changes are the ways to change one record that every module has.
 func (l *lab) changes(one record, id string) []attempt {
 	res := one.res
+	if res.Save == nil {
+		return nil
+	}
 	all := []attempt{{"Save", func(ctx context.Context, tx sdk.Tx) (any, error) {
 		return res.Save(ctx, tx, sdk.Target{Operation: sdk.Edit, ID: id}, maps.Clone(one.values))
 	}}}

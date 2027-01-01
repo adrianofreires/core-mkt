@@ -136,6 +136,10 @@ func TestTheGatesRefuseWhatIsWrong(t *testing.T) {
 			b.resource.Inside, b.resource.List, b.resource.Search, b.resource.Copy, b.resource.Matching = "plan", nil, nil, nil, nil
 		}},
 
+		{name: "a form for what only adds up others", gate: contract, says: "nobody writes its records", make: func(b *broken) {
+			b.resource.Gathers = func(context.Context, sdk.Tx) (bool, error) { return true, nil }
+		}},
+
 		{name: "a list without the filters of the custom fields", gate: contract, says: "List ignores the filter of a custom field", make: func(b *broken) {
 			list := b.resource.List
 			b.resource.List = func(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.List, error) {

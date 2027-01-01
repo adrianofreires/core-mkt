@@ -125,6 +125,8 @@ func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 		cell = sdk.LabelCell("finance.account.kind_" + value)
 	case "repeat":
 		cell = sdk.LabelCell("finance.entry.repeat_" + cmp.Or(value, "no"))
+	case "receipt_on":
+		cell = sdk.LabelCell(receiptNames[value])
 	case "area":
 		a, _ := n.areas.find(value)
 		cell = sdk.TextCell(a.name)

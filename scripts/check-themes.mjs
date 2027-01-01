@@ -534,6 +534,10 @@ try {
   const unpaid = await send(page, '/app/finance', values({ kind: 'out', title: 'Accountant', account: id(bank), amount: '650', category_out: 'accountant', paid: 'no', due_on: month(1), repeat: 'month' }));
   assert.match(unpaid, /^\/app\/finance\/[0-9a-f-]{36}$/, 'the finances refused what the form sends');
 
+  // What the agency spends for a client, with a tax invoice in its own name.
+  await send(page, '/app/finance', values({ kind: 'out', title: 'Ads', account: id(bank), amount: '900', category_out: 'client-ads', client: id(client), paid: 'yes', paid_on: month(0), supplier: 'Network', supplier_receipt: '12', receipt_on: 'agency' }));
+  const entrusted = `/app/finance-clients/${id(client)}`;
+
   const card = await send(page, '/app/finance-accounts', values({ name: 'Card', kind: 'card', company: id(company), closes_day: '25', due_day: '5', pays_from: id(bank) }));
   const purchase = await send(page, '/app/finance', values({ kind: 'out', title: 'Monitor', account: id(card), amount: '1200', category_out: 'equipment', paid_on: month(0), parts: '3' }));
   await page.goto(`${address}${card}`);
@@ -554,7 +558,7 @@ try {
   const paths = [
     '/app/finance-invoices', '/app/finance-invoices?tab=all', '/app/finance-invoices/new', '/app/finance-invoices/ready', charged, `${charged}/edit`, received, `${received}?tab=activity`, `${client}/finance-invoices`,
     card, `${card}/edit`, `/app/finance/new?account=${id(card)}`, purchase, `${purchase}/edit`, bill, `${bill}/edit`,
-    '/app/finance/overview', '/app/finance/overview?by=money', '/app/finance/statement', '/app/finance/payables', '/app/finance/payables?tab=receipt', '/app/finance/new?list=payables', '/app/finance', '/app/finance?repeat=yes', '/app/finance/new', unpaid, `${unpaid}/edit`, `${unpaid}?tab=activity`, '/app/finance/categories', '/app/finance-accounts/areas', '/app/finance-accounts', '/app/finance-accounts/new', bank, `${client}/finance`,
+    '/app/finance/overview', '/app/finance/overview?by=money', '/app/finance/statement', '/app/finance/payables', '/app/finance/payables?tab=receipt', '/app/finance/new?list=payables', '/app/finance-clients', entrusted, '/app/finance', '/app/finance?repeat=yes', '/app/finance/new', unpaid, `${unpaid}/edit`, `${unpaid}?tab=activity`, '/app/finance/categories', '/app/finance-accounts/areas', '/app/finance-accounts', '/app/finance-accounts/new', bank, `${client}/finance`,
     '/app/settings/portal', '/app/approvals', '/app/approvals?tab=all', '/app/approvals?new=1', '/app/approvals/reasons', piece, `${client}/approvals`,
     '/app/announcements', '/app/announcements/all', '/app/announcements/new',
     '/app', '/app/clients', client, `${client}/edit`, filled, `${filled}/edit`, '/app/clients/new', '/app/contacts', '/app/clients/import',

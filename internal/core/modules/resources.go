@@ -109,6 +109,29 @@ func (r *Registry) share() error {
 	return nil
 }
 
+// PagesIn are the [Resource.Pages] of a person, without those of a kind that [sdk.Resource.Gathers] nothing yet.
+func (r *Registry) PagesIn(ctx context.Context, tx sdk.Tx, res *Resource) ([]Page, error) {
+	if res.Pages == nil {
+		return nil, nil
+	}
+	raw, _, who := Inside(tx)
+	pages := res.Pages(who.Principal)
+	for _, one := range r.resources {
+		if one.Gathers == nil || one.Module != res.Module || !one.Allows(who.Principal) {
+			continue
+		}
+		any, err := one.Gathers(ctx, r.Inside(raw, who, one))
+		if err != nil {
+			return nil, err
+		}
+		if !any {
+			pages = slices.DeleteFunc(pages, func(page Page) bool { return page.Path == "/app/"+one.Path })
+		}
+	}
+
+	return pages, nil
+}
+
 // SidePath is the address of one of [Resource.Lists].
 func (r *Resource) SidePath(list sdk.SideList) string { return "/app/" + r.Path + "/" + list.Name }
 
@@ -245,6 +268,9 @@ func (r *Resource) check(manifest sdk.Manifest) error {
 		return fmt.Errorf("the path %q must be the id of the module, or start with it and a hyphen", r.Path)
 	case slices.Contains(corePaths, r.Path):
 		return fmt.Errorf("the path %q belongs to the Core", r.Path)
+	case r.Gathers != nil && (r.Under == "" || r.List == nil || r.Show == nil || r.Form != nil || r.Save != nil || r.Copy != nil || r.Delete != nil || r.Import != nil || r.Inline || r.Own || len(r.Statuses) > 0):
+		return errors.New("a kind that Gathers others is Under one of them, with List and Show, and nobody writes its records")
+	case r.Gathers != nil:
 	case r.List == nil && r.Inside == "" || r.Show == nil || r.Form == nil || r.Save == nil:
 		return errors.New("List, Show, Form, and Save are required")
 	case r.Inside != "" && (r.List != nil || r.Copy != nil || r.Inline || r.Search != nil || r.Import != nil || r.Matching != nil):

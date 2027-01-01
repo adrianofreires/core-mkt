@@ -58,6 +58,11 @@ type Resource struct {
 	// Under is the kind of the module on whose place of the menu these records are, or empty. Both lists then share a page, with
 	// a tab for each one that the person reads, whose name is that of the module.
 	Under string
+	// Gathers is for what only adds up records of another kind, such as the money of each client: nobody registers one, so there
+	// is no form, no copy, no deletion, and no custom field, and only [Asks] change something. The ID is that of what it adds up
+	// for, such as the client. It reports whether there is anything, and until then no page leads to the list. The kind is Under
+	// another one.
+	Gathers func(ctx context.Context, tx Tx) (bool, error)
 	// Lists are other lists of these records, each one with a page of its own beside the first, such as what is still to pay.
 	Lists []SideList
 	// Look returns what the form of a record would do, while somebody writes it, or is nil. It goes with a [FieldDeal] that
@@ -1356,6 +1361,9 @@ func (r *Resource) TextKeys(moduleID string) []string {
 	}
 	if r.Save != nil && !r.Inline {
 		names = append(names, "edit", "save", "saved", "back_to_one")
+	}
+	if r.Gathers != nil {
+		names = append(names, "back")
 	}
 	if r.Inside != "" {
 		names = slices.DeleteFunc(names, func(name string) bool { return name == "copy" || name == "back" })
