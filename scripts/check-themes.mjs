@@ -11,6 +11,8 @@ const [address, email, password, pictures] = process.argv.slice(2);
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 if (pictures) mkdirSync(pictures, { recursive: true });
 
+// Today on the clock of the agency, which check-image.sh creates. That of UTC is already tomorrow there in the evening.
+const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 const PHONE = { width: 390, height: 844 };
 const COMPUTER = { width: 1280, height: 800 };
 const browser = await startBrowser({ viewport: COMPUTER, reducedMotion: 'reduce' });
@@ -70,7 +72,7 @@ try {
   await setUpTwoFactor(page);
   await page.getByRole('heading', { name: 'Home' }).waitFor();
 
-  const day = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const day = (days) => new Date(Date.parse(TODAY) + days * 86_400_000).toISOString().slice(0, 10);
   for (const [name, from, to] of [['Founding day', day(1), day(1)], ['Recess', day(20), day(26)], ['Carnival', day(-30), day(-30)]]) {
     await send(page, '/app/settings/holidays', { name, from, to });
   }
@@ -198,8 +200,9 @@ try {
   await send(page, `${contract}/actions/checklist`, values({ change: JSON.stringify({ op: 'list_add', list, name: 'Before they sign' }) }));
   await send(page, `${contract}/actions/checklist`, values({ change: JSON.stringify({ op: 'item_add', list, items: ['Address', 'Who signs'].map((text) => ({ id: crypto.randomUUID(), text })) }) }));
 
-  const month = (back) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - back, 1)).toISOString().slice(0, 10);
-  const lastDay = (back) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - back + 1, 0)).toISOString().slice(0, 10);
+  const [year, now] = TODAY.split('-').map(Number);
+  const month = (back) => new Date(Date.UTC(year, now - 1 - back, 1)).toISOString().slice(0, 10);
+  const lastDay = (back) => new Date(Date.UTC(year, now - back, 0)).toISOString().slice(0, 10);
   const months = Array.from({ length: 12 }, (_, at) => ({ month: month(14 - at).slice(0, 7), rate: at === 3 ? -8 : 33 }));
   const run = (more) => ({ name: 'IPCA', from: months[0].month, to: months[11].month, months, percent: 354, value: '3.54', source: 'IPCA, Banco Central', ...more });
   const late = month(2).slice(0, 7);
