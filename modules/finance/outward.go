@@ -114,8 +114,12 @@ func forClient(ctx context.Context, tx sdk.Tx, id string) (string, *sdk.Document
 	less := func(name string, amount int64) { // The sign goes before the currency, as on the pages.
 		charged.Lines = append(charged.Lines, sdk.DocumentLine{Name: name, Value: "-" + tx.Amount(amount, i.Currency)})
 	}
-	line(i.Title, i.Amount, false)
-	if i.Theirs > 0 {
+	if i.onlyTheirs() {
+		line(i.Title, i.Theirs, false)
+	} else {
+		line(i.Title, i.Amount, false)
+	}
+	if i.Theirs > 0 && i.Amount > 0 {
 		theirs, _ := set.find(i.TheirsCategoryID)
 		name, err := theirs.called(tx)
 		if err != nil {

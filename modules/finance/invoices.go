@@ -37,6 +37,12 @@ const (
 	pieceBackTheirs = "back_theirs"
 )
 
+// What a new invoice charges. One of client money alone has no work, so Amount is zero and it never counts for the profit.
+const (
+	chargesWork   = "work"
+	chargesTheirs = "client"
+)
+
 // The categories that only the module chooses. Those that an agency took away are still there, out of use: see [categoriesOf].
 const (
 	lateCategory = "late-fees"
@@ -125,6 +131,9 @@ func (i invoice) leftTheirs() int64 {
 	return i.Theirs - i.paidTheirs
 }
 
+// onlyTheirs reports an invoice without any work of the agency.
+func (i invoice) onlyTheirs() bool { return i.Amount == 0 && i.Theirs > 0 }
+
 func (i invoice) left() int64 { return i.leftWork() + i.leftTheirs() }
 
 // held is what the client will still withhold for the taxes of the agency.
@@ -180,7 +189,7 @@ func (i invoice) numbered(tx sdk.Tx) (string, error) {
 func invoiceResource() sdk.Resource {
 	return sdk.Resource{
 		Kind: invoiceKind, Path: "finance-invoices", Icon: sdk.IconMoney, Read: read, Write: write, Under: entryKind, OfClient: true,
-		Refills: []string{"account", "client"},
+		Refills: []string{"account", "client", "charges"},
 		List:    listInvoices, Matching: matchInvoices, Search: searchInvoices, Show: showInvoice, Form: invoiceForm, Save: saveInvoice,
 		Asks: invoiceAsks(), ExportMany: exportInvoices, ForClient: forClient, Ready: ready(),
 	}
@@ -483,7 +492,9 @@ func showInvoice(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 	fact("entry.client", sdk.ClientCell(clients[i.ClientID]))
 	fact("entry.situation", sdk.LabelCell("finance.invoice.is_"+i.situation(today)))
 	fact("entry.due_on", i.dueCell(today))
-	fact("entry.belongs", sdk.TextCell(monthName(tx, i.Belongs)))
+	if !i.onlyTheirs() {
+		fact("entry.belongs", sdk.TextCell(monthName(tx, i.Belongs)))
+	}
 	fact("entry.account_in", sdk.TextCell(account.Name))
 	companies, err := tx.Companies(ctx)
 	if err != nil {
@@ -602,8 +613,12 @@ func (i invoice) charged(tx sdk.Tx, today string, set categorySet, all []receipt
 		grid.Rows = append(grid.Rows, one)
 	}
 	work, _ := set.find(i.CategoryID)
-	line(sdk.TextCell(i.Title), work.cell(), money(i.Amount))
-	if i.Theirs > 0 {
+	if i.onlyTheirs() {
+		line(sdk.TextCell(i.Title), sdk.LabelCell("finance.invoice.theirs_about"), money(i.Theirs))
+	} else {
+		line(sdk.TextCell(i.Title), work.cell(), money(i.Amount))
+	}
+	if i.Theirs > 0 && i.Amount > 0 {
 		theirs, _ := set.find(i.TheirsCategoryID)
 		line(theirs.cell(), sdk.LabelCell("finance.invoice.theirs_about"), money(i.Theirs))
 	}
@@ -717,6 +732,12 @@ func invoiceForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 			return nil, err
 		}
 	}
+	only := i.onlyTheirs() || target.With["charges"] == chargesTheirs
+	if only && target.Operation == sdk.Create {
+		if err := i.chargeBack(ctx, tx, set, banks); err != nil {
+			return nil, err
+		}
+	}
 	now := accounts.find(i.AccountID)
 	places, hint := 2, "finance.invoice.account_help"
 	if now.ID != "" {
@@ -757,17 +778,47 @@ func invoiceForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 		clients[0] = sdk.Option{Label: "finance.entry.choose"}
 		fields = append(fields, sdk.Field{Name: "client", Kind: sdk.FieldSelect, Label: "finance.entry.client", Required: true, Options: clients, Value: []string{i.ClientID}})
 	}
+	charges := chargesWork
+	if only {
+		charges = chargesTheirs
+	}
+	if !edits { // What an invoice charges stays as it is.
+		fields = append(fields, sdk.Field{Name: "charges", Kind: sdk.FieldSelect, Label: "finance.invoice.charges", Hint: "finance.invoice.charges_help", Required: true, Value: []string{charges}, Options: []sdk.Option{
+			{Value: chargesWork, Label: "finance.invoice.charges_work"}, {Value: chargesTheirs, Label: "finance.invoice.charges_client"},
+		}})
+	}
+	// when adds a field that only one of the two has.
+	when := func(which string, field sdk.Field) {
+		if edits && which != charges {
+			return
+		}
+		if !edits && field.When == "" {
+			field.When, field.Is = "charges", []string{which}
+		}
+		fields = append(fields, field)
+	}
 	fields = append(fields,
 		sdk.Field{Name: "title", Kind: sdk.FieldText, Label: "finance.invoice.what", Hint: "finance.invoice.what_help", Required: true, Max: maxTitle, Value: []string{i.Title}},
 		sdk.Field{Name: "account", Kind: sdk.FieldSelect, Label: "finance.entry.account_in", Hint: hint, Required: true, Options: options, Value: []string{i.AccountID}, Half: true},
 	)
 	if untouched {
-		fields = append(fields, sdk.Field{Name: "amount", Kind: sdk.FieldDecimal, Label: "finance.invoice.amount", Required: true, Unit: now.Currency, Decimals: places, Value: amount(i.Amount), Half: true})
+		when(chargesWork, sdk.Field{Name: "amount", Kind: sdk.FieldDecimal, Label: "finance.invoice.amount", Required: true, Unit: now.Currency, Decimals: places, Value: amount(i.Amount), Half: true})
+		lent := sdk.Field{Name: "only", Kind: sdk.FieldDecimal, Label: "finance.invoice.only", Required: true, Unit: now.Currency, Decimals: places, Value: []string{""}, Half: true}
+		if only {
+			lent.Value = amount(i.Theirs)
+		}
+		when(chargesTheirs, lent)
+		if some := set.ofClients(i.TheirsCategoryID); len(some) > 1 {
+			when(chargesTheirs, sdk.Field{Name: "only_category", Kind: sdk.FieldSelect, Label: "finance.invoice.theirs_category", Required: true, Options: some, Value: []string{i.TheirsCategoryID}, Half: true})
+		}
 	}
-	fields = append(fields,
-		sdk.Field{Name: "category", Kind: sdk.FieldSelect, Label: "finance.entry.category", Required: true, Options: append([]sdk.Option{{Label: "finance.entry.choose"}}, ungrouped(set.options(tx, kindIn, i.CategoryID), set, partRevenue)...), Value: []string{i.CategoryID}, Half: true},
-		sdk.Field{Name: "belongs", Kind: sdk.FieldSelect, Label: "finance.entry.belongs", Hint: "finance.invoice.belongs_help", Required: true, Options: months(tx, entry{Belongs: i.Belongs}, today)[1:], Value: []string{i.Belongs}, Half: true},
-	)
+	if only {
+		i.CategoryID = ""
+	}
+	when(chargesWork,
+		sdk.Field{Name: "category", Kind: sdk.FieldSelect, Label: "finance.entry.category", Required: true, Options: append([]sdk.Option{{Label: "finance.entry.choose"}}, ungrouped(set.options(tx, kindIn, i.CategoryID), set, partRevenue)...), Value: []string{i.CategoryID}, Half: true})
+	when(chargesWork,
+		sdk.Field{Name: "belongs", Kind: sdk.FieldSelect, Label: "finance.entry.belongs", Hint: "finance.invoice.belongs_help", Required: true, Options: months(tx, entry{Belongs: i.Belongs}, today)[1:], Value: []string{i.Belongs}, Half: true})
 	if !edits {
 		times := []sdk.Option{}
 		for n := 1; n <= maxInstallments; n++ {
@@ -784,16 +835,24 @@ func invoiceForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 	}
 	optional := len(fields)
 	if untouched {
-		fields = append(fields, sdk.Field{Name: "theirs", Kind: sdk.FieldDecimal, Label: "finance.invoice.theirs", Hint: "finance.invoice.theirs_help", Unit: now.Currency, Decimals: places, Value: amount(i.Theirs), Half: true})
+		theirs := sdk.Field{Name: "theirs", Kind: sdk.FieldDecimal, Label: "finance.invoice.theirs", Hint: "finance.invoice.theirs_help", Unit: now.Currency, Decimals: places, Value: amount(i.Theirs), Half: true}
+		if only {
+			theirs.Value = []string{""}
+		}
+		when(chargesWork, theirs)
 		if some := set.ofClients(i.TheirsCategoryID); len(some) > 1 {
-			fields = append(fields, sdk.Field{Name: "theirs_category", Kind: sdk.FieldSelect, Label: "finance.invoice.theirs_category", Required: true, Options: some, Value: []string{i.TheirsCategoryID}, Half: true, When: "theirs"})
+			when(chargesWork, sdk.Field{Name: "theirs_category", Kind: sdk.FieldSelect, Label: "finance.invoice.theirs_category", Required: true, Options: some, Value: []string{i.TheirsCategoryID}, Half: true, When: "theirs"})
 		}
 	}
 	for _, one := range []struct {
 		name  string
 		value int64
 	}{{"withheld", i.Withheld}, {"fine", i.Fine}, {"interest", i.Interest}, {"discount", i.Discount}} {
-		fields = append(fields, percent(one.name, one.value))
+		if one.name == "withheld" || one.name == "discount" { // Both are a part of the work.
+			when(chargesWork, percent(one.name, one.value))
+		} else {
+			fields = append(fields, percent(one.name, one.value))
+		}
 	}
 
 	fields = append(fields, sdk.Field{Name: "note", Kind: sdk.FieldRich, Label: "finance.entry.note", Hint: "finance.invoice.note_help", Value: []string{i.Note}})
@@ -802,6 +861,36 @@ func invoiceForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 	}
 
 	return fields, nil
+}
+
+// chargeBack fills in a new invoice with what the agency spent for its client and that nothing to come brings back.
+func (i *invoice) chargeBack(ctx context.Context, tx sdk.Tx, set categorySet, banks accountSet) error {
+	if i.ClientID == "" || !sees(tx) {
+		return nil
+	}
+	all, err := entrustedTo(ctx, tx, set, i.ClientID)
+	if err != nil {
+		return err
+	}
+	for _, one := range all {
+		in := slices.DeleteFunc(slices.Clone(banks), func(a account) bool { return a.Currency != one.currency })
+		if one.missing() <= 0 || len(in) == 0 || i.AccountID != "" && banks.find(i.AccountID).Currency != one.currency {
+			continue
+		}
+		if i.AccountID == "" && len(in) > 1 {
+			last, err := latestOf(ctx, tx, set, one)
+			if err != nil {
+				return err
+			}
+			i.AccountID = in[max(0, slices.IndexFunc(in, func(a account) bool { return a.ID == last.AccountID }))].ID
+		}
+		i.AccountID, i.Theirs = cmp.Or(i.AccountID, in[0].ID), one.missing()
+		i.Title, err = tx.Text("finance.invoice.charge_back", nil)
+
+		return err
+	}
+
+	return nil
 }
 
 // ungrouped keeps the choices of one part, which then needs no title.
@@ -818,7 +907,7 @@ func ungrouped(options []sdk.Option, set categorySet, part string) []sdk.Option 
 }
 
 func usuallyWithheld(ctx context.Context, tx sdk.Tx, client string) (rate int64, err error) {
-	err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT withheld FROM mod_finance.invoices WHERE tenant_id = core.rls_tenant_id() AND client_id = $1::uuid AND void_reason IS NULL ORDER BY number DESC LIMIT 1), 0)`, client).Scan(&rate)
+	err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT withheld FROM mod_finance.invoices WHERE tenant_id = core.rls_tenant_id() AND client_id = $1::uuid AND amount > 0 AND void_reason IS NULL ORDER BY number DESC LIMIT 1), 0)`, client).Scan(&rate)
 
 	return rate, err
 }
@@ -869,6 +958,13 @@ func saveInvoice(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 			return "", err
 		}
 	}
+	if values.Has("only") {
+		i.ClientID, i.Amount = values.Get("client"), 0
+		if i.Theirs, err = amountIn("only", values.Get("only"), to); err != nil {
+			return "", err
+		}
+		i.TheirsCategoryID = cmp.Or(values.Get("only_category"), before.TheirsCategoryID, adsCategory)
+	}
 	if values.Has("amount") {
 		i.ClientID = values.Get("client")
 		if i.Amount, err = amountIn("amount", values.Get("amount"), to); err != nil {
@@ -883,11 +979,17 @@ func saveInvoice(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 			i.TheirsCategoryID = cmp.Or(values.Get("theirs_category"), before.TheirsCategoryID, adsCategory)
 		}
 	}
+	if i.onlyTheirs() { // It has no work, so neither a month nor a category of it.
+		i.CategoryID, i.Belongs = i.TheirsCategoryID, before.Belongs
+		if target.Operation != sdk.Edit {
+			i.Belongs = monthOf(values.Get("due_on"))
+		}
+	}
 	if target.Operation == sdk.Edit {
 		if i.Currency != before.Currency {
 			return "", &sdk.FieldError{Field: "account", Key: "finance.errors.other_currency"}
 		}
-		if before.payments > 0 && i.Amount != before.Amount { // Somebody registered a payment while this form was open.
+		if before.payments > 0 && (i.Amount != before.Amount || i.Theirs != before.Theirs) { // Somebody registered a payment while this form was open.
 			return "", &sdk.FieldError{Field: "form", Key: "finance.errors.invoice_changed"}
 		}
 
@@ -901,7 +1003,7 @@ func saveInvoice(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 
 // createInvoices makes an invoice, or one for each installment, all of them about the same month of work. It returns the first.
 func createInvoices(ctx context.Context, tx sdk.Tx, whole invoice, parts int) (first string, err error) {
-	if whole.Amount < int64(parts) || whole.Theirs > 0 && whole.Theirs < int64(parts) {
+	if whole.Amount+whole.Theirs < int64(parts) || whole.Amount > 0 && whole.Amount < int64(parts) || whole.Theirs > 0 && whole.Theirs < int64(parts) {
 		return "", &sdk.FieldError{Field: "parts", Key: "finance.errors.too_many_parts"}
 	}
 	number, err := nextNumber(ctx, tx)
@@ -909,11 +1011,12 @@ func createInvoices(ctx context.Context, tx sdk.Tx, whole invoice, parts int) (f
 		return "", err
 	}
 	weights := slices.Repeat([]int64{1}, parts)
-	amounts, err := sdk.Allocate(whole.Amount, weights)
-	if err != nil {
-		return "", err
+	amounts, theirs := make([]int64, parts), make([]int64, parts)
+	if whole.Amount > 0 {
+		if amounts, err = sdk.Allocate(whole.Amount, weights); err != nil {
+			return "", err
+		}
 	}
-	theirs := make([]int64, parts)
 	if whole.Theirs > 0 {
 		if theirs, err = sdk.Allocate(whole.Theirs, weights); err != nil {
 			return "", err

@@ -129,5 +129,5 @@ func createAlone(ctx context.Context, tx sdk.Tx, today, month string) error {
 func (b before) same(one sdk.Bill) bool {
 	return !one.Once() && !one.Partial && !one.Mixed && len(one.Shares) == 0 && b.source != "" &&
 		b.amount == one.Amount && b.theirs == one.Theirs && b.currency == one.Currency && b.client == one.ClientID &&
-		b.fine == one.Fine && b.interest == one.Interest && b.discount == one.Discount
+		b.fine == one.Fine && b.interest == one.Interest && (b.discount == one.Discount || one.Amount == 0) // A discount is only of the work.
 }
