@@ -71,6 +71,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.Statement != nil {
 				p.statementRoutes(route)
 			}
+			if resource.Ready != nil {
+				p.readyRoutes(route)
+			}
 			if resource.Module == modules.CoreID {
 				return
 			}
@@ -358,6 +361,13 @@ func (p pages) index(r *web.Request) *web.Response {
 		}
 		if who, failed := whoOf(r); err == nil && failed == nil && p.Compares(who.Principal) && p.Statement.Sees(tx) {
 			props["statement"] = p.statementPath()
+		}
+		if who, failed := whoOf(r); err == nil && failed == nil && p.Prepares(who.Principal) && p.Ready.Sees(tx) {
+			count, month, failed := p.Ready.Waiting(ctx, tx)
+			if failed != nil {
+				return failed
+			}
+			props["ready"] = map[string]any{"path": p.readyPath(), "count": count, "month": month}
 		}
 
 		return err

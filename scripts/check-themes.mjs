@@ -552,7 +552,7 @@ try {
   await page.getByText('The payment was registered.').waitFor();
 
   const paths = [
-    '/app/finance-invoices', '/app/finance-invoices?tab=all', '/app/finance-invoices/new', charged, `${charged}/edit`, received, `${received}?tab=activity`, `${client}/finance-invoices`,
+    '/app/finance-invoices', '/app/finance-invoices?tab=all', '/app/finance-invoices/new', '/app/finance-invoices/ready', charged, `${charged}/edit`, received, `${received}?tab=activity`, `${client}/finance-invoices`,
     card, `${card}/edit`, `/app/finance/new?account=${id(card)}`, purchase, `${purchase}/edit`, bill, `${bill}/edit`,
     '/app/finance/overview', '/app/finance/overview?by=money', '/app/finance/statement', '/app/finance', '/app/finance?repeat=yes', '/app/finance/new', unpaid, `${unpaid}/edit`, `${unpaid}?tab=activity`, '/app/finance/categories', '/app/finance-accounts/areas', '/app/finance-accounts', '/app/finance-accounts/new', bank, `${client}/finance`,
     '/app/settings/portal', '/app/approvals', '/app/approvals?tab=all', '/app/approvals?new=1', '/app/approvals/reasons', piece, `${client}/approvals`,

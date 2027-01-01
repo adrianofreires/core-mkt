@@ -61,6 +61,10 @@ func forClient(ctx context.Context, tx sdk.Tx, id string) (string, *sdk.Document
 	if i.Void != "" {
 		return "", nil, sdk.ErrNotFound
 	}
+	today, err := tx.Today(ctx)
+	if err != nil {
+		return "", nil, err
+	}
 	receipts, err := receiptsOf(ctx, tx, id)
 	if err != nil {
 		return "", nil, err
@@ -131,6 +135,9 @@ func forClient(ctx context.Context, tx sdk.Tx, id string) (string, *sdk.Document
 	if paid := total - i.left(); paid > 0 {
 		less(write.text("invoice.paper_paid", nil), paid)
 		line(write.text("invoice.left", nil), i.left(), true)
+	}
+	if off := i.early(today); off > 0 {
+		line(write.text("invoice.early", map[string]any{"date": write.date(i.Due), "percent": tx.Percent(i.Discount)}), i.left()-off, false)
 	}
 	if held := i.held(); held > 0 {
 		less(write.text("invoice.paper_held", map[string]any{"percent": tx.Percent(i.Withheld)}), held)

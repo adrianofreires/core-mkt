@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { IconListChecks, IconPencil, IconTrash, moduleText, t } from '../../../web/ui-kit';
+import { IconListChecks, IconPencil, IconTrash, formatMonth, moduleText, t } from '../../../web/ui-kit';
 import { LogButton, useHours } from '../hours/Hours';
 import { PageLinks } from '../hours/PageLinks';
 import { TeamSummary } from '../hours/Totals';
@@ -7,7 +7,7 @@ import type { Page, SummaryOf } from '../hours/types';
 import { Week, dayTitle } from '../hours/Week';
 import { AgencyLayout } from '../layouts/AgencyLayout';
 import { useFresh } from '../records/fresh';
-import { LINK, PRIMARY_LINK } from '../records/look';
+import { CARD, LINK, PRIMARY_LINK } from '../records/look';
 import { useSaid } from '../records/Offered';
 import { RecordListing } from '../records/RecordListing';
 import type { List, Listing } from '../records/types';
@@ -25,13 +25,15 @@ interface RecordListProps extends Listing {
   overview?: string;
   /** The page that compares the records with what a bank says, for whoever may see it. */
   statement?: string;
+  /** What the system prepared, for whoever may confirm it. Month is the one of those that wait. */
+  ready?: { path: string; count: number; month: string };
 }
 
 /** The records of a module, one per line. */
-export default function RecordList({ pages, heading, summary, overview, statement, ...props }: RecordListProps) {
+export default function RecordList({ pages, heading, summary, overview, statement, ready, ...props }: RecordListProps) {
   const { path, texts, creates, imports, inline, list } = props;
   const { notice, bar } = useSaid();
-  useFresh(['list', 'board', 'statuses', 'summary'], props.module);
+  useFresh(['list', 'board', 'statuses', 'summary', 'ready'], props.module);
   const create = useCreate(props.creates ? props : null);
 
   return (
@@ -39,12 +41,17 @@ export default function RecordList({ pages, heading, summary, overview, statemen
       title={moduleText(heading ?? `${texts}title`)}
       subtitle={moduleText(list.description ?? `${texts}description`)}
       actions={
-        (creates || imports || summary || overview || statement) && (
+        (creates || imports || summary || overview || statement || ready) && (
           <>
             {summary && <LogButton />}
             {overview && (
               <Link href={overview} className={LINK}>
                 {moduleText(`${texts}overview`)}
+              </Link>
+            )}
+            {ready && ready.count === 0 && (
+              <Link href={ready.path} className={LINK}>
+                {moduleText(`${texts}ready`)}
               </Link>
             )}
             {statement && (
@@ -72,6 +79,16 @@ export default function RecordList({ pages, heading, summary, overview, statemen
       <div className="space-y-4">
         {notice}
         {pages && <PageLinks pages={pages} current={path} />}
+        {ready && ready.count > 0 && (
+          <div className={`${CARD} flex flex-wrap items-center justify-between gap-3 p-4 text-sm`}>
+            <p>
+              {moduleText(`${texts}ready_waiting`, { count: ready.count, month: formatMonth(ready.month.slice(0, 7)) })}
+            </p>
+            <Link href={`${ready.path}?month=${ready.month}`} className={LINK}>
+              {t('core.ready.check')}
+            </Link>
+          </div>
+        )}
         {/* Each list keeps its own search. */}
         {summary ? (
           <Entries key={list.tab} {...props} summary={summary} />
