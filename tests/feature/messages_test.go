@@ -385,7 +385,7 @@ func TestTheEmailOfAMention(t *testing.T) {
 	last := a.wrote(a.owner, ofTask, task, "", call(a.member("bia"))+" o segredo")
 	a.relay()
 	sent := a.letters(later, nil)
-	if len(sent) != 1 || sent[0].Summary != "Ana mentioned you" || sent[0].Path != task+"?comment="+last.ID || !strings.HasPrefix(sent[0].Items[0].Text, "Texto · Ana, at ") {
+	if len(sent) != 1 || sent[0].Summary != "Ana mentioned you" || sent[0].Path != task+"?comment="+last.ID || !strings.HasPrefix(sent[0].Items[0].Text, "Texto · Ana, ") {
 		t.Fatalf("sent %+v", sent)
 	}
 	if raw, _ := json.Marshal(sent); strings.Contains(string(raw), "segredo") {

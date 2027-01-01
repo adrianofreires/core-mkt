@@ -78,7 +78,8 @@ function Questions({ home, texts, ask, title, form, onClose }: QuestionsProps) {
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const values = settle(fields, written);
-  const { seen, failed } = useLook(ask.looks ? `${home}/look` : undefined, values);
+  // Once the person answers, there is nothing left to look at, and the question may be gone.
+  const { seen, failed } = useLook(ask.looks && !busy ? `${home}/look` : undefined, values);
   const asks = shown(fields, values).some((field) => field.kind !== 'hidden');
   const run = moduleText(`${texts}ask_${ask.name}_run`);
   const blocked = !!ask.looks && (!!seen?.blocked || (!!seen?.confirm && !agreed));
