@@ -544,7 +544,7 @@ try {
   const bill = await page.getByRole('link', { name: /^Bill of Card/ }).first().getAttribute('href');
 
   // An invoice that is late, and another one from which a bank and a tax took a part.
-  const charge = (title, more) => send(page, '/app/finance-invoices', values({ client: id(client), title, account: id(bank), amount: '1000', category: 'retainers', belongs: month(1), theirs: '300', theirs_category: 'client-ads', due_on: month(1), parts: '1', fine: '2', interest: '1', withheld: '4.65', ...more }));
+  const charge = (title, more) => send(page, '/app/finance-invoices', values({ client: id(client), charges: 'work', title, account: id(bank), amount: '1000', category: 'retainers', belongs: month(1), theirs: '300', theirs_category: 'client-ads', due_on: month(1), parts: '1', fine: '2', interest: '1', withheld: '4.65', ...more }));
   const charged = await charge('Campaign');
   const received = await charge('Site', { due_on: month(0) });
   await page.goto(address + received);
@@ -556,7 +556,7 @@ try {
   await page.getByText('The payment was registered.').waitFor();
 
   const paths = [
-    '/app/finance-invoices', '/app/finance-invoices?tab=all', '/app/finance-invoices/new', '/app/finance-invoices/ready', charged, `${charged}/edit`, received, `${received}?tab=activity`, `${client}/finance-invoices`,
+    '/app/finance-invoices', '/app/finance-invoices?tab=all', '/app/finance-invoices/new', `/app/finance-invoices/new?charges=client&client=${id(client)}`, '/app/finance-invoices/ready', charged, `${charged}/edit`, received, `${received}?tab=activity`, `${client}/finance-invoices`,
     card, `${card}/edit`, `/app/finance/new?account=${id(card)}`, purchase, `${purchase}/edit`, bill, `${bill}/edit`,
     '/app/finance/overview', '/app/finance/overview?by=money', '/app/finance/statement', '/app/finance/payables', '/app/finance/payables?tab=receipt', '/app/finance/new?list=payables', '/app/finance-clients', entrusted, '/app/finance', '/app/finance?repeat=yes', '/app/finance/new', unpaid, `${unpaid}/edit`, `${unpaid}?tab=activity`, '/app/finance/categories', '/app/finance-accounts/areas', '/app/finance-accounts', '/app/finance-accounts/new', bank, `${client}/finance`,
     '/app/settings/portal', '/app/approvals', '/app/approvals?tab=all', '/app/approvals?new=1', '/app/approvals/reasons', piece, `${client}/approvals`,

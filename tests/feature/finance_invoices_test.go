@@ -19,7 +19,7 @@ const invoicesPath = "/app/finance-invoices"
 func billed(client, account, title, amount string, more url.Values) url.Values {
 	fields := url.Values{
 		"client": {idIn(client)}, "title": {title}, "account": {idIn(account)}, "amount": {amount}, "category": {"retainers"}, "belongs": {monthBack(1, 1)},
-		"theirs_category": {"client-ads"}, "due_on": {monthBack(1, 10)}, "parts": {"1"},
+		"charges": {"work"}, "theirs_category": {"client-ads"}, "due_on": {monthBack(1, 10)}, "parts": {"1"},
 	}
 	for name, value := range more {
 		fields[name] = value

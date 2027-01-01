@@ -92,6 +92,9 @@ func entrustedTo(ctx context.Context, tx sdk.Tx, set categorySet, client ...stri
 	})
 }
 
+// missing is what the agency spent for the client and that nothing to come brings back. What waits to be paid counts too.
+func (o entrusted) missing() int64 { return o.toSpend - o.held - o.toCome }
+
 // amounts writes one number of each currency. Each one has its own line, and none is added to another.
 func amounts(all []entrusted, number func(entrusted) int64) sdk.Cell {
 	parts := []sdk.Worth{}
@@ -282,6 +285,9 @@ func showEntrusted(ctx context.Context, tx sdk.Tx, id, _ string) (*sdk.Record, e
 		banner, err := one.says(tx)
 		if err != nil {
 			return nil, err
+		}
+		if one.missing() > 0 && tx.Can(write) {
+			banner.Turns = []sdk.Turn{{Kind: invoiceKind, With: map[string]string{"client": id, "charges": chargesTheirs}, Label: "finance.client_money.charge"}}
 		}
 		record.Banners = append(record.Banners, banner)
 		moves, err := movementsOf(ctx, tx, set, one)

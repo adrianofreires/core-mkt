@@ -188,10 +188,13 @@ func (p preparer) item(ctx context.Context, tx sdk.Tx, b sdk.Bill) (item sdk.Rea
 	if b.Partial {
 		say("ready_partial", map[string]any{"from": day(b.From), "to": day(b.To)})
 	}
-	if b.Theirs > 0 {
+	onlyTheirs := b.Amount == 0 && len(b.Shares) == 0
+	if onlyTheirs {
+		say("ready_only_theirs", nil)
+	} else if b.Theirs > 0 {
 		say("ready_theirs", map[string]any{"amount": tx.Amount(b.Theirs, b.Currency)})
 	}
-	if b.Discount > 0 {
+	if b.Discount > 0 && !onlyTheirs {
 		say("ready_discount", map[string]any{"percent": tx.Percent(b.Discount)})
 	}
 	if err != nil {
@@ -212,8 +215,6 @@ func (p preparer) item(ctx context.Context, tx sdk.Tx, b sdk.Bill) (item sdk.Rea
 		chosen = options[0].Value
 	}
 	switch {
-	case b.Amount == 0 && len(b.Shares) == 0: // An invoice without any work of the agency.
-		item.Blocked = &sdk.Notice{Key: "finance.invoice.ready_only_theirs"}
 	case len(options) == 0:
 		item.Blocked = &sdk.Notice{Key: "finance.invoice.ready_no_account", Values: map[string]any{"currency": b.Currency}}
 	case p.clients[b.ClientID].ID == "":
@@ -253,6 +254,11 @@ func (p preparer) item(ctx context.Context, tx sdk.Tx, b sdk.Bill) (item sdk.Rea
 		sdk.Field{Name: "title", Kind: sdk.FieldText, Label: "finance.invoice.what", Hint: "finance.invoice.ready_title_help", Required: true, Max: maxTitle, Value: []string{item.Title}},
 		sdk.Field{Name: "account", Kind: sdk.FieldSelect, Label: "finance.entry.account_in", Required: true, Options: options, Value: []string{chosen}, Half: true},
 		sdk.Field{Name: "due_on", Kind: sdk.FieldDate, Label: "finance.entry.due_on", Required: true, Value: []string{b.Due}, Half: true},
+	)
+	if onlyTheirs { // No work, so no category of it, and no tax on it.
+		return item, nil
+	}
+	item.Fields = append(item.Fields,
 		sdk.Field{Name: "category", Kind: sdk.FieldSelect, Label: "finance.entry.category", Required: true, Options: categories, Value: []string{category}, Half: true},
 		sdk.Field{Name: "withheld", Kind: sdk.FieldDecimal, Label: "finance.invoice.withheld", Unit: "%", Decimals: 2, Value: []string{withheld}, Half: true},
 	)
@@ -364,11 +370,14 @@ func makeBills(ctx context.Context, tx sdk.Tx, month string, answers []sdk.Ready
 				}
 				i.Amount += amount.AmountMinor
 			}
-			if i.Amount == 0 {
+			if i.Amount+i.Theirs == 0 {
 				return refuse(sharePrefix+b.Shares[0].ID, "finance.errors.nothing_to_charge")
 			}
 			if i.Theirs > 0 {
 				i.TheirsCategoryID = adsCategory
+			}
+			if i.onlyTheirs() {
+				i.CategoryID, i.Withheld, i.Discount = i.TheirsCategoryID, 0, 0
 			}
 			err = i.insert(ctx, tx)
 			number++
