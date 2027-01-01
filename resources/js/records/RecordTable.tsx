@@ -180,7 +180,7 @@ export function RecordTable({
             }));
           const copy = {
             id: 'copy',
-            label: own ? moduleText(`${texts}copy`) : '',
+            label: own && kind.copies ? moduleText(`${texts}copy`) : '',
             icon: <IconCopy />,
             onSelect: () => actions.copy(row),
           };
