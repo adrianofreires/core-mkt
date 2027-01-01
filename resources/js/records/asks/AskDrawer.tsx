@@ -16,17 +16,19 @@ export interface AskOf {
   looks?: boolean;
 }
 
-interface AskDrawerProps {
+export interface AskDrawerProps {
   /** Of the record. */
   address: string;
   /** The start of the keys of the texts of the records. */
   texts: string;
   ask: AskOf;
+  /** Answers that the person does not see. */
+  given?: Record<string, string>;
   onClose: () => void;
 }
 
 /** Asks what a change to a record needs, and shows what it would do before it happens. */
-export function AskDrawer({ address, texts, ask, onClose }: AskDrawerProps) {
+export function AskDrawer({ address, texts, ask, given, onClose }: AskDrawerProps) {
   const home = `${address}/asks/${ask.name}`;
   const title = moduleText(`${texts}ask_${ask.name}`);
   const [form, setForm] = useState<AskForm>();
@@ -61,7 +63,7 @@ export function AskDrawer({ address, texts, ask, onClose }: AskDrawerProps) {
     );
   }
 
-  return form ? <Questions {...{ home, texts, ask, title, form, onClose }} /> : null;
+  return form ? <Questions {...{ home, texts, ask, given, title, form, onClose }} /> : null;
 }
 
 interface QuestionsProps extends Omit<AskDrawerProps, 'address'> {
@@ -70,9 +72,12 @@ interface QuestionsProps extends Omit<AskDrawerProps, 'address'> {
   form: AskForm;
 }
 
-function Questions({ home, texts, ask, title, form, onClose }: QuestionsProps) {
+function Questions({ home, texts, ask, given, title, form, onClose }: QuestionsProps) {
   const fields = form.fields ?? [];
-  const [first] = useState(() => valuesOf(fields));
+  const [first] = useState(() => ({
+    ...valuesOf(fields),
+    ...Object.fromEntries(Object.entries(given ?? {}).map(([name, value]) => [name, [value]])),
+  }));
   const [written, setWritten] = useState<Values>(first);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [agreed, setAgreed] = useState(false);

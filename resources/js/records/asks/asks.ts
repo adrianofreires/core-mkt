@@ -40,6 +40,12 @@ export interface Turn {
   label: string;
   about?: string;
   href?: string;
+  /** Answers that the person does not see. */
+  with?: Record<string, string>;
+  /** Without asking anything. */
+  now?: boolean;
+  /** Where a question of another record is. */
+  other?: { address: string; texts: string; danger?: boolean; looks?: boolean };
 }
 
 export interface Banner extends Note {

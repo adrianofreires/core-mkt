@@ -113,7 +113,8 @@ type compared struct {
 	kept   string // The ID of the line that came before.
 }
 
-func compare(ctx context.Context, tx sdk.Tx, file sdk.StatementFile) (*comparison, error) {
+// compare reads a file. Left are the IDs of its lines, when all of them are some that came before and were left out.
+func compare(ctx context.Context, tx sdk.Tx, file sdk.StatementFile, left ...string) (*comparison, error) {
 	c := &comparison{tx: tx, file: file, shared: map[string][]sdk.Option{}, lessons: map[string]lesson{}}
 	var err error
 	if c.accounts, err = accountsOf(ctx, tx); err != nil {
@@ -138,7 +139,17 @@ func compare(ctx context.Context, tx sdk.Tx, file sdk.StatementFile) (*compariso
 		c.lines[i] = compared{amount: line.Amount, StatementMatch: sdk.StatementMatch{State: sdk.StatementNew, Alike: alike(line)}}
 	}
 
-	for _, step := range []func(context.Context) error{c.recall, c.find, c.findReceipts, c.findDebts, c.learn, c.match} {
+	recall := c.recall
+	if len(left) > 0 {
+		recall = func(context.Context) error {
+			for i, id := range left {
+				c.lines[i].kept, c.lines[i].State, c.lines[i].Answer = id, sdk.StatementLeft, sdk.StatementSkip
+			}
+
+			return nil
+		}
+	}
+	for _, step := range []func(context.Context) error{recall, c.find, c.findReceipts, c.findDebts, c.learn, c.match} {
 		if err := step(ctx); err != nil {
 			return nil, err
 		}

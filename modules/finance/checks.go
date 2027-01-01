@@ -31,11 +31,21 @@ func until(day string) string {
 }
 
 type check struct {
-	Account, Day string
-	Bank, Here   int64
-	Eve          *int64 // As in the table.
-	Now, EveNow  int64  // What there is now on the day, and on the day before.
-	ByStatement  bool
+	ID, Account, Day string
+	Bank, Here       int64
+	Eve              *int64 // As in the table.
+	Now, EveNow      int64  // What there is now on the day, and on the day before.
+	Waits            int64  // What moved here and the bank shows only after the day: see explain.go.
+	ByStatement      bool
+}
+
+// selectChecks goes before the condition of the checks c of the accounts a.
+var selectChecks = `
+	SELECT c.id::text, c.account_id::text, c.day::text, c.bank, c.here, c.eve, ` + until(`c.day`) + `, ` + until(`c.day - 1`) + `, ` + waitingIn + `
+	FROM mod_finance.checks c JOIN mod_finance.accounts a ON a.tenant_id = c.tenant_id AND a.id = c.account_id`
+
+func scanCheck(row sdk.Scanner, c *check) error {
+	return row.Scan(&c.ID, &c.Account, &c.Day, &c.Bank, &c.Here, &c.Eve, &c.Now, &c.EveNow, &c.Waits)
 }
 
 // balanceOn is what an account has at the end of a day.
@@ -45,14 +55,9 @@ func balanceOn(ctx context.Context, tx sdk.Tx, account, day string) (amount int6
 
 // lastChecks are those of the latest day of each account.
 func lastChecks(ctx context.Context, tx sdk.Tx, ids ...string) (map[string]check, error) {
-	rows, err := tx.Query(ctx, `
-		SELECT c.account_id::text, c.day::text, c.bank, c.here, c.eve, `+until(`c.day`)+`, `+until(`c.day - 1`)+`
-		FROM (SELECT DISTINCT ON (account_id) * FROM mod_finance.checks WHERE tenant_id = core.rls_tenant_id() AND account_id = ANY($1::uuid[])
-			ORDER BY account_id, day DESC, created_at DESC, id DESC) c
-		JOIN mod_finance.accounts a ON a.tenant_id = c.tenant_id AND a.id = c.account_id`, ids)
-	found, err := sdk.Collect(rows, err, func(row sdk.Scanner, c *check) error {
-		return row.Scan(&c.Account, &c.Day, &c.Bank, &c.Here, &c.Eve, &c.Now, &c.EveNow)
-	})
+	rows, err := tx.Query(ctx, selectChecks+` WHERE c.tenant_id = core.rls_tenant_id() AND c.id IN (SELECT DISTINCT ON (account_id) id FROM mod_finance.checks
+		WHERE tenant_id = core.rls_tenant_id() AND account_id = ANY($1::uuid[]) ORDER BY account_id, day DESC, created_at DESC, id DESC)`, ids)
+	found, err := sdk.Collect(rows, err, scanCheck)
 	all := map[string]check{}
 	for _, one := range found {
 		all[one.Account] = one
@@ -62,13 +67,13 @@ func lastChecks(ctx context.Context, tx sdk.Tx, ids ...string) (map[string]check
 }
 
 // apart is how much more there is here than in the bank. What moved later on a day that was not over when somebody checked it is
-// no difference.
+// no difference, and neither is what the bank shows only later.
 func (c check) apart() int64 {
-	if c.Eve != nil && c.Now != c.Bank {
-		return c.Here + c.EveNow - *c.Eve - c.Bank
+	if c.Eve != nil && c.Now-c.Waits != c.Bank {
+		return c.Here + c.EveNow - *c.Eve - c.Waits - c.Bank
 	}
 
-	return c.Now - c.Bank
+	return c.Now - c.Waits - c.Bank
 }
 
 func (c check) situation() string {
@@ -141,7 +146,7 @@ func (a account) showChecks(ctx context.Context, tx sdk.Tx, record *sdk.Record) 
 	}
 	record.Panels = []sdk.Panel{panel}
 
-	return nil
+	return a.explain(ctx, tx, record, last)
 }
 
 func (a account) checksPanel(ctx context.Context, tx sdk.Tx) (panel sdk.Panel, err error) {

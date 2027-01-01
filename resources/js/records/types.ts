@@ -592,7 +592,7 @@ export interface Moves {
 /** A table that nobody changes: sdk.Grid. */
 export interface Grid {
   columns: { label: string; wide?: boolean }[];
-  rows: { cells: Cell[]; details?: { label: string; cell: Cell }[]; shifts?: Shift[] }[];
+  rows: { cells: Cell[]; details?: { label: string; cell: Cell }[]; shifts?: Shift[]; turns?: Turn[] }[];
   foot?: { label: string; cell: Cell }[];
   open?: boolean;
 }

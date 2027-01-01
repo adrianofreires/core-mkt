@@ -51,11 +51,24 @@ export function TablePanel({ panel, start }: Pick<PanelProps, 'panel' | 'start'>
             {rows.map((row, line) => (
               <tr key={line} className={`align-top ${stacks ? 'max-sm:flex max-sm:flex-wrap' : ''}`}>
                 {row.cells.map((cell, at) => (
-                  <td key={at} className={`px-3 py-3 first:ps-5 last:pe-5 ${side(at)} ${phone(at)}`}>
+                  <td
+                    key={at}
+                    className={`px-3 py-3 first:ps-5 ${at === row.cells.length - 1 ? 'pe-5' : ''} ${side(at)} ${phone(at)}`}
+                  >
                     <RecordCell cell={cell} statuses={[]} />
                     {at === 0 && (row.details || row.shifts) && <Details row={row} open={open} />}
+                    {at === 0 && !!row.turns?.length && (
+                      <div className="mt-2 max-sm:hidden">
+                        <TurnButtons turns={row.turns} start={start} />
+                      </div>
+                    )}
                   </td>
                 ))}
+                {!!row.turns?.length && (
+                  <td className="px-5 pb-3 sm:hidden max-sm:order-2 max-sm:basis-full">
+                    <TurnButtons turns={row.turns} start={start} />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

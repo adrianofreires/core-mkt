@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { router } from '@inertiajs/react';
-import { Button, Menu, moduleText } from '../../../../web/ui-kit';
-import { AskDrawer, type AskOf } from './AskDrawer';
+import { Button, Dialog, Menu, moduleText, t } from '../../../../web/ui-kit';
+import { AskDrawer, type AskDrawerProps, type AskOf } from './AskDrawer';
 import type { Banner, Turn } from './asks';
 
 export interface Turning {
@@ -12,14 +12,46 @@ export interface Turning {
 
 /** Starts the larger changes to a record: a question in a drawer, or another page. */
 export function useTurns(address: string, texts: string, asks: AskOf[]): Turning {
-  const [asking, setAsking] = useState<AskOf>();
+  const [asking, setAsking] = useState<Omit<AskDrawerProps, 'onClose'>>();
+  const [refused, setRefused] = useState<string>();
 
   return {
-    start: ({ ask, href }) => {
-      if (href) router.visit(href);
-      else setAsking(asks.find(({ name }) => name === ask));
+    start: ({ ask, href, other, with: given, now }) => {
+      if (href) {
+        router.visit(href);
+
+        return;
+      }
+      const of = other && ask ? { name: ask, ...other } : asks.find(({ name }) => name === ask);
+      if (!of) return;
+      const home = { address, texts, ...other, given };
+      if (!now) {
+        setAsking({ ...home, ask: of });
+
+        return;
+      }
+      const values = Object.fromEntries(Object.entries(given ?? {}).map(([name, value]) => [name, [value]]));
+      router.post(
+        `${home.address}/asks/${of.name}`,
+        { values },
+        { preserveScroll: true, onError: (errors) => setRefused(Object.values(errors)[0]) },
+      );
     },
-    drawer: asking && <AskDrawer address={address} texts={texts} ask={asking} onClose={() => setAsking(undefined)} />,
+    drawer: (
+      <>
+        {asking && <AskDrawer {...asking} onClose={() => setAsking(undefined)} />}
+        {refused && (
+          <Dialog title={t('core.asks.not_now')} onClose={() => setRefused(undefined)}>
+            <p role="alert" className="text-sm">
+              {refused}
+            </p>
+            <div className="flex justify-end">
+              <Button onClick={() => setRefused(undefined)}>{t('core.records.close')}</Button>
+            </div>
+          </Dialog>
+        )}
+      </>
+    ),
   };
 }
 

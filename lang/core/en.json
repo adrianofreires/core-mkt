@@ -349,6 +349,7 @@
     "core.asks.changes": "What changes",
     "core.asks.failed": "It was not possible to calculate this now. Check your connection.",
     "core.asks.gone": "This is no longer possible. Reload the page to see how the record is now.",
+    "core.asks.not_now": "This was not possible",
     "core.auth.ask_new_link": "Ask for another link",
     "core.auth.back_to_sign_in": "Back to sign in",
     "core.auth.email": "E-mail",
