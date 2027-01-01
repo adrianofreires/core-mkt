@@ -46,6 +46,8 @@ type Report struct {
 
 // ReportBlock has one of these.
 type ReportBlock struct {
+	// Title is for a page with more than one subject.
+	Title    *Notice      `json:"title,omitempty"`
 	Says     []Say        `json:"says,omitempty"`
 	Measures []Measure    `json:"measures,omitempty"`
 	Table    *ReportTable `json:"table,omitempty"`
@@ -130,4 +132,5 @@ type ReportCell struct {
 	Ratio    *int64   `json:"ratio,omitempty"`
 	Texts    []Notice `json:"texts,omitempty"`
 	Tone     Tone     `json:"tone,omitempty"`
+	Empty    bool     `json:"empty,omitempty"` // Nothing belongs here, such as what came in on the line of an expense.
 }

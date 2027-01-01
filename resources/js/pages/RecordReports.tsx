@@ -53,6 +53,7 @@ interface Cell {
   ratio?: number;
   texts?: Said[];
   tone?: Tone;
+  empty?: boolean;
 }
 
 interface Detail {
@@ -92,7 +93,7 @@ interface Report {
   start?: Say;
   choices?: SumsChoice[];
   more?: SumsChoice[];
-  blocks: { says?: Say[]; measures?: Measure[]; table?: Table; explain?: Explanation }[];
+  blocks: { title?: Said; says?: Say[]; measures?: Measure[]; table?: Table; explain?: Explanation }[];
 }
 
 interface RecordReportsProps extends Kind {
@@ -205,8 +206,9 @@ export default function RecordReports({ report, modes, mode, tabs, tab, pages, h
             {picker}
           </Folded>
         )}
-        {blocks.map(({ says, measures, table, explain }, place) => (
+        {blocks.map(({ title: heads, says, measures, table, explain }, place) => (
           <div key={place}>
+            {heads && <h3 className="mb-3 pt-3 font-semibold">{said(heads)}</h3>}
             {says && <Says says={says} title={t('core.reports.says')} />}
             {measures && <Measures measures={measures} currency={currency} />}
             {table && <TableCard key={`${mode} ${said(table.label)}`} table={table} currency={currency} />}
@@ -308,7 +310,7 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
   // The latest months are what a person looks for first, and a small screen does not have room for all.
   useEffect(() => {
     const { current } = box;
-    if (current) {
+    if (current && columns.some(({ month }) => month)) {
       const end = current.scrollWidth - current.clientWidth;
       current.scrollLeft = getComputedStyle(current).direction === 'rtl' ? -end : end;
     }
@@ -318,7 +320,7 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
   let inside = '';
   const shown = rows.flatMap((row) => {
     if (row.kind !== 'part') {
-      inside = row.folds ? (row.label?.key ?? '') : '';
+      inside = row.folds ? nameOf(row) : '';
     }
 
     return row.kind === 'part' && inside && !open.includes(inside) ? [] : [row];
@@ -358,7 +360,7 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
           <tbody>
             {shown.map((row, at) => {
               const { kind, number, folds, go, about: note, cells, tag, detail } = row;
-              const key = row.label?.key ?? '';
+              const key = nameOf(row);
               const surface = kind === 'sum' ? 'bg-[var(--surface-subtle)]' : 'bg-[var(--surface-base)]';
               const name = (
                 <>
@@ -424,7 +426,7 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
                       <span className={`block text-xs font-normal ${TONES[tag.tone ?? '']}`}>{said(tag.text)}</span>
                     )}
                   </th>
-                  {(cells ?? []).map(({ amount, permille, ratio, texts, tone }, place) => (
+                  {(cells ?? []).map(({ amount, permille, ratio, texts, tone, empty }, place) => (
                     <td
                       key={place}
                       className={`px-1.5 py-2 align-top last:pe-3 ${columns[place].words ? 'min-w-20 text-start' : 'text-end whitespace-nowrap'} ${kind === 'sum' ? 'font-semibold' : ''} ${
@@ -441,11 +443,13 @@ function TableCard({ table: { label, about, whole, columns, rows }, currency }: 
                         <bdi dir="ltr">{formatNumber(ratio / 100, undefined, 2).replace('-', '−')}</bdi>
                       )}
                       {texts?.map((text) => (
-                        <span key={text.key} className="block">
+                        <span key={text.key} className={`block ${amount === undefined ? '' : `text-[11px] font-normal ${MUTED}`}`}>
                           {said(text)}
                         </span>
                       ))}
-                      {amount === undefined && permille === undefined && ratio === undefined && !texts && <None />}
+                      {amount === undefined && permille === undefined && ratio === undefined && !texts && !empty && (
+                        <None />
+                      )}
                     </td>
                   ))}
                 </tr>

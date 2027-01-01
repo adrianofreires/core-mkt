@@ -33,8 +33,8 @@ const (
 
 func reports() *sdk.Reports {
 	return &sdk.Reports{Need: results, Sees: sees, Modes: []sdk.ReportMode{
-		{Name: easy, Label: "finance.result.simple", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.by_month", Read: simpleResult}, {Name: "clients", Label: "finance.result.clients", Read: simpleClients}}},
-		{Name: pro, Label: "finance.result.accounting", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.dre", Read: accountingResult}, {Name: "clients", Label: "finance.result.abc", Read: abcClients}, {Name: "risks", Label: "finance.result.risks", Read: riskyClients}}},
+		{Name: easy, Label: "finance.result.simple", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.by_month", Read: simpleResult}, {Name: "clients", Label: "finance.result.clients", Read: simpleClients}, {Name: "cash", Label: "finance.result.next", Read: simpleCash}}},
+		{Name: pro, Label: "finance.result.accounting", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.dre", Read: accountingResult}, {Name: "clients", Label: "finance.result.abc", Read: abcClients}, {Name: "risks", Label: "finance.result.risks", Read: riskyClients}, {Name: "cash", Label: "finance.result.cash", Read: accountingCash}}},
 	}}
 }
 

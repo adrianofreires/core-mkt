@@ -32,8 +32,16 @@ func lastOf(month string) string { return sdk.AddDays(sdk.AddMonths(month, 1, 1)
 // billsOf are the charges of a month that are no invoice yet, without those that somebody left out, and then those.
 func billsOf(ctx context.Context, tx sdk.Tx, month string) (waiting, out []sdk.Bill, err error) {
 	all, err := tx.Bills(contractKey).Due(ctx, tx, month, lastOf(month))
-	if err != nil || len(all) == 0 {
+	if err != nil {
 		return nil, nil, err
+	}
+
+	return unbilled(ctx, tx, all)
+}
+
+func unbilled(ctx context.Context, tx sdk.Tx, all []sdk.Bill) (waiting, out []sdk.Bill, err error) {
+	if len(all) == 0 {
+		return nil, nil, nil
 	}
 	keys := []string{}
 	for _, one := range all {
