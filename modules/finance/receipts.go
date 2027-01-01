@@ -424,29 +424,54 @@ func receive(ctx context.Context, tx sdk.Tx, i invoice, all []receipt, values sd
 		return err
 	}
 	r.ID, r.AccountID = sdk.NewID(), values.Get("account")
-	if err := r.post(ctx, tx, i); err != nil {
-		return err
-	}
-	before := i
-	if i, err = findInvoice(ctx, tx, i.ID); err != nil {
+	if i, err = i.settle(ctx, tx, r); err != nil {
 		return err
 	}
 	if values.Get("keep") != "" && r.Tax > 0 {
 		if err := i.keep(ctx, tx, r.Tax); err != nil {
 			return err
 		}
-		if i, err = findInvoice(ctx, tx, i.ID); err != nil {
-			return err
-		}
-	}
-	if err := i.post(ctx, tx); err != nil {
-		return err
 	}
 	if i.left() > 0 {
 		tx.Say("finance.invoice.received_part", map[string]any{"amount": tx.Amount(i.left()+r.LateLeft, i.Currency)})
 	}
 
-	return changes{{"received", "", amountText(r.Arrived, r.Currency)}, {"left", amountText(before.left(), i.Currency), amountText(i.left(), i.Currency)}}.log(ctx, tx, "invoice_id", i.ID)
+	return nil
+}
+
+// settle registers a payment that [invoice.reckon] calculated, and returns the invoice as it is then.
+func (i invoice) settle(ctx context.Context, tx sdk.Tx, r receipt) (invoice, error) {
+	if err := r.post(ctx, tx, i); err != nil {
+		return i, err
+	}
+	now, err := findInvoice(ctx, tx, i.ID)
+	if err != nil {
+		return i, err
+	}
+	if err := now.post(ctx, tx); err != nil {
+		return i, err
+	}
+
+	return now, changes{{"received", "", amountText(r.Arrived, r.Currency)}, {"left", amountText(i.left(), i.Currency), amountText(now.left(), i.Currency)}}.log(ctx, tx, "invoice_id", i.ID)
+}
+
+// takeBack undoes a payment.
+func (i invoice) takeBack(ctx context.Context, tx sdk.Tx, r receipt) error {
+	if err := dropPieces(ctx, tx, `receipt_id = $1`, r.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM mod_finance.receipts WHERE id = $1`, r.ID); err != nil {
+		return err
+	}
+	now, err := findInvoice(ctx, tx, i.ID)
+	if err != nil {
+		return err
+	}
+	if err := now.post(ctx, tx); err != nil {
+		return err
+	}
+
+	return changes{{"unreceived", amountText(r.Arrived, i.Currency), ""}}.log(ctx, tx, "invoice_id", i.ID)
 }
 
 // keep makes the invoices of the client that are open, and the next one, expect the tax that this one had.
@@ -576,19 +601,6 @@ func unreceive(ctx context.Context, tx sdk.Tx, i invoice, all []receipt, values 
 	if at < 0 {
 		return sdk.ErrNotFound
 	}
-	if err := dropPieces(ctx, tx, `receipt_id = $1`, all[at].ID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM mod_finance.receipts WHERE id = $1`, all[at].ID); err != nil {
-		return err
-	}
-	i, err := findInvoice(ctx, tx, i.ID)
-	if err != nil {
-		return err
-	}
-	if err := i.post(ctx, tx); err != nil {
-		return err
-	}
 
-	return changes{{"unreceived", amountText(all[at].Arrived, i.Currency), ""}}.log(ctx, tx, "invoice_id", i.ID)
+	return i.takeBack(ctx, tx, all[at])
 }

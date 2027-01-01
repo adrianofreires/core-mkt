@@ -25,7 +25,10 @@ const offers = (reading: Reading, file: Sent, at: number, answer: string) =>
       (option) => option.value === answer,
     ));
 
-/** Answers a line, and those like it that have no answer yet. An answer of this line alone goes to no other. */
+/**
+ * Answers a line, and those like it that have no answer yet. An answer of this line alone goes to no other, and a line with
+ * something to explain waits for its own.
+ */
 export function answer(
   reading: Reading,
   answers: Answers,
@@ -38,7 +41,7 @@ export function answer(
   let also = 0;
   if (value && alike && !own)
     reading.lines.forEach((line, other) => {
-      if (other === at || line.state !== 'new' || line.alike !== alike || next[other]) return;
+      if (other === at || line.state !== 'new' || line.why || line.alike !== alike || next[other]) return;
       next[other] = value;
       also++;
     });

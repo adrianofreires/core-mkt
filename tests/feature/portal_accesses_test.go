@@ -499,7 +499,7 @@ func TestTheFieldsThatTheClientFillsIn(t *testing.T) {
 		"custom": map[string][]string{plan.Input(): {"Gold"}, inner.Input(): {"42"}},
 	}
 	a.gives(marina, portalAccesses, by).AssertPropMissing("errors.form")
-	a.open(a.owner, client+"/accesses").AssertDontSee("Gold").AssertDontSee("42\"")
+	a.open(a.owner, client+"/accesses").AssertDontSee("Gold").AssertDontSee("\"42\"") // An ID may end with 42.
 	if shown := a.see(a.owner, client+"/accesses/"+a.inside(client, "Shop").ID); len(shown.Fields) != 0 {
 		t.Errorf("the vault opened %+v", shown)
 	}
