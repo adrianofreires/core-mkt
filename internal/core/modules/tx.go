@@ -394,14 +394,14 @@ const isClient = `
 		WHERE r.tenant_id = p.tenant_id AND r.party_id = p.id AND r.role_type IN ('client', 'lead') ORDER BY r.role_type LIMIT 1) pr ON true`
 
 const selectClients = `
-	SELECT p.id::text, p.display_name, COALESCE(l.checksum, ''), pr.lead, COALESCE(p.default_currency, '')
+	SELECT p.id::text, p.display_name, COALESCE(l.checksum, ''), pr.lead, COALESCE(p.default_currency, ''), p.status <> 'active'
 	FROM core.parties p` + isClient + `
 	LEFT JOIN core.party_logos l ON l.tenant_id = p.tenant_id AND l.party_id = p.id
 	WHERE p.tenant_id = $1 AND p.deleted_at IS NULL`
 
 func scanClient(row sdk.Scanner, c *sdk.Client) error {
 	var checksum string
-	err := row.Scan(&c.ID, &c.Name, &checksum, &c.Lead, &c.Currency)
+	err := row.Scan(&c.ID, &c.Name, &checksum, &c.Lead, &c.Currency, &c.Archived)
 	c.Logo = clients.LogoPath(c.ID, checksum)
 
 	return err

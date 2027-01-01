@@ -53,8 +53,9 @@ func Ticks(registry *modules.Registry) []laravel.Tick {
 		}},
 		{Name: AgendaTick, Every: 20 * time.Second, Immediately: true, When: worker, Run: func(ctx context.Context) error {
 			pool, now := db.From(ctx).Pool(), time.Now()
+			known := services.From(ctx).Modules // A chore may send the page of a record, so it has to know whether anybody may open it.
 
-			return errors.Join(notices.Agenda(ctx, pool, registry, now), automations.Run(ctx, pool, registry, now))
+			return errors.Join(notices.Agenda(ctx, pool, known, now), automations.Run(ctx, pool, registry, now))
 		}},
 		{Name: MailsTick, Every: 20 * time.Second, When: worker, Run: func(ctx context.Context) error {
 			pool, now := db.From(ctx).Pool(), time.Now()

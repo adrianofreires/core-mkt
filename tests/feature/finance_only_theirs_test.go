@@ -48,7 +48,7 @@ func TestAnInvoiceOfOnlyTheMoneyOfTheClient(t *testing.T) {
 		t.Error("the page offers to charge twice")
 	}
 	assertText(t, "what it waits for", a.bannersOf(a.owner, page), "client_money.is_ours_coming")
-	assertText(t, "the turns", a.turnsOf(a.owner, invoice), "receive due fiscal void")
+	assertText(t, "the turns", a.turnsOf(a.owner, invoice), "receive due repeat fiscal void")
 
 	// Somebody changes the amount, and no field asks about work.
 	edit := url.Values{"client": {idIn(sol)}, "title": {"Anúncios"}, "account": {idIn(itau)}, "only": {"160"}, "only_category": {"client-ads"}}

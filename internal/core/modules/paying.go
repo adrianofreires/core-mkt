@@ -27,6 +27,9 @@ func (r *Resource) checkPaying() error {
 		if (p.Paid != nil) != with || (p.Awaits != nil) != with || (p.Returned != nil) != with {
 			return errors.New("Paying needs Places, Paid, Awaits, and Returned, or none")
 		}
+		if (p.Auto != nil) != (p.Turn != nil) {
+			return errors.New("Paying needs Auto and Turn, or none")
+		}
 	}
 
 	return nil
@@ -71,9 +74,9 @@ func (r *request) payOf(kind, id string) paylinks.Of {
 	return paylinks.Of{Tenant: r.tenant(), Key: r.entity(kind), ID: id}
 }
 
-// mayPay reads the page for who may send it, or answers sdk.ErrNotFound.
+// mayPay reads the page for who may send it, or answers sdk.ErrNotFound. A chore has no permission of its own, and only its module runs it.
 func (r *request) mayPay(ctx context.Context, res *Resource, id string) (*sdk.PayPage, error) {
-	if res == nil || res.Paying == nil || !r.Can(res.Write) || r.who.Principal.IsPreview {
+	if res == nil || res.Paying == nil || !r.Can(res.Write) && !(r.chore && r.module == res.Module) || r.who.Principal.IsPreview {
 		return nil, sdk.ErrNotFound
 	}
 
@@ -177,6 +180,16 @@ func (r *request) SendPage(ctx context.Context, kind, id string) error {
 	}
 
 	return r.send(ctx, l, "")
+}
+
+func (r *request) PageSent(ctx context.Context, kind, id string) (sent bool, err error) {
+	err = rls.AsSystem(ctx, r.tx, func() error {
+		sent, err = paylinks.EverSent(ctx, r.tx, r.payOf(kind, id))
+
+		return err
+	})
+
+	return sent, err
 }
 
 // inField is a refusal at the top of a form.

@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -326,8 +328,12 @@ func (module) Chores(ctx context.Context, tx sdk.Tx, today string) ([]sdk.Chore,
 		return nil, err
 	}
 	bills, err := aloneChores(ctx, tx, today)
+	if err != nil {
+		return nil, err
+	}
+	invoices, err := invoiceChores(ctx, tx, today)
 
-	return append(all, bills...), err
+	return slices.Concat(all, bills, invoices), err
 }
 
 // RunChore creates the next one of a series. It holds the card before the series, as people do, and leaves what somebody holds
@@ -335,6 +341,12 @@ func (module) Chores(ctx context.Context, tx sdk.Tx, today string) ([]sdk.Chore,
 func (module) RunChore(ctx context.Context, tx sdk.Tx, today, id string) error {
 	if id == billsChore {
 		return runAlone(ctx, tx, today)
+	}
+	if of, ok := strings.CutPrefix(id, invoiceChore); ok {
+		return bearInvoices(ctx, tx, today, of)
+	}
+	if id == mailsChore {
+		return runMails(ctx, tx, today)
 	}
 	var card string
 	err := tx.QueryRow(ctx, `

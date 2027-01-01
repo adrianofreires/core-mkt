@@ -66,6 +66,13 @@ interface Place {
   currency: string;
 }
 
+/** Whether the system sends the invoices that it creates: sdk.ReadyAuto. */
+interface Auto {
+  on: boolean;
+  by: string;
+  since: string;
+}
+
 interface Found {
   name: string;
   document: string;
@@ -76,9 +83,11 @@ interface SettingsPaymentsProps {
   /** The currencies of the agency. */
   currencies: string[];
   gateways: Gateway[];
-  desk: { connected: Connected[]; checks: Check[]; places: Place[] };
+  desk: { connected: Connected[]; checks: Check[]; places: Place[]; auto: Auto | null };
   /** The server has pages for the clients. */
   portal: boolean;
+  /** The server sends e-mails. */
+  mails: boolean;
   /** Whose key it is, just after somebody tried it. */
   found: Found | null;
 }
@@ -89,7 +98,7 @@ type Doing =
 const textOf = (gateway: Gateway, name: string) => moduleText(`${gateway.module}.gateway.${gateway.id}_${name}`);
 
 /** The services that receive money on the internet, so that an invoice becomes paid on its own (EM-149). */
-export default function SettingsPayments({ currencies, gateways, desk, portal, found }: SettingsPaymentsProps) {
+export default function SettingsPayments({ currencies, gateways, desk, portal, mails, found }: SettingsPaymentsProps) {
   const [doing, setDoing] = useState<Doing>();
   const close = () => setDoing(undefined);
   const nameOf = (id: string) => gateways.find((one) => one.id === id)?.name ?? id;
@@ -154,6 +163,7 @@ export default function SettingsPayments({ currencies, gateways, desk, portal, f
           </section>
         );
       })}
+      {desk.auto && <Sending auto={desk.auto} may={portal && mails} />}
       <section className={`${CARD} space-y-1 p-5 text-sm`}>
         <h3 className={H2}>{t('core.gateways.yours')}</h3>
         <p className={MUTED}>{t('core.gateways.yours_about')}</p>
@@ -167,6 +177,38 @@ export default function SettingsPayments({ currencies, gateways, desk, portal, f
       {doing?.what === 'renew' && <RenewDrawer gateway={doing.gateway} one={doing.one} onClose={close} />}
       {doing?.what === 'stop' && <StopDialog gateway={doing.gateway} one={doing.one} onClose={close} />}
     </SettingsLayout>
+  );
+}
+
+/** Whether the system also sends the invoices that it creates on its own (EM-152). */
+function Sending({ auto, may }: { auto: Auto; may: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const turn = () =>
+    router.post(
+      `${PATH}/sending/turn`,
+      { on: !auto.on },
+      { preserveScroll: true, onStart: () => setBusy(true), onFinish: () => setBusy(false) },
+    );
+
+  return (
+    <section className={`${CARD} space-y-3 p-5 text-sm`}>
+      <div className="space-y-1">
+        <h3 className={H2}>{t('core.gateways.sending')}</h3>
+        <p className={MUTED}>{t('core.gateways.sending_about')}</p>
+      </div>
+      {may || auto.on ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button disabled={busy} onClick={turn}>
+            {auto.on ? t('core.ready.turn_off') : t('core.ready.turn_on')}
+          </Button>
+          <p role="status">
+            {auto.on ? t('core.ready.is_on', { name: auto.by, date: formatDate(auto.since) }) : t('core.ready.is_off')}
+          </p>
+        </div>
+      ) : (
+        <p className={MUTED}>{t('core.gateways.sending_needs')}</p>
+      )}
+    </section>
   );
 }
 

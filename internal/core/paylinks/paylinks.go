@@ -163,6 +163,11 @@ func All(ctx context.Context, tx *sql.Tx, of Of) ([]Sent, error) {
 	return sdk.Collect(rows, err, func(row sdk.Scanner, s *Sent) error { return row.Scan(&s.Email, &s.By, &s.At, &s.Failed, &s.Opened) })
 }
 
+// EverSent reports whether a record ever had a link, also one that somebody turned off.
+func EverSent(ctx context.Context, tx *sql.Tx, of Of) (sent bool, err error) {
+	return sent, tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM core.pay_links WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3)`, of.Tenant, of.Key, of.ID).Scan(&sent)
+}
+
 // Usual is where the next record of a client goes: the last address that somebody used for a record of that kind, or that of the
 // main contact, or that of the client. Without any, email is empty. locale is that of the client, or of the agency.
 func Usual(ctx context.Context, tx *sql.Tx, tenant, key, client string) (email, locale string, err error) {
