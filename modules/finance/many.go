@@ -24,10 +24,10 @@ const (
 )
 
 const (
-	maxTogether  = 100 // Of one answer.
-	maxPool   = 200 // That a person may choose from.
-	maxSubset = 12  // From which the system looks for a sum that closes.
-	maxHalves = 4   // Movements that together pay one invoice.
+	maxTogether = 100 // Of one answer.
+	maxPool     = 200 // That a person may choose from.
+	maxSubset   = 12  // From which the system looks for a sum that closes.
+	maxHalves   = 4   // Movements that together pay one invoice.
 )
 
 // part is a record that a line may be together with others. One of d and e is set, or neither for a payment that somebody registered.
