@@ -442,16 +442,26 @@ func (r *importing) save(ctx context.Context, res *Resource, rows []sdk.ImportRo
 	_, err = r.tx.ExecContext(ctx, `
 		INSERT INTO core.import_records (tenant_id, import_id, membership_id, list_key, record_id) SELECT $1, $2, $3, $4, UNNEST($5::uuid[])`,
 		r.tenant(), r.batch.ID, r.who.Principal.MembershipID, res.ListKey(), ids)
-	if err != nil || len(rows) < manyRows {
+	if err != nil {
 		return ids, err
 	}
+
+	return ids, r.count(ctx, res.Module, len(rows))
+}
+
+// count makes the database count the tables of a module again after a change that added many rows. Without it, PostgreSQL
+// believes for a minute or more that they are almost empty, and may compare each row with every other.
+func (r *request) count(ctx context.Context, module string, rows int) error {
+	if rows < manyRows {
+		return nil
+	}
 	schema := ""
-	if m, ok := r.reg.find(res.Module); ok {
+	if m, ok := r.reg.find(module); ok {
 		schema = m.manifest.Schema()
 	}
-	_, err = r.tx.ExecContext(ctx, `SELECT core.count_after_import($1)`, schema)
+	_, err := r.tx.ExecContext(ctx, `SELECT core.count_after_import($1)`, schema)
 
-	return ids, err
+	return err
 }
 
 func (r *request) importCounts(ctx context.Context, ids ...string) (counts []ImportCount, err error) {

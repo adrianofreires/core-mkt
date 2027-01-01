@@ -138,7 +138,7 @@ func (p pages) storeStatement(r *web.Request) *web.Response {
 	said := []sdk.Notice{}
 	outcome := &modules.Outcome{Details: map[string]any{"lines": len(sent.Answers)}}
 	if err := p.write(r, who, p.Write, "statement", outcome, p.comparingID(r, sent.ID, func(ctx context.Context, tx sdk.Tx) (err error) {
-		said, err = p.Statement.Save(ctx, tx, sent.ID, sent.File, sent.Answers)
+		said, err = p.SaveStatement(ctx, tx, sent.ID, sent.File, sent.Answers)
 
 		return err
 	})); err != nil {

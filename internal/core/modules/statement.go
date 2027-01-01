@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"context"
 	"errors"
 	"regexp"
 	"strings"
@@ -35,6 +36,16 @@ func (r *Resource) checkStatement() error {
 // has the last word, in [sdk.BankStatement.Sees].
 func (r *Resource) Compares(p *auth.Principal) bool {
 	return r.Statement != nil && r.Allows(p) && p.HasPermission(r.Write)
+}
+
+// SaveStatement keeps what a person answered about the lines of a statement.
+func (r *Resource) SaveStatement(ctx context.Context, tx sdk.Tx, id string, file sdk.StatementFile, answers map[int]string) ([]sdk.Notice, error) {
+	said, err := r.Statement.Save(ctx, tx, id, file, answers)
+	if err != nil {
+		return nil, err
+	}
+
+	return said, tx.(*request).count(ctx, r.Module, len(answers))
 }
 
 // CheckStatement checks what the browser read, and shortens its texts. A file that this browser would not send is
