@@ -75,13 +75,14 @@ type invoice struct {
 	Alone                                 bool   // The system created it, and nobody checked it before.
 	Coming                                string // When the money of a card should arrive, or empty. The client already paid.
 	Disputed                              bool   // The client contested the payment with their bank.
+	Series                                string // Its repetition, or empty: see [invoice.repeats].
 }
 
 const selectInvoices = `
 	SELECT i.id::text, i.number, i.client_id::text, i.title, i.note, i.account_id::text, i.currency, i.amount, i.credit, i.category_id, i.theirs,
 		COALESCE(i.theirs_category_id, ''), i.belongs_on::text, i.due_on::text, i.fine, i.interest, i.withheld, i.fiscal, COALESCE(i.void_reason, ''),
 		p.work, p.theirs, p.tax, p.fee, p.arrived, p.times, p.last, b.work, b.theirs, b.times,
-		i.discount, COALESCE(i.source, ''), COALESCE(i.source_id::text, ''), i.alone, COALESCE(i.coming_on::text, ''), i.disputed` + fromInvoices
+		i.discount, COALESCE(i.source, ''), COALESCE(i.source_id::text, ''), i.alone, COALESCE(i.coming_on::text, ''), i.disputed, COALESCE(i.series_id::text, '')` + fromInvoices
 
 // A subquery and not a sum in each row of the list, so that the conditions of a list may use it.
 const fromInvoices = `
@@ -104,7 +105,7 @@ func scanInvoice(row sdk.Scanner, i *invoice) error {
 	return row.Scan(&i.ID, &i.Number, &i.ClientID, &i.Title, &i.Note, &i.AccountID, &i.Currency, &i.Amount, &i.Credit, &i.CategoryID, &i.Theirs,
 		&i.TheirsCategoryID, &i.Belongs, &i.Due, &i.Fine, &i.Interest, &i.Withheld, &i.Fiscal, &i.Void,
 		&i.paidWork, &i.paidTheirs, &i.paidTax, &i.paidFee, &i.gotten, &i.payments, &i.last, &i.backWork, &i.backTheirs, &i.refunds,
-		&i.Discount, &i.Source, &i.SourceID, &i.Alone, &i.Coming, &i.Disputed)
+		&i.Discount, &i.Source, &i.SourceID, &i.Alone, &i.Coming, &i.Disputed, &i.Series)
 }
 
 func findInvoice(ctx context.Context, tx sdk.Tx, id string) (i invoice, err error) {
@@ -211,7 +212,7 @@ func invoiceResource() sdk.Resource {
 		Refills: []string{"account", "client", "charges"},
 		List:    listInvoices, Matching: matchInvoices, Search: searchInvoices, Show: showInvoice, Form: invoiceForm, Save: saveInvoice,
 		Asks: invoiceAsks(), ExportMany: exportInvoices, ForClient: forClient, Ready: ready(),
-		Paying: &sdk.Paying{Page: payPage, Places: payPlaces, Paid: paidBy, Awaits: awaitsBy, Returned: returnedBy}, Bulk: []sdk.Bulk{sendInvoices()},
+		Paying: &sdk.Paying{Page: payPage, Places: payPlaces, Paid: paidBy, Awaits: awaitsBy, Returned: returnedBy, Auto: mailsNow, Turn: turnMails}, Briefs: invoiceBriefs, Notices: []sdk.NoticeKind{sdk.NoticeStatus}, Bulk: []sdk.Bulk{sendInvoices()},
 	}
 }
 
@@ -264,6 +265,9 @@ func whichInvoices(ctx context.Context, tx sdk.Tx, q sdk.ListQuery) (*sdk.Where,
 		if chosen := q.Chosen(name); len(chosen) > 0 {
 			where.And(column+` = ANY(?::text[])`, chosen)
 		}
+	}
+	if slices.Contains(q.Chosen("repeat"), "yes") { // Each one once, and not each of its months.
+		where.And(`i.id IN (SELECT r.invoice_id FROM mod_finance.invoice_repeats r WHERE r.tenant_id = core.rls_tenant_id() AND r.born_on IS NOT NULL)`)
 	}
 	where.Day("i.due_on", sdk.DayChoice(q.Filters["due"]), today, isDebt)
 	where.Day("i.belongs_on", sdk.DayChoice(q.Filters["belongs"]), today, "FALSE")
@@ -422,6 +426,7 @@ func invoiceFilters(ctx context.Context, tx sdk.Tx, q sdk.ListQuery, accounts ac
 	if len(currencies) > 1 || len(q.Chosen("currency")) > 0 {
 		all = append(all, currencyFilter(q, currencies))
 	}
+	all = append(all, sdk.Filter{Name: "repeat", Label: "finance.entry.repeat_filter", Options: []sdk.Option{{Value: "yes", Label: "finance.invoice.repeat_only"}}, Value: q.Chosen("repeat")})
 	for _, one := range []sdk.Filter{
 		{Name: "due", Label: "finance.entry.due_on", Dates: true, Late: true, Options: []sdk.Option{}},
 		{Name: "belongs", Label: "finance.entry.belongs", Dates: true, Options: []sdk.Option{}},
@@ -544,9 +549,14 @@ func showInvoice(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 			fact("invoice.contract", sdk.RecordCell(one.Title, one.Href))
 		}
 	}
-	if i.Alone {
+	if i.Alone && i.Source != "" {
 		fact("invoice.made", sdk.LabelCell("finance.invoice.made_alone"))
 	}
+	again, err := i.repeatFacts(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	record.Facts = append(record.Facts, again...)
 	if i.Fiscal != "" {
 		fact("invoice.fiscal", sdk.TextCell(i.Fiscal))
 	} else {
@@ -872,10 +882,13 @@ func invoiceForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 			}
 			times = append(times, sdk.Option{Value: strconv.Itoa(n), Text: label})
 		}
+		again := repeatInvoiceFields(nil)
+		again[0].Value = []string{repeatNo}
 		fields = append(fields,
 			sdk.Field{Name: "due_on", Kind: sdk.FieldDate, Label: "finance.entry.due_on", Required: true, Value: []string{i.Due}, Half: true},
 			sdk.Field{Name: "parts", Kind: sdk.FieldSelect, Label: "finance.entry.parts", Hint: "finance.invoice.parts_help", Required: true, Options: times, Value: []string{"1"}, Half: true},
 		)
+		fields = append(fields, again...)
 	}
 	optional := len(fields)
 	if untouched {
@@ -1048,8 +1061,18 @@ func saveInvoice(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 	}
 	i.Due = values.Get("due_on")
 	parts, _ := strconv.Atoi(values.Get("parts")) // The form offers only numbers.
+	i.Alone, i.Series, i.Source, i.SourceID = false, "", "", ""
+	if values.Get("repeat") == repeatNo {
+		return createInvoices(ctx, tx, i, max(parts, 1))
+	}
+	if parts > 1 {
+		return "", &sdk.FieldError{Field: "repeat", Key: "finance.errors.repeat_parts"}
+	}
+	if i.ID, err = createInvoices(ctx, tx, i, 1); err != nil {
+		return "", err
+	}
 
-	return createInvoices(ctx, tx, i, max(parts, 1))
+	return i.ID, i.repeats(ctx, tx, values.Get("repeat"), values.Get("repeat_until"))
 }
 
 // createInvoices makes an invoice, or one for each installment, all of them about the same month of work. It returns the first.
@@ -1119,16 +1142,21 @@ func short(title string) string {
 func (i invoice) insert(ctx context.Context, tx sdk.Tx) error {
 	who := tx.Person()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.invoices (id, tenant_id, number, client_id, title, note, account_id, currency, amount, category_id, theirs, theirs_category_id, belongs_on, due_on, fine, interest, withheld, created_by, updated_by, discount, source, source_id, alone)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $13, $14, $15, $16, $17, $18, $18, $19, NULLIF($20, ''), NULLIF($21, '')::uuid, $22)`,
-		i.ID, who.TenantID, i.Number, i.ClientID, i.Title, i.Note, i.AccountID, i.Currency, i.Amount, i.CategoryID, i.Theirs, i.TheirsCategoryID, i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, who.UserID, i.Discount, i.Source, i.SourceID, i.Alone); err != nil {
+		INSERT INTO mod_finance.invoices (id, tenant_id, number, client_id, title, note, account_id, currency, amount, category_id, theirs, theirs_category_id, belongs_on, due_on, fine, interest, withheld, created_by, updated_by, discount, source, source_id, alone, series_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $13, $14, $15, $16, $17, $18, $18, $19, NULLIF($20, ''), NULLIF($21, '')::uuid, $22, NULLIF($23, '')::uuid)`,
+		i.ID, who.TenantID, i.Number, i.ClientID, i.Title, i.Note, i.AccountID, i.Currency, i.Amount, i.CategoryID, i.Theirs, i.TheirsCategoryID, i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, who.UserID, i.Discount, i.Source, i.SourceID, i.Alone, i.Series); err != nil {
 		return err
 	}
 	if err := i.post(ctx, tx); err != nil {
 		return err
 	}
 
-	return changes{{action: "created"}}.log(ctx, tx, "invoice_id", i.ID)
+	action := "created"
+	if i.Alone && i.Series != "" {
+		action = "invoice_repeated"
+	}
+
+	return changes{{action: action}}.log(ctx, tx, "invoice_id", i.ID)
 }
 
 func (i invoice) changesTo(to invoice) (all changes) {

@@ -281,6 +281,7 @@ func invoiceAsks() []sdk.Ask {
 		{name: "receive", permission: write, allowed: invoice.owes, form: receiveForm, look: receiveLook, run: receive},
 		{name: "due", permission: write, allowed: invoice.owes, form: dueForm, run: putOff},
 		{name: "credit", permission: write, allowed: invoice.credits, form: creditForm, run: credit},
+		{name: "repeat", permission: write, allowed: invoice.mayRepeat, form: repeatForm, run: keepRepeat},
 		{name: "fiscal", permission: write, allowed: func(invoice) bool { return true }, form: fiscalForm, run: keepFiscal},
 		{name: "refund", permission: write, allowed: invoice.givesBack, form: refundForm, look: refundLook, run: giveBack},
 		{name: "unreceive", permission: write, danger: true, allowed: invoice.paid, form: unreceiveForm, run: unreceive},
@@ -306,6 +307,10 @@ func (i invoice) turns(tx sdk.Tx, all []receipt) []sdk.Turn {
 	add("receive", i.owes())
 	add("due", i.owes())
 	add("credit", i.credits())
+	add("repeat", i.mayRepeat())
+	if i.mayRepeat() && i.Series != "" {
+		turns[len(turns)-1].Label = "finance.invoice.turn_repeats"
+	}
 	add("fiscal", true)
 	add("refund", i.givesBack())
 	add("unreceive", len(all) > 0)
@@ -627,17 +632,33 @@ func keepFiscal(ctx context.Context, tx sdk.Tx, i invoice, _ []receipt, values s
 	return i.update(ctx, tx, before)
 }
 
-func voidForm(_ context.Context, _ sdk.Tx, i invoice, _ []receipt) (*sdk.AskForm, error) {
+func voidForm(ctx context.Context, tx sdk.Tx, i invoice, _ []receipt) (*sdk.AskForm, error) {
 	about := []sdk.Notice{{Key: "finance.invoice.void_help"}}
 	if i.Fiscal != "" {
 		about = append(about, sdk.Notice{Key: "finance.invoice.void_fiscal", Values: map[string]any{"number": i.Fiscal}})
 	}
 
-	return &sdk.AskForm{About: about, Fields: []sdk.Field{{Name: "reason", Kind: sdk.FieldText, Label: "finance.invoice.reason", Required: true, Max: maxReason, Value: []string{""}}}}, nil
+	fields := []sdk.Field{{Name: "reason", Kind: sdk.FieldText, Label: "finance.invoice.reason", Required: true, Max: maxReason, Value: []string{""}}}
+	s, err := i.series(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if s != nil && s.next() != "" {
+		fields = append(fields, sdk.Field{Name: "next", Kind: sdk.FieldSelect, Label: "finance.invoice.void_next", Required: true, Value: []string{""}, Options: []sdk.Option{
+			{Label: "finance.entry.choose"}, {Value: "stop", Label: "finance.invoice.void_next_stop"}, {Value: "go", Label: "finance.invoice.void_next_go"},
+		}})
+	}
+
+	return &sdk.AskForm{About: about, Fields: fields}, nil
 }
 
 func void(ctx context.Context, tx sdk.Tx, i invoice, _ []receipt, values sdk.Values) error {
 	before := i
+	if values.Get("next") == "stop" {
+		if err := i.stopRepeating(ctx, tx); err != nil {
+			return err
+		}
+	}
 	i.Void = values.Get("reason")
 
 	return i.update(ctx, tx, before)

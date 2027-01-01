@@ -534,7 +534,9 @@ func setState(ctx context.Context, tx sdk.Tx, id, state, _ string) (string, erro
 		if err := tx.WholeAgency(ctx, func() error {
 			return tx.QueryRow(ctx, `
 				SELECT EXISTS (SELECT 1 FROM mod_finance.repeats r JOIN mod_finance.entries e ON e.tenant_id = r.tenant_id AND e.id = r.entry_id
-					WHERE r.tenant_id = core.rls_tenant_id() AND r.born_on IS NOT NULL AND e.account_id = $1)`, id).Scan(&again)
+					WHERE r.tenant_id = core.rls_tenant_id() AND r.born_on IS NOT NULL AND e.account_id = $1)
+				OR EXISTS (SELECT 1 FROM mod_finance.invoice_repeats r JOIN mod_finance.invoices i ON i.tenant_id = r.tenant_id AND i.id = r.invoice_id
+					WHERE r.tenant_id = core.rls_tenant_id() AND r.born_on IS NOT NULL AND i.account_id = $1)`, id).Scan(&again)
 		}); err != nil {
 			return "", err
 		}

@@ -18,6 +18,10 @@ type Paying struct {
 	// Returned registers money that went back to the client, and may be a Refusal too. A record has the four, or none.
 	Awaits   func(ctx context.Context, tx Tx, id string, now PayAwaited) error
 	Returned func(ctx context.Context, tx Tx, id string, back PayReturn) error
+	// Auto says whether the system sends the page of what it created on its own, and Turn changes it, for whoever sees the whole
+	// agency (EM-152). A [Chore] of the module sends them, with [Tx.SendPage]. A record has both, or none.
+	Auto func(ctx context.Context, tx Tx) (*ReadyAuto, error)
+	Turn func(ctx context.Context, tx Tx, on bool) error
 }
 
 // PayPlace is where money arrives. Only the records of the same company, and in the same currency, go there.

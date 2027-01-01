@@ -391,6 +391,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanConnect}).Group(func(route *routing.Router) {
 			route.Get(page.PaymentsPath, settings.Payments)
 			route.Delete(page.PaymentsPath+"/checks/{payment}", settings.SolvePayment)
+			route.Post(page.PaymentsPath+"/sending/turn", settings.TurnSending)
 			// Whoever changes this decides where the money goes.
 			route.Middleware(secondfactor.RequireIdentity{}).Group(func(route *routing.Router) {
 				route.Post(page.PaymentsPath+"/{gateway}/key", settings.TryGateway)

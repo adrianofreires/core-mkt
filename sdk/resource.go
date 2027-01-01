@@ -353,6 +353,8 @@ type Client struct {
 	Currency string
 	// Lead is somebody who is not a client yet: see [Tx.AddLead].
 	Lead bool
+	// Archived is a client for whom the agency does not work any more.
+	Archived bool
 }
 
 // CellKind says how the Core draws a [Cell].
@@ -1173,6 +1175,8 @@ type Tx interface {
 	// SendPage sends the client of a record the link of its page by e-mail: see [Paying]. The address is that of the last time,
 	// or that of the main contact. A [Refusal] says why nothing goes, in words for the person.
 	SendPage(ctx context.Context, kind, id string) error
+	// PageSent reports whether somebody already sent that page, or copied its link, so that the system never sends it again alone.
+	PageSent(ctx context.Context, kind, id string) (bool, error)
 	// Publish says what happened, for automations. It leaves together with the change, or not at all.
 	Publish(ctx context.Context, all ...Happening) error
 	// DueChanged moves the reminders that follow the date of a record. Without a date they stay where they

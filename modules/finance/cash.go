@@ -9,7 +9,7 @@ import (
 )
 
 // The cash flow (EM-144): what came in and went out of the accounts, and what will. The future has only what somebody already agreed on:
-// open entries, expenses that repeat, and the charges of the contracts. The single guess is the tax on those charges, which the page
+// open entries, expenses and invoices that repeat, and the charges of the contracts. The single guess is the tax on those charges, which the page
 // calls an estimate, because without it the future would look better than it is.
 
 const (
@@ -69,7 +69,7 @@ func (b *books) forecast(ctx context.Context, goesOn bool) (*forecast, error) {
 			f.theirs += max(one.held, 0)
 		}
 	}
-	for _, step := range []func(context.Context) error{f.known, f.repeating, f.contracted, f.taxes} {
+	for _, step := range []func(context.Context) error{f.known, f.repeating, f.recurring, f.contracted, f.taxes} {
 		if err := step(ctx); err != nil {
 			return nil, err
 		}
@@ -189,6 +189,38 @@ func (f *forecast) repeating(ctx context.Context) error {
 				one.day = account.dueIn(account.billOf(day))
 			}
 			f.add(one)
+			s.Base = day
+		}
+	}
+
+	return nil
+}
+
+// recurring are the next invoices of those that come back, as [forecast.contracted] counts those of a contract.
+func (f *forecast) recurring(ctx context.Context) error {
+	rows, err := f.tx.Query(ctx, selectInvoiceSeries)
+	all, err := sdk.Collect(rows, err, scanSeries)
+	if err != nil || len(all) == 0 {
+		return err
+	}
+	ids := []string{}
+	for _, s := range all {
+		ids = append(ids, s.EntryID)
+	}
+	rows, err = f.tx.Query(ctx, selectInvoices+` AND i.id = ANY($1::uuid[])`, ids)
+	invoices, err := sdk.Collect(rows, err, scanInvoice)
+	if err != nil {
+		return err
+	}
+	for _, s := range all {
+		at := slices.IndexFunc(invoices, func(i invoice) bool { return i.ID == s.EntryID })
+		if at < 0 || !slices.Contains(f.ids, invoices[at].AccountID) || invoices[at].Amount == 0 {
+			continue
+		}
+		i := invoices[at]
+		for day := s.next(); day != "" && day <= f.until; day = s.next() {
+			f.add(event{day: day, amount: i.Amount - share(i.Amount, i.Withheld, 100_00), text: i.Title, about: &sdk.Notice{Key: "finance.result.repeats"}})
+			f.expected[sdk.AddMonths(monthOf(day), s.Lag, 1)] += i.Amount
 			s.Base = day
 		}
 	}

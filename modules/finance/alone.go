@@ -19,13 +19,22 @@ func mayTurn(tx sdk.Tx) bool { return tx.Can(write) && tx.Person().DataScope == 
 
 // aloneNow says whether it is on, for who may change it, or nil.
 func aloneNow(ctx context.Context, tx sdk.Tx) (*sdk.ReadyAuto, error) {
+	return autoOf(ctx, tx, "auto_bills")
+}
+
+func turnAlone(ctx context.Context, tx sdk.Tx, on bool) error {
+	return turnAuto(ctx, tx, "auto_bills", on)
+}
+
+// autoOf reads one of the tables with a row for each agency that turned something on.
+func autoOf(ctx context.Context, tx sdk.Tx, table string) (*sdk.ReadyAuto, error) {
 	if !mayTurn(tx) {
 		return nil, nil
 	}
 	var by, since string
 	err := tx.QueryRow(ctx, `
 		SELECT b.set_by::text, (b.set_at AT TIME ZONE (SELECT a.default_timezone FROM core.tenants a WHERE a.id = b.tenant_id))::date::text
-		FROM mod_finance.auto_bills b WHERE b.tenant_id = core.rls_tenant_id()`).Scan(&by, &since)
+		FROM mod_finance.`+table+` b WHERE b.tenant_id = core.rls_tenant_id()`).Scan(&by, &since)
 	if errors.Is(err, sdk.ErrNotFound) {
 		return &sdk.ReadyAuto{}, nil
 	}
@@ -37,16 +46,16 @@ func aloneNow(ctx context.Context, tx sdk.Tx) (*sdk.ReadyAuto, error) {
 	return &sdk.ReadyAuto{On: true, By: people[by].Name, Since: since}, err
 }
 
-func turnAlone(ctx context.Context, tx sdk.Tx, on bool) error {
+func turnAuto(ctx context.Context, tx sdk.Tx, table string, on bool) error {
 	if !mayTurn(tx) {
 		return sdk.ErrNotFound
 	}
 	if !on {
-		_, err := tx.Exec(ctx, `DELETE FROM mod_finance.auto_bills WHERE tenant_id = $1`, tx.Person().TenantID)
+		_, err := tx.Exec(ctx, `DELETE FROM mod_finance.`+table+` WHERE tenant_id = $1`, tx.Person().TenantID)
 
 		return err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO mod_finance.auto_bills (tenant_id, set_by) VALUES ($1, $2) ON CONFLICT (tenant_id) DO NOTHING`, tx.Person().TenantID, tx.Person().MembershipID)
+	_, err := tx.Exec(ctx, `INSERT INTO mod_finance.`+table+` (tenant_id, set_by) VALUES ($1, $2) ON CONFLICT (tenant_id) DO NOTHING`, tx.Person().TenantID, tx.Person().MembershipID)
 
 	return err
 }
