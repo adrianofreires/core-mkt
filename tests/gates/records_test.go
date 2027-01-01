@@ -478,6 +478,13 @@ func (l *lab) reads(one record, id string) []attempt {
 			return []any{name, doc}, err
 		}})
 	}
+	if res.ForClient != nil {
+		all = append(all, attempt{"ForClient", func(ctx context.Context, tx sdk.Tx) (any, error) {
+			name, doc, err := res.ForClient(ctx, tx, id)
+
+			return []any{name, doc}, err
+		}})
+	}
 	if res.Look != nil {
 		all = append(all, attempt{"what the form would do", func(ctx context.Context, tx sdk.Tx) (any, error) {
 			return res.Look(ctx, tx, sdk.Target{Operation: sdk.Edit, ID: id}, maps.Clone(one.values))

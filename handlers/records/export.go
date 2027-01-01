@@ -83,6 +83,35 @@ func (p pages) export(r *web.Request) *web.Response {
 	})
 }
 
+// forClient downloads what a client may read of a record. The audit trail records it, as any export.
+func (p pages) forClient(r *web.Request) *web.Response {
+	id := r.PathValue("record")
+	if !sdk.IsID(id) {
+		return web.Abort(http.StatusNotFound)
+	}
+	var name, day string
+	var document *sdk.Document
+
+	return p.change(r, "", "exported", &modules.Outcome{}, func(ctx context.Context, tx sdk.Tx) (_ string, err error) {
+		if day, err = tx.Today(ctx); err != nil {
+			return "", err
+		}
+		if day, err = tx.Date(day); err != nil {
+			return "", err
+		}
+		name, document, err = p.ForClient(ctx, tx, id)
+
+		return id, err
+	}, func() *web.Response {
+		file, err := draw(r, document, day)
+		if err != nil {
+			return web.Fail(err)
+		}
+
+		return web.Attachment(name+".pdf", bytes.NewReader(file))
+	})
+}
+
 // draw makes the PDF of a document, with the name of the agency and the date on it.
 func draw(r *web.Request, document *sdk.Document, day string) ([]byte, error) {
 	tenant, err := tenancy.MustFromContext(r.Context())

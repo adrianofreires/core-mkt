@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { router, useForm, usePage } from '@inertiajs/react';
 import {
   Avatar,
@@ -23,7 +23,7 @@ import type { SharedProps } from '../layouts/AgencyLayout';
 import { Checklists } from './Checklists';
 import { apply, type Change, type Checklist } from './checklists';
 import { FormDrawer } from './FormDrawer';
-import { CARD, H2, MUTED, WEB } from './look';
+import { CARD, H2, INPUT, MUTED, WEB } from './look';
 import { PartsPanel } from './PartsPanel';
 import { ChecklistDialog, KeepDialog } from './Keeping';
 import { inTurn } from './queue';
@@ -68,6 +68,7 @@ const PANELS = {
   table: TablePanel,
   ask: AskPanel,
   outlook: OutlookPanel,
+  copy: CopyPanel,
   parts: ({ panel, ...props }: PanelProps) =>
     panel.parts ? <PartsPanel {...props} panel={{ ...panel, parts: panel.parts }} /> : null,
 };
@@ -82,6 +83,46 @@ function TextPanel({ panel }: PanelProps) {
         <p className={`text-sm ${MUTED}`}>{moduleText(panel.empty ?? '')}</p>
       )}
     </section>
+  );
+}
+
+/** A text for the person to send on their own. */
+function CopyPanel({ panel }: PanelProps) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  const [said, setSaid] = useState('');
+  const text = panel.text ?? '';
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setSaid(t('core.records.copied'));
+    } catch {
+      area.current?.select(); // The browser does not let the page write there.
+      setSaid(t('core.records.copy_yourself'));
+    }
+  };
+
+  return (
+    <details className={`${CARD} p-5 text-sm`}>
+      <summary className={`${H2} cursor-pointer`}>{moduleText(panel.label)}</summary>
+      <div className="mt-3 space-y-3">
+        {panel.hint && <p className={MUTED}>{moduleText(panel.hint)}</p>}
+        <textarea
+          ref={area}
+          readOnly
+          dir="auto"
+          aria-label={moduleText(panel.label)}
+          value={text}
+          rows={Math.min(text.split('\n').length + 2, 20)}
+          className={`${INPUT} w-full resize-y`}
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={copy}>{t('core.records.copy_text')}</Button>
+          <p role="status" className={MUTED}>
+            {said}
+          </p>
+        </div>
+      </div>
+    </details>
   );
 }
 

@@ -137,6 +137,31 @@ func (p *page) part(part sdk.DocumentPart) {
 	for _, entry := range part.Entries {
 		p.entry(entry)
 	}
+	for _, one := range part.Lines {
+		p.sum(one)
+	}
+	if part.Note != "" {
+		p.style("", 8, gray)
+		p.MultiCell(p.width, 4.2, clean(part.Note), "", "L", false)
+	}
+}
+
+// sum writes a name, and its value at the other side.
+func (p *page) sum(one sdk.DocumentLine) {
+	style, left := "", p.width*0.7
+	if one.Strong {
+		style = "B"
+	}
+	p.style(style, text, 0)
+	p.keep(float64(len(p.SplitText(clean(one.Name)+" ", left)))*line + 4)
+	top := p.GetY()
+	p.SetXY(margin+left, top)
+	p.CellFormat(p.width-left, line, clean(one.Value), "", 0, "R", false, 0, "")
+	p.SetXY(margin, top)
+	p.MultiCell(left, line, clean(one.Name), "", "L", false)
+	p.Ln(1)
+	p.rule()
+	p.Ln(1.5)
 }
 
 func (p *page) rule() {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/adrianofreires/core-mkt/sdk"
 )
@@ -17,6 +18,7 @@ const (
 	tabActivity = "activity"
 
 	maxAccountName = 80
+	maxHowToPay    = 300
 )
 
 // kindsOfAccount are where an agency keeps money. A credit card is none of them: it is a debt, with a day to pay it.
@@ -42,15 +44,16 @@ type account struct {
 	OpenedOn, State                     string
 	ClosesDay, DueDay                   int    // Of a credit card, such as those below.
 	PaysFrom                            string // The account that pays the bills.
+	HowToPay                            string // What a client reads to pay into it, or empty.
 }
 
 const selectAccounts = `
 	SELECT a.id::text, a.name, a.kind, COALESCE(a.company_id::text, ''), a.currency, a.opening, a.opened_on::text, a.state,
-		COALESCE(a.closes_day, 0), COALESCE(a.due_day, 0), COALESCE(a.pays_from::text, '')
+		COALESCE(a.closes_day, 0), COALESCE(a.due_day, 0), COALESCE(a.pays_from::text, ''), a.how_to_pay
 	FROM mod_finance.accounts a WHERE a.tenant_id = core.rls_tenant_id()`
 
 func scanAccount(row sdk.Scanner, a *account) error {
-	return row.Scan(&a.ID, &a.Name, &a.Kind, &a.CompanyID, &a.Currency, &a.Opening, &a.OpenedOn, &a.State, &a.ClosesDay, &a.DueDay, &a.PaysFrom)
+	return row.Scan(&a.ID, &a.Name, &a.Kind, &a.CompanyID, &a.Currency, &a.Opening, &a.OpenedOn, &a.State, &a.ClosesDay, &a.DueDay, &a.PaysFrom, &a.HowToPay)
 }
 
 func (a account) opening() string { return amountText(a.Opening, a.Currency) }
@@ -214,6 +217,9 @@ func showAccount(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 		},
 		Children: &sdk.Children{Kind: entryKind, Tab: tabEntries, With: map[string]string{"account": id}},
 		Note:     "finance.account.balance_help",
+	}
+	if a.HowToPay != "" {
+		record.Facts = append(record.Facts, sdk.Fact{Label: "finance.account.how_to_pay", Cell: sdk.TextCell(a.HowToPay)})
 	}
 	if a.isCard() {
 		if err := a.cardFacts(ctx, tx, record, has[a.ID]); err != nil {
@@ -403,6 +409,7 @@ func accountForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 	return append(fields,
 		sdk.Field{Name: "opened_on", Kind: sdk.FieldDate, Label: "finance.account.opened_on", Hint: "finance.account.opened_on_help", Required: true, Value: []string{a.OpenedOn}, Half: true, When: "kind", Is: kindsOfAccount},
 		sdk.Field{Name: "opening", Kind: sdk.FieldMoney, Label: "finance.account.opening", Hint: hint, Required: true, Currencies: currencies, Value: []string{sdk.MoneyText(sdk.Money{AmountMinor: a.Opening, Currency: a.Currency})}, Half: true, When: "kind", Is: kindsOfAccount},
+		sdk.Field{Name: "how_to_pay", Kind: sdk.FieldText, Label: "finance.account.how_to_pay", Hint: "finance.account.how_to_pay_help", Max: maxHowToPay, Value: []string{a.HowToPay}, When: "kind", Is: kindsOfAccount},
 	), nil
 }
 
@@ -421,7 +428,7 @@ func saveAccount(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 	}
 	a := before
 	a.Name, a.Kind, a.OpenedOn = values.Get("name"), values.Get("kind"), values.Get("opened_on")
-	a.ClosesDay, a.DueDay, a.PaysFrom = 0, 0, ""
+	a.ClosesDay, a.DueDay, a.PaysFrom, a.HowToPay = 0, 0, "", ""
 	if values.Has("company") {
 		a.CompanyID = values.Get("company")
 	} else if a.CompanyID == "" { // The only company needs no question.
@@ -452,7 +459,7 @@ func saveAccount(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 		if !ok || opening.AmountMinor > maxAmount || opening.AmountMinor < -maxAmount {
 			return "", &sdk.FieldError{Field: "opening", Key: "finance.errors.amount"}
 		}
-		a.Opening, a.Currency = opening.AmountMinor, opening.Currency
+		a.Opening, a.Currency, a.HowToPay = opening.AmountMinor, opening.Currency, strings.TrimSpace(values.Get("how_to_pay"))
 	}
 	if target.Operation == sdk.Edit {
 		if a.Currency != before.Currency {
@@ -466,14 +473,15 @@ func saveAccount(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE mod_finance.accounts SET name = $2, kind = $3, company_id = NULLIF($4, '')::uuid, currency = $5, opening = $6, opened_on = $7, updated_at = NOW(), updated_by = $8,
-				closes_day = NULLIF($9, 0), due_day = NULLIF($10, 0), pays_from = NULLIF($11, '')::uuid
-			WHERE id = $1`, a.ID, a.Name, a.Kind, a.CompanyID, a.Currency, a.Opening, a.OpenedOn, who.UserID, a.ClosesDay, a.DueDay, a.PaysFrom); err != nil {
+				closes_day = NULLIF($9, 0), due_day = NULLIF($10, 0), pays_from = NULLIF($11, '')::uuid, how_to_pay = $12
+			WHERE id = $1`, a.ID, a.Name, a.Kind, a.CompanyID, a.Currency, a.Opening, a.OpenedOn, who.UserID, a.ClosesDay, a.DueDay, a.PaysFrom, a.HowToPay); err != nil {
 			return "", err
 		}
 		var all changes
 		all.add("name", before.Name, a.Name)
 		all.add("kind", before.Kind, a.Kind)
 		all.add("company", before.CompanyID, a.CompanyID)
+		all.add("how_to_pay", before.HowToPay, a.HowToPay)
 		if !a.isCard() && !before.isCard() {
 			all.add("opening", before.opening(), a.opening())
 			all.add("opened_on", before.OpenedOn, a.OpenedOn)
@@ -493,8 +501,8 @@ func saveAccount(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 	}
 	a.ID = sdk.NewID()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.accounts (id, tenant_id, name, kind, company_id, currency, opening, opened_on, created_by, updated_by, closes_day, due_day, pays_from)
-		VALUES ($1, $2, $3, $4, NULLIF($5, '')::uuid, $6, $7, $8, $9, $9, NULLIF($10, 0), NULLIF($11, 0), NULLIF($12, '')::uuid)`, a.ID, who.TenantID, a.Name, a.Kind, a.CompanyID, a.Currency, a.Opening, a.OpenedOn, who.UserID, a.ClosesDay, a.DueDay, a.PaysFrom); err != nil {
+		INSERT INTO mod_finance.accounts (id, tenant_id, name, kind, company_id, currency, opening, opened_on, created_by, updated_by, closes_day, due_day, pays_from, how_to_pay)
+		VALUES ($1, $2, $3, $4, NULLIF($5, '')::uuid, $6, $7, $8, $9, $9, NULLIF($10, 0), NULLIF($11, 0), NULLIF($12, '')::uuid, $13)`, a.ID, who.TenantID, a.Name, a.Kind, a.CompanyID, a.Currency, a.Opening, a.OpenedOn, who.UserID, a.ClosesDay, a.DueDay, a.PaysFrom, a.HowToPay); err != nil {
 		return "", err
 	}
 

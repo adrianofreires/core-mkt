@@ -25,7 +25,9 @@ func example() *sdk.Document {
 	for range 40 {
 		tasks.Entries = append(tasks.Entries, sdk.DocumentEntry{Title: "Criar a página inicial", Detail: "Em andamento · Ana Lima · 05/01/2027", Checklists: []sdk.Checklist{list}})
 	}
-	doc.Parts = append(doc.Parts, tasks)
+	doc.Parts = append(doc.Parts, tasks, sdk.DocumentPart{Title: "Valores", Note: "Sem valor fiscal.", Lines: []sdk.DocumentLine{
+		{Name: strings.Repeat("Redes sociais ", 20), Value: "R$ 2.500,00"}, {Name: "Total", Value: "R$ 2.500,00", Strong: true},
+	}})
 
 	return doc
 }

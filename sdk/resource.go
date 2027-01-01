@@ -157,6 +157,9 @@ type Resource struct {
 	Export func(ctx context.Context, tx Tx, id string, parts []string) (name string, tables []Table, err error)
 	// Document returns the same parts to read on paper, or is nil. The Core makes the PDF.
 	Document func(ctx context.Context, tx Tx, id string, parts []string) (name string, doc *Document, err error)
+	// ForClient returns what a client may read of a record, such as an invoice, or is nil. The Core makes the PDF, which the
+	// person downloads and sends on their own. Nothing of the team goes in it, and the Core adds no custom field.
+	ForClient func(ctx context.Context, tx Tx, id string) (name string, doc *Document, err error)
 }
 
 // Deletion takes a record away, with everything that belongs to it. Nobody brings it back.
@@ -623,6 +626,8 @@ type Record struct {
 	// Withheld are the values of [Resource.Exports] that this record does not offer. Export and
 	// Document leave them out too, whatever they receive.
 	Withheld []string `json:"-"`
+	// ForClient is the key of the button that downloads [Resource.ForClient], or empty while there is nothing to send.
+	ForClient string `json:"for_client,omitempty"`
 	// Hint is the key of a line above the panels.
 	Hint string `json:"hint,omitempty"`
 	// Note is the key of a line below the facts.
@@ -731,6 +736,8 @@ const (
 	PanelAsk PanelKind = "ask"
 	// PanelOutlook shows Outlook, such as what an addendum changes.
 	PanelOutlook PanelKind = "outlook"
+	// PanelCopy has Text, which is plain, for the person to copy and send on their own. It starts closed.
+	PanelCopy PanelKind = "copy"
 )
 
 // Grid is what a [PanelTable] shows. Amounts go to the end of their columns, and Foot sums up below the lines.
