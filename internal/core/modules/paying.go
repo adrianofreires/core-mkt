@@ -21,6 +21,9 @@ func (r *Resource) checkPaying() error {
 	if r.Paying != nil && (r.Paying.Page == nil || r.ForClient == nil || r.Write == "") {
 		return errors.New("Paying needs Page, Write, and ForClient")
 	}
+	if r.Paying != nil && (r.Paying.Places == nil) != (r.Paying.Paid == nil) {
+		return errors.New("Paying needs both Places and Paid, or none")
+	}
 
 	return nil
 }
@@ -50,6 +53,11 @@ type PayDesk struct {
 	Locale string          `json:"locale"`
 	Max    int             `json:"max"`
 	Sent   []paylinks.Sent `json:"sent"`
+	// Waits are payments that came by a service and did not fit, and Nameless says that the client cannot pay by it without their
+	// number.
+	Waits    []paylinks.Waiting `json:"waits"`
+	Nameless bool               `json:"nameless"`
+	Currency string             `json:"currency"`
 }
 
 func (r *request) payOf(kind, id string) paylinks.Of {
@@ -76,13 +84,24 @@ func PayDeskOf(ctx context.Context, tx sdk.Tx, res *Resource, id string) (*PayDe
 		return nil, err
 	}
 	door := r.reg.door
-	desk := &PayDesk{Asks: page.Asks(), Closed: !door.Exists(), Mails: door.Mails, Copies: door.Mode == portal.Open, Max: paylinks.MaxMessage}
+	desk := &PayDesk{Asks: page.Asks(), Closed: !door.Exists(), Mails: door.Mails, Copies: door.Mode == portal.Open, Max: paylinks.MaxMessage, Currency: page.Currency}
 	desk.Stops = r.Can(res.Write) && !r.who.Principal.IsPreview
 	desk.Sends = desk.Asks && !desk.Closed && desk.Stops
 
 	return desk, rls.AsSystem(ctx, r.tx, func() (err error) {
+		if desk.Waits, err = paylinks.Waits(ctx, r.tx, r.payOf(res.Kind, id)); err != nil {
+			return err
+		}
 		if desk.Sent, err = paylinks.All(ctx, r.tx, r.payOf(res.Kind, id)); err != nil || !desk.Sends {
 			return err
+		}
+		services, document, err := paylinks.Services(ctx, r.tx, r.tenant(), r.entity(res.Kind), page.ClientID)
+		if err != nil {
+			return err
+		}
+		for _, one := range services {
+			of := r.reg.Gateway(one)
+			desk.Nameless = desk.Nameless || !document && of != nil && of.NeedsDocument && of.Charges(page.Currency)
 		}
 		desk.Email, desk.Locale, err = paylinks.Usual(ctx, r.tx, r.tenant(), r.entity(res.Kind), page.ClientID)
 		if !r.Can(readsClients) {

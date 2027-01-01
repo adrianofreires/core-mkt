@@ -386,7 +386,7 @@ func (c *comparison) receive(ctx context.Context, line sdk.StatementLine, kind, 
 		return "", errPaidNow
 	}
 	r.ID, r.AccountID = sdk.NewID(), c.account.ID
-	_, err = i.settle(ctx, c.tx, r)
+	_, err = i.settle(ctx, c.tx, r, "received")
 
 	return r.ID, err
 }

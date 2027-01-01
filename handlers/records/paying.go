@@ -10,8 +10,11 @@ import (
 
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/sdk"
+	"github.com/adrianofreires/core-mkt/services"
 )
 
 // This file has what the team does with the page where a client reads a record and how to pay it: see sdk.Paying (EM-148).
@@ -53,9 +56,15 @@ func (p pages) payPage(r *web.Request) *web.Response {
 				return err
 			}
 		}
+		raw, _, _ := modules.Inside(tx)
 		props["page"] = seen
 
-		return nil
+		return rls.AsSystem(ctx, raw, func() (err error) {
+			of := paylinks.Of{Tenant: who.Principal.TenantID, Key: p.ListKey(), ID: id}
+			props["offer"], err = services.From(r.Context()).GatewayStore(nil, "").Seen(ctx, raw, of, who.Principal.MembershipID, seen)
+
+			return err
+		})
 	}, func(modules.Who) *web.Response { return page.Render(r, "GuestInvoice", "core.pay.page", props) })
 }
 

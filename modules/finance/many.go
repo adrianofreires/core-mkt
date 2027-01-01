@@ -360,7 +360,7 @@ func (c *comparison) takePart(ctx context.Context, line sdk.StatementLine, one p
 			return b, errPaidNow
 		}
 		r.ID, r.AccountID = sdk.NewID(), c.account.ID
-		_, err = i.settle(ctx, c.tx, r)
+		_, err = i.settle(ctx, c.tx, r, "received")
 
 		return bond{how: "paid", receipt: r.ID}, err
 	case one.e == nil:

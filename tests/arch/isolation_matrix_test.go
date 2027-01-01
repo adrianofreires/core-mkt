@@ -710,6 +710,50 @@ var isolationMatrix = map[string]tableRule{
 			return `INSERT INTO core.pay_mails (id, tenant_id, link_id, asked_by) VALUES ($1, $2, $3, $4)`, []any{f.fresh(), f.tenant(), f.id(37), f.memberAdmin()}
 		},
 	},
+	// Money that clients pay by a service. Nobody reads it but the Core, which first checks the person or the link (EM-149).
+	"gateways": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IU"},
+		update: `problem = ''`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.gateways (id, tenant_id, provider, test, record_key, place_id, ways, author_id) VALUES ($1, $2, 'asaas', TRUE, 'finance.invoice', $1, '{pix}', $3)`,
+				[]any{f.fresh(), f.tenant(), f.memberAdmin()}
+		},
+	},
+	"gateway_payers": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IU"},
+		update: `print = 'x'`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.gateway_payers (tenant_id, gateway_id, client_id, external_id, print) VALUES ($1, $2, $3, 'cus_2', 'x')`, []any{f.tenant(), f.id(39), f.party2()}
+		},
+	},
+	"gateway_charges": {
+		rows:   map[string]int{"system": 2},
+		writes: map[string]string{"system": "IU"},
+		update: `next_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.gateway_charges (id, tenant_id, gateway_id, record_key, record_id, client_id, amount, currency, due_on, stamp) VALUES ($1, $2, $3, 'finance.invoice', $1, $4, 100, 'BRL', '2030-01-01', '')`,
+				[]any{f.fresh(), f.tenant(), f.id(39), f.party1()}
+		},
+	},
+	"gateway_payments": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IU"},
+		update: `why = ''`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.gateway_payments (id, tenant_id, charge_id, way, gross, fee, paid_on, day, state) VALUES ($1, $2, $3, 'pix', 100, 1, '2026-01-01', '2026-01-01', 'registered')`,
+				[]any{f.fresh(), f.tenant(), f.id(53)}
+		},
+	},
+	"inbound_webhook_events": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "ID"},
+		update: `received_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.inbound_webhook_events (tenant_id, gateway_id, event_id, charge_id) VALUES ($1, $2, $3::text, $4)`, []any{f.tenant(), f.id(39), f.fresh(), f.id(40)}
+		},
+	},
 	"signed_files": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "I"},
@@ -1493,6 +1537,12 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 				f.id(37), tid, f.resource(), f.party1(), f.memberAdmin())
 			exec(tx, `INSERT INTO core.pay_tokens (token_hash, tenant_id, link_id) VALUES ($1::text, $2, $3)`, f.id(37), tid, f.id(37))
 			exec(tx, `INSERT INTO core.pay_mails (id, tenant_id, link_id, asked_by) VALUES ($1, $2, $3, $4)`, f.id(38), tid, f.id(37), f.memberAdmin())
+			exec(tx, `INSERT INTO core.gateways (id, tenant_id, provider, test, record_key, place_id, ways, author_id) VALUES ($1, $2, 'asaas', TRUE, 'finance.invoice', $1, '{pix}', $3)`, f.id(39), tid, f.memberAdmin())
+			exec(tx, `INSERT INTO core.gateway_payers (tenant_id, gateway_id, client_id, external_id, print) VALUES ($1, $2, $3, 'cus_1', 'x')`, tid, f.id(39), f.party1())
+			exec(tx, `INSERT INTO core.gateway_charges (id, tenant_id, gateway_id, record_key, record_id, client_id, amount, currency, due_on, stamp) VALUES ($1, $2, $3, 'finance.invoice', $4, $5, 100, 'BRL', '2030-01-01', ''), ($6, $2, $3, 'finance.invoice', $6, $5, 100, 'BRL', '2030-01-01', '')`,
+				f.id(40), tid, f.id(39), f.resource(), f.party1(), f.id(53))
+			exec(tx, `INSERT INTO core.gateway_payments (id, tenant_id, charge_id, way, gross, fee, paid_on, day, state) VALUES ($1, $2, $1, 'pix', 100, 1, '2026-01-01', '2026-01-01', 'registered')`, f.id(40), tid)
+			exec(tx, `INSERT INTO core.inbound_webhook_events (tenant_id, gateway_id, event_id, charge_id) VALUES ($1, $2, 'evt_1', $3)`, tid, f.id(39), f.id(40))
 			exec(tx, `INSERT INTO core.index_months (tenant_id, module_id, name, month, rate, asked_on) VALUES ($1, 'brazil', 'IPCA', '2026-01-01', 33, '2026-03-10')`, tid)
 			exec(tx, `INSERT INTO core.client_brands (tenant_id, party_id, section, content) VALUES ($1, $2, 'logos', '[]')`, tid, f.party1())
 			exec(tx, `INSERT INTO core.comment_marks (tenant_id, comment_id, membership_id) VALUES ($1, $2, $3)`, tid, f.id(84), f.memberAdmin())

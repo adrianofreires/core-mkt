@@ -2,6 +2,17 @@
 
 export type PayState = 'open' | 'late' | 'partly' | 'paid' | 'returned' | 'returned_partly' | 'void';
 
+export type PayWay = 'pix' | 'boleto' | 'card';
+
+/** gateways.Offer: how the client pays here, when a service charges the invoice. */
+export interface Offer {
+  ways: PayWay[];
+  /** The client paid, and the money is on its way. */
+  coming: boolean;
+  /** No money is real. */
+  test: boolean;
+}
+
 export interface PayPage {
   number: string;
   title: string;
@@ -41,4 +52,9 @@ export interface PayDesk {
   locale: string;
   max: number;
   sent: Sent[];
+  /** Payments that came by a service and did not fit. */
+  waits: { paidOn: string; gross: number; why: string }[] | null;
+  /** The client cannot pay by a service without the number of their company. */
+  nameless: boolean;
+  currency: string;
 }

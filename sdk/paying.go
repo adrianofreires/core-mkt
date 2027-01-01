@@ -9,6 +9,40 @@ type Paying struct {
 	// Page returns what the client reads now. Nothing of the team goes in it: no note, no reason, and no name of a person. The
 	// Core calls it in the language of the client, and then tx is of nobody: what somebody sees does not count.
 	Page func(ctx context.Context, tx Tx, id string) (*PayPage, error)
+	// Places are where the money of a [Gateway] may go, such as the accounts of the agency, and Paid registers a payment that came
+	// by one (EM-149). The Core calls Paid once for each payment, in the name of who connected the service. A [Refusal] says why the
+	// payment does not fit the record: then nothing changes, and a person looks at it. Both or none.
+	Places func(ctx context.Context, tx Tx) ([]PayPlace, error)
+	Paid   func(ctx context.Context, tx Tx, id string, paid Payment) error
+}
+
+// PayPlace is where money arrives. Only the records of the same company, and in the same currency, go there.
+type PayPlace struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Company  string `json:"company"`
+	Currency string `json:"currency"`
+	// CompanyID is the company that receives.
+	CompanyID string `json:"-"`
+}
+
+// Payment is money that came by a [Gateway]. Gross is what the client paid on PaidOn, and Fee what the service kept of it. The
+// rest was in the place on Day.
+type Payment struct {
+	Place       string
+	Gross, Fee  int64
+	PaidOn, Day string
+}
+
+// PayTerms are what a [Gateway] charges for a record, so that one charge is right on any day until somebody pays it.
+type PayTerms struct {
+	// Amount is due on Due. Discount is for who pays until then, and Fine and Interest, in hundredths of a percent, for who pays
+	// after it. The interest is of a month.
+	Amount, Discount int64
+	Due              string
+	Fine, Interest   int64
+	// Stamp changes when the charge that exists is not right anymore. The day alone does not change it.
+	Stamp string
 }
 
 // PayState is the situation of a [PayPage].
@@ -29,6 +63,9 @@ const (
 type PayPage struct {
 	// ClientID is whose record it is. It never leaves the server.
 	ClientID string `json:"-"`
+	// CompanyID is the company of From, and Terms what to charge while there is something to pay. Neither leaves the server.
+	CompanyID string   `json:"-"`
+	Terms     PayTerms `json:"-"`
 	// Number is how people call the record, such as "Invoice 12", Title is what it is for, and To is the name of the client.
 	Number string `json:"number"`
 	Title  string `json:"title"`

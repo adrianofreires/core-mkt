@@ -12,6 +12,8 @@ const (
 	AgencyPath   = SettingsPath + "/agency"
 	// CompaniesPath has the companies with which the agency signs contracts, and below it the page of each one.
 	CompaniesPath = SettingsPath + "/companies"
+	// PaymentsPath has the services that receive money on the internet.
+	PaymentsPath = SettingsPath + "/payments"
 	// ServicesPath has what the agency sells.
 	ServicesPath = SettingsPath + "/services"
 	BrandPath    = SettingsPath + "/brand"
@@ -67,6 +69,7 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageAgency(), AgencyPath, "agency", "building", agency)
 	add(p.CanManageAgency(), CompaniesPath, "companies", "briefcase", agency)
 	add(p.CanManageServices(), ServicesPath, "services", "banknote", agency)
+	add(len(registry.Gateways(p)) > 0 && registry.Charged(p) != nil, PaymentsPath, "payments", "banknote", agency)
 	add(p.CanManageAgency(), BrandPath, "brand", "palette", agency)
 	add(p.CanManageAgency(), PapersPath, "papers", "file", agency)
 	add(p.CanManageAgency(), FieldsPath, "fields", "form", agency)

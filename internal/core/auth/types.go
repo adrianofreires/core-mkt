@@ -155,6 +155,9 @@ func (p *Principal) CanKeepAccesses() bool {
 	return p.CanSeeAccesses() && p.HasPermission("core.accesses.write")
 }
 
+// CanConnect reports whether the principal may connect the agency to a service, with its key.
+func (p *Principal) CanConnect() bool { return p.HasPermission("core.secrets.manage") }
+
 // PermissionAnnouncements lets somebody write what the agency announces.
 const PermissionAnnouncements = "core.announcements.manage"
 

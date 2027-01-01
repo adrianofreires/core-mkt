@@ -1,0 +1,432 @@
+package gateways
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/adrianofreires/core-mkt/internal/core/auth"
+	"github.com/adrianofreires/core-mkt/internal/core/currencies"
+	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/internal/core/vault"
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+const (
+	namespace = "core.gateway"
+	// MaxKey is the longest key that somebody may paste.
+	MaxKey = 500
+	// HookPath is where the services warn, before the ID of the service and that of the connection.
+	HookPath = "/webhooks/in"
+)
+
+// Store receives money. Address is where the services find an agency.
+type Store struct {
+	DB      *sql.DB
+	Keys    *vault.KeyRing
+	Reg     *modules.Registry
+	Client  *Client
+	Address func(ctx context.Context, tenant string) (string, error)
+}
+
+func (s *Store) system(ctx context.Context, tenant string, reads bool, fn rls.TxFunc) error {
+	return rls.WithSystemTx(ctx, s.DB, tenant, &sql.TxOptions{ReadOnly: reads}, fn)
+}
+
+// secret is what the vault has of a connection.
+type secret struct {
+	Key  string `json:"key"`
+	Hook string `json:"hook"` // What the warnings of the service bring.
+}
+
+func secretKey(id string) string { return "g" + id }
+
+// connection is a row of core.gateways.
+type connection struct {
+	id, tenant, provider, key, place string
+	author, hook                     string
+	ways                             []string
+	closed                           bool
+}
+
+const selectConnections = `
+	SELECT g.id::text, g.tenant_id::text, g.provider, g.record_key, g.place_id::text, g.author_id::text, g.hook_id, ARRAY_TO_STRING(g.ways, ','), g.closed_at IS NOT NULL
+	FROM core.gateways g WHERE g.tenant_id = $1 AND g.erased_at IS NULL`
+
+func scanConnection(row sdk.Scanner, c *connection) error {
+	var ways string
+	err := row.Scan(&c.id, &c.tenant, &c.provider, &c.key, &c.place, &c.author, &c.hook, &ways, &c.closed)
+	c.ways = strings.Split(ways, ",")
+
+	return err
+}
+
+func connectionsOf(ctx context.Context, tx *sql.Tx, tenant string) ([]connection, error) {
+	rows, err := tx.QueryContext(ctx, selectConnections+` ORDER BY g.created_at, g.id`, tenant)
+
+	return sdk.Collect(rows, err, scanConnection)
+}
+
+// reach opens the key of a connection. The service is nil when this installation does not have it anymore.
+func (s *Store) reach(ctx context.Context, c connection) (call, secret, error) {
+	of := s.Reg.Gateway(c.provider)
+	if of == nil {
+		return call{}, secret{}, fmt.Errorf("gateways: there is no service %s", c.provider)
+	}
+	sealed, err := vault.NewStore(s.DB, s.Keys).GetForRuntime(ctx, c.tenant, namespace, secretKey(c.id))
+	if err != nil {
+		return call{}, secret{}, err
+	}
+	defer sealed.Zero()
+	var kept secret
+	if err := json.Unmarshal(sealed.Bytes(), &kept); err != nil {
+		return call{}, secret{}, errors.New("gateways: the secret of a connection is not one")
+	}
+
+	return call{s.Client, of, kept.Key}, kept, nil
+}
+
+// Connected is a connection as the settings show it. Nothing ever shows its key.
+type Connected struct {
+	ID       string   `json:"id"`
+	Provider string   `json:"provider"`
+	Test     bool     `json:"test"`
+	Place    string   `json:"place"`
+	Ways     []string `json:"ways"`
+	Name     string   `json:"name"`
+	Document string   `json:"document"`
+	Problem  string   `json:"problem"`
+	Since    string   `json:"since"`
+}
+
+// Check is a payment that waits for a person.
+type Check struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	Client   string `json:"client"`
+	Href     string `json:"href"`
+	Gross    int64  `json:"gross"`
+	Currency string `json:"currency"`
+	PaidOn   string `json:"paidOn"`
+	Why      string `json:"why"`
+	Key      string `json:"-"`
+	Record   string `json:"-"`
+}
+
+// Desk is what the settings have.
+type Desk struct {
+	Connected []Connected    `json:"connected"`
+	Checks    []Check        `json:"checks"`
+	Places    []sdk.PayPlace `json:"places"`
+	// Currencies are those of the agency.
+	Currencies []string `json:"-"`
+}
+
+const maxChecks = 50
+
+// Desk returns it, for who may connect a service to charge res.
+func (s *Store) Desk(ctx context.Context, p *auth.Principal, res *modules.Resource) (d Desk, err error) {
+	err = s.system(ctx, p.TenantID, true, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT id::text, provider, test, place_id::text, ARRAY_TO_STRING(ways, ','), account_name, account_document, problem, TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+			FROM core.gateways WHERE tenant_id = $1 AND closed_at IS NULL AND record_key = $2 ORDER BY created_at, id`, p.TenantID, res.ListKey())
+		if d.Connected, err = sdk.Collect(rows, err, func(row sdk.Scanner, c *Connected) error {
+			var ways string
+			err := row.Scan(&c.ID, &c.Provider, &c.Test, &c.Place, &ways, &c.Name, &c.Document, &c.Problem, &c.Since)
+			c.Ways = strings.Split(ways, ",")
+
+			return err
+		}); err != nil {
+			return err
+		}
+		rows, err = tx.QueryContext(ctx, `
+			SELECT y.id::text, g.provider, p.display_name, y.gross, c.currency, y.paid_on::text, y.why, c.record_key, c.record_id::text
+			FROM core.gateway_payments y JOIN core.gateway_charges c ON c.tenant_id = y.tenant_id AND c.id = y.charge_id
+			JOIN core.gateways g ON g.tenant_id = c.tenant_id AND g.id = c.gateway_id JOIN core.parties p ON p.tenant_id = c.tenant_id AND p.id = c.client_id
+			WHERE y.tenant_id = $1 AND y.state = 'check' AND c.record_key = $2 ORDER BY y.created_at, y.id LIMIT $3`, p.TenantID, res.ListKey(), maxChecks)
+		if d.Checks, err = sdk.Collect(rows, err, func(row sdk.Scanner, c *Check) error {
+			return row.Scan(&c.ID, &c.Provider, &c.Client, &c.Gross, &c.Currency, &c.PaidOn, &c.Why, &c.Key, &c.Record)
+		}); err != nil {
+			return err
+		}
+		for i := range d.Checks {
+			d.Checks[i].Href = s.Reg.RecordPath(d.Checks[i].Key, d.Checks[i].Record)
+		}
+		if d.Currencies, err = currencies.Of(ctx, tx, p.TenantID); err != nil {
+			return err
+		}
+		d.Places, err = s.Reg.PayPlaces(ctx, tx, p.TenantID, p.MembershipID, res.ListKey())
+
+		return err
+	})
+	d.Connected, d.Checks, d.Places = append([]Connected{}, d.Connected...), append([]Check{}, d.Checks...), append([]sdk.PayPlace{}, d.Places...)
+
+	return d, err
+}
+
+// Solve takes a payment out of the list, once somebody looked at it.
+func (s *Store) Solve(ctx context.Context, p *auth.Principal, id string) error {
+	if !sdk.IsID(id) {
+		return sdk.ErrNotFound
+	}
+
+	return s.system(ctx, p.TenantID, false, func(ctx context.Context, tx *sql.Tx) error {
+		return one(tx.ExecContext(ctx, `
+			UPDATE core.gateway_payments SET state = 'solved', solved_by = $3, solved_at = NOW() WHERE tenant_id = $1 AND id = $2 AND state = 'check'`, p.TenantID, id, p.MembershipID))
+	})
+}
+
+func one(done sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := done.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(err, sdk.ErrNotFound)
+	}
+
+	return nil
+}
+
+// trouble is why a service refuses, in a field of the form.
+func trouble(of *modules.Gateway, err error) error {
+	switch {
+	case errors.Is(err, sdk.ErrGatewayKey):
+		return &sdk.FieldError{Field: "key", Key: of.Module + ".gateway." + of.ID + "_key_wrong"}
+	case errors.Is(err, sdk.ErrGatewayDown), errors.Is(err, sdk.ErrNotFound):
+		return &sdk.FieldError{Field: "key", Key: "core.gateways.down", Values: map[string]any{"name": of.Name}}
+	}
+	if _, refused := errors.AsType[*sdk.GatewayRefusal](err); refused {
+		return &sdk.FieldError{Field: "key", Key: of.Module + ".gateway." + of.ID + "_key_wrong"}
+	}
+
+	return err
+}
+
+// Look says whose key it is, before anybody keeps it.
+func (s *Store) Look(ctx context.Context, of *modules.Gateway, key string) (sdk.GatewayAccount, bool, error) {
+	key = strings.TrimSpace(key)
+	if key == "" || len(key) > MaxKey || strings.ContainsFunc(key, func(c rune) bool { return c <= ' ' || c > '~' }) {
+		return sdk.GatewayAccount{}, false, trouble(of, sdk.ErrGatewayKey)
+	}
+	account, err := of.Account(ctx, call{s.Client, of, key})
+	if err != nil {
+		return account, false, trouble(of, err)
+	}
+
+	return account, of.IsTest(key), nil
+}
+
+// Choice is what somebody answers about a service.
+type Choice struct {
+	Key   string
+	Place string
+	Ways  []string
+}
+
+// check returns the place and the ways of a choice, in the order of the service.
+func (s *Store) check(ctx context.Context, p *auth.Principal, of *modules.Gateway, res *modules.Resource, c Choice, except string) (ways []string, err error) {
+	for _, way := range of.Ways {
+		if slices.Contains(c.Ways, string(way)) {
+			ways = append(ways, string(way))
+		}
+	}
+	if len(ways) == 0 {
+		return nil, &sdk.FieldError{Field: "ways", Key: "core.gateways.no_way"}
+	}
+
+	return ways, s.system(ctx, p.TenantID, true, func(ctx context.Context, tx *sql.Tx) error {
+		places, err := s.Reg.PayPlaces(ctx, tx, p.TenantID, p.MembershipID, res.ListKey())
+		if err != nil {
+			return err
+		}
+		at := slices.IndexFunc(places, func(one sdk.PayPlace) bool { return one.ID == c.Place && of.Charges(one.Currency) })
+		if at < 0 {
+			return &sdk.FieldError{Field: "place", Key: "core.gateways.no_place"}
+		}
+		others, err := connectionsOf(ctx, tx, p.TenantID)
+		if err != nil {
+			return err
+		}
+		for _, other := range others { // The client would not know which one of the two to pay.
+			same := slices.ContainsFunc(places, func(one sdk.PayPlace) bool { return one.ID == other.place && one.CompanyID == places[at].CompanyID })
+			if same && !other.closed && other.provider == of.ID && other.id != except {
+				return &sdk.FieldError{Field: "place", Key: "core.gateways.twice", Values: map[string]any{"name": of.Name}}
+			}
+		}
+
+		return nil
+	})
+}
+
+// Connect keeps a key, and asks the service to warn this server. The person confirmed who they are just before.
+func (s *Store) Connect(ctx context.Context, p *auth.Principal, of *modules.Gateway, res *modules.Resource, c Choice, ip string) error {
+	c.Key = strings.TrimSpace(c.Key)
+	account, test, err := s.Look(ctx, of, c.Key)
+	if err != nil {
+		return err
+	}
+	ways, err := s.check(ctx, p, of, res, c, "")
+	if err != nil {
+		return err
+	}
+	id, word := sdk.NewID(), make([]byte, 32)
+	if _, err := rand.Read(word); err != nil {
+		return err
+	}
+	kept := secret{Key: c.Key, Hook: hex.EncodeToString(word)}
+	text, err := json.Marshal(kept)
+	if err != nil {
+		return err
+	}
+	if _, err := vault.NewStore(s.DB, s.Keys).Put(ctx, p, namespace, secretKey(id), text, vault.WriteOptions{RequireStepUp: true, IPAddress: ip}); err != nil {
+		return err
+	}
+	// A server that the service does not reach, such as one on a computer, still asks for itself.
+	hook, problem := s.listen(ctx, connection{id: id, tenant: p.TenantID, provider: of.ID}, call{s.Client, of, c.Key}, kept, p.Email), ""
+	if hook == "" {
+		problem = problemSilent
+	}
+
+	return s.system(ctx, p.TenantID, false, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO core.gateways (id, tenant_id, provider, test, record_key, place_id, ways, account_name, account_document, hook_id, problem, author_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			id, p.TenantID, of.ID, test, res.ListKey(), c.Place, ways, account.Name, account.Document, hook, problem, p.MembershipID); err != nil {
+			return err
+		}
+
+		return audit(ctx, tx, p, "gateway.connected", id, of.ID, ip)
+	})
+}
+
+// The problems of a connection.
+const (
+	problemKey    = "key"
+	problemSilent = "silent"
+)
+
+// listen asks the service to warn this server, and returns an empty text when it does not.
+func (s *Store) listen(ctx context.Context, c connection, to call, kept secret, email string) string {
+	root, err := s.Address(ctx, c.tenant)
+	if err != nil || !strings.HasPrefix(root, "https://") {
+		return ""
+	}
+	id, err := to.of.Listen(ctx, to, sdk.GatewayHook{URL: root + HookPath + "/" + c.provider + "/" + c.id, Email: email, Secret: kept.Hook})
+	if err != nil {
+		return ""
+	}
+
+	return id
+}
+
+// Change is another place, or other ways. The charges that are open are made again when a client comes.
+func (s *Store) Change(ctx context.Context, p *auth.Principal, res *modules.Resource, id string, c Choice, ip string) error {
+	before, err := s.find(ctx, p, res, id)
+	if err != nil {
+		return err
+	}
+	of := s.Reg.Gateway(before.provider)
+	if of == nil {
+		return sdk.ErrNotFound
+	}
+	ways, err := s.check(ctx, p, of, res, c, id)
+	if err != nil {
+		return err
+	}
+
+	return s.system(ctx, p.TenantID, false, func(ctx context.Context, tx *sql.Tx) error {
+		if err := one(tx.ExecContext(ctx, `UPDATE core.gateways SET place_id = $3, ways = $4 WHERE tenant_id = $1 AND id = $2 AND closed_at IS NULL`, p.TenantID, id, c.Place, ways)); err != nil {
+			return err
+		}
+
+		return audit(ctx, tx, p, "gateway.changed", id, of.ID, ip)
+	})
+}
+
+// NewKey changes the key of a connection, for another one of the same account.
+func (s *Store) NewKey(ctx context.Context, p *auth.Principal, res *modules.Resource, id, key, ip string) error {
+	before, err := s.find(ctx, p, res, id)
+	if err != nil {
+		return err
+	}
+	old, kept, err := s.reach(ctx, before)
+	if err != nil {
+		return err
+	}
+	key = strings.TrimSpace(key)
+	account, test, err := s.Look(ctx, old.of, key)
+	if err != nil {
+		return err
+	}
+	var document string
+	var was bool
+	if err := s.system(ctx, p.TenantID, true, func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT account_document, test FROM core.gateways WHERE tenant_id = $1 AND id = $2`, p.TenantID, id).Scan(&document, &was)
+	}); err != nil {
+		return err
+	}
+	if account.Document != document || test != was { // Its charges and its clients are of the other account.
+		return &sdk.FieldError{Field: "key", Key: "core.gateways.other_account"}
+	}
+	kept.Key = key
+	text, err := json.Marshal(kept)
+	if err != nil {
+		return err
+	}
+	if _, err := vault.NewStore(s.DB, s.Keys).Put(ctx, p, namespace, secretKey(id), text, vault.WriteOptions{RequireStepUp: true, IPAddress: ip}); err != nil {
+		return err
+	}
+
+	return s.system(ctx, p.TenantID, false, func(ctx context.Context, tx *sql.Tx) error {
+		// The worker looks at the warnings again at once.
+		if err := one(tx.ExecContext(ctx, `UPDATE core.gateways SET problem = CASE WHEN hook_id = '' THEN 'silent' ELSE '' END, checked_at = 'epoch' WHERE tenant_id = $1 AND id = $2 AND closed_at IS NULL`, p.TenantID, id)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE core.gateway_charges SET next_at = NOW() WHERE tenant_id = $1 AND gateway_id = $2 AND next_at IS NOT NULL`, p.TenantID, id); err != nil {
+			return err
+		}
+
+		return audit(ctx, tx, p, "gateway.key_changed", id, before.provider, ip)
+	})
+}
+
+// Disconnect stops a service at once for the clients. The worker then takes away what is open there, and erases the key.
+func (s *Store) Disconnect(ctx context.Context, p *auth.Principal, res *modules.Resource, id, ip string) error {
+	before, err := s.find(ctx, p, res, id)
+	if err != nil {
+		return err
+	}
+
+	return s.system(ctx, p.TenantID, false, func(ctx context.Context, tx *sql.Tx) error {
+		if err := one(tx.ExecContext(ctx, `UPDATE core.gateways SET closed_at = NOW() WHERE tenant_id = $1 AND id = $2 AND closed_at IS NULL`, p.TenantID, id)); err != nil {
+			return err
+		}
+
+		return audit(ctx, tx, p, "gateway.disconnected", id, before.provider, ip)
+	})
+}
+
+func (s *Store) find(ctx context.Context, p *auth.Principal, res *modules.Resource, id string) (c connection, err error) {
+	if !sdk.IsID(id) {
+		return c, sdk.ErrNotFound
+	}
+	err = s.system(ctx, p.TenantID, true, func(ctx context.Context, tx *sql.Tx) error {
+		return scanConnection(tx.QueryRowContext(ctx, selectConnections+` AND g.id = $2 AND g.closed_at IS NULL AND g.record_key = $3`, p.TenantID, id, res.ListKey()), &c)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		err = sdk.ErrNotFound
+	}
+
+	return c, err
+}
+
+func audit(ctx context.Context, tx *sql.Tx, p *auth.Principal, action, id, provider, ip string) error {
+	return auth.AuditChange(ctx, tx, p, action, "gateway", id, ip, map[string]any{"provider": provider})
+}

@@ -81,6 +81,9 @@ func history(ctx context.Context, tx sdk.Tx, column, id string) (sdk.Panel, erro
 	}
 	for _, e := range events {
 		entry := sdk.Entry{ID: e.id, Person: n.people[e.person].Name, Label: "finance.activity." + e.action, At: e.at, Mine: e.person == tx.Person().MembershipID}
+		if e.action == "received_alone" { // By a service that somebody connected, who had no part in it.
+			entry.Person, entry.Mine = "", false
+		}
 		if e.from != e.to {
 			entry.From, entry.To = n.cell(tx, e.action, e.from), n.cell(tx, e.action, e.to)
 		}
@@ -106,7 +109,7 @@ func (n names) cell(tx sdk.Tx, action, value string) *sdk.Cell {
 		cell = sdk.DateCell(value)
 	case "belongs":
 		cell = sdk.TextCell(monthName(tx, value))
-	case "amount", "arrived", "opening", "theirs", "credited", "received", "unreceived", "left", "refunded", "unrefunded":
+	case "amount", "arrived", "opening", "theirs", "credited", "received", "received_alone", "unreceived", "left", "refunded", "unrefunded":
 		number, currency, _ := strings.Cut(value, " ")
 		amount, _ := strconv.ParseInt(number, 10, 64) // amountText wrote it.
 		cell = sdk.MoneyCell(amount, currency)

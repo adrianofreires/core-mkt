@@ -34,6 +34,7 @@ type Registry struct {
 	resources  []*Resource
 	unlisted   []*Resource
 	packs      []*Pack
+	gateways   []*Gateway
 	noPortal   bool        // The server keeps the Client Portal closed: see WithoutPortal.
 	door       portal.Door // Who of the clients the server lets in: see Behind.
 }
@@ -80,7 +81,7 @@ func New(entries []Entry, own ...*Resource) (*Registry, error) {
 		if err := r.addResources(byID[id]); err != nil {
 			return nil, err
 		}
-		if err := r.addPack(byID[id]); err != nil {
+		if err := errors.Join(r.addPack(byID[id]), r.addGateways(byID[id])); err != nil {
 			return nil, err
 		}
 	}

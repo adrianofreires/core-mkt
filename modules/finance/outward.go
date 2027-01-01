@@ -217,7 +217,7 @@ func payPage(ctx context.Context, tx sdk.Tx, id string) (*sdk.PayPage, error) {
 		return nil, err
 	}
 	page := &sdk.PayPage{
-		ClientID: i.ClientID, Number: o.number(), Title: i.Title, To: o.client, From: cmp.Or(o.company.LegalName, o.company.Name), Document: o.company.Document,
+		ClientID: i.ClientID, CompanyID: o.company.ID, Number: o.number(), Title: i.Title, To: o.client, From: cmp.Or(o.company.LegalName, o.company.Name), Document: o.company.Document,
 		State: i.payState(o.today), Due: i.Due, Currency: i.Currency, Lines: []sdk.PayLine{}, Receipts: []sdk.PayReceipt{},
 	}
 	if i.Void != "" {
@@ -242,6 +242,9 @@ func payPage(ctx context.Context, tx sdk.Tx, id string) (*sdk.PayPage, error) {
 		}
 	}
 	page.Lines = o.lines
+	if page.Asks() {
+		page.Terms = i.terms(o.today, page.Pay)
+	}
 	for _, r := range o.receipts { // Nothing says what a bank or a tax kept.
 		page.Receipts = append(page.Receipts, sdk.PayReceipt{Day: r.Day, Amount: r.Arrived + r.Tax + r.Fee})
 	}

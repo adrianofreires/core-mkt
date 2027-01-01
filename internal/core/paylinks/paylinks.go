@@ -211,3 +211,41 @@ func Seen(ctx context.Context, tx *sql.Tx, l Link, now time.Time) (bool, error) 
 
 	return n > 0, err
 }
+
+// Waiting is a payment that came by a service and that waits for a person (EM-149).
+type Waiting struct {
+	PaidOn string `json:"paidOn"`
+	Gross  int64  `json:"gross"`
+	Why    string `json:"why"`
+}
+
+// Waits are those of a record.
+func Waits(ctx context.Context, tx *sql.Tx, of Of) ([]Waiting, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT y.paid_on::text, y.gross, y.why FROM core.gateway_payments y JOIN core.gateway_charges c ON c.tenant_id = y.tenant_id AND c.id = y.charge_id
+		WHERE y.tenant_id = $1 AND y.state = 'check' AND c.record_key = $2 AND c.record_id = $3 ORDER BY y.created_at, y.id`, of.Tenant, of.Key, of.ID)
+
+	return sdk.Collect(rows, err, func(row sdk.Scanner, w *Waiting) error { return row.Scan(&w.PaidOn, &w.Gross, &w.Why) })
+}
+
+// Services are those that the agency uses to charge a kind of record, and whether the client has the number that some of them need.
+func Services(ctx context.Context, tx *sql.Tx, tenant, key, client string) (providers []string, document bool, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT provider FROM core.gateways WHERE tenant_id = $1 AND record_key = $2 AND closed_at IS NULL ORDER BY provider`, tenant, key)
+	if providers, err = sdk.Collect(rows, err, func(row sdk.Scanner, one *string) error { return row.Scan(one) }); err != nil || len(providers) == 0 {
+		return nil, false, err
+	}
+	_, number, err := Payer(ctx, tx, tenant, client)
+
+	return providers, number != "", err
+}
+
+// Payer is the client as a service knows them: the legal name, and the main number in their country.
+func Payer(ctx context.Context, tx *sql.Tx, tenant, client string) (name, document string, err error) {
+	err = tx.QueryRowContext(ctx, `
+		SELECT COALESCE(NULLIF(p.legal_name, ''), p.display_name), COALESCE((
+			SELECT d.value FROM core.legal_identifiers d WHERE d.tenant_id = p.tenant_id AND d.party_id = p.id AND d.is_primary
+			ORDER BY d.country_code = p.country_code DESC NULLS LAST, d.updated_at DESC LIMIT 1), '')
+		FROM core.parties p WHERE p.tenant_id = $1 AND p.id = $2`, tenant, client).Scan(&name, &document)
+
+	return name, document, err
+}

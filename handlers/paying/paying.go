@@ -4,8 +4,11 @@ package paying
 import (
 	"bytes"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/rate"
@@ -14,6 +17,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/form"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/records"
+	"github.com/adrianofreires/core-mkt/internal/core/gateways"
 	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
 	"github.com/adrianofreires/core-mkt/internal/core/tenancy"
 	"github.com/adrianofreires/core-mkt/middleware"
@@ -28,6 +32,7 @@ var (
 	perOpening = rate.PerMinute(30)
 	perVisit   = rate.PerMinute(120)
 	perFile    = rate.PerMinute(20)
+	perPay     = rate.PerMinute(20)
 )
 
 func store(r *web.Request) *paylinks.Store {
@@ -66,7 +71,11 @@ func Show(r *web.Request) *web.Response {
 			return web.Fail(err)
 		default:
 			r = middleware.InLocale(r, locale)
-			props["step"], props["page"], props["locale"] = "", seen, locale
+			offer, err := money(r).Offer(r.Context(), services.From(r.Context()).Portal, tenant, token)
+			if err != nil {
+				return web.Fail(err)
+			}
+			props["step"], props["page"], props["locale"], props["offer"] = "", seen, locale, offer
 		}
 	}
 
@@ -125,4 +134,77 @@ func File(r *web.Request) *web.Response {
 	}
 
 	return quiet(web.Attachment(name+".pdf", bytes.NewReader(file)))
+}
+
+func money(r *web.Request) *gateways.Store {
+	return services.From(r.Context()).GatewayStore(db.From(r).Pool(), config.From(r).App.URL)
+}
+
+// Pay answers with what the client needs to pay in one way, such as the code of Pix. It charges only what the page asks for now.
+func Pay(r *web.Request) *web.Response {
+	tenant, token, err := came(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if refusal := throttle(r, "pay", perPay); refusal != nil {
+		return say(r, http.StatusTooManyRequests, "core.pay.way_later")
+	}
+	var chosen struct {
+		Way *string `json:"way"`
+	}
+	if err := r.BindInto(&chosen); err != nil {
+		return web.Fail(err)
+	}
+	if chosen.Way == nil {
+		return web.Abort(http.StatusNotFound)
+	}
+	shown, err := money(r).Pay(r.Context(), services.From(r.Context()).Portal, tenant, token, sdk.PayWay(*chosen.Way))
+	switch {
+	case errors.Is(err, sdk.ErrNotFound), errors.Is(err, gateways.ErrNotOffered):
+		return web.Abort(http.StatusNotFound)
+	case errors.Is(err, gateways.ErrBusy):
+		return say(r, http.StatusConflict, "core.pay.way_busy")
+	case err != nil: // The client pays in another way, and who runs the server reads why.
+		slog.ErrorContext(r.Context(), "A service did not charge a client", "error", err)
+
+		return say(r, http.StatusBadGateway, "core.pay.way_failed")
+	}
+
+	return quiet(web.JSON(shown))
+}
+
+func say(r *web.Request, status int, key string) *web.Response {
+	text, err := form.Text(r, key, nil)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return quiet(web.JSON(map[string]string{"error": text}).WithStatus(status))
+}
+
+// maxWarning is the longest warning of a service.
+const maxWarning = 256 << 10
+
+// Warned receives a warning of a service, and answers at once: the worker asks what happened. It has no session, and only the secret
+// that the service brings says that it is the one.
+func Warned(r *web.Request) *web.Response {
+	at, err := tenancy.MustFromContext(r.Context())
+	if err != nil {
+		return web.Fail(err)
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Request.Body, maxWarning+1))
+	if err != nil || len(body) > maxWarning {
+		return web.Abort(http.StatusRequestEntityTooLarge)
+	}
+	err = money(r).Warned(r.Context(), at.TenantID, r.PathValue("provider"), r.PathValue("connection"), r.Header, body)
+	switch {
+	case errors.Is(err, sdk.ErrNotFound):
+		return web.Abort(http.StatusNotFound)
+	case errors.Is(err, sdk.ErrGatewayForeign):
+		return web.Abort(http.StatusUnauthorized)
+	case err != nil:
+		return web.Fail(err)
+	}
+
+	return quiet(web.JSON(map[string]bool{"ok": true}))
 }
