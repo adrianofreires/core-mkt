@@ -156,6 +156,9 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 		Services: laravel.BuildServices(func(env *config.Env, app *laravel.App) services.Services {
 			all := services.New(env, registry)
 			all.Portal.Mails = mails.Configured(app.Config())
+			if all.Modules != nil {
+				all.Modules = all.Modules.Behind(all.Portal) // It says too whether the server sends e-mails.
+			}
 
 			return all
 		}),

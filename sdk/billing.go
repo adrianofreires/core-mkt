@@ -509,8 +509,11 @@ type Terms struct {
 
 // Company is one with which the agency signs contracts. [Tx.Companies] has them.
 type Company struct {
-	ID       string
-	Name     string
+	ID   string
+	Name string
+	// LegalName and Document are what a client checks before they pay. Document may be empty.
+	LegalName, Document string
+
 	Default  bool
 	Archived bool
 }

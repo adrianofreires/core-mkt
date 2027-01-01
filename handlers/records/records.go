@@ -133,6 +133,9 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			if resource.ForClient != nil {
 				route.Get(p.path()+"/{record}/for-client", p.forClient)
 			}
+			if resource.Paying != nil {
+				p.payRoutes(route)
+			}
 			if resource.Gathers != nil {
 				return
 			}
@@ -493,6 +496,11 @@ func (p pages) show(r *web.Request) *web.Response {
 			return err
 		} else if review != nil {
 			props["review"] = review
+		}
+		if p.Paying != nil && len(record.Tabs) > 0 && record.Tab == record.Tabs[0].Name {
+			if props["paying"], err = modules.PayDeskOf(ctx, tx, p.Resource, id); err != nil {
+				return err
+			}
 		}
 		props["brand"], err = p.brandOf(ctx, tx, id)
 

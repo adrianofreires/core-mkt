@@ -1,0 +1,260 @@
+package modules
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+
+	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
+	"github.com/adrianofreires/core-mkt/internal/core/portal"
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
+	"github.com/adrianofreires/core-mkt/sdk"
+)
+
+// This file has the records that a client reads and pays by a link (EM-148).
+
+// readsClients is the permission for the e-mails of a client. Without it, a person writes the address.
+const readsClients = "core.parties.read"
+
+func (r *Resource) checkPaying() error {
+	if r.Paying != nil && (r.Paying.Page == nil || r.ForClient == nil || r.Write == "") {
+		return errors.New("Paying needs Page, Write, and ForClient")
+	}
+
+	return nil
+}
+
+// Behind returns the same modules for a server with this door to the clients.
+func (r *Registry) Behind(door portal.Door) *Registry {
+	own := *r
+	own.door = door
+	if door.Exists() {
+		return &own
+	}
+
+	return own.WithoutPortal()
+}
+
+// PayDesk is what the team does with the page of a record.
+type PayDesk struct {
+	// Asks says that there is something to pay, and Sends that the person may send the page. Mails is whether the server sends
+	// e-mails, and Closed that it keeps its pages for clients closed.
+	Asks   bool            `json:"asks"`
+	Sends  bool            `json:"sends"`
+	Stops  bool            `json:"stops"` // The person may turn off the links.
+	Mails  bool            `json:"mails"`
+	Copies bool            `json:"copies"`
+	Closed bool            `json:"closed"`
+	Email  string          `json:"email"`
+	Locale string          `json:"locale"`
+	Max    int             `json:"max"`
+	Sent   []paylinks.Sent `json:"sent"`
+}
+
+func (r *request) payOf(kind, id string) paylinks.Of {
+	return paylinks.Of{Tenant: r.tenant(), Key: r.entity(kind), ID: id}
+}
+
+// mayPay reads the page for who may send it, or answers sdk.ErrNotFound.
+func (r *request) mayPay(ctx context.Context, res *Resource, id string) (*sdk.PayPage, error) {
+	if res == nil || res.Paying == nil || !r.Can(res.Write) || r.who.Principal.IsPreview {
+		return nil, sdk.ErrNotFound
+	}
+
+	return res.Paying.Page(ctx, r, id)
+}
+
+// PayDeskOf returns it for a record that the person sees.
+func PayDeskOf(ctx context.Context, tx sdk.Tx, res *Resource, id string) (*PayDesk, error) {
+	r := tx.(*request)
+	if res.Paying == nil {
+		return nil, nil
+	}
+	page, err := res.Paying.Page(ctx, r, id)
+	if err != nil {
+		return nil, err
+	}
+	door := r.reg.door
+	desk := &PayDesk{Asks: page.Asks(), Closed: !door.Exists(), Mails: door.Mails, Copies: door.Mode == portal.Open, Max: paylinks.MaxMessage}
+	desk.Stops = r.Can(res.Write) && !r.who.Principal.IsPreview
+	desk.Sends = desk.Asks && !desk.Closed && desk.Stops
+
+	return desk, rls.AsSystem(ctx, r.tx, func() (err error) {
+		if desk.Sent, err = paylinks.All(ctx, r.tx, r.payOf(res.Kind, id)); err != nil || !desk.Sends {
+			return err
+		}
+		desk.Email, desk.Locale, err = paylinks.Usual(ctx, r.tx, r.tenant(), r.entity(res.Kind), page.ClientID)
+		if !r.Can(readsClients) {
+			desk.Email = ""
+		}
+
+		return err
+	})
+}
+
+// link is a link of a record that the person may send now.
+func (r *request) link(ctx context.Context, res *Resource, id string) (l paylinks.Link, usual string, err error) {
+	page, err := r.mayPay(ctx, res, id)
+	if err != nil {
+		return l, "", err
+	}
+	switch {
+	case !r.reg.door.Exists():
+		return l, "", &sdk.Refusal{Key: "core.pay.closed"}
+	case !page.Asks():
+		return l, "", &sdk.Refusal{Key: "core.pay.nothing"}
+	}
+	l = paylinks.Link{Of: r.payOf(res.Kind, id), Client: page.ClientID, Author: r.who.Principal.MembershipID}
+	err = rls.AsSystem(ctx, r.tx, func() (err error) {
+		usual, l.Locale, err = paylinks.Usual(ctx, r.tx, l.Tenant, l.Key, l.Client)
+		l.Locale = r.reg.texts.Match(l.Locale)
+
+		return err
+	})
+
+	return l, usual, err
+}
+
+func (r *request) send(ctx context.Context, l paylinks.Link, said string) error {
+	return rls.AsSystem(ctx, r.tx, func() error { return paylinks.Send(ctx, r.tx, l, strings.TrimSpace(said)) })
+}
+
+func (r *request) SendPage(ctx context.Context, kind, id string) error {
+	l, usual, err := r.link(ctx, r.reg.byKey(r.entity(kind)), id)
+	if err != nil {
+		return err
+	}
+	if !r.reg.door.Mails {
+		return &sdk.Refusal{Key: "core.pay.no_mails"}
+	}
+	if usual == "" {
+		return &sdk.Refusal{Key: "core.pay.no_email"}
+	}
+	var wrong string
+	if l.Email, wrong = paylinks.Address(r.reg.door, usual); wrong != "" {
+		return &sdk.Refusal{Key: wrong}
+	}
+
+	return r.send(ctx, l, "")
+}
+
+// inField is a refusal at the top of a form.
+func inField(err error, field string) error {
+	if refusal, ok := errors.AsType[*sdk.Refusal](err); ok {
+		return &sdk.FieldError{Field: field, Key: refusal.Key, Values: refusal.Values}
+	}
+
+	return err
+}
+
+// SendPay sends the page of a record to an address, with what the person wrote.
+func SendPay(ctx context.Context, tx sdk.Tx, res *Resource, id, email, said string) (string, error) {
+	r := tx.(*request)
+	l, _, err := r.link(ctx, res, id)
+	if err != nil {
+		return "", inField(err, "pay")
+	}
+	if !r.reg.door.Mails {
+		return "", &sdk.FieldError{Field: "pay", Key: "core.pay.no_mails"}
+	}
+	var wrong string
+	if l.Email, wrong = paylinks.Address(r.reg.door, email); wrong != "" {
+		return "", &sdk.FieldError{Field: "email", Key: wrong}
+	}
+
+	return l.Email, inField(r.send(ctx, l, said), "pay")
+}
+
+// CopyPay returns the end of a new address of the page, once.
+func CopyPay(ctx context.Context, tx sdk.Tx, res *Resource, id string) (path string, err error) {
+	r := tx.(*request)
+	l, _, err := r.link(ctx, res, id)
+	if err != nil {
+		return "", inField(err, "pay")
+	}
+	if r.reg.door.Mode != portal.Open {
+		return "", &sdk.FieldError{Field: "pay", Key: "core.pay.only_tests"}
+	}
+	err = rls.AsSystem(ctx, r.tx, func() error {
+		path, err = paylinks.Copy(ctx, r.tx, l)
+
+		return err
+	})
+
+	return path, err
+}
+
+// StopPay ends every link of a record.
+func StopPay(ctx context.Context, tx sdk.Tx, res *Resource, id string) error {
+	r := tx.(*request)
+	if _, err := r.mayPay(ctx, res, id); err != nil {
+		return err
+	}
+
+	return rls.AsSystem(ctx, r.tx, func() error {
+		_, err := paylinks.Stop(ctx, r.tx, r.payOf(res.Kind, id))
+
+		return err
+	})
+}
+
+// PayLocale is the language in which the client of a page reads it.
+func PayLocale(ctx context.Context, tx sdk.Tx, res *Resource, client string) (locale string, err error) {
+	r := tx.(*request)
+	err = rls.AsSystem(ctx, r.tx, func() error {
+		_, locale, err = paylinks.Usual(ctx, r.tx, r.tenant(), res.ListKey(), client)
+
+		return err
+	})
+
+	return r.reg.texts.Match(locale), err
+}
+
+// outside runs fn for who has a link, in their language. The module may be off by now, and then there is nothing.
+func (r *Registry) outside(ctx context.Context, tx *sql.Tx, l paylinks.Link, fn func(run *request, res *Resource) error) error {
+	res := r.byKey(l.Key)
+	if res == nil || res.Paying == nil {
+		return sdk.ErrNotFound
+	}
+
+	return r.asAgency(ctx, tx, l.Tenant, l.Author, l.Locale, "", res, func(run *request) error { return fn(run, res) })
+}
+
+// PayPage is that of [paylinks.Reader].
+func (r *Registry) PayPage(ctx context.Context, tx *sql.Tx, l paylinks.Link) (page *sdk.PayPage, amount, due string, err error) {
+	err = r.outside(ctx, tx, l, func(run *request, res *Resource) error {
+		if page, err = res.Paying.Page(ctx, run, l.ID); err != nil {
+			return err
+		}
+		if page.ClientID != l.Client { // It is of another client now, and this one learns nothing about it.
+			return sdk.ErrNotFound
+		}
+		amount = run.Amount(page.Pay, page.Currency)
+		due, err = run.Date(page.Due)
+
+		return err
+	})
+
+	return page, amount, due, err
+}
+
+// PayFile is that of [paylinks.Reader].
+func (r *Registry) PayFile(ctx context.Context, tx *sql.Tx, l paylinks.Link) (name string, document *sdk.Document, day string, err error) {
+	if _, _, _, err := r.PayPage(ctx, tx, l); err != nil {
+		return "", nil, "", err
+	}
+	err = r.outside(ctx, tx, l, func(run *request, res *Resource) error {
+		if day, err = run.Today(ctx); err != nil {
+			return err
+		}
+		if day, err = run.Date(day); err != nil {
+			return err
+		}
+		name, document, err = res.ForClient(ctx, run, l.ID)
+
+		return err
+	})
+
+	return name, document, day, err
+}

@@ -34,6 +34,8 @@ import type { Talk } from '../records/comments/talk';
 import { Extras } from '../records/extras/Extras';
 import { PaperTab } from '../records/paper/PaperTab';
 import type { PaperPage } from '../records/paper/paper';
+import { PayCard } from '../records/paying/PayCard';
+import type { PayDesk } from '../records/paying/pay';
 import { JustNow } from '../records/extras/JustNow';
 import type { About } from '../records/extras/reminders';
 import { split } from '../records/fields';
@@ -144,6 +146,8 @@ interface RecordProps extends Kind {
   review?: Review;
   /** What its client sees of it. */
   portal?: Desk | null;
+  /** The page where its client reads it and how to pay it. */
+  paying?: PayDesk | null;
   /** The records of other modules about this one. */
   beside?: BesideOf[];
 }
@@ -168,6 +172,7 @@ export default function RecordPage({
   groupHours,
   review,
   portal,
+  paying,
   beside = [],
   ...kind
 }: RecordProps) {
@@ -201,6 +206,7 @@ export default function RecordPage({
       'groupHours',
       'review',
       'portal',
+      'paying',
       'beside',
     ],
     kind.module,
@@ -464,6 +470,7 @@ export default function RecordPage({
   );
   const extras = (
     <>
+      {paying && <PayCard key={id} desk={paying} address={address} />}
       {portal?.files && inPortal}
       {hours && (
         <HoursCard key={id} card={hours} title={record.title} whole={record.part_of?.title} finished={!!now?.final} />

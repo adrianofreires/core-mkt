@@ -108,6 +108,7 @@ func PortalDoor(env *config.Env) (portal.Door, error) {
 	return portal.NewDoor(env.String("CLIENT_PORTAL", ""), env.String("CLIENT_PORTAL_TESTERS", ""))
 }
 
+// New keeps the modules as they came. Whoever calls it says which door they are behind, once it is known: see modules.Registry.Behind.
 func New(env *config.Env, registry *modules.Registry) Services {
 	// Register refuses keys that do not parse.
 	keys, _ := vault.ParseKeyRing(env.String("VAULT_KEYS", ""), "")
@@ -117,10 +118,6 @@ func New(env *config.Env, registry *modules.Registry) Services {
 	}
 
 	door, _ := PortalDoor(env) // Register refuses a wrong one, and it is closed.
-
-	if registry != nil && !door.Exists() {
-		registry = registry.WithoutPortal()
-	}
 
 	return Services{
 		MigrationURL: env.String("DATABASE_MIGRATION_URL", ""),

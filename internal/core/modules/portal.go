@@ -164,7 +164,7 @@ func (r *Registry) WithoutPortal() *Registry {
 	closed.resources = make([]*Resource, len(r.resources))
 	of := func(name string) bool { return name == PortalShow || name == PortalHide }
 	for i, res := range r.resources {
-		if res.Portal == nil && (res.Review == nil || res.Review.Client == nil) {
+		if res.Portal == nil && (res.Review == nil || res.Review.Client == nil) && res.Paying == nil {
 			closed.resources[i] = res
 
 			continue
@@ -177,7 +177,7 @@ func (r *Registry) WithoutPortal() *Registry {
 			without.Review = &review
 		}
 		without.Actions = slices.DeleteFunc(slices.Clone(res.Actions), func(action sdk.Action) bool { return of(action.Name) })
-		without.Bulk = slices.DeleteFunc(slices.Clone(res.Bulk), func(action sdk.Bulk) bool { return of(action.Name) })
+		without.Bulk = slices.DeleteFunc(slices.Clone(res.Bulk), func(action sdk.Bulk) bool { return action.Outward || of(action.Name) })
 		closed.resources[i] = &without
 	}
 

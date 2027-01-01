@@ -21,9 +21,9 @@ const (
 	categoriesPath = financePath + "/categories"
 )
 
-func newFinanceTeam(t *testing.T) *agencyTeam {
+func newFinanceTeam(t *testing.T, with ...laraveltest.Option) *agencyTeam {
 	t.Helper()
-	a := newContractTeam(t)
+	a := newContractTeam(t, with...)
 	activation(a.owner, a.domain, "finance", true)
 
 	return a

@@ -109,9 +109,11 @@ func (r *request) Percent(hundredths int64) string {
 func (r *request) Companies(ctx context.Context) (all []sdk.Company, err error) {
 	err = rls.AsSystem(ctx, r.tx, func() error {
 		rows, err := r.tx.QueryContext(ctx, `
-			SELECT id::text, name, is_default, archived_at IS NOT NULL FROM core.companies WHERE tenant_id = $1
+			SELECT id::text, name, legal_name, document, is_default, archived_at IS NOT NULL FROM core.companies WHERE tenant_id = $1
 			ORDER BY NOT is_default, archived_at IS NOT NULL, LOWER(name), id`, r.tenant())
-		all, err = sdk.Collect(rows, err, func(row sdk.Scanner, c *sdk.Company) error { return row.Scan(&c.ID, &c.Name, &c.Default, &c.Archived) })
+		all, err = sdk.Collect(rows, err, func(row sdk.Scanner, c *sdk.Company) error {
+			return row.Scan(&c.ID, &c.Name, &c.LegalName, &c.Document, &c.Default, &c.Archived)
+		})
 
 		return err
 	})

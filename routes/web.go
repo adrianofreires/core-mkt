@@ -21,6 +21,7 @@ import (
 	"github.com/adrianofreires/core-mkt/handlers/notices"
 	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/handlers/passwords"
+	"github.com/adrianofreires/core-mkt/handlers/paying"
 	"github.com/adrianofreires/core-mkt/handlers/portal"
 	"github.com/adrianofreires/core-mkt/handlers/push"
 	"github.com/adrianofreires/core-mkt/handlers/records"
@@ -36,6 +37,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/branding"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
 	"github.com/adrianofreires/core-mkt/internal/core/signings"
 	"github.com/adrianofreires/core-mkt/internal/core/staff"
 	"github.com/adrianofreires/core-mkt/middleware"
@@ -567,6 +569,11 @@ func guestLinks(route *routing.Router) {
 	}
 	route.Get(signings.Path+"/file", signing.File)
 	route.Get(signings.Path+"/logo", signing.Logo)
+	// As whoever pays an invoice (EM-148).
+	route.Get(paylinks.Path, paying.Show)
+	route.Post(paylinks.Path+"/open", paying.Open)
+	route.Post(paylinks.Path+"/visits", paying.Visit)
+	route.Get(paylinks.Path+"/file", paying.File)
 	route.Middleware(portal.RequireCode{}).Group(func(route *routing.Router) {
 		route.Get(portal.GuestPath+"/{kind}/{record}", portal.ByLink)
 		route.Get(portal.GuestPath+"/{kind}/{record}/files/{file}/open", portal.ApprovalFile)

@@ -173,6 +173,10 @@ func (i invoice) situation(today string) string {
 	switch {
 	case i.Void != "":
 		return "void"
+	case i.left() == 0 && i.refunds > 0 && !i.givesBack():
+		return "returned"
+	case i.left() == 0 && i.refunds > 0:
+		return "returned_partly"
 	case i.left() == 0:
 		return "paid"
 	case i.isLate(today):
@@ -195,6 +199,7 @@ func invoiceResource() sdk.Resource {
 		Refills: []string{"account", "client", "charges"},
 		List:    listInvoices, Matching: matchInvoices, Search: searchInvoices, Show: showInvoice, Form: invoiceForm, Save: saveInvoice,
 		Asks: invoiceAsks(), ExportMany: exportInvoices, ForClient: forClient, Ready: ready(),
+		Paying: &sdk.Paying{Page: payPage}, Bulk: []sdk.Bulk{sendInvoices()},
 	}
 }
 

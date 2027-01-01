@@ -137,6 +137,8 @@ func (t Template) Examples(locale, name, agency string) map[string]any {
 	return map[string]any{
 		"name": name, "agency": agency, "person": core(locale, "core.messages.example_person", nil), "text": core(locale, "core.messages.example_text", nil),
 		"summary": t.sample(locale, "example"), "client": core(locale, "core.messages.example_client", nil), "document": core(locale, "core.messages.example_document", nil),
+		"invoice": core(locale, "core.messages.example_invoice", nil), "work": core(locale, "core.messages.example_work", nil),
+		"amount": core(locale, "core.messages.example_amount", nil), "date": core(locale, "core.messages.example_until", nil),
 		"until": core(locale, "core.messages.example_until", nil), "sum": ExampleSum, "minutes": t.minutes(), "days": int(auth.InvitationTTL.Hours() / 24),
 	}
 }

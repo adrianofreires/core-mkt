@@ -74,6 +74,18 @@ func (r *request) ReleaseSigned(ctx context.Context, kind, id, ended string) err
 // checked, and maybe no account. The module hears of it from the Core, and never from them. member is who sent the record,
 // who may have left since. tx is of the system (EM-111).
 func (r *Registry) AfterSigner(ctx context.Context, tx *sql.Tx, tenant, member, ip string, res *Resource, fn func(tx sdk.Tx) error) error {
+	return r.asAgency(ctx, tx, tenant, member, "", ip, res, func(run *request) error {
+		if err := fn(run); err != nil {
+			return err
+		}
+
+		return run.leave(ctx)
+	})
+}
+
+// asAgency runs fn with everything that a module lets the agency do, in the name of a member, for somebody outside whom the
+// caller has checked. Without a language, it is that of the agency. tx is of the system.
+func (r *Registry) asAgency(ctx context.Context, tx *sql.Tx, tenant, member, language, ip string, res *Resource, fn func(run *request) error) error {
 	on, err := r.enabled(ctx, tx, tenant)
 	if err != nil {
 		return err
@@ -91,16 +103,10 @@ func (r *Registry) AfterSigner(ctx context.Context, tx *sql.Tx, tenant, member, 
 		SELECT m.user_id::text, t.default_locale FROM core.memberships m JOIN core.tenants t ON t.id = m.tenant_id WHERE m.tenant_id = $1 AND m.id = $2`, tenant, member).Scan(&p.UserID, &locale); err != nil {
 		return err
 	}
-	run := r.inside(tx, Who{Principal: p, Locale: locale, IP: ip}, res.Module)
+	run := r.inside(tx, Who{Principal: p, Locale: cmp.Or(language, locale), IP: ip}, res.Module)
 	run.chore = true
 
-	return rls.AsPerson(ctx, tx, p.ToTenantContext(), func() error {
-		if err := fn(run); err != nil {
-			return err
-		}
-
-		return run.leave(ctx)
-	})
+	return rls.AsPerson(ctx, tx, p.ToTenantContext(), func() error { return fn(run) })
 }
 
 // PeopleOf returns who signs a record: those of the agency, of the client, and the witnesses.
