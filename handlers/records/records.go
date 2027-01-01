@@ -61,6 +61,10 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 			}
 			if resource.Reports != nil {
 				route.Get(resource.ReportsPath(), p.reports) // As above.
+				if resource.Reports.File != nil {
+					route.Get(resource.ReportsPath()+"/file", p.fileLook)
+					route.Timeout(importTime).Post(resource.ReportsPath()+"/file", p.reportFile)
+				}
 			}
 			p.askRoutes(route)
 			if resource.Matching != nil {

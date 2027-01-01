@@ -553,16 +553,17 @@ func ReadMoney(text string) (Money, bool) {
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
 // AmountText writes an amount in minor units as a number such as 1500.50, for a table that another program reads.
-func AmountText(minor int64, code string) string { return shift(minor, CurrencyPlaces(code)) }
+func AmountText(minor int64, code string) string { return PointText(minor, CurrencyPlaces(code)) }
 
 // PercentText writes hundredths of a percent as a number such as 1.5.
 func PercentText(hundredths int64) string {
-	text, _ := Decimal(shift(hundredths, 2), 2)
+	text, _ := Decimal(PointText(hundredths, 2), 2)
 
 	return text
 }
 
-func shift(number int64, places int) string {
+// PointText writes a whole number with so many of its digits after the point, such as 1500 and 2 as 15.00.
+func PointText(number int64, places int) string {
 	if places == 0 {
 		return strconv.FormatInt(number, 10)
 	}

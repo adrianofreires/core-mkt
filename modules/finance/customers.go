@@ -496,7 +496,7 @@ func abcClients(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Report, e
 
 		return report, nil
 	}
-	table := &sdk.ReportTable{Label: report.Title, About: &sdk.Notice{Key: "finance.result.abc_rule"}, Columns: columnsOf("class", "gross", "percent", "reached", "direct", "margin", "margin_percent")}
+	table := &sdk.ReportTable{Label: report.Title, About: &sdk.Notice{Key: "finance.result.abc_rule"}, First: &sdk.Notice{Key: "finance.file.col_client"}, Columns: columnsOf("class", "gross", "percent", "reached", "direct", "margin", "margin_percent")}
 	cells := func(c customer) ([]sdk.ReportCell, error) {
 		margin := sdk.ReportCell{}
 		if c.revenue > 0 {
@@ -565,7 +565,7 @@ func riskyClients(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Report,
 	}
 	slices.SortStableFunc(staying, func(a, b customer) int { return cmp.Compare(b.left(), a.left()) })
 	table := &sdk.ReportTable{
-		Label: report.Title, Columns: columnsOf("risk", "without", "margin", "covers", "reasons"),
+		Label: report.Title, First: &sdk.Notice{Key: "finance.file.col_client"}, Columns: columnsOf("risk", "without", "margin", "covers", "reasons"),
 		About: &sdk.Notice{Key: "finance.result.risks_base", Values: map[string]any{"result": resultKey(f.profit), "amount": f.money(max(f.profit, -f.profit)), "spent": f.money(f.spent)}},
 	}
 	for _, c := range staying {

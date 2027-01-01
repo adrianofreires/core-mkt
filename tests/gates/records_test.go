@@ -403,6 +403,24 @@ func (l *lab) lists(one record, id string, tabs []string) []attempt {
 				all = append(all, attempt{"Reports " + mode.Name + " " + view.Name, func(ctx context.Context, tx sdk.Tx) (any, error) { return view.Read(ctx, tx, sdk.SumsQuery{}) }})
 			}
 		}
+		if file := res.Reports.File; file != nil {
+			all = append(all, attempt{"Reports file", func(ctx context.Context, tx sdk.Tx) (any, error) {
+				if !res.Reports.Sees(tx) {
+					return nil, sdk.ErrNotFound
+				}
+				items := []string{}
+				for _, one := range file.Items {
+					items = append(items, one.Name)
+				}
+				look, err := file.Look(ctx, tx, sdk.SumsQuery{})
+				if err != nil {
+					return nil, err
+				}
+				name, sheets, err := file.Read(ctx, tx, sdk.SumsQuery{}, items)
+
+				return []any{look, name, sheets}, err
+			}})
+		}
 		// The ID of these is a month. The one before this is over, whatever the day is.
 		for _, ask := range res.Reports.Asks {
 			all = append(all, attempt{"Reports ask " + ask.Name, func(ctx context.Context, tx sdk.Tx) (any, error) {

@@ -120,7 +120,7 @@ func (l Letter) draw(pages int) *letter {
 	pdf.SetModificationDate(l.Made)
 	pdf.SetCatalogSort(true)
 	width, tall := pdf.GetPageSize()
-	p := &letter{page: page{Fpdf: pdf, width: width - 2*margin}, Letter: l, tall: tall}
+	p := &letter{page: page{Fpdf: pdf, margin: margin, width: width - 2*margin}, Letter: l, tall: tall}
 	pdf.SetHeaderFuncMode(p.header, false)
 	pdf.SetFooterFunc(func() { p.footer(pages) })
 	pdf.AddPage()

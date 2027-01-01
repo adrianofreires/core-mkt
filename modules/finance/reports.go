@@ -32,9 +32,9 @@ const (
 )
 
 func reports() *sdk.Reports {
-	return &sdk.Reports{Need: results, Sees: sees, Asks: closingAsks(), Modes: []sdk.ReportMode{
-		{Name: easy, Label: "finance.result.simple", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.by_month", Read: simpleResult}, {Name: "clients", Label: "finance.result.clients", Read: simpleClients}, {Name: "cash", Label: "finance.result.next", Read: simpleCash}, {Name: viewClose, Label: "finance.close.title", Read: closePage}}},
-		{Name: pro, Label: "finance.result.accounting", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.dre", Read: accountingResult}, {Name: "clients", Label: "finance.result.abc", Read: abcClients}, {Name: "risks", Label: "finance.result.risks", Read: riskyClients}, {Name: "cash", Label: "finance.result.cash", Read: accountingCash}, {Name: viewClose, Label: "finance.close.title", Read: closePage}}},
+	return &sdk.Reports{Need: results, Sees: sees, Asks: closingAsks(), File: filing(), Modes: []sdk.ReportMode{
+		{Name: easy, Label: "finance.result.simple", File: "finance.file.sheet", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.by_month", Read: simpleResult}, {Name: "clients", Label: "finance.result.clients", Read: simpleClients}, {Name: "cash", Label: "finance.result.next", Read: simpleCash}, {Name: viewClose, Label: "finance.close.title", Read: closePage}}},
+		{Name: pro, Label: "finance.result.accounting", File: "finance.file.title", Views: []sdk.ReportView{{Name: "result", Label: "finance.result.dre", Read: accountingResult}, {Name: "clients", Label: "finance.result.abc", Read: abcClients}, {Name: "risks", Label: "finance.result.risks", Read: riskyClients}, {Name: "cash", Label: "finance.result.cash", Read: accountingCash}, {Name: viewClose, Label: "finance.close.title", Read: closePage}}},
 	}}
 }
 
@@ -107,15 +107,21 @@ func (l *ledger) years() []string {
 	return all
 }
 
+// source is the query of what counts in the months of the page, on the day that decides in which one it does.
+func (l *ledger) source() (query string, args []any) {
+	if l.cash {
+		return `SELECT m.category_id, m.kind, m.amount, m.paid_on AS day, m.id FROM (` + movedEntries + `) m`, []any{l.ids, l.month, l.end, l.cards}
+	}
+
+	return `SELECT e.category_id, e.kind, e.amount, e.belongs_on AS day, e.id FROM mod_finance.entries e
+		WHERE e.tenant_id = core.rls_tenant_id() AND e.kind <> 'move' AND e.account_id = ANY($1::uuid[]) AND e.belongs_on BETWEEN $2::date AND $3::date`, []any{l.all, l.month, l.end}
+}
+
 // read adds up the months of the page, and keeps them as the period of its links.
 func (l *ledger) read(ctx context.Context, months []string) error {
 	l.months, l.worth, l.counts = months, map[string]map[string]int64{}, map[string]int{}
 	l.month, l.end = months[0], lastDay(months[len(months)-1])
-	query, args := `SELECT e.category_id, e.kind, e.amount, e.belongs_on AS day, e.id FROM mod_finance.entries e
-		WHERE e.tenant_id = core.rls_tenant_id() AND e.kind <> 'move' AND e.account_id = ANY($1::uuid[]) AND e.belongs_on BETWEEN $2::date AND $3::date`, []any{l.all, l.month, l.end}
-	if l.cash {
-		query, args = `SELECT m.category_id, m.kind, m.amount, m.paid_on AS day, m.id FROM (`+movedEntries+`) m`, []any{l.ids, l.month, l.end, l.cards}
-	}
+	query, args := l.source()
 	type sum struct {
 		worked
 		month string // Empty for all of them.
@@ -207,12 +213,13 @@ func (l *ledger) breakEven() (*breakEven, error) {
 type column struct {
 	sdk.ReportColumn
 	months []string
+	bare   bool // Without percentages, where there are too many columns for them.
 }
 
 func (l *ledger) byMonths() []column {
 	all := []column{}
 	for _, month := range l.months {
-		one := column{sdk.ReportColumn{Month: month}, []string{month}}
+		one := column{ReportColumn: sdk.ReportColumn{Month: month}, months: []string{month}}
 		if month == monthOf(l.today) {
 			one.About = &sdk.Notice{Key: "finance.result.going"}
 		} else if len(l.shut) > 0 && !l.shut[month] { // An agency that closes none has no use for it.
@@ -250,7 +257,7 @@ func (l *ledger) withTotal(all []column) []column {
 		return all
 	}
 
-	return append(all, column{sdk.ReportColumn{Label: &sdk.Notice{Key: "finance.result.total"}}, l.months})
+	return append(all, column{ReportColumn: sdk.ReportColumn{Label: &sdk.Notice{Key: "finance.result.total"}}, months: l.months})
 }
 
 // sheet writes the lines of a table.
@@ -266,7 +273,7 @@ func (s *sheet) cells(amount func(months []string) int64, isSum bool) ([]sdk.Rep
 	for _, one := range s.columns {
 		value := amount(one.months)
 		cell := sdk.ReportCell{Amount: &value}
-		if revenue := s.total(one.months, ofParts(partRevenue)); s.share && revenue > 0 {
+		if revenue := s.total(one.months, ofParts(partRevenue)); s.share && !one.bare && revenue > 0 {
 			per, err := sdk.Prorate(value, 1000, revenue)
 			if err != nil {
 				return nil, err
@@ -291,15 +298,25 @@ func (s *sheet) cells(amount func(months []string) int64, isSum bool) ([]sdk.Rep
 	return append(all, sdk.ReportCell{Permille: &changed}), err
 }
 
+// place is which category of its part it is, used or not, so that its number is the same in every year.
+func (l *ledger) place(c category) (at int) {
+	for _, one := range l.set {
+		if one.part == c.part {
+			at++
+		}
+		if one.id == c.id {
+			break
+		}
+	}
+
+	return at
+}
+
 // categories are the lines of a part. The team has none for who may not see its entries.
 func (s *sheet) categories(part, number string) ([]sdk.ReportRow, error) {
-	rows, at := []sdk.ReportRow{}, 0
+	rows := []sdk.ReportRow{}
 	for _, c := range s.set {
-		if c.part != part || part == partTeam && !s.shows {
-			continue
-		}
-		at++
-		if !s.has(c.id) {
+		if c.part != part || part == partTeam && !s.shows || !s.has(c.id) {
 			continue
 		}
 		cells, err := s.cells(func(months []string) int64 { return s.total(months, func(one category) bool { return one.id == c.id }) }, false)
@@ -314,7 +331,7 @@ func (s *sheet) categories(part, number string) ([]sdk.ReportRow, error) {
 			row.Label = &sdk.Notice{Key: c.label()}
 		}
 		if number != "" {
-			row.Number = number + "." + strconv.Itoa(at)
+			row.Number = number + "." + strconv.Itoa(s.place(c))
 		}
 		rows = append(rows, row)
 	}
@@ -680,7 +697,7 @@ func accountingResult(ctx context.Context, tx sdk.Tx, q sdk.SumsQuery) (*sdk.Rep
 			return nil, err
 		}
 		l.join(old)
-		s.columns = []column{{sdk.ReportColumn{Text: before[0][:4]}, before}, {sdk.ReportColumn{Text: year}, months}}
+		s.columns = []column{{ReportColumn: sdk.ReportColumn{Text: before[0][:4]}, months: before}, {ReportColumn: sdk.ReportColumn{Text: year}, months: months}}
 		if before[0] < l.first { // The agency did not have entries in all of them yet.
 			s.columns[0].About = &sdk.Notice{Key: "finance.result.since", Values: map[string]any{"month": monthName(l.tx, l.first)}}
 		}

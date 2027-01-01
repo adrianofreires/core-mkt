@@ -53,37 +53,9 @@ const (
 // Draw returns the PDF.
 func Draw(doc *sdk.Document, sheet Sheet) ([]byte, error) {
 	pdf := fpdf.New("P", "mm", "A4", "")
-	pdf.AddUTF8FontFromBytes("inter", "", regular)
-	pdf.AddUTF8FontFromBytes("inter", "B", bold)
-	pdf.AddUTF8FontFromBytes("inter", "I", italic)
-	pdf.AddUTF8FontFromBytes("inter", "BI", boldItalic)
-	pdf.SetMargins(margin, margin, margin)
-	pdf.SetAutoPageBreak(true, margin)
-	pdf.SetTitle(doc.Title, true)
-	pdf.SetAuthor(sheet.Agency, true)
-	pdf.SetCreator("Core MKT", true)
-	pdf.SetLang(sheet.Lang)
-	pdf.SetCreationDate(sheet.Made)
-	pdf.SetModificationDate(sheet.Made)
-	pdf.SetCatalogSort(true)
-	pdf.AliasNbPages("{pages}")
-
-	p := &page{Fpdf: pdf}
-	pdf.SetFooterFunc(func() {
-		pdf.SetLeftMargin(margin)
-		pdf.SetXY(margin, -14)
-		p.style("", 8, gray)
-		pdf.CellFormat(0, line, strings.ReplaceAll(sheet.Page, "{page}", strconv.Itoa(pdf.PageNo())), "", 0, "L", false, 0, "")
-	})
+	p := begin(pdf, doc.Title, sheet, margin)
 	pdf.AddPage()
-
-	width, _ := pdf.GetPageSize()
-	p.width = width - 2*margin
-	p.style("B", text, 0)
-	pdf.CellFormat(p.width/2, line, clean(sheet.Agency), "", 0, "L", false, 0, "")
-	p.style("", 8, gray)
-	pdf.CellFormat(p.width/2, line, sheet.Date, "", 1, "R", false, 0, "")
-	pdf.Ln(6)
+	p.letterhead(sheet)
 	p.style("B", 17, 0)
 	pdf.MultiCell(p.width, 7.5, clean(doc.Title), "", "L", false)
 	if doc.Code != "" {
@@ -102,9 +74,46 @@ func Draw(doc *sdk.Document, sheet Sheet) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// begin prepares what every document of the system has: its fonts, what it says about itself, and the numbers of its pages.
+func begin(pdf *fpdf.Fpdf, title string, sheet Sheet, around float64) *page {
+	pdf.AddUTF8FontFromBytes("inter", "", regular)
+	pdf.AddUTF8FontFromBytes("inter", "B", bold)
+	pdf.AddUTF8FontFromBytes("inter", "I", italic)
+	pdf.AddUTF8FontFromBytes("inter", "BI", boldItalic)
+	pdf.SetMargins(around, around, around)
+	pdf.SetAutoPageBreak(true, around)
+	pdf.SetTitle(title, true)
+	pdf.SetAuthor(sheet.Agency, true)
+	pdf.SetCreator("Core MKT", true)
+	pdf.SetLang(sheet.Lang)
+	pdf.SetCreationDate(sheet.Made)
+	pdf.SetModificationDate(sheet.Made)
+	pdf.SetCatalogSort(true)
+	pdf.AliasNbPages("{pages}")
+	width, _ := pdf.GetPageSize()
+	p := &page{Fpdf: pdf, margin: around, width: width - 2*around}
+	pdf.SetFooterFunc(func() {
+		pdf.SetLeftMargin(around)
+		pdf.SetXY(around, -min(14, around))
+		p.style("", 8, gray)
+		pdf.CellFormat(0, line, strings.ReplaceAll(sheet.Page, "{page}", strconv.Itoa(pdf.PageNo())), "", 0, "L", false, 0, "")
+	})
+
+	return p
+}
+
+// letterhead says of whom the document is, and when it was made.
+func (p *page) letterhead(sheet Sheet) {
+	p.style("B", text, 0)
+	p.CellFormat(p.width/2, line, clean(sheet.Agency), "", 0, "L", false, 0, "")
+	p.style("", 8, gray)
+	p.CellFormat(p.width/2, line, sheet.Date, "", 1, "R", false, 0, "")
+	p.Ln(6)
+}
+
 type page struct {
 	*fpdf.Fpdf
-	width float64
+	margin, width float64
 }
 
 func (p *page) style(style string, size float64, shade int) {
@@ -115,7 +124,7 @@ func (p *page) style(style string, size float64, shade int) {
 // keep starts another page unless this much still fits in this one.
 func (p *page) keep(height float64) {
 	_, tall := p.GetPageSize()
-	if p.GetY()+height > tall-margin {
+	if p.GetY()+height > tall-p.margin {
 		p.AddPage()
 	}
 }

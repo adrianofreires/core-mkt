@@ -17,6 +17,7 @@ import { AgencyLayout } from '../layouts/AgencyLayout';
 import { TurnButtons, useTurns } from '../records/asks/Turns';
 import type { Turn } from '../records/asks/asks';
 import { dayAs } from '../records/boards/days';
+import { FileDrawer, type ReportFile } from '../records/FileDrawer';
 import { useFresh } from '../records/fresh';
 import { CARD, H2, MUTED, PRIMARY_LINK } from '../records/look';
 import {
@@ -127,17 +128,30 @@ interface RecordReportsProps extends Kind {
   tab: string;
   pages?: Page[];
   heading: string;
+  /** Nothing where a mode has no button for it. */
+  file?: ReportFile;
 }
 
 const said = (text: Said) => moduleText(text.key, text.values);
 
 /** One of the pages with the numbers of a module side by side: sdk.Reports. */
-export default function RecordReports({ report, modes, mode, tabs, tab, pages, heading, ...kind }: RecordReportsProps) {
+export default function RecordReports({
+  report,
+  modes,
+  mode,
+  tabs,
+  tab,
+  pages,
+  heading,
+  file,
+  ...kind
+}: RecordReportsProps) {
   const { path, module } = kind;
   const { title, about, currency, currencies, start, choices = [], more = [], blocks } = report;
   useFresh(['report'], module);
   const { start: ask, drawer } = useTurns('', kind.texts, []);
   const base = `${path}/reports`;
+  const [filing, setFiling] = useState(false);
   const at = (changed: Record<string, string>) => {
     const chosen = Object.fromEntries([...choices, ...more].map(({ name, value }) => [name, value]));
     const usual = { mode: mode === modes[0].name ? '' : mode, view: tab === tabs[0].name ? '' : tab };
@@ -204,9 +218,12 @@ export default function RecordReports({ report, modes, mode, tabs, tab, pages, h
             </div>
           )}
         </div>
-        <div>
-          <h2 className="text-lg font-semibold">{said(title)}</h2>
-          {about && <p className={`text-sm ${MUTED}`}>{said(about)}</p>}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-60">
+            <h2 className="text-lg font-semibold">{said(title)}</h2>
+            {about && <p className={`text-sm ${MUTED}`}>{said(about)}</p>}
+          </div>
+          {file && !start && <Button onClick={() => setFiling(true)}>{moduleText(file.label)}</Button>}
         </div>
         {start && (
           <section className={`${CARD} space-y-4 p-6`}>
@@ -259,6 +276,17 @@ export default function RecordReports({ report, modes, mode, tabs, tab, pages, h
         ))}
       </div>
       {drawer}
+      {file && filing && (
+        <FileDrawer
+          file={file}
+          path={`${base}/file`}
+          given={{
+            ...Object.fromEntries([...choices, ...more].map(({ name, value }) => [name, value])),
+            currency: currencies.length > 1 ? currency : '',
+          }}
+          onClose={() => setFiling(false)}
+        />
+      )}
     </AgencyLayout>
   );
 }
