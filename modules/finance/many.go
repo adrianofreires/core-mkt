@@ -187,6 +187,9 @@ func (c *comparison) owed(d *debt, day string) (part, error) {
 	if one.Detail, err = c.dated("finance.statement.part_due", d.Due); err != nil {
 		return one, err
 	}
+	if d.Title != "" {
+		one.Detail = d.Title + ", " + one.Detail
+	}
 	for _, more := range []struct {
 		key    string
 		amount int64
@@ -219,7 +222,7 @@ func (c *comparison) pool(ctx context.Context, line sdk.StatementLine) (*sdk.Sta
 		if gap == gapOpen && line.Amount < 0 {
 			label = "finance.statement.gap_open_out"
 		}
-		pool.Gaps = append(pool.Gaps, sdk.StatementGap{Value: gap, Label: label, Which: gap == gapOpen})
+		pool.Gaps = append(pool.Gaps, sdk.StatementGap{Value: gap, Label: label, Hint: label + "_help", Which: gap == gapOpen})
 	}
 
 	return pool, nil

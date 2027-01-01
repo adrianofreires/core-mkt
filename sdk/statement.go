@@ -182,8 +182,9 @@ type StatementPart struct {
 // they say amounts, when these add up to what is missing.
 type StatementGap struct {
 	Value string `json:"value"`
-	// Label is the key of a text.
+	// Label and Hint are keys of texts. Hint says what the reason does.
 	Label string `json:"label"`
+	Hint  string `json:"hint"`
 	// Which asks which part it is about.
 	Which bool `json:"which,omitempty"`
 }

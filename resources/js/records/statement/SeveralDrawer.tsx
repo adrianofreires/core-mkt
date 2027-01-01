@@ -196,7 +196,10 @@ export function SeveralDrawer(props: SeveralDrawerProps) {
                       checked={gap?.value === one.value}
                       onChange={() => setChosen({ ...chosen, less: one.value })}
                     />
-                    {moduleText(one.label)}
+                    <span>
+                      <span className="block">{moduleText(one.label)}</span>
+                      <span className={`block text-xs ${MUTED}`}>{moduleText(one.hint)}</span>
+                    </span>
                   </label>
                 ))}
               </fieldset>

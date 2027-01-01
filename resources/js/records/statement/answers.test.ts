@@ -133,9 +133,9 @@ test('a reason has to explain all of what is missing', () => {
     parts: [],
     more: [],
     gaps: [
-      { value: 'late', label: '' },
-      { value: 'fee', label: '' },
-      { value: 'open', label: '', which: true },
+      { value: 'late', label: '', hint: '' },
+      { value: 'fee', label: '', hint: '' },
+      { value: 'open', label: '', hint: '', which: true },
     ],
   };
   const parts = [part('1', 100, { gaps: { late: 5, fee: 0, open: 0 } }), part('2', 50, { gaps: { fee: 0, open: 0 } })];

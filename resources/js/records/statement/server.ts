@@ -38,6 +38,7 @@ export interface Part {
 export interface Gap {
   value: string;
   label: string;
+  hint: string;
   which?: boolean;
 }
 
