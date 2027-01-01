@@ -259,6 +259,7 @@ func bear(ctx context.Context, tx sdk.Tx, s series, today string) error {
 		from, card := e.ID, e.isPurchase()
 		day := s.next()
 		e.ID, e.Note, e.Series, e.Due, e.Paid = sdk.NewID(), "", s.ID, day, ""
+		e.Receipt = "" // Each time has its own.
 		if card {
 			e.Due, e.Paid = "", day
 		}

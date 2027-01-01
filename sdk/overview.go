@@ -57,8 +57,10 @@ type SumsChoice struct {
 
 // Go is a link to records: to a list of a kind of the module with filters, or to the page New. An empty Kind is that of the page.
 type Go struct {
-	Label Notice     `json:"label"`
-	Kind  string     `json:"-"`
+	Label Notice `json:"label"`
+	Kind  string `json:"-"`
+	// List is the name of a [SideList] of that kind, or empty.
+	List  string     `json:"-"`
 	New   bool       `json:"-"`
 	Query url.Values `json:"-"`
 	// Href is filled by the Core.
@@ -106,6 +108,8 @@ type Total struct {
 	Amount int64  `json:"amount"`
 	About  Notice `json:"about"`
 	Tone   Tone   `json:"tone,omitempty"`
+	// Go opens the records of the number, or is nil.
+	Go *Go `json:"go,omitempty"`
 }
 
 // Trend is an amount at the end of each month, and what changed it between the first one and the last one.

@@ -51,7 +51,10 @@ func Routes(route *routing.Router, registry *modules.Registry) {
 		p := pages{resource}
 		route.Middleware(allowed{resource}).Group(func(route *routing.Router) {
 			if resource.Inside == "" {
-				route.Get(p.path(), p.index)
+				route.Get(p.path(), p.index(""))
+			}
+			for _, list := range resource.Lists {
+				route.Get(resource.SidePath(list), p.index(list.Name))
 			}
 			if resource.Overview != nil {
 				route.Get(p.path()+"/overview", p.overview) // Says by itself for whom it is.
@@ -271,6 +274,8 @@ func queryOf(r *web.Request) sdk.ListQuery {
 		switch name {
 		case "tab":
 			query.Tab = first
+		case "list":
+			query.List = first
 		case sdk.TemplateField, "new", "view", "at", "by", "talk", "comment": // Of the page, and not filters.
 		case "search":
 			query.Search = strings.TrimSpace(first)
@@ -287,7 +292,7 @@ func queryOf(r *web.Request) sdk.ListQuery {
 }
 
 // listing reads a page of the list and, when the person opened it, the drawer that creates a record.
-func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[string]string, list bool) (inertia.Props, error) {
+func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[string]string, list bool, side string) (inertia.Props, error) {
 	statuses, err := p.StatusesIn(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -298,7 +303,7 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 	}
 	if list {
 		query := queryOf(r)
-		query.With, query.View = with, p.viewOf(r.URL.Query().Get("view"))
+		query.With, query.View, query.List = with, p.viewOf(r.URL.Query().Get("view")), side
 		page, summary, err := p.list(ctx, tx, query)
 		if err != nil {
 			return nil, err
@@ -307,8 +312,10 @@ func (p pages) listing(ctx context.Context, tx sdk.Tx, r *web.Request, with map[
 			props["summary"] = summary
 		}
 		props["list"], props["search"], props["laterPage"], props["with"] = page, query.Search, query.After != "", with
-		if err := p.saved(ctx, tx, props); err != nil {
-			return nil, err
+		if side == "" { // The filters that people save are of the first list.
+			if err := p.saved(ctx, tx, props); err != nil {
+				return nil, err
+			}
 		}
 		rows := []*sdk.Row{}
 		for i := range page.Rows {
@@ -347,7 +354,12 @@ func (p pages) list(ctx context.Context, tx sdk.Tx, query sdk.ListQuery) (*sdk.L
 	return page, nil, err
 }
 
-func (p pages) index(r *web.Request) *web.Response {
+// index is the page of the list, or of one of its [sdk.Resource.Lists].
+func (p pages) index(side string) func(*web.Request) *web.Response {
+	return func(r *web.Request) *web.Response { return p.listed(r, side) }
+}
+
+func (p pages) listed(r *web.Request, side string) *web.Response {
 	var props inertia.Props
 	var counts map[string]int
 	return p.read(r, func(ctx context.Context, tx sdk.Tx) (err error) {
@@ -356,7 +368,14 @@ func (p pages) index(r *web.Request) *web.Response {
 				return err
 			}
 		}
-		if props, err = p.listing(ctx, tx, r, nil, true); err == nil && p.Overview != nil && p.Overview.First == "" && p.Overview.Sees(tx) {
+		if props, err = p.listing(ctx, tx, r, nil, true, side); err != nil || side != "" {
+			if props != nil {
+				props["side"] = side
+			}
+
+			return err
+		}
+		if p.Overview != nil && p.Overview.First == "" && p.Overview.Sees(tx) {
 			props["overview"] = p.OverviewPath()
 		}
 		if who, failed := whoOf(r); err == nil && failed == nil && p.Compares(who.Principal) && p.Statement.Sees(tx) {
@@ -505,7 +524,7 @@ func (p pages) children(ctx context.Context, tx sdk.Tx, r *web.Request, who modu
 		return nil, nil
 	}
 	child := pages{resource}
-	props, err := child.listing(ctx, tx, r, record.Children.With, record.Tab == record.Children.Tab)
+	props, err := child.listing(ctx, tx, r, record.Children.With, record.Tab == record.Children.Tab, "")
 	if err != nil {
 		return nil, err
 	}
@@ -551,6 +570,9 @@ func (p pages) copy(r *web.Request) *web.Response   { return p.form(r, sdk.Copy)
 func (p pages) refill(target *sdk.Target, sent map[string][]string) {
 	if target.Operation != sdk.Create {
 		return
+	}
+	if list := sent["list"]; len(list) > 0 && slices.ContainsFunc(p.Lists, func(one sdk.SideList) bool { return one.Name == list[0] }) {
+		target.With = map[string]string{"list": list[0]}
 	}
 	for _, name := range p.Refills {
 		values, ok := sent[name]

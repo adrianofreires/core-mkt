@@ -27,10 +27,21 @@ interface RecordListProps extends Listing {
   statement?: string;
   /** What the system prepared, for whoever may confirm it. Month is the one of those that wait. */
   ready?: { path: string; count: number; month: string };
+  /** The name of this list, when it is another one of the same records: sdk.SideList. */
+  side?: string;
 }
 
 /** The records of a module, one per line. */
-export default function RecordList({ pages, heading, summary, overview, statement, ready, ...props }: RecordListProps) {
+export default function RecordList({
+  pages,
+  heading,
+  summary,
+  overview,
+  statement,
+  ready,
+  side,
+  ...props
+}: RecordListProps) {
   const { path, texts, creates, imports, inline, list } = props;
   const { notice, bar } = useSaid();
   useFresh(['list', 'board', 'statuses', 'summary', 'ready'], props.module);
@@ -68,8 +79,8 @@ export default function RecordList({ pages, heading, summary, overview, statemen
               (inline ? (
                 create.button
               ) : (
-                <Link href={`${path}/new`} className={PRIMARY_LINK}>
-                  {moduleText(`${texts}create`)}
+                <Link href={`${path}/new${side ? `?list=${side}` : ''}`} className={PRIMARY_LINK}>
+                  {moduleText(`${texts}${side ? `${side}_create` : 'create'}`)}
                 </Link>
               ))}
           </>
@@ -78,7 +89,7 @@ export default function RecordList({ pages, heading, summary, overview, statemen
     >
       <div className="space-y-4">
         {notice}
-        {pages && <PageLinks pages={pages} current={path} />}
+        {pages && <PageLinks pages={pages} current={side ? `${path}/${side}` : path} />}
         {ready && ready.count > 0 && (
           <div className={`${CARD} flex flex-wrap items-center justify-between gap-3 p-4 text-sm`}>
             <p>
@@ -95,7 +106,7 @@ export default function RecordList({ pages, heading, summary, overview, statemen
         ) : path === '/app/team' ? (
           <Members {...props} />
         ) : (
-          <RecordListing key={list.tab} {...props} />
+          <RecordListing key={list.tab} {...props} side={side} />
         )}
         {bar}
       </div>

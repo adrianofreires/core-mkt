@@ -48,7 +48,7 @@ func settling() sdk.Ask {
 				)
 			}
 
-			return &sdk.AskForm{Fields: fields}, nil
+			return &sdk.AskForm{Fields: fields, About: []sdk.Notice{{Key: "finance.entry.settle_what", Values: map[string]any{"title": e.Title, "amount": tx.Amount(e.Amount, e.Currency)}}}}, nil
 		},
 		Run: func(ctx context.Context, tx sdk.Tx, id string, values sdk.Values) (*sdk.Goes, error) {
 			_, err := settle(ctx, tx, id, values)
@@ -153,7 +153,7 @@ func exportMany(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*sdk.
 	if err != nil {
 		return nil, err
 	}
-	table := sdk.Table{Name: "entries", Columns: []string{"kind", "description", "amount", "currency", "account", "to_account", "to_amount", "to_currency", "part", "category", "client", "work_month", "due_on", "paid_on", "card_parts", "area"}}
+	table := sdk.Table{Name: "entries", Columns: []string{"kind", "description", "amount", "currency", "account", "to_account", "to_amount", "to_currency", "part", "category", "client", "work_month", "due_on", "paid_on", "card_parts", "area", "supplier", "supplier_receipt"}}
 	for _, e := range found {
 		c, _ := set.find(e.CategoryID)
 		category := ""
@@ -174,7 +174,7 @@ func exportMany(ctx context.Context, tx sdk.Tx, ids []string, paper bool) (*sdk.
 		table.IDs = append(table.IDs, e.ID)
 		table.Rows = append(table.Rows, []string{
 			e.Kind, e.Title, sdk.AmountText(e.Amount, e.Currency), e.Currency, accounts.find(e.AccountID).Name, accounts.find(e.ToAccountID).Name, arrived, e.ToCurrency,
-			c.part, category, clients[e.ClientID].Name, e.Belongs[:len("2027-03")], e.Due, e.Paid, cardParts, area.name,
+			c.part, category, clients[e.ClientID].Name, e.Belongs[:len("2027-03")], e.Due, e.Paid, cardParts, area.name, e.Supplier, e.Receipt,
 		})
 	}
 	out.Tables = []sdk.Table{table}

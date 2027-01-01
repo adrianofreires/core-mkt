@@ -61,6 +61,9 @@ func (p pages) lead(r *web.Request, sums *sdk.Sums) {
 		if link.New {
 			id = "/new"
 		}
+		if link.List != "" {
+			id = "/" + link.List
+		}
 		if link.Href = p.address(r, link.Kind, "", ""); link.Href != "" {
 			link.Href = link.Href[:len(link.Href)-1] + id
 		}
@@ -70,6 +73,9 @@ func (p pages) lead(r *web.Request, sums *sdk.Sums) {
 	}
 	if sums.Start != nil {
 		to(sums.Start.Go)
+	}
+	for _, total := range sums.Totals {
+		to(total.Go)
 	}
 	for _, say := range sums.Says {
 		to(say.Go)
