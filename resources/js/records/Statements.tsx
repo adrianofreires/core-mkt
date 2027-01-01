@@ -173,7 +173,7 @@ interface StatementCardProps {
   statement: Statement;
   currency: string;
   /** Draws the other ways of doing the sum. */
-  waysAs: (ways: SumsChoice) => ReactNode;
+  waysAs?: (ways: SumsChoice) => ReactNode;
 }
 
 export function StatementCard({ statement: { label, ways, about, lines, why }, currency, waysAs }: StatementCardProps) {
@@ -181,7 +181,7 @@ export function StatementCard({ statement: { label, ways, about, lines, why }, c
     <section className={CARD}>
       <div className="space-y-2.5 p-4">
         <h2 className={H2}>{said(label)}</h2>
-        {ways && waysAs(ways)}
+        {ways && waysAs?.(ways)}
         {about && <p className={`text-sm ${MUTED}`}>{said(about)}</p>}
       </div>
       <Lines lines={lines} currency={currency} />

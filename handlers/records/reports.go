@@ -69,6 +69,9 @@ func (p pages) leads(r *web.Request, report *sdk.Report) {
 		if block.Table != nil {
 			for _, row := range block.Table.Rows {
 				p.point(r, row.Go)
+				if row.Detail != nil {
+					p.point(r, row.Detail.Go)
+				}
 			}
 		}
 	}

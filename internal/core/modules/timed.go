@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
+	"slices"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/live"
@@ -83,6 +85,42 @@ func (r *request) Spent(ctx context.Context, kind string) (sums map[string]int64
 	})
 
 	return sums, err
+}
+
+// seesHours is the permission for the hours of the whole team, as in internal/core/hours.
+const seesHours = "core.hours.team"
+
+func (r *request) HoursByClient(ctx context.Context, from, until string) (map[string]int64, error) {
+	p := r.who.Principal
+	kinds := r.reg.Timed(p)
+	if r.chore || len(kinds) == 0 || !p.HasPermission(seesHours) || sdk.DataScope(p.DataScope) != sdk.DataScopeAll {
+		return nil, nil
+	}
+	all := map[string]int64{}
+	for _, res := range kinds {
+		var spent map[string]int64
+		if err := rls.AsSystem(ctx, r.tx, func() (err error) {
+			spent, err = timesheet.Between(ctx, r.tx, p.TenantID, res.ListKey(), from, until)
+
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		if len(spent) == 0 {
+			continue
+		}
+		found, err := res.Timed.Find(ctx, r.as(res), slices.Sorted(maps.Keys(spent)))
+		if err != nil {
+			return nil, err
+		}
+		for id, minutes := range spent {
+			if client := found[id].ClientID; client != "" {
+				all[client] += minutes
+			}
+		}
+	}
+
+	return all, nil
 }
 
 func (r *request) StopTimer(ctx context.Context, kind, id string) error {

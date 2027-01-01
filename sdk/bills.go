@@ -9,6 +9,9 @@ type Bills struct {
 	Sees func(tx Tx) bool
 	// Due returns what the agency charges from a day until another one, of the records that the person sees.
 	Due func(ctx context.Context, tx Tx, from, until string) ([]Bill, error)
+	// Running has, for each client who pays for a record that runs today, its last day, or an empty text when one of them goes on
+	// until somebody ends it (EM-143).
+	Running func(ctx context.Context, tx Tx) (map[string]string, error)
 }
 
 // Bill is one charge of a record. Its Amount is that of the agency, and zero when only the rest of it is due.

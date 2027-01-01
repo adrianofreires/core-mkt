@@ -16,8 +16,8 @@ func (r *Resource) checkReady() error {
 	if one := r.Ready; one != nil && (one.Sees == nil || one.Waiting == nil || one.Look == nil || one.Save == nil || r.Write == "" || r.Inside != "") {
 		return errors.New("Ready needs all of its functions, Write, and a list that leads to it")
 	}
-	if one := r.Bills; one != nil && (one.Sees == nil || one.Due == nil) {
-		return errors.New("Bills needs Sees and Due")
+	if one := r.Bills; one != nil && (one.Sees == nil || one.Due == nil || one.Running == nil) {
+		return errors.New("Bills needs Sees, Due, and Running")
 	}
 
 	return nil
@@ -87,5 +87,6 @@ func (r *request) Bills(key string) *sdk.Bills {
 
 			return of.Due(ctx, in, from, until)
 		},
+		Running: func(ctx context.Context, _ sdk.Tx) (map[string]string, error) { return of.Running(ctx, in) },
 	}
 }
