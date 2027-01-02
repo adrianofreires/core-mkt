@@ -138,6 +138,63 @@ func (s *Store) routes(all []connection, chosen map[slot]string, places []sdk.Pa
 	return found
 }
 
+// Offers are the ways in which a kind of record may be paid, in the company and the currency of a place (EM-158): see
+// [modules.Registry.Charging]. It only reads, in the transaction of who writes the record.
+func Offers(ctx context.Context, tx *sql.Tx, reg *modules.Registry, tenant, author, key, place string) (offers []sdk.PayOffer, err error) {
+	s := &Store{Reg: reg}
+	all, err := connectionsOf(ctx, tx, tenant)
+	if err != nil || !slices.ContainsFunc(all, func(c connection) bool { return !c.closed && c.key == key }) {
+		return nil, err
+	}
+	places, err := reg.PayPlaces(ctx, tx, tenant, author, key)
+	if err != nil {
+		return nil, err
+	}
+	at := slices.IndexFunc(places, func(one sdk.PayPlace) bool { return one.ID == place })
+	if at < 0 {
+		return nil, nil
+	}
+	chosen, err := chosenOf(ctx, tx, tenant, key)
+	if err != nil {
+		return nil, err
+	}
+	company, currency := places[at].CompanyID, places[at].Currency
+	fit := s.ables(all, places, key, currency)
+	for _, way := range payWays {
+		own := slot{company, string(way), currency}
+		one := sdk.PayOffer{Way: way, Default: taker(fit, chosen, own, anyone)}
+		for _, c := range fit {
+			if c.company != company || !slices.Contains(c.of.Ways, way) {
+				continue
+			}
+			to := slices.IndexFunc(places, func(one sdk.PayPlace) bool { return one.ID == c.place })
+			one.Options = append(one.Options, sdk.PayTaker{
+				ID: c.id, Name: c.of.Name, Place: c.place, PlaceName: places[to].Name, New: !slices.Contains(c.ways, string(way)) && chosen[own] != c.id,
+			})
+		}
+		if len(one.Options) > 0 {
+			offers = append(offers, one)
+		}
+	}
+
+	return offers, nil
+}
+
+// forRecord changes what the agency chose into what somebody chose for one record alone (EM-158). A service that is not here anymore leaves
+// the way to that of the settings, and a way that they took away is of nobody.
+func forRecord(fit []able, chosen map[slot]string, page *sdk.PayPage) {
+	for _, way := range payWays {
+		at := slot{page.CompanyID, string(way), page.Currency}
+		by, ok := page.Ways.For(way)
+		switch {
+		case !ok:
+			chosen[at] = ""
+		case by != "" && slices.ContainsFunc(fit, func(one able) bool { return one.id == by && one.company == page.CompanyID }):
+			chosen[at] = by
+		}
+	}
+}
+
 // Answer is who receives a way in some currencies, by the choice of a person.
 type Answer struct {
 	Way        string   `json:"way"`

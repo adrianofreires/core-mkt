@@ -10,6 +10,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/clients"
 	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
+	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -110,6 +111,44 @@ func (r *Registry) Charged(p *auth.Principal) *Resource {
 	}
 
 	return nil
+}
+
+// PayOffers reads the ways in which a kind of record may be paid, in the company and the currency of a place.
+type PayOffers func(ctx context.Context, tx *sql.Tx, reg *Registry, tenant, author, key, place string) ([]sdk.PayOffer, error)
+
+// Charging returns the same modules for a server that knows who receives each way to pay.
+func (r *Registry) Charging(offers PayOffers) *Registry {
+	own := *r
+	own.offers = offers
+
+	return &own
+}
+
+func (r *request) PayOffers(ctx context.Context, kind, place string) (all []sdk.PayOffer, err error) {
+	if r.reg.offers == nil || place == "" {
+		return nil, nil
+	}
+	err = rls.AsSystem(ctx, r.tx, func() error {
+		all, err = r.reg.offers(ctx, r.tx, r.reg, r.tenant(), r.actor(), r.entity(kind), place)
+
+		return err
+	})
+	for n := range all {
+		if err == nil {
+			all[n].Name, err = r.Text("core.pay.way_"+string(all[n].Way), nil)
+		}
+	}
+
+	return all, err
+}
+
+func (r *request) PayChanged(ctx context.Context, kind, id string) error {
+	return rls.AsSystem(ctx, r.tx, func() error {
+		_, err := r.tx.ExecContext(ctx, `
+			UPDATE core.gateway_charges SET next_at = LEAST(next_at, NOW()) WHERE tenant_id = $1 AND record_key = $2 AND record_id = $3 AND state = 'open'`, r.tenant(), r.entity(kind), id)
+
+		return err
+	})
 }
 
 // PayPlaces are where the money of a kind of record may go. author is who connected the service, or who is about to.

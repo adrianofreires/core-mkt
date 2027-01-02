@@ -37,6 +37,7 @@ type Registry struct {
 	gateways   []*Gateway
 	noPortal   bool        // The server keeps the Client Portal closed: see WithoutPortal.
 	door       portal.Door // Who of the clients the server lets in: see Behind.
+	offers     PayOffers   // Nil in a binary without the services that receive money: see Charging.
 }
 
 type module struct {

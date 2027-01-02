@@ -12,6 +12,7 @@ import type { AskOf } from './asks/AskDrawer';
 import type { AskForm, Banner, Note, Outlook, Shift, Turn } from './asks/asks';
 import type { DealForm } from '../deal/deal';
 import type { Following } from './extras/NoticesBox';
+import type { PayOffer } from './paying/ways';
 import type { PaperForm } from './paper/PaperInput';
 import type { Repeating } from './repeat';
 import type { Tray } from './reviews/review';
@@ -433,6 +434,7 @@ export interface Field {
     | 'deal'
     | 'paper'
     | 'index'
+    | 'pay_ways'
     | 'hidden'
     | 'shown';
   label: string;
@@ -456,6 +458,8 @@ export interface Field {
   min?: number;
   options?: Option[];
   value: string[] | null;
+  /** The ways to pay that the services of the agency offer. */
+  pays?: PayOffer[];
   /** The price indices that a button searches. */
   spans?: IndexSpan[];
   leader?: string;

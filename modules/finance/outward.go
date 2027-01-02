@@ -221,7 +221,7 @@ func payPage(ctx context.Context, tx sdk.Tx, id string) (*sdk.PayPage, error) {
 		return nil, err
 	}
 	page := &sdk.PayPage{
-		ClientID: i.ClientID, CompanyID: o.company.ID, Number: o.number(), Title: i.Title, To: o.client, From: cmp.Or(o.company.LegalName, o.company.Name), Document: o.company.Document,
+		ClientID: i.ClientID, CompanyID: o.company.ID, Number: o.number(), Title: i.Title, To: o.client, From: cmp.Or(o.company.LegalName, o.company.Name), Document: o.company.Document, Ways: i.Ways,
 		State: i.payState(o.today), Due: i.Due, Currency: i.Currency, Lines: []sdk.PayLine{}, Receipts: []sdk.PayReceipt{},
 	}
 	if i.Void != "" {

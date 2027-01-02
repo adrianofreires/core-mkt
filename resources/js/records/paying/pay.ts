@@ -8,7 +8,7 @@ export type PayWay = 'pix' | 'boleto' | 'card';
 /** paylinks.Automatic: what a client allowed, and what it does with this record (EM-154). */
 export interface Automatic {
   /** Empty when nothing happens with this one. */
-  what: '' | 'takes' | 'more' | 'refused' | 'late';
+  what: '' | 'takes' | 'more' | 'refused' | 'late' | 'other';
   way: PayWay;
   /** The card, such as "Visa 4242". */
   label: string;

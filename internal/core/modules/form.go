@@ -213,6 +213,17 @@ func checkField(field sdk.Field, sent map[string][]string) (values []string, pro
 		return []string{text}, "", nil
 	case sdk.FieldDeal:
 		return checkDeal(field, values)
+	case sdk.FieldPayWays:
+		sent := strings.Join(values, ",")
+		ways, ok := sdk.ReadPayWays(sent, field.Pays)
+		if !ok && sent == strings.Join(field.Value, ",") { // Somebody disconnected a service, and nobody touched it here.
+			ways, ok = sdk.PayWays(sent), true
+		}
+		if !ok {
+			return nil, "core.form.pay_ways", nil
+		}
+
+		return []string{string(ways)}, "", nil
 	case sdk.FieldPlan:
 		return checkPlan(field, values, allowed)
 	case sdk.FieldFlow:
