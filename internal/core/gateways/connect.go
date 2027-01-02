@@ -137,8 +137,6 @@ type Desk struct {
 	Places    []sdk.PayPlace `json:"places"`
 	// Currencies are those of the agency.
 	Currencies []string `json:"-"`
-	// Auto says whether the system sends the records that it creates.
-	Auto *sdk.ReadyAuto `json:"auto"`
 }
 
 const maxChecks = 50
@@ -172,9 +170,6 @@ func (s *Store) Desk(ctx context.Context, p *auth.Principal, res *modules.Resour
 			d.Checks[i].Href = s.Reg.RecordPath(d.Checks[i].Key, d.Checks[i].Record)
 		}
 		if d.Currencies, err = currencies.Of(ctx, tx, p.TenantID); err != nil {
-			return err
-		}
-		if d.Auto, err = s.Reg.PayAuto(ctx, tx, p.TenantID, p.MembershipID, res.ListKey()); err != nil {
 			return err
 		}
 		d.Places, err = s.Reg.PayPlaces(ctx, tx, p.TenantID, p.MembershipID, res.ListKey())

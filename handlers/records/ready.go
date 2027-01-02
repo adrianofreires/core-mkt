@@ -18,9 +18,6 @@ import (
 func (p pages) readyRoutes(route *routing.Router) {
 	route.Get(p.readyPath(), p.readyPage)
 	route.Limits(web.Limits{Body: statementBody}).Timeout(importTime).Post(p.readyPath(), p.storeReady)
-	if p.Ready.Turn != nil {
-		route.Post(p.readyPath()+"/auto", p.turnReady)
-	}
 }
 
 func (p pages) readyPath() string { return p.path() + "/ready" }
@@ -44,30 +41,8 @@ func (p pages) readyPage(r *web.Request) *web.Response {
 
 		return err
 	}), func(modules.Who) *web.Response {
-		return page.Render(r, "RecordReady", p.key("ready"), inertia.Props{"path": p.path(), "texts": p.key(""), "ready": ready})
+		return page.Render(r, "RecordReady", p.key("ready"), inertia.Props{"path": p.path(), "texts": p.key(""), "ready": ready, "choices": page.InvoicesPath})
 	})
-}
-
-// turnReady lets the system make them on its own, or not.
-func (p pages) turnReady(r *web.Request) *web.Response {
-	var sent struct {
-		On bool `json:"on"`
-	}
-	if err := r.BindInto(&sent); err != nil {
-		return web.Fail(err)
-	}
-	who, err := whoOf(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	outcome := &modules.Outcome{Details: map[string]any{"on": sent.On}}
-	if err := p.write(r, who, p.Write, "ready_auto", outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
-		return "", p.preparing(r, func(ctx context.Context, tx sdk.Tx) error { return p.Ready.Turn(ctx, tx, sent.On) })(ctx, tx)
-	}); err != nil {
-		return failure(r, err)
-	}
-
-	return web.JSON(map[string]any{"on": sent.On})
 }
 
 func (p pages) storeReady(r *web.Request) *web.Response {

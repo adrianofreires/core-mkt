@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"context"
 	"net/http"
 	"slices"
 
@@ -15,7 +14,6 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/gateways"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
-	"github.com/adrianofreires/core-mkt/middleware"
 	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/services"
 )
@@ -68,7 +66,7 @@ func Payments(r *web.Request) *web.Response {
 	}
 
 	return page.Settings(r, "SettingsPayments", "core.settings.payments", inertia.Props{
-		"currencies": desk.Currencies, "gateways": lines, "desk": desk, "portal": services.From(r.Context()).Portal.Exists(), "mails": services.From(r.Context()).Portal.Mails, "found": r.Session().Get("found"),
+		"currencies": desk.Currencies, "gateways": lines, "desk": desk, "portal": services.From(r.Context()).Portal.Exists(), "found": r.Session().Get("found"),
 	})
 }
 
@@ -184,33 +182,5 @@ func DisconnectGateway(r *web.Request) *web.Response {
 func SolvePayment(r *web.Request) *web.Response {
 	return withGateways(r, "core.gateways.solved", func(p *auth.Principal, _ *modules.Resource, store *gateways.Store, _ gateways.Choice) error {
 		return store.Solve(r.Context(), p, r.PathValue("payment"))
-	})
-}
-
-// TurnSending lets the system send what it creates, or not (EM-152).
-func TurnSending(r *web.Request) *web.Response {
-	var sent struct {
-		On bool `json:"on"`
-	}
-	if err := r.BindInto(&sent); err != nil {
-		return web.Fail(err)
-	}
-	done := "core.gateways.sending_off"
-	if sent.On {
-		done = "core.gateways.sending_on"
-	}
-
-	return withGateways(r, done, func(p *auth.Principal, res *modules.Resource, _ *gateways.Store, _ gateways.Choice) error {
-		if res.Paying.Turn == nil {
-			return sdk.ErrNotFound
-		}
-		door := services.From(r.Context()).Portal
-		if sent.On && (!door.Exists() || !door.Mails) { // It would only tell about each one that did not go.
-			return sdk.ErrNotFound
-		}
-		who := modules.Who{Principal: p, Locale: middleware.CurrentLocale(r.Context()), IP: r.IP()}
-
-		return services.From(r.Context()).Modules.Change(r.Context(), db.From(r).Pool(), who, res, res.Write, "pay_auto", &modules.Outcome{Details: map[string]any{"on": sent.On}},
-			func(ctx context.Context, tx sdk.Tx) (string, error) { return "", res.Paying.Turn(ctx, tx, sent.On) })
 	})
 }

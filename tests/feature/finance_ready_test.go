@@ -10,10 +10,15 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 
+	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
-const readyPath = invoicesPath + "/ready"
+const (
+	readyPath = invoicesPath + "/ready"
+	// choicesPath has what the system does on its own with the invoices.
+	choicesPath = "/app/settings/invoices"
+)
 
 // prepared is what the contracts ask for in a month.
 func (a *agencyTeam) prepared(month string) sdk.ReadyPage {
@@ -157,7 +162,7 @@ func TestTheInvoicesThatRepeatAlone(t *testing.T) {
 	month := today[:8] + "01"
 	next, later := sdk.AddMonths(month, 1, 1), sdk.AddMonths(month, 2, 1)
 	turn := func(on bool) *webtest.Response {
-		return a.sendJSON(a.owner, http.MethodPost, readyPath+"/auto", map[string]any{"on": on})
+		return a.sendFrom(a.owner, choicesPath, http.MethodPost, choicesPath+"/creating", map[string]any{"on": on})
 	}
 	titles := func() string {
 		return a.ask(`SELECT COALESCE(string_agg(concat_ws(' ', title, belongs_on, alone), ', ' ORDER BY number), '') FROM mod_finance.invoices WHERE tenant_id = '` + a.tenant() + `' AND void_reason IS NULL`)
@@ -177,7 +182,7 @@ func TestTheInvoicesThatRepeatAlone(t *testing.T) {
 	// It starts off, and looks only from some days before the month on.
 	a.agenda(moment(sdk.AddDays(next, -5), "12:00"))
 	assertText(t, "while it is off", titles(), first)
-	turn(true).AssertOK()
+	turn(true).AssertPropCount("errors", 0)
 	if auto := a.prepared(month).Auto; auto == nil || !auto.On || auto.By == "" || len(auto.Since) != len(today) {
 		t.Errorf("got %+v", auto)
 	}
@@ -205,7 +210,7 @@ func TestTheInvoicesThatRepeatAlone(t *testing.T) {
 	first = titles()
 	a.agenda(moment(sdk.AddDays(later, -5), "12:00"))
 	assertText(t, "another amount", titles(), first)
-	turn(false).AssertOK()
+	turn(false).AssertPropCount("errors", 0)
 	if auto := a.prepared(month).Auto; auto == nil || auto.On {
 		t.Errorf("got %+v", auto)
 	}
@@ -220,6 +225,74 @@ func TestWhoTurnsOnTheInvoicesThatRepeat(t *testing.T) {
 	if auto := a.open(bia, readyPath).AssertOK().Prop[sdk.ReadyPage]("ready").Auto; auto != nil {
 		t.Errorf("whoever sees a part of the agency got %+v", auto)
 	}
-	a.sendJSON(bia, http.MethodPost, readyPath+"/auto", map[string]any{"on": true}).AssertNotFound()
+	a.open(bia, choicesPath).AssertNotFound()
+	a.sendJSON(bia, http.MethodPost, choicesPath+"/creating", map[string]any{"on": true}).AssertNotFound()
 	assertText(t, "nobody turned it on", a.ask(`SELECT count(*)::text FROM mod_finance.auto_bills WHERE tenant_id = '`+a.tenant()+`'`), "0")
+}
+
+// The page of the settings has both choices, each one only for who may make it, and a choice never changes the other one.
+func TestTheChoicesAboutInvoices(t *testing.T) {
+	a := newFinanceTeam(t, portalIn("on"))
+	a.newAccount("Itaú", "0 BRL")
+	choices := func(browser *laraveltest.Client) string {
+		t.Helper()
+		got := a.open(browser, choicesPath).AssertOK().AssertInertia("SettingsInvoices")
+		says := func(name string) string {
+			switch auto := got.Prop[*sdk.ReadyAuto](name); {
+			case auto == nil:
+				return "hidden"
+			case auto.On && auto.By != "" && auto.Since != "":
+				return "on"
+			default:
+				return "off"
+			}
+		}
+
+		return says("creating") + " " + says("sending")
+	}
+	turn := func(browser *laraveltest.Client, name string, on bool) *webtest.Response {
+		return a.sendFrom(browser, choicesPath, http.MethodPost, choicesPath+"/"+name, map[string]any{"on": on})
+	}
+	assertText(t, "both start off", choices(a.owner), "off off")
+	// Both pages are in the group of the finances, which leaves with the module, and so do they.
+	groups := func(path string) map[string]string {
+		found := map[string]string{}
+		for _, one := range a.open(a.owner, path).Prop[[]page.Section]("sections") {
+			found[one.Path] = one.Group
+		}
+
+		return found
+	}
+	for _, path := range []string{choicesPath, paymentsPath, "/app/finance/categories"} {
+		if in := groups(choicesPath)[path]; in != "finance.module.name" {
+			t.Errorf("%s is in %q", path, in)
+		}
+	}
+	a.sendFrom(a.owner, modulesPath, http.MethodDelete, modulesPath+"/finance/activation", nil)
+	if left := groups(modulesPath); left[choicesPath] != "" || left[paymentsPath] != "" {
+		t.Errorf("without the finances, the settings still have %v", left)
+	}
+	a.open(a.owner, choicesPath).AssertNotFound()
+	a.open(a.owner, paymentsPath).AssertNotFound()
+	a.sendFrom(a.owner, modulesPath, http.MethodPost, modulesPath+"/finance/activation", nil)
+	turn(a.owner, "creating", true).AssertPropCount("errors", 0)
+	assertText(t, "only the first one", choices(a.owner), "on off")
+	turn(a.owner, "sending", true).AssertPropCount("errors", 0)
+	turn(a.owner, "creating", false).AssertPropCount("errors", 0)
+	assertText(t, "only the second one", choices(a.owner), "off on")
+	if got := a.open(a.owner, readyPath).AssertOK(); got.Prop[sdk.ReadyPage]("ready").Auto == nil || got.Prop[string]("choices") != choicesPath {
+		t.Error("the page of the month does not lead to the choices")
+	}
+
+	// Who creates invoices but answers for no key of the agency finds only the first one, as before.
+	a.allow("Team member", "core.parties.read", "finance.read", "finance.write", "contracts.read", "contracts.values")
+	ana := a.limited("ana", "all")
+	assertText(t, "without the keys", choices(ana), "off hidden")
+	turn(ana, "sending", false).AssertNotFound()
+	assertText(t, "it stays on", choices(a.owner), "off on")
+	a.allow("Team member", "core.parties.read", "finance.read", "finance.write")
+	assertText(t, "without the values of the contracts", choices(ana), "hidden hidden")
+	turn(ana, "creating", true).AssertNotFound()
+	a.allow("Team member", "core.parties.read", "finance.read")
+	a.open(ana, choicesPath).AssertNotFound()
 }
