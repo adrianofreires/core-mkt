@@ -32,6 +32,9 @@ type Offer struct {
 	Ways []string `json:"ways"`
 	// Coming says that the client paid, and that the money is on its way.
 	Coming bool `json:"coming"`
+	// Scheduled says that the bank of the client already has to pay it, by what they allowed (EM-155). Nobody pays twice, so there is no
+	// other way until they end that.
+	Scheduled bool `json:"scheduled"`
 	// Test says that no money is real.
 	Test bool `json:"test"`
 	// Automatic is the one in force, and Keep what the client may allow while they pay (EM-154). Both may be nil.
@@ -78,14 +81,20 @@ type charge struct {
 	stamp, state string
 	made         time.Time
 	agreement    string // The system made it on its own, by a yes of the client, or empty.
+	allowed      bool   // That yes is still in force.
+	over         bool   // The day when it was due is over.
 }
 
 const selectCharges = `
-	SELECT c.id::text, COALESCE(c.external_id, ''), c.gateway_id::text, c.tenant_id::text, c.record_key, c.record_id::text, c.client_id::text, c.stamp, c.state, c.created_at, COALESCE(c.agreement_id::text, '')
+	SELECT c.id::text, COALESCE(c.external_id, ''), c.gateway_id::text, c.tenant_id::text, c.record_key, c.record_id::text, c.client_id::text, c.stamp, c.state, c.created_at, ` + ofAgreement + `
 	FROM core.gateway_charges c WHERE c.tenant_id = $1`
 
+const ofAgreement = `
+	COALESCE(c.agreement_id::text, ''), EXISTS (SELECT 1 FROM core.gateway_agreements a WHERE a.tenant_id = c.tenant_id AND a.id = c.agreement_id AND a.state = 'on'),
+	c.due_on < (SELECT (NOW() AT TIME ZONE t.default_timezone)::date FROM core.tenants t WHERE t.id = c.tenant_id)`
+
 func scanCharge(row sdk.Scanner, c *charge) error {
-	return row.Scan(&c.id, &c.external, &c.gateway, &c.of.Tenant, &c.of.Key, &c.of.ID, &c.client, &c.stamp, &c.state, &c.made, &c.agreement)
+	return row.Scan(&c.id, &c.external, &c.gateway, &c.of.Tenant, &c.of.Key, &c.of.ID, &c.client, &c.stamp, &c.state, &c.made, &c.agreement, &c.allowed, &c.over)
 }
 
 // ErrBusy says that another request is charging the same record now, or that it has just changed: the client tries again.
@@ -126,14 +135,15 @@ func (o *offering) forWay(way string) *part {
 // keepMark is at the end of the stamp of a charge with which the client allows the next ones.
 const keepMark = "|keep"
 
-// stamp changes when the charge that exists is not right anymore.
-func (o *offering) stamp(p *part, keep bool) string {
+// stamp changes when the charge that exists is not right anymore. One with which the client allows the next ones is of one way, and of
+// the amount of one day.
+func (o *offering) stamp(p *part, way string, keep bool) string {
+	if keep {
+		return o.page.Terms.Stamp + "|" + way + "|" + strconv.FormatInt(o.page.Pay, 10) + keepMark
+	}
 	stamp := o.page.Terms.Stamp + "|" + strings.Join(p.ways, ",")
 	if p.of.OnlyToday {
 		stamp += "|" + strconv.FormatInt(o.page.Pay, 10)
-	}
-	if keep {
-		stamp += keepMark
 	}
 
 	return stamp
@@ -212,12 +222,20 @@ func (s *Store) read(ctx context.Context, tx *sql.Tx, door portal.Door, tenant, 
 	return s.offer(ctx, tx, l, page)
 }
 
+// scheduled says that the system is charging the record now, by a yes that is in force.
+func (o *offering) scheduled() bool {
+	return o.live != nil && o.live.agreement != "" && (o.live.allowed || o.live.state == making)
+}
+
 func (o *offering) shown() Offer {
 	if o.automatic != nil { // Anybody with a link reads the page.
 		o.automatic.Email = ""
 	}
 	if o.live != nil && o.live.state == coming {
 		return Offer{Ways: []string{}, Coming: o.page.Asks(), Automatic: o.automatic}
+	}
+	if o.scheduled() {
+		return Offer{Ways: []string{}, Scheduled: true, Automatic: o.automatic}
 	}
 
 	shown := Offer{Ways: []string{}, Automatic: o.automatic, Keep: o.keeps()}
@@ -279,7 +297,7 @@ func (s *Store) Pay(ctx context.Context, door portal.Door, tenant, token string,
 			if p = o.forWay(string(way)); p == nil || o.live != nil && o.live.state == coming {
 				return ErrNotOffered
 			}
-			if o.live != nil && o.live.agreement != "" { // The system is charging it now.
+			if o.scheduled() {
 				return ErrBusy
 			}
 			email := ""
@@ -299,7 +317,7 @@ func (s *Store) Pay(ctx context.Context, door portal.Door, tenant, token string,
 			made, err := tx.ExecContext(ctx, `
 				INSERT INTO core.gateway_charges (id, tenant_id, gateway_id, record_key, record_id, client_id, amount, currency, due_on, stamp)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
-				make, tenant, p.by.id, o.link.Key, o.link.ID, o.link.Client, o.asks(p), o.page.Currency, o.page.Terms.Due, o.stamp(p, yes.Keep))
+				make, tenant, p.by.id, o.link.Key, o.link.ID, o.link.Client, o.asks(p, yes.Keep), o.page.Currency, o.page.Terms.Due, o.stamp(p, string(way), yes.Keep))
 			if err == nil {
 				if n, _ := made.RowsAffected(); n == 0 { // Another browser was first.
 					return ErrBusy
@@ -314,13 +332,13 @@ func (s *Store) Pay(ctx context.Context, door portal.Door, tenant, token string,
 			return shown, err
 		}
 		if make != "" {
-			if err := s.make(ctx, o, p, make, yes.Keep); err != nil {
+			if err := s.make(ctx, o, p, make, way, yes.Keep); err != nil {
 				return shown, err
 			}
 
 			continue
 		}
-		if o.live.external != "" && o.live.gateway == p.by.id && o.live.stamp == o.stamp(p, yes.Keep) {
+		if o.live.external != "" && o.live.gateway == p.by.id && o.live.stamp == o.stamp(p, string(way), yes.Keep) {
 			to, _, err := s.reach(ctx, p.by)
 			if err != nil {
 				return shown, err
@@ -335,6 +353,9 @@ func (s *Store) Pay(ctx context.Context, door portal.Door, tenant, token string,
 			if err := s.settle(ctx, *o.live, p.by, found); err != nil {
 				return shown, err
 			}
+			if found.State == sdk.GatewayEnded { // Its code is too old, and the client gets another one.
+				continue
+			}
 
 			return shown, ErrBusy // Somebody paid it, and the page says so.
 		}
@@ -347,8 +368,8 @@ func (s *Store) Pay(ctx context.Context, door portal.Door, tenant, token string,
 }
 
 // asks is how much a service charges.
-func (o *offering) asks(p *part) int64 {
-	if p.of.OnlyToday {
+func (o *offering) asks(p *part, keep bool) int64 {
+	if p.of.OnlyToday || keep {
 		return o.page.Pay
 	}
 
@@ -356,7 +377,7 @@ func (o *offering) asks(p *part) int64 {
 }
 
 // make charges with the service. What the service does not accept leaves nothing behind.
-func (s *Store) make(ctx context.Context, o *offering, p *part, id string, keep bool) error {
+func (s *Store) make(ctx context.Context, o *offering, p *part, id string, by sdk.PayWay, keep bool) error {
 	to, _, err := s.reach(ctx, p.by)
 	if err != nil {
 		return err
@@ -364,14 +385,27 @@ func (s *Store) make(ctx context.Context, o *offering, p *part, id string, keep 
 	terms := o.page.Terms
 	wanted := sdk.GatewayCharge{
 		Ref: id, About: o.page.Number + ": " + o.page.Title, Amount: sdk.Money{AmountMinor: terms.Amount, Currency: o.page.Currency},
-		Due: terms.Due, Discount: terms.Discount, Fine: terms.Fine, Interest: terms.Interest, Today: o.page.Pay, Keeps: keep,
-	}
-	for _, way := range p.ways {
-		wanted.Ways = append(wanted.Ways, sdk.PayWay(way))
+		Due: terms.Due, Discount: terms.Discount, Fine: terms.Fine, Interest: terms.Interest, Today: o.page.Pay,
 	}
 	made := sdk.GatewayCharged{}
-	if wanted.Payer, err = s.payer(ctx, to, p.by, o.payer); err == nil {
+	if keep {
+		wanted.Ways = []sdk.PayWay{by}
+		wanted.Keeps = &sdk.GatewayYes{UpTo: o.page.Again.Amount, About: o.page.Title, Yearly: o.page.Again.Yearly, Who: o.payer}
+	} else {
+		for _, way := range p.ways {
+			wanted.Ways = append(wanted.Ways, sdk.PayWay(way))
+		}
+		wanted.Payer, err = s.payer(ctx, to, p.by, o.payer)
+	}
+	if err == nil {
 		made, err = to.of.Charge(ctx, to, wanted)
+	}
+	if errors.Is(err, sdk.ErrGatewayKeeps) { // The page stops offering it for some days, and the agency reads why in its settings.
+		err = errors.Join(&sdk.Refusal{Key: "core.pay.keep_refused"}, s.system(ctx, o.link.Tenant, false, func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE core.gateways SET keeps_off_until = NOW() + INTERVAL '7 days' WHERE tenant_id = $1 AND id = $2`, o.link.Tenant, p.by.id)
+
+			return err
+		}))
 	}
 
 	return errors.Join(err, s.system(ctx, o.link.Tenant, false, func(ctx context.Context, tx *sql.Tx) error {
@@ -389,7 +423,7 @@ func (s *Store) make(ctx context.Context, o *offering, p *part, id string, keep 
 			UPDATE core.gateway_charges SET state = CASE WHEN state = 'making' THEN 'open' ELSE state END, external_id = $3, next_at = NOW() + INTERVAL '2 minutes'
 			WHERE tenant_id = $1 AND id = $2`, o.link.Tenant, id, made.ID)
 		if err == nil && keep { // So that the service forgets them if they never pay.
-			_, err = tx.ExecContext(ctx, `UPDATE core.gateway_agreements SET payer_id = $3 WHERE tenant_id = $1 AND charge_id = $2`, o.link.Tenant, id, made.Kept.Payer)
+			_, err = tx.ExecContext(ctx, `UPDATE core.gateway_agreements SET payer_id = $3, kept_id = $4 WHERE tenant_id = $1 AND charge_id = $2`, o.link.Tenant, id, made.Kept.Payer, made.Kept.ID)
 		}
 
 		return err
@@ -444,8 +478,11 @@ func (s *Store) end(ctx context.Context, c charge) error {
 
 	return s.system(ctx, c.of.Tenant, false, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE core.gateway_charges SET state = 'ended', next_at = NULL WHERE tenant_id = $1 AND id = $2 AND state IN ('making', 'open')`, c.of.Tenant, c.id)
+		if err != nil {
+			return err
+		}
 
-		return err
+		return c.missed(ctx, tx)
 	})
 }
 

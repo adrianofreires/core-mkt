@@ -92,10 +92,10 @@ type Letter struct {
 	Agency, ReplyTo               string
 	Client, Number, Title, Amount string
 	Due, Said                     string
-	// Auto is what the automatic payment does with the invoice, or empty, and Card what it charges (EM-154).
-	Auto, Card string
-	Path       string
-	Own        messages.Text
+	// Auto is what the automatic payment does with the invoice, or empty, Way how it pays, and Card what it charges (EM-154).
+	Auto, Card, Way string
+	Path            string
+	Own             messages.Text
 }
 
 const maxTries = 5
@@ -192,7 +192,7 @@ func (s *Store) write(ctx context.Context, tenant, id, link, said string) (one *
 		}
 		letter.Email, letter.Locale = l.Email, l.Locale
 		letter.Client, letter.Number, letter.Title, letter.Amount, letter.Due = page.To, page.Number, page.Title, amount, due
-		if letter.Auto, letter.Card, err = says(ctx, tx, l, id, page); err != nil {
+		if letter.Auto, letter.Card, letter.Way, err = says(ctx, tx, l, id, page); err != nil {
 			return err
 		}
 		if letter.Path, err = issue(ctx, tx, tenant, link); err != nil {

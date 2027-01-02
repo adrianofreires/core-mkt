@@ -110,15 +110,29 @@ type GatewayInside struct {
 type GatewayAgain struct {
 	// Ways are those that the service keeps. A charge with [GatewayCharge.Keeps] is how a client allows it.
 	Ways []PayWay
-	// Charge takes the money now. The same Ref never charges twice, so the Core asks again when the answer got lost. A
-	// [GatewayRefusal] says that the bank refused, and then nothing is left open there.
+	// First and Last are how many days before it is due a charge goes to the service, at the earliest and at the latest, for a bank that has
+	// to know it before (EM-155). Without them, the Core charges on the day.
+	First, Last int
+	// Charge takes the money now, or asks the bank to take it on the day when it is due. The same Ref never charges twice, so the Core asks
+	// again when the answer got lost. A [GatewayRefusal] says that the bank refused, and then nothing is left open there.
 	Charge func(ctx context.Context, call GatewayCall, charge GatewayCharge, kept GatewayKept) (GatewayCharged, error)
+	// Stands reports whether the bank will still take a charge that waits for its day. It may be nil.
+	Stands func(ctx context.Context, call GatewayCall, id string) (bool, error)
 	// Forget makes the service erase what it kept, and is no mistake when it is already gone.
 	Forget func(ctx context.Context, call GatewayCall, kept GatewayKept) error
 }
 
+// GatewayYes is what a client allows while they pay. UpTo is the most that each of the next charges may be, About what they are for, and
+// Yearly says that they come once a year, and not every month. Who is for a service that needs to know who pays.
+type GatewayYes struct {
+	UpTo   int64
+	About  string
+	Yearly bool
+	Who    GatewayPayer
+}
+
 // GatewayKept is how a service calls a client who allowed the next charges, and what they pay with. Label is what the client knows it
-// by, such as "Visa 4242". None of them is a secret, and none pays without the key of the agency.
+// by, such as "Visa 4242", and a bank has none. None of them is a secret, and none pays without the key of the agency.
 type GatewayKept struct{ Payer, ID, Label string }
 
 // FormStripe is the only [GatewayInside.Kind] for now.
@@ -130,7 +144,8 @@ func (g *Gateway) Draws(way PayWay) bool {
 }
 
 // Texts are the keys that the module needs, after its ID: what the service is for, what each way costs, the steps to find the
-// key, one in each line, what to check when the service refuses the key, or the public one, and why it refuses to give money back.
+// key, one in each line, what to check when the service refuses the key, or the public one, why it refuses to give money back, and why it
+// does not let the agency charge again.
 func (g *Gateway) Texts() []string {
 	all := []string{}
 	for _, name := range []string{"about", "how", "key_wrong", "stays", "refund_refused"} {
@@ -138,6 +153,9 @@ func (g *Gateway) Texts() []string {
 	}
 	if g.Inside != nil {
 		all = append(all, "gateway."+g.ID+"_public_wrong")
+	}
+	if g.Again != nil {
+		all = append(all, "gateway."+g.ID+"_keeps_off")
 	}
 	for _, way := range g.Ways {
 		all = append(all, "gateway."+g.ID+"_cost_"+string(way))
@@ -172,6 +190,8 @@ var (
 	ErrGatewayKey = errors.New("sdk: the service does not accept the key")
 	// ErrGatewayDown says that it did not answer, or not as it should. Somebody tries again later.
 	ErrGatewayDown = errors.New("sdk: the service does not answer")
+	// ErrGatewayKeeps says that the account of the agency may not ask a client to allow the next charges. They still pay this one.
+	ErrGatewayKeeps = errors.New("sdk: the service does not let this account charge again")
 	// ErrGatewayForeign says that a warning did not come from the service, or that the public key is not of the same account.
 	ErrGatewayForeign = errors.New("sdk: this is not of the service")
 )
@@ -213,8 +233,9 @@ type GatewayHook struct{ URL, Email, Secret string }
 type GatewayListening struct{ ID, Secret string }
 
 // GatewayWarning is something that happened. ID is the same when the service repeats it. Charge is the charge, and Ref how the
-// Core calls it: the Core ignores those of what it did not charge.
-type GatewayWarning struct{ ID, Charge, Ref string }
+// Core calls it: the Core ignores those of what it did not charge. Payer is the [GatewayKept.Payer] of a first payment that says none of
+// them, or empty.
+type GatewayWarning struct{ ID, Charge, Ref, Payer string }
 
 // GatewayPayer is a client. Ref is how the Core calls it.
 type GatewayPayer struct{ Ref, Name, Document, Email string }
@@ -240,8 +261,8 @@ type GatewayCharge struct {
 	Today int64
 	// Ways are those that the client may choose.
 	Ways []PayWay
-	// Keeps says that the client allows the next charges too: see [GatewayAgain].
-	Keeps bool
+	// Keeps is there when the client allows the next charges too: see [GatewayAgain]. Then there is a single way.
+	Keeps *GatewayYes
 	// Discount is for who pays until Due, and Fine and Interest, in hundredths of a percent, for who pays after it. The interest
 	// is of a month.
 	Discount       int64
@@ -282,8 +303,10 @@ type GatewayCharged struct {
 	// Back is what went back to the client, Moving what is on its way, and Denied how many times the service gave up.
 	Back, Moving int64
 	Denied       int
-	// Kept is what the service keeps of who allowed the next charges. Its ID is only there after they paid.
-	Kept GatewayKept
+	// Kept is what the service keeps of who allowed the next charges. In one that is paid, its ID says that the yes is in force.
+	// Deciding says that the bank of the client did not answer yet, and NotKept that the yes is over, or that it never was.
+	Kept              GatewayKept
+	Deciding, NotKept bool
 	// Link is the PDF of a boleto, and Page where the client pays with a card. Both are of the service, or empty.
 	Link, Page string
 }

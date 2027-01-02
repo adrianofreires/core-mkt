@@ -235,7 +235,7 @@ func payer(context.Context, sdk.GatewayCall, sdk.GatewayPayer) (string, error) {
 
 func charge(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharge) (sdk.GatewayCharged, error) {
 	fields, payer := asked(c), ""
-	if c.Keeps {
+	if c.Keeps != nil {
 		var err error
 		if payer, err = customer(ctx, call, c.Ref); err != nil {
 			return sdk.GatewayCharged{}, err

@@ -145,10 +145,15 @@ function Invoice({ page, offer, pays, file }: InvoiceProps) {
       </section>
 
       {offer?.automatic && page.state !== 'void' && (
-        <AutomaticPart of={offer.automatic} due={page.due} stop={pays && `${PATH}/automatic/stop`} />
+        <AutomaticPart
+          of={offer.automatic}
+          due={page.due}
+          scheduled={offer.scheduled}
+          stop={pays && `${PATH}/automatic/stop`}
+        />
       )}
 
-      {!end && (
+      {!end && !offer?.scheduled && (
         <Part title={t('core.pay.how')}>
           {offer?.coming ? (
             <p>{t('core.pay.coming')}</p>

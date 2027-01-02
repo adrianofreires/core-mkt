@@ -18,6 +18,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/internal/core/paylinks"
 	"github.com/adrianofreires/core-mkt/internal/core/signings"
+	"github.com/adrianofreires/core-mkt/sdk"
 )
 
 // SecurityQueue is the queue of e-mails that people wait for in order to get in (ADR-07).
@@ -213,6 +214,9 @@ func (m ToPayer) Build(ctx context.Context) mail.Message {
 	}
 	if m.Auto != "" { // The agency cannot change it: nobody is charged without reading it (EM-154).
 		one.told = "core.mail.invoice_auto_" + m.Auto
+		if m.Way == string(sdk.PayPix) { // A bank takes the money, and there is no card (EM-155).
+			one.told += "_pix"
+		}
 		if m.Auto == paylinks.AutoTakes {
 			one.action = "core.mail.invoice_auto_action"
 		}
