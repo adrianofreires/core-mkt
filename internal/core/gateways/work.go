@@ -367,7 +367,7 @@ func (s *Store) stop(ctx context.Context, c charge) error {
 
 func (s *Store) problem(ctx context.Context, c connection, what string) error {
 	return s.system(ctx, c.tenant, false, func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE core.gateways SET problem = $3 WHERE tenant_id = $1 AND id = $2`, c.tenant, c.id, what)
+		_, err := tx.ExecContext(ctx, `UPDATE core.gateways SET problem = $3, answered_at = NOW() WHERE tenant_id = $1 AND id = $2`, c.tenant, c.id, what)
 
 		return err
 	})
@@ -428,7 +428,7 @@ func (s *Store) look(ctx context.Context, c connection, now time.Time) error {
 	}
 
 	return s.system(ctx, c.tenant, false, func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE core.gateways SET hook_id = $3, problem = $4 WHERE tenant_id = $1 AND id = $2`, c.tenant, c.id, c.hook, problem)
+		_, err := tx.ExecContext(ctx, `UPDATE core.gateways SET hook_id = $3, problem = $4, answered_at = NOW() WHERE tenant_id = $1 AND id = $2`, c.tenant, c.id, c.hook, problem)
 
 		return err
 	})

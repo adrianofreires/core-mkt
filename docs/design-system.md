@@ -134,6 +134,7 @@ Todos os Shells adotam posicionamento lógico (`inline-start` / `inline-end`), p
 
 ### 5.2 Componentes Transversais Críticos
 - **Status Silenciosos:** Nível 0 (texto neutro), Nível 1 (ponto `6px` + texto primário), Nível 2/3 (único caso com pílula em tinta suave).
+- **Estado de uma conexão (`Status`, `EM-156`):** ponto de `8px` e o nome do estado ao lado, para serviços externos, API e webhooks. Verde: funciona, e alguém conferiu há pouco. Âmbar: funciona com um problema, ou ninguém conseguiu conferir. Vermelho: parou, e uma pessoa precisa agir. Cinza: desligado ou não conectado. A cor nunca aparece sem o texto.
 - **Compositor de Comentários:** inicia sempre em **Nota Interna** (`--surface-subtle`). Ao alternar para **Visível ao Cliente**, a moldura assume `--status-portal`, exibe faixa de aviso e altera o botão para *"Publicar no portal"*. Menções `@usuario` usam tokens estruturados, alertando quando `show_assignees = false` mascara o nome para *"Equipe da Agência"*.
 - **Notificações vs. Toasts vs. Banners:** Central do Sino (`380px`, abas *Pendências* e *Todas*, agrupamento inteligente, sem bolinha vermelha numérica); Toasts efêmeros (`4s`, máx. 2, apenas eco da ação do usuário); Banners inline para erros reais com `request_id` copiável.
 - **Empty States & Error Boundaries:** estados vazios com ícone `24px`, 1 frase e 1 ação; *Error Boundaries* locais por slot/widget com `request_id` e botão *"Recarregar bloco"*.

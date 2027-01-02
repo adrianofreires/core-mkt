@@ -390,6 +390,21 @@ func TestConnectingAsaas(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 
+	// Nobody could check it for hours, so the page does not say that it works, until the service answers. A bad gateway is no answer.
+	a.run(`UPDATE core.gateways SET answered_at = NOW() - INTERVAL '4 hours' WHERE tenant_id = $1`, a.tenant())
+	if got := a.gateways().Connected[0].Problem; got != "quiet" {
+		t.Errorf("got %q", got)
+	}
+	service.status = http.StatusBadGateway
+	if err := service.store.Agency(t.Context(), a.tenant(), time.Now().Add(8*time.Hour)); err == nil || a.gateways().Connected[0].Problem != "quiet" {
+		t.Errorf("got %v, and %q", err, a.gateways().Connected[0].Problem)
+	}
+	service.status = 0
+	service.works(a, 10)
+	if got := a.gateways().Connected[0].Problem; got != "" {
+		t.Errorf("got %q", got)
+	}
+
 	// Nobody else reaches it.
 	a.allow("Team member", "core.parties.read", "finance.read", "finance.write")
 	a.open(a.limited("bia", "all"), paymentsPath).AssertForbidden()
@@ -399,6 +414,20 @@ func TestConnectingAsaas(t *testing.T) {
 	var left int
 	if err := a.admin().QueryRow(`SELECT COUNT(*) FROM core.tenant_secrets WHERE tenant_id = $1 AND namespace = 'core.gateway'`, a.tenant()).Scan(&left); err != nil || left != 0 || len(service.hooks) != 0 {
 		t.Errorf("the key stays: %d, %v, %d warnings", left, err, len(service.hooks))
+	}
+}
+
+// No installation has APP_URL, and a service only warns an address with https.
+func TestAnInstallationHearsTheService(t *testing.T) {
+	a, service, account := newAsaas(t, laraveltest.Env(map[string]string{"APP_ENV": "production", "APP_DEBUG": "false", "APP_URL": ""}))
+	a.connects(account, "pix").AssertPropCount("errors", 0)
+	if got := a.gateways().Connected[0].Problem; got != "" || len(service.hooks) != 1 {
+		t.Errorf("got %q, and %d warnings", got, len(service.hooks))
+	}
+	for _, hook := range service.hooks {
+		if got := hook["url"].(string); !strings.HasPrefix(got, "https://"+a.domain+"/webhooks/in/asaas/") {
+			t.Errorf("got %s", got)
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import {
   IconAlert,
   Notice,
   SelectField,
+  Status,
   Tag,
   TextField,
   formatDate,
@@ -14,6 +15,7 @@ import {
   formatMoney,
   moduleText,
   t,
+  type StatusTone,
 } from '../../../web/ui-kit';
 import { useIdentityCheck } from '../components/IdentityCheck';
 import { FormDrawer } from '../records/FormDrawer';
@@ -45,7 +47,8 @@ interface Connected {
   /** Whose key it is. */
   name: string;
   document: string;
-  problem: '' | 'key' | 'silent';
+  /** It refuses the key, it does not warn the system, or it has not answered for hours. */
+  problem: '' | 'key' | 'silent' | 'quiet';
   /** The service does not let this account charge again what a client allows (EM-155). */
   keepsOff: boolean;
 }
@@ -97,6 +100,14 @@ interface SettingsPaymentsProps {
 type Doing =
   { what: 'connect'; gateway: Gateway } | { what: 'change' | 'renew' | 'stop'; gateway: Gateway; one: Connected };
 
+/** How a connection is, and its color. */
+const STATES: Record<Connected['problem'], [tone: StatusTone, text: Parameters<typeof t>[0], ink: string]> = {
+  '': ['positive', 'core.gateways.on', ''],
+  silent: ['warning', 'core.gateways.on_silent', 'text-[var(--status-warning)]'],
+  quiet: ['warning', 'core.gateways.on_quiet', 'text-[var(--status-warning)]'],
+  key: ['danger', 'core.gateways.on_key', 'text-[var(--status-danger)]'],
+};
+
 const textOf = (gateway: Gateway, name: string) => moduleText(`${gateway.module}.gateway.${gateway.id}_${name}`);
 
 /** The services that receive money on the internet, so that an invoice becomes paid on its own (EM-149). */
@@ -139,6 +150,7 @@ export default function SettingsPayments({ currencies, gateways, desk, portal, m
                 onDo={(what) => setDoing({ what, gateway, one })}
               />
             ))}
+            {mine.length === 0 && <Status tone="neutral">{t('core.gateways.on_not')}</Status>}
             {mine.length === 0 && (
               <ul className="list-disc space-y-1 ps-5">
                 {gateway.ways.map((way) => (
@@ -250,6 +262,7 @@ interface ConnectionProps {
 }
 
 function Connection({ one, gateway, place, onDo }: ConnectionProps) {
+  const [tone, state, ink] = STATES[one.problem];
   const facts = [
     ...(one.name || one.document
       ? [[t('core.gateways.account'), [one.name, one.document].filter(Boolean).join(', ')]]
@@ -260,14 +273,14 @@ function Connection({ one, gateway, place, onDo }: ConnectionProps) {
 
   return (
     <div className="space-y-4 border-t border-[var(--border-subtle)] pt-4">
-      <p className="flex flex-wrap gap-2">
-        <Tag name={t('core.gateways.on')} />
+      <p className="flex flex-wrap items-center gap-3">
+        <Status tone={tone}>{t(state)}</Status>
         {one.test && <Tag name={t('core.gateways.test')} />}
       </p>
       {one.test && <p className={MUTED}>{t('core.gateways.test_help')}</p>}
       {one.problem && (
         <p className="flex items-start gap-2">
-          <IconAlert className="mt-0.5 size-4 shrink-0 text-[var(--status-warning)]" />
+          <IconAlert className={`mt-0.5 size-4 shrink-0 ${ink}`} />
           <span>{t(`core.gateways.problem_${one.problem}`, { name: gateway.name })}</span>
         </p>
       )}
