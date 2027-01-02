@@ -38,6 +38,8 @@ export interface ClientPortalShellProps {
   linkComponent?: ElementType;
   /** The client whose portal this is. */
   client: string;
+  /** The address of its logo, if it has one. Without it, only the name shows. */
+  clientLogo?: string;
   /** The other ones that the same person enters. */
   others: PortalClient[];
   onSwitch: (id: string) => void;
@@ -189,7 +191,7 @@ function Panel({
  * in few groups (EM-115), and one client at a time. --status-portal is only for the bar of the preview.
  */
 export function ClientPortalShell(props: ClientPortalShellProps) {
-  const { agencyName, agencyLogo, homeHref, linkComponent: Item = 'a', client, others } = props;
+  const { agencyName, agencyLogo, homeHref, linkComponent: Item = 'a', client, clientLogo, others } = props;
   const { onSwitch, person, preview, bell, children } = props;
   const [next, setNext] = useState<PortalClient>();
   const [open, setOpen] = useState(false);
@@ -200,6 +202,12 @@ export function ClientPortalShell(props: ClientPortalShellProps) {
       <AgencyMark name={agencyName} image={agencyLogo} />
       <span className="truncate">{agencyName}</span>
     </>
+  );
+  const company = (
+    <span className="flex min-w-0 items-center gap-2 text-sm">
+      {clientLogo && <Avatar name={client} image={clientLogo} square />}
+      <bdi className="max-w-28 truncate sm:max-w-48">{client}</bdi>
+    </span>
   );
   const name = person.name || t('core.portal.preview_someone');
 
@@ -268,7 +276,7 @@ export function ClientPortalShell(props: ClientPortalShellProps) {
             {others.length > 0 ? (
               <Menu
                 label={t('core.portal.switch', { client })}
-                text={<bdi className="block max-w-28 truncate text-sm sm:max-w-48">{client}</bdi>}
+                text={company}
                 choices={others.map((other) => ({
                   id: other.id,
                   label: t('core.portal.go_to', { client: other.name }),
@@ -276,7 +284,7 @@ export function ClientPortalShell(props: ClientPortalShellProps) {
                 }))}
               />
             ) : (
-              <bdi className="max-w-28 truncate px-2 text-sm sm:max-w-48">{client}</bdi>
+              <span className="min-w-0 px-2">{company}</span>
             )}
             <Menu
               label={t('core.shell.person_menu', { name })}

@@ -531,10 +531,31 @@ func TestSeeingAsAClient(t *testing.T) {
 	a.assertOut("whoever previewed was suspended", viewer)
 }
 
+func TestTheLogoOfTheClientInThePortal(t *testing.T) {
+	a := newPortalTeam(t)
+	client, other := a.newClient(a.owner, "Aurora"), a.newClient(a.owner, "Boreal")
+	marina, _ := a.contact(client, "Marina")
+	a.open(marina, portalPath).AssertProp("portal.logo", "")
+
+	a.owner.From(a.url(client)).Upload(a.url(client+"/logo"), url.Values{}, webtest.File{Field: "logo", Name: "logo.png", Content: tinyPNG(t, 300, 200)}).
+		AssertProp("status", "The logo was saved.")
+	logo := a.open(marina, portalPath).Prop[string]("portal.logo")
+	a.open(marina, logo).AssertOK().AssertHeader("Content-Type", "image/png")
+	// It is of the company, so whoever sees the portal as a client sees it too.
+	viewer := a.previews(a.owner, client, "")
+	a.open(viewer, portalPath).AssertProp("portal.logo", logo)
+	a.open(viewer, logo).AssertOK()
+
+	rafael, _ := a.contact(other, "Rafael")
+	a.open(rafael, portalPath).AssertProp("portal.logo", "")
+	a.open(rafael, logo).AssertNotFound()
+	a.open(a.client.NewBrowser(), logo).AssertInertia("SignIn")
+}
+
 func TestTheAccountOfAContact(t *testing.T) {
 	a := newPortalTeam(t)
 	client := a.newClient(a.owner, "Aurora")
-	browser, _ := a.contact(client, "Marina")
+	browser, contact := a.contact(client, "Marina")
 	email := "marina@client-" + a.domain
 	account := portalPath + "/account"
 	a.open(browser, account).AssertInertia("PortalAccount").AssertProp("own.profile.name", "Marina").AssertPropCount("own.devices", 1)
@@ -546,6 +567,11 @@ func TestTheAccountOfAContact(t *testing.T) {
 	a.open(browser, photo).AssertOK().AssertHeader("Content-Type", "image/png")
 	stranger, _ := a.contact(client, "Rafael")
 	a.open(stranger, photo).AssertNotFound()
+
+	// The face of the menu, on every page, and only for them: whoever previews cannot open it.
+	a.open(browser, portalPath).AssertProp("user.photo", photo)
+	a.open(stranger, portalPath).AssertProp("user.photo", "")
+	a.open(a.previews(a.owner, client, contact[strings.LastIndex(contact, "/")+1:]), portalPath).AssertProp("user.photo", "")
 
 	other := a.client.NewBrowser()
 	a.signInPortal(other, email, newPassword).AssertInertia("PortalHome")

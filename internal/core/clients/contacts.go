@@ -454,9 +454,35 @@ func (s *Store) OwnPhoto(ctx context.Context, p *auth.Principal, path string) (a
 	if p.ContactID == "" || p.IsPreview {
 		return "", nil
 	}
+
+	return s.addressOf(ctx, p, p.ContactID, path)
+}
+
+// OwnImage returns the photo at an address of [Store.OwnPhoto], only to the person in it.
+func (s *Store) OwnImage(ctx context.Context, p *auth.Principal, checksum string) (drawn []byte, err error) {
+	if p.ContactID == "" || p.IsPreview {
+		return nil, auth.ErrNotFound
+	}
+
+	return s.imageOf(ctx, p, p.ContactID, checksum)
+}
+
+// OwnLogo returns the address of the logo of the client whose portal this is, below path, or nothing. Whoever
+// previews sees it too, because it is of the company, and not of a person.
+func (s *Store) OwnLogo(ctx context.Context, p *auth.Principal, path string) (address string, err error) {
+	return s.addressOf(ctx, p, p.PartyID, path)
+}
+
+// OwnLogoImage returns the logo at an address of [Store.OwnLogo], only in the portal of that client.
+func (s *Store) OwnLogoImage(ctx context.Context, p *auth.Principal, checksum string) (drawn []byte, err error) {
+	return s.imageOf(ctx, p, p.PartyID, checksum)
+}
+
+// addressOf reads as the system: id comes from the session, never from the request.
+func (s *Store) addressOf(ctx context.Context, p *auth.Principal, id, path string) (address string, err error) {
 	err = rls.WithSystemTx(ctx, s.db, p.TenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
 		var checksum string
-		err := tx.QueryRowContext(ctx, `SELECT checksum FROM core.party_logos WHERE tenant_id = $1 AND party_id = $2`, p.TenantID, p.ContactID).Scan(&checksum)
+		err := tx.QueryRowContext(ctx, `SELECT checksum FROM core.party_logos WHERE tenant_id = $1 AND party_id = $2`, p.TenantID, id).Scan(&checksum)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -468,13 +494,10 @@ func (s *Store) OwnPhoto(ctx context.Context, p *auth.Principal, path string) (a
 	return address, err
 }
 
-// OwnImage returns the photo at an address of [Store.OwnPhoto], only to the person in it.
-func (s *Store) OwnImage(ctx context.Context, p *auth.Principal, checksum string) (drawn []byte, err error) {
-	if p.ContactID == "" || p.IsPreview {
-		return nil, auth.ErrNotFound
-	}
+// imageOf reads as the system: id comes from the session, never from the request.
+func (s *Store) imageOf(ctx context.Context, p *auth.Principal, id, checksum string) (drawn []byte, err error) {
 	err = rls.WithSystemTx(ctx, s.db, p.TenantID, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `SELECT image FROM core.party_logos WHERE tenant_id = $1 AND party_id = $2 AND checksum = $3`, p.TenantID, p.ContactID, checksum).Scan(&drawn)
+		err := tx.QueryRowContext(ctx, `SELECT image FROM core.party_logos WHERE tenant_id = $1 AND party_id = $2 AND checksum = $3`, p.TenantID, id, checksum).Scan(&drawn)
 		if errors.Is(err, sql.ErrNoRows) {
 			return auth.ErrNotFound
 		}
