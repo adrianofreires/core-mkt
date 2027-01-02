@@ -10,7 +10,6 @@ import (
 
 	"go.laravel.com/laraveltest"
 
-	"github.com/adrianofreires/core-mkt/internal/core/gateways"
 	"github.com/adrianofreires/core-mkt/internal/core/notices"
 	"github.com/adrianofreires/core-mkt/jobs"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -121,7 +120,7 @@ func TestAnInvoiceThatStartsToRepeat(t *testing.T) {
 	day := daysFromNow(10)
 	a.newInvoice(a.owner, billed(sol, itau, "Care", "100", url.Values{"due_on": {day}, "repeat": {"month"}, "repeat_until": {sdk.AddMonths(day, 2, 0)}}))
 	a.assertComing(a.reported(a.owner, url.Values{"view": {"cash"}}), map[string]int64{"Care": 100_00, "Care repeats": 200_00})
-	a.sendFrom(a.owner, paymentsPath, http.MethodPost, paymentsPath+"/sending/turn", map[string]any{"on": true}).AssertNotFound()
+	a.sendFrom(a.owner, choicesPath, http.MethodPost, choicesPath+"/sending", map[string]any{"on": true}).AssertNotFound()
 	a.run(`UPDATE core.parties SET status = 'inactive' WHERE tenant_id = $1 AND id = $2`, a.tenant(), idIn(sol))
 	before, _ := a.each(a.owner, "")
 	a.agenda(moment("2090-01-31", "12:00"))
@@ -157,19 +156,19 @@ func TestInvoicesThatGoOnTheirOwn(t *testing.T) {
 		t.Fatalf("%d e-mails went before anybody turned it on", got)
 	}
 
-	desk := func(browser *laraveltest.Client) gateways.Desk {
+	sending := func() *sdk.ReadyAuto {
 		t.Helper()
 
-		return a.open(browser, paymentsPath).AssertOK().Prop[gateways.Desk]("desk")
+		return a.open(a.owner, choicesPath).AssertOK().Prop[*sdk.ReadyAuto]("sending")
 	}
 	turn := func(on bool) {
-		a.sendFrom(a.owner, paymentsPath, http.MethodPost, paymentsPath+"/sending/turn", map[string]any{"on": on}).AssertPropCount("errors", 0)
+		a.sendFrom(a.owner, choicesPath, http.MethodPost, choicesPath+"/sending", map[string]any{"on": on}).AssertPropCount("errors", 0)
 	}
-	if auto := desk(a.owner).Auto; auto == nil || auto.On {
+	if auto := sending(); auto == nil || auto.On {
 		t.Errorf("it starts as %+v", auto)
 	}
 	turn(true)
-	if auto := desk(a.owner).Auto; auto == nil || !auto.On || auto.By == "" {
+	if auto := sending(); auto == nil || !auto.On || auto.By == "" {
 		t.Errorf("got %+v", auto)
 	}
 	if got := count("2090-02-20"); got != 0 {

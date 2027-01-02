@@ -28,6 +28,21 @@ func (r *Resource) Prepares(p *auth.Principal) bool {
 	return r.Ready != nil && r.Allows(p) && p.HasPermission(r.Write)
 }
 
+// Automated is the kind of record that the system may make on its own, when p may choose it for the whole agency, or nil. The module
+// has the last word.
+func (r *Registry) Automated(p *auth.Principal) *Resource {
+	if p.IsPreview || sdk.DataScope(p.DataScope) != sdk.DataScopeAll {
+		return nil
+	}
+	for _, one := range r.resources {
+		if one.Prepares(p) && one.Ready.Turn != nil {
+			return one
+		}
+	}
+
+	return nil
+}
+
 // ReadyAnswers checks what a person decided with the fields that the module has now. An answer that the page cannot send is
 // sdk.ErrNotFound.
 func ReadyAnswers(page *sdk.ReadyPage, sent []sdk.ReadyAnswer) error {

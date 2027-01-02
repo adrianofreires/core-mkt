@@ -97,19 +97,6 @@ func (r *Registry) Charged(p *auth.Principal) *Resource {
 	return nil
 }
 
-// PayAuto says whether the system sends what it creates, or is nil when that kind of record has no such choice.
-func (r *Registry) PayAuto(ctx context.Context, tx *sql.Tx, tenant, author, key string) (auto *sdk.ReadyAuto, err error) {
-	err = r.outside(ctx, tx, paylinks.Link{Of: paylinks.Of{Tenant: tenant, Key: key}, Author: author}, func(run *request, res *Resource) error {
-		if res.Paying.Auto != nil {
-			auto, err = res.Paying.Auto(ctx, run)
-		}
-
-		return err
-	})
-
-	return auto, err
-}
-
 // PayPlaces are where the money of a kind of record may go. author is who connected the service, or who is about to.
 func (r *Registry) PayPlaces(ctx context.Context, tx *sql.Tx, tenant, author, key string) (places []sdk.PayPlace, err error) {
 	err = r.outside(ctx, tx, paylinks.Link{Of: paylinks.Of{Tenant: tenant, Key: key}, Author: author}, func(run *request, res *Resource) error {

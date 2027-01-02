@@ -17,7 +17,7 @@ type Ready struct {
 	// Save makes those that a person confirmed, all or none. A [RowError] has the position of the answer.
 	Save func(ctx context.Context, tx Tx, month string, answers []ReadyAnswer) error
 	// Turn lets the system make on its own what a person has already checked before, with a [Chore] of the module, or is nil. It
-	// starts off. Its texts are ready_auto and ready_auto_about, which says what still waits for a person.
+	// starts off, and people choose it in the settings. Its texts are ready_auto and ready_auto_about, which says what still waits for a person.
 	Turn func(ctx context.Context, tx Tx, on bool) error
 }
 

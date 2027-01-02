@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, router } from '@inertiajs/react';
-import { Button, IconCheck, Notice, SelectField, formatDate, formatMonth, moduleText, t } from '../../../web/ui-kit';
+import { Button, IconCheck, Notice, SelectField, formatMonth, moduleText, t } from '../../../web/ui-kit';
 import { AgencyLayout } from '../layouts/AgencyLayout';
 import { readMoney } from '../hours/time';
 import { FormFields } from '../records/FieldInput';
@@ -10,6 +10,7 @@ import { Section } from '../records/import/parts';
 import { CARD, H2, MUTED, PRIMARY_LINK } from '../records/look';
 import { RecordCell } from '../records/RecordCell';
 import { optionText, type Cell, type Field, type Option, type Said } from '../records/types';
+import type { Auto } from '../settings/AutoChoice';
 
 /** A record that does not exist yet: sdk.ReadyItem. */
 interface Item {
@@ -25,18 +26,13 @@ interface Item {
   blocked?: Said;
 }
 
-/** Whether the system makes some of them on its own: sdk.ReadyAuto. */
-interface Auto {
-  on: boolean;
-  by: string;
-  since: string;
-}
-
 interface ReadyProps {
   /** The address of the list, and the start of the keys of its texts. */
   path: string;
   texts: string;
   ready: { month: string; months: Option[]; items: Item[]; out: Item[]; auto?: Auto };
+  /** Where somebody lets the system make them on its own. */
+  choices: string;
 }
 
 interface Chosen {
@@ -64,7 +60,7 @@ export default function RecordReady(props: ReadyProps) {
   return <Month key={`${props.ready.month} ${props.ready.items.map((one) => one.id + one.seen).join()}`} {...props} />;
 }
 
-function Month({ path, texts, ready }: ReadyProps) {
+function Month({ path, texts, ready, choices }: ReadyProps) {
   const { month, months, items, out, auto } = ready;
   const [chosen, setChosen] = useState<Record<string, Chosen>>(() =>
     Object.fromEntries(
@@ -126,15 +122,6 @@ function Month({ path, texts, ready }: ReadyProps) {
       .finally(() => setBusy(false));
   };
 
-  const turn = (on: boolean) => {
-    setBusy(true);
-    setError('');
-    post(`${path}/ready/auto`, { on })
-      .then(() => router.reload({ only: ['ready'] }))
-      .catch(() => setError(t('core.ready.failed_turn')))
-      .finally(() => setBusy(false));
-  };
-
   const nameOf = (item: Item) => item.for || item.title;
 
   let content;
@@ -164,6 +151,14 @@ function Month({ path, texts, ready }: ReadyProps) {
     content = (
       <div className="max-w-4xl space-y-5">
         <p className={`max-w-[70ch] text-start text-sm ${MUTED}`}>{moduleText(`${texts}ready_about`)}</p>
+        {auto && (
+          <p className="text-start text-sm">
+            {auto.on ? t('core.invoices.status_on') : t('core.invoices.status_off')}{' '}
+            <Link href={choices} className="underline underline-offset-4">
+              {t('core.invoices.status_change')}
+            </Link>
+          </p>
+        )}
         <div className="sm:max-w-xs">
           <SelectField
             label={t('core.ready.month')}
@@ -300,23 +295,6 @@ function Month({ path, texts, ready }: ReadyProps) {
                 </li>
               ))}
             </ul>
-          </Section>
-        )}
-        {auto && (
-          <Section title={moduleText(`${texts}ready_auto`)}>
-            <div className="space-y-3 p-4 text-sm">
-              <p className={`max-w-[70ch] ${MUTED}`}>{moduleText(`${texts}ready_auto_about`)}</p>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button disabled={busy} onClick={() => turn(!auto.on)}>
-                  {auto.on ? t('core.ready.turn_off') : t('core.ready.turn_on')}
-                </Button>
-                <p role="status">
-                  {auto.on
-                    ? t('core.ready.is_on', { name: auto.by, date: formatDate(auto.since) })
-                    : t('core.ready.is_off')}
-                </p>
-              </div>
-            </div>
           </Section>
         )}
       </div>
