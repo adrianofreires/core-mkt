@@ -81,7 +81,7 @@ func history(ctx context.Context, tx sdk.Tx, column, id string) (sdk.Panel, erro
 	}
 	for _, e := range events {
 		entry := sdk.Entry{ID: e.id, Person: n.people[e.person].Name, Label: "finance.activity." + e.action, At: e.at, Mine: e.person == tx.Person().MembershipID}
-		if slices.Contains([]string{"received_alone", "refunded_alone", "coming", "disputed"}, e.action) { // By a service that somebody connected, who had no part in it.
+		if slices.Contains([]string{"received_alone", "refunded_alone", "coming", "disputed", "auto_on", "auto_missed"}, e.action) { // By a service that somebody connected, who had no part in it.
 			entry.Person, entry.Mine = "", false
 		}
 		if e.from != e.to {

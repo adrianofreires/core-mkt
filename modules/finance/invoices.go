@@ -212,7 +212,7 @@ func invoiceResource() sdk.Resource {
 		Refills: []string{"account", "client", "charges"},
 		List:    listInvoices, Matching: matchInvoices, Search: searchInvoices, Show: showInvoice, Form: invoiceForm, Save: saveInvoice,
 		Asks: invoiceAsks(), ExportMany: exportInvoices, ForClient: forClient, Ready: ready(),
-		Paying: &sdk.Paying{Page: payPage, Places: payPlaces, Paid: paidBy, Awaits: awaitsBy, Returned: returnedBy, Auto: mailsNow, Turn: turnMails}, Briefs: invoiceBriefs, Notices: []sdk.NoticeKind{sdk.NoticeStatus}, Bulk: []sdk.Bulk{sendInvoices()},
+		Paying: &sdk.Paying{Page: payPage, Places: payPlaces, Paid: paidBy, Awaits: awaitsBy, Returned: returnedBy, Auto: mailsNow, Turn: turnMails, Next: nextInvoices, Told: toldAuto}, Briefs: invoiceBriefs, Notices: []sdk.NoticeKind{sdk.NoticeStatus}, Bulk: []sdk.Bulk{sendInvoices()},
 	}
 }
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { Button, t } from '../../../../web/ui-kit';
 import { MUTED } from '../look';
-import { CardForm } from './CardForm';
+import { CardForm, type Yes } from './CardForm';
 import type { Offer, PayWay } from './pay';
 
 /** What the service gave to pay a charge. */
@@ -25,10 +25,12 @@ interface WaysProps {
   path?: string;
   /** How to pay without a service, for when it does not answer. */
   how?: string;
+  /** Who charges. */
+  agency: string;
 }
 
 /** The ways to pay on the page of an invoice. Nothing is charged before the client chooses one. */
-export function Ways({ offer: { ways, form }, amount, currency, path, how }: WaysProps) {
+export function Ways({ offer: { ways, form, keep }, amount, currency, path, how, agency }: WaysProps) {
   const [way, setWay] = useState<PayWay | undefined>(
     // One form alone is open at once, because looking at it charges nothing.
     path && ways.length === 1 && form?.ways.includes(ways[0]) ? ways[0] : undefined,
@@ -38,11 +40,11 @@ export function Ways({ offer: { ways, form }, amount, currency, path, how }: Way
   const [said, setSaid] = useState('');
   const asked = useRef(0);
 
-  const ask = async (chosen: PayWay) => {
+  const ask = async (chosen: PayWay, yes?: Yes) => {
     const response = await fetch(path!, {
       method: 'POST',
       headers: { Accept: 'application/json', 'content-type': 'application/json' },
-      body: JSON.stringify({ way: chosen }),
+      body: JSON.stringify({ way: chosen, ...yes }),
       redirect: 'manual',
     });
 
@@ -116,7 +118,14 @@ export function Ways({ offer: { ways, form }, amount, currency, path, how }: Way
         {got && <p className="sr-only">{t(way === 'card' ? 'core.pay.way_card_ready' : 'core.pay.way_ready')}</p>}
       </div>
       {inside && (
-        <CardForm form={form!} amount={amount} currency={currency} charge={async () => (await ask(way)).answer} />
+        <CardForm
+          form={form!}
+          amount={amount}
+          currency={currency}
+          keep={keep?.ways.includes(way) ? keep : undefined}
+          agency={agency}
+          charge={async (yes) => (await ask(way, yes)).answer}
+        />
       )}
       {got && (
         <>

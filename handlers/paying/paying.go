@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"go.laravel.com/config"
 	"go.laravel.com/db"
@@ -159,6 +160,10 @@ func Pay(r *web.Request) *web.Response {
 	}
 	var chosen struct {
 		Way *string `json:"way"`
+		// The client allows the next charges too (EM-154).
+		Keep  *bool   `json:"keep"`
+		UpTo  *int64  `json:"upTo"`
+		Email *string `json:"email"`
 	}
 	if err := r.BindInto(&chosen); err != nil {
 		return web.Fail(err)
@@ -166,7 +171,17 @@ func Pay(r *web.Request) *web.Response {
 	if chosen.Way == nil {
 		return web.Abort(http.StatusNotFound)
 	}
-	shown, err := money(r).Pay(r.Context(), services.From(r.Context()).Portal, tenant, token, sdk.PayWay(*chosen.Way))
+	yes := gateways.Consent{Keep: chosen.Keep != nil && *chosen.Keep}
+	if chosen.UpTo != nil {
+		yes.UpTo = *chosen.UpTo
+	}
+	if chosen.Email != nil {
+		yes.Email = *chosen.Email
+	}
+	shown, err := money(r).Pay(r.Context(), services.From(r.Context()).Portal, tenant, token, sdk.PayWay(*chosen.Way), yes)
+	if wrong, ok := errors.AsType[*sdk.Refusal](err); ok && strings.HasPrefix(wrong.Key, "core.") {
+		return say(r, http.StatusUnprocessableEntity, wrong.Key) // The e-mail that they wrote.
+	}
 	switch {
 	case errors.Is(err, sdk.ErrNotFound), errors.Is(err, gateways.ErrNotOffered):
 		return web.Abort(http.StatusNotFound)
@@ -179,6 +194,22 @@ func Pay(r *web.Request) *web.Response {
 	}
 
 	return quiet(web.JSON(shown))
+}
+
+// Leave turns off the automatic payment. Whoever has the link may do it, because it only stops charges.
+func Leave(r *web.Request) *web.Response {
+	tenant, token, err := came(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if refusal := throttle(r, "pay", perPay); refusal != nil {
+		return refusal
+	}
+	if err := money(r).Leave(r.Context(), services.From(r.Context()).Portal, tenant, token); err != nil && !errors.Is(err, sdk.ErrNotFound) {
+		return web.Fail(err)
+	}
+
+	return quiet(web.Redirect(paylinks.Path))
 }
 
 func say(r *web.Request, status int, key string) *web.Response {

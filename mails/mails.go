@@ -207,10 +207,18 @@ type ToPayer struct {
 }
 
 func (m ToPayer) Build(ctx context.Context) mail.Message {
-	return notice(ctx, letter{
+	one := letter{
 		template: messages.Invoice, locale: m.Locale, agency: m.Agency, own: m.Own, said: m.Said, replyTo: m.ReplyTo, link: m.URL + m.Path,
-		values: map[string]any{"client": m.Client, "invoice": m.Number, "work": m.Title, "amount": m.Amount, "date": m.Due, "agency": m.Agency},
-	})
+		values: map[string]any{"client": m.Client, "invoice": m.Number, "work": m.Title, "amount": m.Amount, "date": m.Due, "agency": m.Agency, "card": m.Card},
+	}
+	if m.Auto != "" { // The agency cannot change it: nobody is charged without reading it (EM-154).
+		one.told = "core.mail.invoice_auto_" + m.Auto
+		if m.Auto == paylinks.AutoTakes {
+			one.action = "core.mail.invoice_auto_action"
+		}
+	}
+
+	return notice(ctx, one)
 }
 
 // Sample shows a template with the data of an example, to who writes it. Its button works for nothing else.
@@ -321,6 +329,7 @@ type letter struct {
 	code                           string // It shows large, in place of the button.
 	action                         string // Key of the text of the button, when it is not that of the template.
 	note                           string // Key of a text after the explanation.
+	told                           string // Key of a text that the system adds, before what somebody wrote, and that no agency changes.
 	said                           string // What somebody wrote for this person alone, before the button.
 	items                          []Item
 	image                          string // Address of an image that nobody sees, or empty.
@@ -352,6 +361,9 @@ func notice(ctx context.Context, l letter) mail.Message {
 		if own, ok := template.Write(l.own, l.values); ok {
 			words = own
 		}
+	}
+	if l.told != "" {
+		words.Body += "\n\n" + text(l.told)
 	}
 	data := map[string]any{
 		"Locale":     locale,

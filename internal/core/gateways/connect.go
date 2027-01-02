@@ -14,6 +14,7 @@ import (
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/currencies"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
+	"github.com/adrianofreires/core-mkt/internal/core/portal"
 	"github.com/adrianofreires/core-mkt/internal/core/rls"
 	"github.com/adrianofreires/core-mkt/internal/core/vault"
 	"github.com/adrianofreires/core-mkt/sdk"
@@ -34,6 +35,8 @@ type Store struct {
 	Reg     *modules.Registry
 	Client  *Client
 	Address func(ctx context.Context, tenant string) (string, error)
+	// Door says to whom the server may write (EM-154).
+	Door portal.Door
 }
 
 func (s *Store) system(ctx context.Context, tenant string, reads bool, fn rls.TxFunc) error {

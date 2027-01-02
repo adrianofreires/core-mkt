@@ -92,8 +92,10 @@ type Letter struct {
 	Agency, ReplyTo               string
 	Client, Number, Title, Amount string
 	Due, Said                     string
-	Path                          string
-	Own                           messages.Text
+	// Auto is what the automatic payment does with the invoice, or empty, and Card what it charges (EM-154).
+	Auto, Card string
+	Path       string
+	Own        messages.Text
 }
 
 const maxTries = 5
@@ -140,7 +142,7 @@ func (s *Store) letters(ctx context.Context, tenant string, now time.Time, send 
 			return errors.Join(failed, fmt.Errorf("paylinks: take an e-mail: %w", err))
 		}
 		done := `mail_at = NULL`
-		one, err := s.write(ctx, tenant, link, said)
+		one, err := s.write(ctx, tenant, id, link, said)
 		if err == nil && one != nil {
 			done, err = `mail_at = NULL, mailed_at = NOW()`, send(ctx, *one)
 		}
@@ -167,7 +169,7 @@ func (s *Store) letters(ctx context.Context, tenant string, now time.Time, send 
 
 // write makes an e-mail with what is true now, or returns nil when nothing is left to pay. The address is made here, so that
 // nothing that waits has one.
-func (s *Store) write(ctx context.Context, tenant, link, said string) (one *Letter, err error) {
+func (s *Store) write(ctx context.Context, tenant, id, link, said string) (one *Letter, err error) {
 	err = s.system(ctx, tenant, false, func(ctx context.Context, tx *sql.Tx) error {
 		l := Link{Of: Of{Tenant: tenant}, LinkID: link}
 		var stopped bool
@@ -190,6 +192,9 @@ func (s *Store) write(ctx context.Context, tenant, link, said string) (one *Lett
 		}
 		letter.Email, letter.Locale = l.Email, l.Locale
 		letter.Client, letter.Number, letter.Title, letter.Amount, letter.Due = page.To, page.Number, page.Title, amount, due
+		if letter.Auto, letter.Card, err = says(ctx, tx, l, id, page); err != nil {
+			return err
+		}
 		if letter.Path, err = issue(ctx, tx, tenant, link); err != nil {
 			return err
 		}

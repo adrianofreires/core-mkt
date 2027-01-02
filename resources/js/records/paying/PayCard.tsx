@@ -17,7 +17,7 @@ import type { SharedProps } from '../../layouts/AgencyLayout';
 import { FormDrawer } from '../FormDrawer';
 import { useHold } from '../fresh';
 import { CARD, H2, MUTED } from '../look';
-import type { PayDesk, Sent } from './pay';
+import type { Automatic, PayDesk, Sent } from './pay';
 import { Payments } from './Payments';
 
 interface PayCardProps {
@@ -29,7 +29,7 @@ interface PayCardProps {
 /** What the team does with the page where the client reads an invoice and how to pay it (EM-148). */
 export function PayCard({ desk, address }: PayCardProps) {
   const { user } = usePage<SharedProps>().props;
-  const [doing, setDoing] = useState<'send' | 'stop'>();
+  const [doing, setDoing] = useState<'send' | 'stop' | 'automatic'>();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; bad?: boolean; link?: string }>();
   const home = `${address}/paying`;
@@ -122,11 +122,37 @@ export function PayCard({ desk, address }: PayCardProps) {
           </Button>
         )}
       </div>
+      {desk.automatic && (
+        <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
+          <h3 className="font-medium">{t('core.pay.auto')}</h3>
+          {auto(desk.automatic, desk.due).map((text) => (
+            <p key={text} className={MUTED}>
+              {text}
+            </p>
+          ))}
+          {desk.stops && (
+            <Button variant="ghost" onClick={() => setDoing('automatic')}>
+              {t('core.pay.auto_stop')}
+            </Button>
+          )}
+        </div>
+      )}
       {!!desk.payments?.length && <Payments desk={desk} home={home} />}
       {doing === 'send' && <SendDrawer desk={desk} home={home} onClose={() => setDoing(undefined)} />}
       {doing === 'stop' && <Stop home={home} onClose={() => setDoing(undefined)} />}
+      {doing === 'automatic' && <StopAutomatic home={home} onClose={() => setDoing(undefined)} />}
     </section>
   );
+}
+
+/** What the team reads about the payments that the client allowed (EM-154). */
+function auto({ what, label, upTo, currency, since, email }: Automatic, due: string): string[] {
+  const all = [t('core.pay.auto_team', { amount: formatMoney(upTo, currency), card: label, date: formatDate(since) })];
+  if (email) all.push(t('core.pay.auto_team_email', { email }));
+  if (what === 'takes') all.push(t('core.pay.auto_team_takes', { date: formatDate(due) }));
+  else if (what) all.push(t(`core.pay.auto_team_${what}`));
+
+  return all;
 }
 
 function stateOf({ email, at, failed }: Sent, when: (at: string) => string): string {
@@ -208,6 +234,29 @@ function Stop({ home, onClose }: { home: string; onClose: () => void }) {
           }
         >
           {t('core.pay.stop')}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+function StopAutomatic({ home, onClose }: { home: string; onClose: () => void }) {
+  useHold(true);
+
+  return (
+    <Dialog title={t('core.pay.auto_stop_ask')} onClose={onClose}>
+      <p className="text-sm">{t('core.pay.auto_stop_help')}</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          {t('core.form.cancel')}
+        </Button>
+        <Button
+          variant="danger"
+          onClick={() =>
+            router.post(`${home}/automatic/stop`, {}, { preserveScroll: true, preserveState: true, onFinish: onClose })
+          }
+        >
+          {t('core.pay.auto_stop')}
         </Button>
       </div>
     </Dialog>

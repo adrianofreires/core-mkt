@@ -162,6 +162,15 @@ func (s *Store) settleOnce(ctx context.Context, c charge, by connection, found s
 				return err
 			}
 		}
+		if found.Disputed && !disputed {
+			if err := contested(ctx, tx, c); err != nil {
+				return err
+			}
+		} else if registers {
+			if err := s.agree(ctx, tx, c, by, found); err != nil {
+				return err
+			}
+		}
 		if next == state && !changed && found.Disputed == disputed {
 			return nil
 		}
@@ -254,7 +263,7 @@ func (s *Store) Agency(ctx context.Context, tenant string, now time.Time) error 
 			return scanCharge(tx.QueryRowContext(ctx, `
 				UPDATE core.gateway_charges SET next_at = $2::timestamptz + INTERVAL '10 minutes'
 				WHERE id = (SELECT id FROM core.gateway_charges WHERE tenant_id = $1 AND next_at <= $2 ORDER BY next_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-				RETURNING id::text, COALESCE(external_id, ''), gateway_id::text, tenant_id::text, record_key, record_id::text, client_id::text, stamp, state, created_at`, tenant, now), &c)
+				RETURNING id::text, COALESCE(external_id, ''), gateway_id::text, tenant_id::text, record_key, record_id::text, client_id::text, stamp, state, created_at, COALESCE(agreement_id::text, '')`, tenant, now), &c)
 		})
 		if errors.Is(err, sql.ErrNoRows) {
 			break
@@ -266,6 +275,7 @@ func (s *Store) Agency(ctx context.Context, tenant string, now time.Time) error 
 			failed = errors.Join(failed, fmt.Errorf("gateways: the charge %s: %w", c.id, err))
 		}
 	}
+	failed = errors.Join(failed, s.automatic(ctx, tenant, now))
 	for _, c := range all {
 		if err := s.look(ctx, c, now); err != nil {
 			failed = errors.Join(failed, fmt.Errorf("gateways: the connection %s: %w", c.id, err))
@@ -278,6 +288,9 @@ func (s *Store) Agency(ctx context.Context, tenant string, now time.Time) error 
 // ask brings a charge up to date, and ends it when it is not right anymore, such as that of an invoice that somebody paid in
 // another way.
 func (s *Store) ask(ctx context.Context, c charge) error {
+	if c.external == "" && c.agreement != "" && c.state == making {
+		return s.finish(ctx, c.of.Tenant, c.id)
+	}
 	by, err := s.connection(ctx, c)
 	if errors.Is(err, sdk.ErrNotFound) { // Somebody disconnected the service, and its key is gone.
 		return s.stop(ctx, c)
@@ -313,7 +326,9 @@ func (s *Store) ask(ctx context.Context, c charge) error {
 				return err
 			}
 			o, err := s.offer(ctx, tx, l, page)
-			right = err == nil && slices.ContainsFunc(o.parts, func(p part) bool { return p.by.id == c.gateway && o.stamp(&p) == c.stamp })
+			right = err == nil && slices.ContainsFunc(o.parts, func(p part) bool {
+				return p.by.id == c.gateway && o.stamp(&p, strings.HasSuffix(c.stamp, keepMark)) == c.stamp
+			})
 
 			return err
 		}); err != nil {
@@ -428,6 +443,25 @@ func (s *Store) leave(ctx context.Context, c connection, to call) error {
 			break
 		}
 		if err != nil && !errors.Is(err, ErrBusy) {
+			return err
+		}
+	}
+	// The cards that it keeps go before the key.
+	var cards []string
+	if err := s.system(ctx, c.tenant, false, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			UPDATE core.gateway_agreements SET state = 'off', ended_at = COALESCE(ended_at, NOW()), ended_by = COALESCE(NULLIF(ended_by, ''), 'service')
+			WHERE tenant_id = $1 AND gateway_id = $2 AND forgotten_at IS NULL RETURNING id::text`, c.tenant, c.id)
+		cards, err = sdk.Collect(rows, err, func(row sdk.Scanner, id *string) error { return row.Scan(id) })
+
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, id := range cards {
+		if err := s.forget(ctx, c.tenant, id); errors.Is(err, sdk.ErrGatewayKey) {
+			works = false
+		} else if err != nil {
 			return err
 		}
 	}

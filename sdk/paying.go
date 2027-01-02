@@ -22,7 +22,33 @@ type Paying struct {
 	// agency (EM-152). A [Chore] of the module sends them, with [Tx.SendPage]. A record has both, or none.
 	Auto func(ctx context.Context, tx Tx) (*ReadyAuto, error)
 	Turn func(ctx context.Context, tx Tx, on bool) error
+	// Next are the records of what repeats, by [PayAgain.ID], that were due after a day and that still ask for money. An ErrNotFound says that it
+	// is over, and then the client is never charged again. Told says what became of an automatic payment, for the history and for who
+	// takes care of it (EM-154). A record has both, or none.
+	Next func(ctx context.Context, tx Tx, again, after string) ([]string, error)
+	Told func(ctx context.Context, tx Tx, id string, what PayAutomatic) error
 }
+
+// PayAgain is what a record is one time of, such as an invoice of every month. A client may allow all of them at once.
+type PayAgain struct {
+	ID string
+	// Amount is what one like this asks for when the client pays on time. Yearly is for one that comes back after many months, so
+	// that the client hears of it earlier.
+	Amount int64
+	Yearly bool
+	// Last says that there is no next one, so nobody is asked to allow any.
+	Last bool
+}
+
+// PayAutomatic is what happened to an automatic payment.
+type PayAutomatic string
+
+// The client turned it on, somebody turned it off, or the bank refused a charge.
+const (
+	PayAutoOn     PayAutomatic = "on"
+	PayAutoOff    PayAutomatic = "off"
+	PayAutoMissed PayAutomatic = "missed"
+)
 
 // PayPlace is where money arrives. Only the records of the same company, and in the same currency, go there.
 type PayPlace struct {
@@ -94,6 +120,8 @@ type PayPage struct {
 	// CompanyID is the company of From, and Terms what to charge while there is something to pay. Neither leaves the server.
 	CompanyID string   `json:"-"`
 	Terms     PayTerms `json:"-"`
+	// Again is what the record is one time of, or nil.
+	Again *PayAgain `json:"-"`
 	// Number is how people call the record, such as "Invoice 12", Title is what it is for, and To is the name of the client.
 	Number string `json:"number"`
 	Title  string `json:"title"`
