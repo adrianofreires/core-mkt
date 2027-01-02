@@ -246,6 +246,9 @@ func payPage(ctx context.Context, tx sdk.Tx, id string) (*sdk.PayPage, error) {
 		}
 	}
 	page.Lines = o.lines
+	if page.Again, err = i.again(ctx, tx); err != nil {
+		return nil, err
+	}
 	if page.Asks() {
 		page.Terms = i.terms(o.today, page.Pay)
 	}

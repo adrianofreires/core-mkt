@@ -29,6 +29,7 @@ func (p pages) payRoutes(route *routing.Router) {
 	route.Post(at, p.paySend)
 	route.Post(at+"/link", p.payLink)
 	route.Post(at+"/stop", p.payStop)
+	route.Post(at+"/automatic/stop", p.payLeave)
 	// It takes money out of the account of the agency, and nobody takes it back.
 	route.Middleware(secondfactor.RequireIdentity{}).Post(at+"/{charge}/refund", p.payBack)
 }
@@ -126,6 +127,19 @@ func (p pages) payStop(r *web.Request) *web.Response {
 	return p.change(r, p.Write, "pay_stopped", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
 		return id, modules.StopPay(ctx, tx, p.Resource, id)
 	}, func() *web.Response { return p.back(r, outcome, "core.pay.stopped", nil) })
+}
+
+// payLeave turns off the automatic payment that the client allowed.
+func (p pages) payLeave(r *web.Request) *web.Response {
+	id := r.PathValue("record")
+	if !sdk.IsID(id) {
+		return web.Abort(http.StatusNotFound)
+	}
+	var outcome modules.Outcome
+
+	return p.change(r, p.Write, "pay_automatic_off", &outcome, func(ctx context.Context, tx sdk.Tx) (string, error) {
+		return id, modules.StopAutomatic(ctx, tx, p.Resource, id)
+	}, func() *web.Response { return p.back(r, outcome, "core.pay.auto_stopped", nil) })
 }
 
 // payBack gives money back to the client by the service that received it.

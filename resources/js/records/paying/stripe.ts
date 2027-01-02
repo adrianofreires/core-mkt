@@ -9,6 +9,7 @@ interface StripeElement {
 
 export interface StripeElements {
   create(kind: 'payment', options: Record<string, unknown>): StripeElement;
+  update(options: { setupFutureUsage: 'off_session' | null }): void;
   submit(): Promise<{ error?: { message?: string } }>;
 }
 

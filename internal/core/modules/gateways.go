@@ -42,6 +42,8 @@ func (r *Registry) addGateways(m module) error {
 		case one.IsTest == nil || one.Sign == nil || one.Account == nil || one.Listen == nil || one.Hears == nil || one.Deafen == nil || one.Warned == nil ||
 			one.Payer == nil || one.Charge == nil || one.Find == nil || one.Cancel == nil || one.Show == nil || one.Refund == nil:
 			return fail("has to have every function")
+		case one.Again != nil && (len(one.Again.Ways) == 0 || one.Again.Charge == nil || one.Again.Forget == nil):
+			return fail("keeps a way to pay without every function for it")
 		case one.Inside != nil && (one.Inside.Kind != sdk.FormStripe || len(one.Inside.Ways) == 0 || one.Inside.Fits == nil || one.Inside.Pair == nil ||
 			slices.ContainsFunc(slices.Concat([]string{one.Inside.Script}, one.Inside.Scripts, one.Inside.Frames, one.Inside.Connects), func(at string) bool {
 				return !strings.HasPrefix(at, "https://") || strings.ContainsAny(at, "; '")
@@ -140,6 +142,34 @@ func (r *Registry) Paid(ctx context.Context, tx *sql.Tx, of paylinks.Of, author 
 func (r *Registry) Awaits(ctx context.Context, tx *sql.Tx, of paylinks.Of, author string, now sdk.PayAwaited) error {
 	return r.outside(ctx, tx, paylinks.Link{Of: of, Author: author}, func(run *request, res *Resource) error {
 		if err := res.Paying.Awaits(ctx, run, of.ID, now); err != nil {
+			return err
+		}
+
+		return run.leave(ctx)
+	})
+}
+
+// PayNext are the records of what repeats that are due after a day, and PayTold tells the module what became of an automatic payment.
+func (r *Registry) PayNext(ctx context.Context, tx *sql.Tx, of paylinks.Of, author, again, after string) (ids []string, err error) {
+	err = r.outside(ctx, tx, paylinks.Link{Of: of, Author: author}, func(run *request, res *Resource) error {
+		if res.Paying.Next == nil {
+			return sdk.ErrNotFound
+		}
+		ids, err = res.Paying.Next(ctx, run, again, after)
+
+		return err
+	})
+
+	return ids, err
+}
+
+// PayTold is explained in [Registry.PayNext].
+func (r *Registry) PayTold(ctx context.Context, tx *sql.Tx, of paylinks.Of, author string, what sdk.PayAutomatic) error {
+	return r.outside(ctx, tx, paylinks.Link{Of: of, Author: author}, func(run *request, res *Resource) error {
+		if res.Paying.Told == nil {
+			return sdk.ErrNotFound
+		}
+		if err := res.Paying.Told(ctx, run, of.ID, what); err != nil {
 			return err
 		}
 

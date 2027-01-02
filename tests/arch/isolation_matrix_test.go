@@ -737,6 +737,15 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), f.id(39), f.party1()}
 		},
 	},
+	"gateway_agreements": { // What a client allowed, which nobody deletes (EM-154).
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IU"},
+		update: `next_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.gateway_agreements (id, tenant_id, gateway_id, client_id, record_key, series_id, charge_id, way, amount, currency, yearly, email, locale, author_id) VALUES ($1, $2, $3, $4, 'finance.invoice', $1, $5, 'card', 100, 'BRL', FALSE, 'ana@example.com', 'en', $6)`,
+				[]any{f.fresh(), f.tenant(), f.id(39), f.party1(), f.id(53), f.memberAdmin()}
+		},
+	},
 	"gateway_payments": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "IU"},
@@ -1550,6 +1559,8 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.gateway_payers (tenant_id, gateway_id, client_id, external_id, print) VALUES ($1, $2, $3, 'cus_1', 'x')`, tid, f.id(39), f.party1())
 			exec(tx, `INSERT INTO core.gateway_charges (id, tenant_id, gateway_id, record_key, record_id, client_id, amount, currency, due_on, stamp) VALUES ($1, $2, $3, 'finance.invoice', $4, $5, 100, 'BRL', '2030-01-01', ''), ($6, $2, $3, 'finance.invoice', $6, $5, 100, 'BRL', '2030-01-01', '')`,
 				f.id(40), tid, f.id(39), f.resource(), f.party1(), f.id(53))
+			exec(tx, `INSERT INTO core.gateway_agreements (id, tenant_id, gateway_id, client_id, record_key, series_id, charge_id, way, amount, currency, yearly, email, locale, author_id) VALUES ($1, $2, $3, $4, 'finance.invoice', $5, $1, 'card', 100, 'BRL', FALSE, 'ana@example.com', 'en', $6)`,
+				f.id(40), tid, f.id(39), f.party1(), f.resource(), f.memberAdmin())
 			exec(tx, `INSERT INTO core.gateway_payments (id, tenant_id, charge_id, way, gross, fee, paid_on, day, state) VALUES ($1, $2, $1, 'pix', 100, 1, '2026-01-01', '2026-01-01', 'registered')`, f.id(40), tid)
 			exec(tx, `INSERT INTO core.inbound_webhook_events (tenant_id, gateway_id, event_id, charge_id) VALUES ($1, $2, 'evt_1', $3)`, tid, f.id(39), f.id(40))
 			exec(tx, `INSERT INTO core.gateway_refunds (id, tenant_id, charge_id, amount, reason, denied, asked_by) VALUES ($1, $2, $1, 1, 'x', 0, $3)`, f.id(40), tid, f.memberAdmin())

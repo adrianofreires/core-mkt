@@ -5,6 +5,28 @@ export type PayState =
 
 export type PayWay = 'pix' | 'boleto' | 'card';
 
+/** paylinks.Automatic: what a client allowed, and what it does with this record (EM-154). */
+export interface Automatic {
+  /** Empty when nothing happens with this one. */
+  what: '' | 'takes' | 'more' | 'refused' | 'late';
+  /** The card, such as "Visa 4242". */
+  label: string;
+  /** The most that each charge may be. */
+  upTo: number;
+  currency: string;
+  since: string;
+  /** Who hears before each charge. Only the team reads it. */
+  email?: string;
+}
+
+/** What a client may allow while they pay. */
+export interface Keep {
+  ways: PayWay[];
+  upTo: number;
+  /** They came by a link without an e-mail, and have to write one. */
+  asks: boolean;
+}
+
 /** gateways.Offer: how the client pays here, when a service charges the invoice. */
 export interface Offer {
   ways: PayWay[];
@@ -12,6 +34,8 @@ export interface Offer {
   coming: boolean;
   /** No money is real. */
   test: boolean;
+  automatic?: Automatic;
+  keep?: Keep;
   /** What draws the ways that the client finishes on the page. */
   form?: { kind: 'stripe'; name: string; key: string; script: string; ways: PayWay[] };
 }
@@ -90,4 +114,8 @@ export interface PayDesk {
   /** The client cannot pay by a service without the number of their company. */
   nameless: boolean;
   currency: string;
+  /** What the client allowed, or null. */
+  automatic: Automatic | null;
+  /** When the record is due. */
+  due: string;
 }

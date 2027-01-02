@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -38,12 +39,17 @@ type stripe struct {
 	order   []string
 	hook    map[string]any
 	hooks   int
+	// customers have the card of each one, or nothing yet, denies says that the bank refuses one without
+	// the client there, and down that no answer comes.
+	customers map[string]string
+	denies    bool
+	down      bool
 }
 
 func newStripe(t *testing.T) (a *agencyTeam, service *stripe, reals string) {
 	t.Helper()
 	a, other, _ := newAsaas(t)
-	service = &stripe{t: t, a: a, other: other, key: stripeKey, intents: map[string]map[string]any{}, once: map[string]string{}}
+	service = &stripe{t: t, a: a, other: other, key: stripeKey, intents: map[string]map[string]any{}, once: map[string]string{}, customers: map[string]string{}}
 	other.store.Client.Transport = service
 
 	return a, service, a.newAccount("Stripe", "0 BRL")
@@ -100,16 +106,50 @@ func (s *stripe) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 
 		return say(http.StatusOK, s.hook)
+	case what == "POST customers":
+		if form.Get("name") != "" || form.Get("email") != "" {
+			s.t.Error("the service learns who the client is")
+		}
+		id := "cus_" + r.Header.Get("Idempotency-Key")
+		s.customers[id] = ""
+
+		return say(http.StatusOK, map[string]any{"id": id})
+	case what == "DELETE customers":
+		if _, ok := s.customers[parts[1]]; !ok {
+			return say(http.StatusNotFound, nil)
+		}
+		delete(s.customers, parts[1])
+
+		return say(http.StatusOK, map[string]any{"deleted": true})
+	case what == "GET payment_methods":
+		return say(http.StatusOK, map[string]any{"data": []any{}})
 	case what == "POST payment_intents" && len(parts) == 1:
+		if s.down && form.Get("off_session") == "true" {
+			return say(http.StatusServiceUnavailable, nil)
+		}
 		once := r.Header.Get("Idempotency-Key")
 		if id := s.once[once]; once != "" && id != "" {
-			return say(http.StatusOK, s.intents[id])
+			return say(http.StatusOK, map[string]any{"id": id, "client_secret": id + "_secret"})
 		}
 		id := "pi_" + strings.ReplaceAll(sdk.NewID(), "-", "")
 		amount, _ := strconv.Atoi(form.Get("amount"))
 		s.intents[id] = map[string]any{"id": id, "client_secret": id + "_secret", "status": "requires_payment_method", "amount": amount, "currency": form.Get("currency"), "metadata": map[string]string{"core_mkt": form.Get("metadata[core_mkt]")}}
 		if s.once[once] = id; once != "" {
 			s.order = append(s.order, id)
+		}
+		s.intents[id]["setup_future_usage"], s.intents[id]["customer"] = form.Get("setup_future_usage"), form.Get("customer")
+		if form.Get("off_session") == "true" {
+			if card := s.customers[form.Get("customer")]; card == "" || card != form.Get("payment_method") || form.Get("confirm") != "true" {
+				s.t.Errorf("a charge of a card that nobody left: %v", form)
+			}
+			if s.denies {
+				return say(http.StatusPaymentRequired, map[string]any{"error": map[string]any{"type": "card_error", "payment_intent": map[string]any{"id": id}}})
+			}
+			s.pays(s.intents[id], true)
+			said := maps.Clone(s.intents[id])
+			said["latest_charge"] = "ch_1" // As the real one, which says more only to who asks.
+
+			return say(http.StatusOK, said)
 		}
 
 		return say(http.StatusOK, s.intents[id])
@@ -154,6 +194,11 @@ func (s *stripe) pays(one map[string]any, arrived bool) {
 		amount = amount * 54 / 10
 	}
 	one["status"] = "succeeded"
+	if one["setup_future_usage"] == "off_session" { // It keeps the card of who allowed it.
+		card := "pm_" + one["id"].(string)
+		s.customers[one["customer"].(string)] = card
+		one["payment_method"] = map[string]any{"id": card, "card": map[string]any{"brand": "visa", "last4": "4242"}}
+	}
 	one["latest_charge"] = map[string]any{"amount": one["amount"], "currency": one["currency"], "created": time.Now().Unix(),
 		"balance_transaction": map[string]any{"amount": amount, "fee": 10_00, "currency": "brl", "status": status, "available_on": time.Now().Unix()}}
 }

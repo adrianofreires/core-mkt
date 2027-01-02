@@ -13,6 +13,7 @@ import {
 import { CheckingLink, EntryLayout, useLinkToken } from '../layouts/EntryLayout';
 import type { GuestProps } from '../layouts/GuestLayout';
 import { CARD, H2, MUTED } from '../records/look';
+import { AutomaticPart } from '../records/paying/AutomaticPart';
 import type { Offer, PayPage, PayState } from '../records/paying/pay';
 import { Ways } from '../records/paying/Ways';
 
@@ -143,6 +144,10 @@ function Invoice({ page, offer, pays, file }: InvoiceProps) {
         )}
       </section>
 
+      {offer?.automatic && page.state !== 'void' && (
+        <AutomaticPart of={offer.automatic} due={page.due} stop={pays && `${PATH}/automatic/stop`} />
+      )}
+
       {!end && (
         <Part title={t('core.pay.how')}>
           {offer?.coming ? (
@@ -157,6 +162,7 @@ function Invoice({ page, offer, pays, file }: InvoiceProps) {
                 currency={page.currency}
                 path={pays}
                 how={page.how}
+                agency={agency.name}
               />
             </>
           ) : (

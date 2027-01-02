@@ -30,6 +30,9 @@ func (r *Resource) checkPaying() error {
 		if (p.Auto != nil) != (p.Turn != nil) {
 			return errors.New("Paying needs Auto and Turn, or none")
 		}
+		if (p.Next != nil) != (p.Told != nil) || p.Next != nil && !with {
+			return errors.New("Paying needs Next and Told, with Paid, or none")
+		}
 	}
 
 	return nil
@@ -68,6 +71,9 @@ type PayDesk struct {
 	Payments []paylinks.Payment `json:"payments"`
 	Refunds  bool               `json:"refunds"`
 	Currency string             `json:"currency"`
+	// Automatic is the payment that the client allowed, or nil (EM-154).
+	Automatic *paylinks.Automatic `json:"automatic"`
+	Due       string              `json:"due"`
 }
 
 func (r *request) payOf(kind, id string) paylinks.Of {
@@ -94,7 +100,7 @@ func PayDeskOf(ctx context.Context, tx sdk.Tx, res *Resource, id string) (*PayDe
 		return nil, err
 	}
 	door := r.reg.door
-	desk := &PayDesk{Asks: page.Asks(), Closed: !door.Exists(), Mails: door.Mails, Copies: door.Mode == portal.Open, Max: paylinks.MaxMessage, Currency: page.Currency}
+	desk := &PayDesk{Asks: page.Asks(), Closed: !door.Exists(), Mails: door.Mails, Copies: door.Mode == portal.Open, Max: paylinks.MaxMessage, Currency: page.Currency, Due: page.Due}
 	desk.Stops = r.Can(res.Write) && !r.who.Principal.IsPreview
 	desk.Refunds = r.reg.Charged(r.who.Principal) == res
 	desk.Sends = desk.Asks && !desk.Closed && desk.Stops
@@ -105,6 +111,12 @@ func PayDeskOf(ctx context.Context, tx sdk.Tx, res *Resource, id string) (*PayDe
 		}
 		if desk.Payments, err = paylinks.Payments(ctx, r.tx, r.payOf(res.Kind, id)); err != nil {
 			return err
+		}
+		if desk.Automatic, err = paylinks.AutomaticOf(ctx, r.tx, r.payOf(res.Kind, id), page); err != nil {
+			return err
+		}
+		if desk.Automatic != nil && !r.Can(readsClients) {
+			desk.Automatic.Email = ""
 		}
 		for i := range desk.Payments {
 			one := &desk.Payments[i]
@@ -250,6 +262,27 @@ func StopPay(ctx context.Context, tx sdk.Tx, res *Resource, id string) error {
 
 		return err
 	})
+}
+
+// StopAutomatic turns off the automatic payment that a client allowed (EM-154). Only they turn it on again.
+func StopAutomatic(ctx context.Context, tx sdk.Tx, res *Resource, id string) error {
+	r := tx.(*request)
+	page, err := r.mayPay(ctx, res, id)
+	if err != nil {
+		return err
+	}
+	var a *paylinks.Agreement
+	if err := rls.AsSystem(ctx, r.tx, func() error {
+		if a, err = paylinks.AgreementOf(ctx, r.tx, r.tenant(), r.entity(res.Kind), page); err != nil || a == nil {
+			return err
+		}
+
+		return paylinks.EndAgreement(ctx, r.tx, a.Tenant, a.ID, "team")
+	}); err != nil || a == nil {
+		return err
+	}
+
+	return res.Paying.Told(ctx, tx, id, sdk.PayAutoOff)
 }
 
 // PayLocale is the language in which the client of a page reads it.

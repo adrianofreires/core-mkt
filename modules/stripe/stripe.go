@@ -83,7 +83,8 @@ func (module) Gateways() []sdk.Gateway {
 			Pair: pair,
 		},
 		Account: account, Listen: listen, Hears: hears, Deafen: deafen, Warned: warned,
-		Payer: payer, Charge: charge, Find: find, Cancel: cancel, Show: show, Refund: refund,
+		Payer: payer, Charge: charge, Find: find, Cancel: cancel, Show: show, Refund: refund, Ready: ready,
+		Again: &sdk.GatewayAgain{Ways: []sdk.PayWay{sdk.PayCard}, Charge: again, Forget: forget},
 	}}
 }
 
@@ -228,18 +229,107 @@ func warned(headers map[string][]string, body []byte, secret string) (w sdk.Gate
 	return w, nil
 }
 
-// payer needs nothing: a card pays without a customer there, and Stripe learns only what the client writes in its own form.
+// payer needs nothing: a card pays without a customer there, and Stripe learns only what the client writes in its own form. Who allows the
+// next charges gets one that says nothing about them: see [customer].
 func payer(context.Context, sdk.GatewayCall, sdk.GatewayPayer) (string, error) { return "", nil }
 
 func charge(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharge) (sdk.GatewayCharged, error) {
-	about := []rune(c.About)
+	fields, payer := asked(c), ""
+	if c.Keeps {
+		var err error
+		if payer, err = customer(ctx, call, c.Ref); err != nil {
+			return sdk.GatewayCharged{}, err
+		}
+		fields.Set("customer", payer)
+		fields.Set("setup_future_usage", "off_session")
+	}
 	var made intent
-	err := call.Do(ctx, "POST", "/payment_intents", sdk.GatewayForm{Once: c.Ref, Fields: form(
+	err := call.Do(ctx, "POST", "/payment_intents", sdk.GatewayForm{Once: c.Ref, Fields: fields}, &made)
+	charged := made.read(nil)
+	charged.Kept.Payer = payer
+
+	return charged, err
+}
+
+func asked(c sdk.GatewayCharge) url.Values {
+	about := []rune(c.About)
+
+	return form(
 		"amount", strconv.FormatInt(c.Today, 10), "currency", strings.ToLower(c.Amount.Currency), "allowed_payment_method_types[]", "card",
 		"description", string(about[:min(len(about), 500)]), "metadata["+reference+"]", c.Ref,
-	)}, &made)
+	)
+}
 
-	return made.read(nil), err
+const customers = "/customers"
+
+// customer makes one for each yes of a client, so that deleting it erases exactly the card of that yes. Stripe learns no name from here.
+func customer(ctx context.Context, call sdk.GatewayCall, ref string) (string, error) {
+	var made struct {
+		ID string `json:"id"`
+	}
+	err := call.Do(ctx, "POST", customers, sdk.GatewayForm{Once: ref + "-payer", Fields: form("description", "Core MKT", "metadata["+reference+"]", ref)}, &made)
+
+	return made.ID, err
+}
+
+// forget deletes the customer, and Stripe erases the card with it.
+func forget(ctx context.Context, call sdk.GatewayCall, kept sdk.GatewayKept) error {
+	err := call.Do(ctx, "DELETE", customers+"/"+url.PathEscape(kept.Payer), nil, nil)
+	if errors.Is(err, sdk.ErrNotFound) {
+		return nil
+	}
+
+	return err
+}
+
+// ready proves that the key may keep a card, so that no client finds out first that it may not.
+func ready(ctx context.Context, call sdk.GatewayCall, _ []sdk.PayWay) error {
+	id, err := customer(ctx, call, sdk.NewID())
+	if err == nil {
+		if err = forget(ctx, call, sdk.GatewayKept{Payer: id}); err == nil {
+			err = call.Do(ctx, "GET", "/payment_methods?limit=1", nil, nil)
+		}
+	}
+	if errors.Is(err, sdk.ErrGatewayKey) {
+		return &sdk.Refusal{Key: "stripe.gateway.stripe_key_wrong"}
+	}
+
+	return err
+}
+
+// again charges a card that the client left. When the bank refuses, or wants the client there, the charge ends at once.
+func again(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharge, kept sdk.GatewayKept) (sdk.GatewayCharged, error) {
+	fields := asked(c)
+	fields.Set("customer", kept.Payer)
+	fields.Set("payment_method", kept.ID)
+	fields.Set("off_session", "true")
+	fields.Set("confirm", "true")
+	var made struct { // Only [find] reads the rest: here the payment comes as an ID alone.
+		ID string `json:"id"`
+	}
+	err := call.Do(ctx, "POST", "/payment_intents", sdk.GatewayForm{Once: c.Ref, Fields: fields}, &made)
+	if refusal, ok := errors.AsType[*sdk.GatewayRefusal](err); ok {
+		var said struct {
+			Error struct {
+				Intent struct {
+					ID string `json:"id"`
+				} `json:"payment_intent"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(refusal.Body, &said) == nil && said.Error.Intent.ID != "" {
+			if failed := cancel(ctx, call, said.Error.Intent.ID); failed != nil && !isRefusal(failed) { // It is already over, or nobody knows.
+				return sdk.GatewayCharged{}, failed
+			}
+		}
+	}
+
+	return sdk.GatewayCharged{ID: made.ID}, err
+}
+
+func isRefusal(err error) bool {
+	_, ok := errors.AsType[*sdk.GatewayRefusal](err)
+
+	return ok
 }
 
 // move is what happened to the balance.
@@ -256,6 +346,9 @@ type intent struct {
 	Secret   string            `json:"client_secret"`
 	Status   string            `json:"status"`
 	Metadata map[string]string `json:"metadata"`
+	Future   string            `json:"setup_future_usage"`
+	Customer string            `json:"customer"`
+	Method   json.RawMessage   `json:"payment_method"` // Its ID, or all of it.
 	Charge   *struct {
 		Amount   int64  `json:"amount"`
 		Currency string `json:"currency"`
@@ -290,6 +383,7 @@ func (p intent) read(disputes []dispute) sdk.GatewayCharged {
 	if p.Status != "succeeded" || p.Charge == nil {
 		return c
 	}
+	c.Kept = p.kept()
 	paid := p.Charge
 	c.State, c.Gross, c.PaidAt = sdk.GatewayComing, paid.Amount, time.Unix(paid.Created, 0)
 	exchanged := false
@@ -338,10 +432,31 @@ func (p intent) read(disputes []dispute) sdk.GatewayCharged {
 	return c
 }
 
+// kept is the card of who allowed the next charges.
+func (p intent) kept() (k sdk.GatewayKept) {
+	var method struct {
+		ID   string `json:"id"`
+		Card struct {
+			Brand string `json:"brand"`
+			Last  string `json:"last4"`
+		} `json:"card"`
+	}
+	if p.Future != "off_session" || p.Customer == "" || json.Unmarshal(p.Method, &method) != nil || method.ID == "" {
+		return k
+	}
+	k = sdk.GatewayKept{Payer: p.Customer, ID: method.ID, Label: method.Card.Last}
+	if brand := method.Card.Brand; brand != "" {
+		name := map[string]string{"amex": "American Express", "diners": "Diners Club", "jcb": "JCB", "unionpay": "UnionPay"}[brand]
+		k.Label = cmp.Or(name, strings.ToUpper(brand[:1])+brand[1:]) + " " + method.Card.Last
+	}
+
+	return k
+}
+
 func find(ctx context.Context, call sdk.GatewayCall, id string) (sdk.GatewayCharged, error) {
 	var found intent
-	asked := form("expand[]", "latest_charge.balance_transaction", "expand[]", "latest_charge.refunds.data.balance_transaction").Encode()
-	if err := call.Do(ctx, "GET", "/payment_intents/"+url.PathEscape(id)+"?"+asked, nil, &found); err != nil {
+	wanted := form("expand[]", "payment_method", "expand[]", "latest_charge.balance_transaction", "expand[]", "latest_charge.refunds.data.balance_transaction").Encode()
+	if err := call.Do(ctx, "GET", "/payment_intents/"+url.PathEscape(id)+"?"+wanted, nil, &found); err != nil {
 		return sdk.GatewayCharged{}, err
 	}
 	var all struct {

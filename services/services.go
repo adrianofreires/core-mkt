@@ -175,7 +175,7 @@ func (s *Services) PushSender(pool *sql.DB, root string) push.Sender {
 // GatewayStore receives the money of the agencies. root is the address of this installation.
 func (s *Services) GatewayStore(pool *sql.DB, root string) *gateways.Store {
 	return &gateways.Store{
-		DB: pool, Keys: s.VaultKeys, Reg: s.Modules, Client: s.Gateways,
+		DB: pool, Keys: s.VaultKeys, Reg: s.Modules, Client: s.Gateways, Door: s.Portal,
 		Address: func(ctx context.Context, tenant string) (string, error) {
 			return portal.AgencyAddress(ctx, pool, tenant, root)
 		},

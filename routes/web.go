@@ -590,6 +590,7 @@ func guestLinks(route *routing.Router) {
 	route.Post(paylinks.Path+"/visits", paying.Visit)
 	route.Get(paylinks.Path+"/file", paying.File)
 	route.Post(paylinks.Path+"/pay", paying.Pay)
+	route.Post(paylinks.Path+"/automatic/stop", paying.Leave)
 	route.Middleware(portal.RequireCode{}).Group(func(route *routing.Router) {
 		route.Get(portal.GuestPath+"/{kind}/{record}", portal.ByLink)
 		route.Get(portal.GuestPath+"/{kind}/{record}/files/{file}/open", portal.ApprovalFile)

@@ -83,6 +83,8 @@ type Gateway struct {
 	// Ready says what the account of the agency still lacks for these ways, as a [Refusal], so that no client finds it first. It may
 	// be nil.
 	Ready func(ctx context.Context, call GatewayCall, ways []PayWay) error
+	// Again charges a client who allowed it once, without them there (EM-154), or is nil.
+	Again *GatewayAgain
 	// Show returns what the client needs to pay a charge in one way.
 	Show func(ctx context.Context, call GatewayCall, charge GatewayCharged, way PayWay) (GatewayShown, error)
 }
@@ -102,6 +104,22 @@ type GatewayInside struct {
 	Fits func(public, key string) bool
 	Pair func(ctx context.Context, call, public GatewayCall) error
 }
+
+// GatewayAgain is for a service that keeps how a client paid, so that it may charge the next ones. The Core only does it after the
+// client said yes, up to the amount that they read, and after an e-mail about each charge.
+type GatewayAgain struct {
+	// Ways are those that the service keeps. A charge with [GatewayCharge.Keeps] is how a client allows it.
+	Ways []PayWay
+	// Charge takes the money now. The same Ref never charges twice, so the Core asks again when the answer got lost. A
+	// [GatewayRefusal] says that the bank refused, and then nothing is left open there.
+	Charge func(ctx context.Context, call GatewayCall, charge GatewayCharge, kept GatewayKept) (GatewayCharged, error)
+	// Forget makes the service erase what it kept, and is no mistake when it is already gone.
+	Forget func(ctx context.Context, call GatewayCall, kept GatewayKept) error
+}
+
+// GatewayKept is how a service calls a client who allowed the next charges, and what they pay with. Label is what the client knows it
+// by, such as "Visa 4242". None of them is a secret, and none pays without the key of the agency.
+type GatewayKept struct{ Payer, ID, Label string }
 
 // FormStripe is the only [GatewayInside.Kind] for now.
 const FormStripe = "stripe"
@@ -127,6 +145,9 @@ func (g *Gateway) Texts() []string {
 
 	return all
 }
+
+// Keeps reports whether a client who pays in one way may allow the next charges.
+func (g *Gateway) Keeps(way PayWay) bool { return g.Again != nil && slices.Contains(g.Again.Ways, way) }
 
 // Charges reports whether the service charges in a currency.
 func (g *Gateway) Charges(currency string) bool { return slices.Contains(g.Currencies, currency) }
@@ -219,6 +240,8 @@ type GatewayCharge struct {
 	Today int64
 	// Ways are those that the client may choose.
 	Ways []PayWay
+	// Keeps says that the client allows the next charges too: see [GatewayAgain].
+	Keeps bool
 	// Discount is for who pays until Due, and Fine and Interest, in hundredths of a percent, for who pays after it. The interest
 	// is of a month.
 	Discount       int64
@@ -259,6 +282,8 @@ type GatewayCharged struct {
 	// Back is what went back to the client, Moving what is on its way, and Denied how many times the service gave up.
 	Back, Moving int64
 	Denied       int
+	// Kept is what the service keeps of who allowed the next charges. Its ID is only there after they paid.
+	Kept GatewayKept
 	// Link is the PDF of a boleto, and Page where the client pays with a card. Both are of the service, or empty.
 	Link, Page string
 }
