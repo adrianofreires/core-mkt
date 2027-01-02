@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 
+	"github.com/adrianofreires/core-mkt/handlers/page"
 	"github.com/adrianofreires/core-mkt/sdk"
 )
 
@@ -253,6 +254,27 @@ func TestTheChoicesAboutInvoices(t *testing.T) {
 		return a.sendFrom(browser, choicesPath, http.MethodPost, choicesPath+"/"+name, map[string]any{"on": on})
 	}
 	assertText(t, "both start off", choices(a.owner), "off off")
+	// Both pages are in the group of the finances, which leaves with the module, and so do they.
+	groups := func(path string) map[string]string {
+		found := map[string]string{}
+		for _, one := range a.open(a.owner, path).Prop[[]page.Section]("sections") {
+			found[one.Path] = one.Group
+		}
+
+		return found
+	}
+	for _, path := range []string{choicesPath, paymentsPath, "/app/finance/categories"} {
+		if in := groups(choicesPath)[path]; in != "finance.module.name" {
+			t.Errorf("%s is in %q", path, in)
+		}
+	}
+	a.sendFrom(a.owner, modulesPath, http.MethodDelete, modulesPath+"/finance/activation", nil)
+	if left := groups(modulesPath); left[choicesPath] != "" || left[paymentsPath] != "" {
+		t.Errorf("without the finances, the settings still have %v", left)
+	}
+	a.open(a.owner, choicesPath).AssertNotFound()
+	a.open(a.owner, paymentsPath).AssertNotFound()
+	a.sendFrom(a.owner, modulesPath, http.MethodPost, modulesPath+"/finance/activation", nil)
 	turn(a.owner, "creating", true).AssertPropCount("errors", 0)
 	assertText(t, "only the first one", choices(a.owner), "on off")
 	turn(a.owner, "sending", true).AssertPropCount("errors", 0)

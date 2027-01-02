@@ -71,8 +71,6 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageAgency(), AgencyPath, "agency", "building", agency)
 	add(p.CanManageAgency(), CompaniesPath, "companies", "briefcase", agency)
 	add(p.CanManageServices(), ServicesPath, "services", "banknote", agency)
-	add(len(registry.Gateways(p)) > 0 && registry.Charged(p) != nil, PaymentsPath, "payments", "banknote", agency)
-	add(registry.Automated(p) != nil, InvoicesPath, "invoices", "file", agency)
 	add(p.CanManageAgency(), BrandPath, "brand", "palette", agency)
 	add(p.CanManageAgency(), PapersPath, "papers", "file", agency)
 	add(p.CanManageAgency(), FieldsPath, "fields", "form", agency)
@@ -94,6 +92,7 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 	add(p.CanManageAgency(), ClientsPath, "clients", "form", clients)
 	add(p.CanManagePortal(), PortalPath, "portal", "eye", clients)
 	add(p.CanKeepAccesses(), AccessesPath, "accesses", "lock", clients)
+	charged, automated := registry.Charged(p), registry.Automated(p)
 	for _, resource := range registry.Resources() {
 		if resource.Paper != nil && resource.Paper.Signing != nil && resource.Paper.Signing.Send != "" && resource.Inside == "" && resource.Allows(p) && p.CanManageAgency() {
 			all = append(all, Section{SigningPath, "core.settings.signing", "core.settings.signing_about", "pencil", resource.Module + ".module.name", resource.Module})
@@ -107,6 +106,13 @@ func Sections(registry *modules.Registry, p *auth.Principal) []Section {
 			all = append(all, Section{
 				ListPath(resource), resource.Key(resource.Module, list.Name), resource.Key(resource.Module, list.Name+"_about"), list.Icon, resource.Module + ".module.name", resource.Module,
 			})
+		}
+		// The Core has the pages about the money, and the module that has it says in which group they go.
+		if resource == charged && len(registry.Gateways(p)) > 0 {
+			all = append(all, Section{PaymentsPath, "core.settings.payments", "core.settings.payments_about", "banknote", resource.Module + ".module.name", resource.Module})
+		}
+		if resource == automated {
+			all = append(all, Section{InvoicesPath, "core.settings.invoices", "core.settings.invoices_about", "file", resource.Module + ".module.name", resource.Module})
 		}
 		if library := resource.Library; library != nil && resource.Allows(p) && p.HasPermission(library.Permission) {
 			all = append(all, Section{
