@@ -478,8 +478,12 @@ func TestRemindingWhoHasNotSigned(t *testing.T) {
 	contract := a.drafted("Blog")
 	a.sendsLinks(contract, links(0, "joana@example.com"))
 	a.letter("sign_invite")
+	var sent time.Time // The days count from the one of the e-mail, also when the test goes past midnight.
+	if err := a.admin().QueryRow(`SELECT MAX(created_at) FROM core.sign_mails WHERE tenant_id = $1`, a.tenant()).Scan(&sent); err != nil {
+		t.Fatal(err)
+	}
 	at := func(days, hour int) time.Time {
-		day := time.Now().UTC().AddDate(0, 0, days)
+		day := sent.UTC().AddDate(0, 0, days)
 
 		return time.Date(day.Year(), day.Month(), day.Day(), hour, 5, 0, 0, time.UTC)
 	}

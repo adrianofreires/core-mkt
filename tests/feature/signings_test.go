@@ -457,20 +457,25 @@ func TestForHowLongAnAgencyKeepsAContract(t *testing.T) {
 
 func TestARuleForSignaturesThatStopped(t *testing.T) {
 	a := newContractTeam(t)
-	today := time.Now().UTC().Format(time.DateOnly)
+	// The rules run on days with work, so the last day is the first one of them: today is already over for them on a weekend.
+	last := workday(t, 0)
+	after := last.AddDate(0, 0, 1)
+	for after.Weekday() == time.Saturday || after.Weekday() == time.Sunday {
+		after = after.AddDate(0, 0, 1)
+	}
 	contract, _ := a.agreed("Blog", nil)
 	short, _ := a.agreed("Short", nil)
 	a.step(a.owner, contract, "", nil)
-	a.step(a.owner, short, "", map[string]any{"until": today})
+	a.step(a.owner, short, "", map[string]any{"until": last.Format(time.DateOnly)})
 	if one := a.rule(ruleWaiting); !one.Enabled || one.Settings.Days != 7 || one.Settings.Repeat != automations.Weekly {
 		t.Errorf("the rule is %+v", one)
 	}
-	a.agenda(workday(t, 0))
+	a.agenda(last)
 	got := a.ruled(a.owner)
 	if slices.ContainsFunc(got, func(one string) bool { return strings.HasPrefix(one, "waiting") }) {
 		t.Errorf("got %q", got)
 	}
-	a.agenda(workday(t, 2))
+	a.agenda(after)
 	if got := a.ruled(a.owner); !slices.Contains(got, "waiting 1: Short") {
 		t.Errorf("got %q", got)
 	}
