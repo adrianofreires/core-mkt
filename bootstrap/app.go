@@ -73,6 +73,11 @@ func OptionsWith(entries []modules.Entry) laravel.Options {
 			if env.String("CACHE_STORE", "") == "" && env.String("DATABASE_URL", "") != "" {
 				cfg.Cache.Store = "database"
 			}
+			// The domains are of the agencies, so no installation has APP_URL, and the framework would say http. From here come the
+			// links of the e-mails that the worker sends, and the address where the services warn, which has to be https.
+			if env.String("APP_URL", "") == "" && cfg.App.Env == config.Production {
+				cfg.App.URL = "https://localhost"
+			}
 			// Cookies never reach another subdomain (ADR-01).
 			cfg.Session.Domain = ""
 			// Sessions hold link tokens and keys of second factors for a while.
