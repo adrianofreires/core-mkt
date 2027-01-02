@@ -105,7 +105,7 @@ export default function SettingsMessage({ template, sender, maxSubject, maxBody,
     <SettingsLayout
       wide
       title={name}
-      help={`${moduleText(`core.messages.${template.id}_about`)}${fixed ? ` ${t('core.messages.fixed')}` : ''}`}
+      help={`${moduleText(`core.messages.${template.id}_about`)}${fixed && template.group !== 'paying' ? ` ${t('core.messages.fixed')}` : ''}`}
       action={
         !fixed && (
           <span className="flex shrink-0 items-center text-sm">

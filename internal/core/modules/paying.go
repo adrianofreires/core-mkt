@@ -30,6 +30,9 @@ func (r *Resource) checkPaying() error {
 		if (p.Auto != nil) != (p.Turn != nil) {
 			return errors.New("Paying needs Auto and Turn, or none")
 		}
+		if (p.Reminds != nil) != (p.Remind != nil) {
+			return errors.New("Paying needs Reminds and Remind, or none")
+		}
 		if (p.Next != nil) != (p.Told != nil) || p.Next != nil && !with {
 			return errors.New("Paying needs Next and Told, with Paid, or none")
 		}
@@ -202,6 +205,43 @@ func (r *request) PageSent(ctx context.Context, kind, id string) (sent bool, err
 	})
 
 	return sent, err
+}
+
+func (r *request) RemindPage(ctx context.Context, kind, id string) (sdk.PaySilence, error) {
+	if !r.chore {
+		return "", sdk.ErrNotFound
+	}
+
+	return r.reminds(ctx, kind, id, true)
+}
+
+func (r *request) PageReminds(ctx context.Context, kind, id string) (sdk.PaySilence, error) {
+	return r.reminds(ctx, kind, id, false)
+}
+
+func (r *request) reminds(ctx context.Context, kind, id string, send bool) (why sdk.PaySilence, err error) {
+	res := r.reg.byKey(r.entity(kind))
+	if res == nil || res.Paying == nil {
+		return "", sdk.ErrNotFound
+	}
+	if !r.reg.door.Exists() || !r.reg.door.Mails {
+		return sdk.PaySilentClosed, nil
+	}
+	page, err := res.Paying.Page(ctx, r, id)
+	if err != nil {
+		return "", err
+	}
+	err = rls.AsSystem(ctx, r.tx, func() error {
+		of := r.payOf(kind, id)
+		link, silent, err := paylinks.Reminds(ctx, r.tx, r.reg.door, of, page)
+		if why = silent; err != nil || why != "" || !send {
+			return err
+		}
+
+		return paylinks.Remind(ctx, r.tx, of, link, r.who.Principal.MembershipID)
+	})
+
+	return why, err
 }
 
 // inField is a refusal at the top of a form.

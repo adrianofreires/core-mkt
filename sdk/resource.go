@@ -1181,6 +1181,10 @@ type Tx interface {
 	SendPage(ctx context.Context, kind, id string) error
 	// PageSent reports whether somebody already sent that page, or copied its link, so that the system never sends it again alone.
 	PageSent(ctx context.Context, kind, id string) (bool, error)
+	// RemindPage sends the page again, as a reminder, to the address that received it last. Nothing goes when it returns a reason, which
+	// PageReminds says without sending anything.
+	RemindPage(ctx context.Context, kind, id string) (PaySilence, error)
+	PageReminds(ctx context.Context, kind, id string) (PaySilence, error)
 	// PayOffers are the ways in which a [Gateway] may charge a record whose money goes to a place, without any when nobody connected one.
 	// PayChanged says that what a record asks for changed, so that a charge that is not right anymore ends at once, and not only when
 	// the worker looks at it again.

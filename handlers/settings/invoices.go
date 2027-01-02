@@ -17,10 +17,11 @@ import (
 	"github.com/adrianofreires/core-mkt/services"
 )
 
-// This file has what the system does on its own with the invoices: creating them (EM-133), and sending them (EM-152). Each choice
+// This file has what the system does on its own with the invoices: creating them (EM-133), sending them (EM-152), and reminding the
+// clients of them (EM-159). Each choice
 // keeps its own permission, and whoever may make only one of them finds only that one.
 
-// Invoices has both choices.
+// Invoices has the choices.
 func Invoices(r *web.Request) *web.Response {
 	principal, err := auth.MustPrincipalFromContext(r.Context())
 	if err != nil {
@@ -33,6 +34,7 @@ func Invoices(r *web.Request) *web.Response {
 	}
 	who := modules.Who{Principal: principal, Locale: middleware.CurrentLocale(r.Context()), IP: r.IP()}
 	var creating, sending *sdk.ReadyAuto
+	var reminding *sdk.PayReminders
 	if err := all.Modules.Read(r.Context(), db.From(r).Pool(), who, res, func(ctx context.Context, tx sdk.Tx) error {
 		if res.Ready.Sees(tx) {
 			ready, err := res.Ready.Look(ctx, tx, "")
@@ -44,7 +46,10 @@ func Invoices(r *web.Request) *web.Response {
 		if !sends(all, principal, res) {
 			return nil
 		}
-		sending, err = res.Paying.Auto(ctx, tx)
+		if sending, err = res.Paying.Auto(ctx, tx); err != nil || res.Paying.Reminds == nil {
+			return err
+		}
+		reminding, err = res.Paying.Reminds(ctx, tx)
 
 		return err
 	}); err != nil {
@@ -52,7 +57,7 @@ func Invoices(r *web.Request) *web.Response {
 	}
 
 	return page.Settings(r, "SettingsInvoices", "core.settings.invoices", inertia.Props{
-		"texts": res.Key(res.Module, ""), "creating": creating, "sending": sending, "maySend": all.Portal.Exists() && all.Portal.Mails,
+		"texts": res.Key(res.Module, ""), "creating": creating, "sending": sending, "reminding": reminding, "maySend": all.Portal.Exists() && all.Portal.Mails,
 	})
 }
 
@@ -98,6 +103,35 @@ func turnInvoices(r *web.Request, name, action string, turn func(ctx context.Con
 		done = "core.invoices." + name + "_on"
 	}
 
+	return changeInvoices(r, done, action, map[string]any{"on": sent.On}, func(ctx context.Context, tx sdk.Tx, p *auth.Principal, res *modules.Resource) error {
+		return turn(ctx, tx, p, res, sent.On)
+	})
+}
+
+// SetReminders chooses the days on which the system reminds the clients, and none turns it off (EM-159).
+func SetReminders(r *web.Request) *web.Response {
+	var sent struct {
+		Days []int `json:"days"`
+	}
+	if err := r.BindInto(&sent); err != nil {
+		return web.Fail(err)
+	}
+	done := "core.invoices.reminding_off"
+	if len(sent.Days) > 0 {
+		done = "core.invoices.reminding_on"
+	}
+	all := services.From(r.Context())
+
+	return changeInvoices(r, done, "pay_reminders", map[string]any{"days": sent.Days}, func(ctx context.Context, tx sdk.Tx, p *auth.Principal, res *modules.Resource) error {
+		if all.Modules.Charged(p) != res || res.Paying.Remind == nil || len(sent.Days) > 0 && (!all.Portal.Exists() || !all.Portal.Mails) {
+			return sdk.ErrNotFound
+		}
+
+		return res.Paying.Remind(ctx, tx, sent.Days)
+	})
+}
+
+func changeInvoices(r *web.Request, done, action string, details map[string]any, fn func(ctx context.Context, tx sdk.Tx, p *auth.Principal, res *modules.Resource) error) *web.Response {
 	return change(r, page.InvoicesPath, done, nil, func(p *auth.Principal) error {
 		registry := services.From(r.Context()).Modules
 		res := registry.Automated(p)
@@ -106,7 +140,7 @@ func turnInvoices(r *web.Request, name, action string, turn func(ctx context.Con
 		}
 		who := modules.Who{Principal: p, Locale: middleware.CurrentLocale(r.Context()), IP: r.IP()}
 
-		return registry.Change(r.Context(), db.From(r).Pool(), who, res, res.Write, action, &modules.Outcome{Details: map[string]any{"on": sent.On}},
-			func(ctx context.Context, tx sdk.Tx) (string, error) { return "", turn(ctx, tx, p, res, sent.On) })
+		return registry.Change(r.Context(), db.From(r).Pool(), who, res, res.Write, action, &modules.Outcome{Details: details},
+			func(ctx context.Context, tx sdk.Tx) (string, error) { return "", fn(ctx, tx, p, res) })
 	})
 }
