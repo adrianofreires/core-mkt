@@ -1,6 +1,7 @@
 package gateways
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -288,7 +289,6 @@ func (s *Store) follow(ctx context.Context, tenant, id string, now time.Time) er
 func (s *Store) take(ctx context.Context, a *paylinks.Agreement, by connection, record string) error {
 	for range 2 {
 		var o *offering
-		var p *part
 		id := ""
 		if err := s.system(ctx, a.Tenant, false, func(ctx context.Context, tx *sql.Tx) error {
 			held, err := paylinks.HoldAgreement(ctx, tx, a.Tenant, a.ID)
@@ -307,9 +307,9 @@ func (s *Store) take(ctx context.Context, a *paylinks.Agreement, by connection, 
 			if o, err = s.offer(ctx, tx, link, page); err != nil || o.live != nil {
 				return err
 			}
-			p = o.forWay(a.Way)
+			// Who allowed it at one service stays there, also when the agency chose another one for that way since then (EM-157).
 			state := making
-			if p == nil || p.by.id != a.Gateway { // The agency does not charge this record in that way anymore.
+			if !slices.Contains(o.taken, a.Way) || !slices.ContainsFunc(o.able, func(one able) bool { return one.id == a.Gateway }) { // The agency does not charge this record in that way anymore.
 				state = ended
 			}
 			id = sdk.NewID()
@@ -385,8 +385,8 @@ func (s *Store) finish(ctx context.Context, tenant, id string) error {
 		err = errors.New("the service never answered")
 	} else if to.of.Again == nil {
 		err = sdk.ErrNotFound
-	} else if made, err = to.of.Again.Charge(ctx, to, asked, a.Kept); errors.Is(err, sdk.ErrGatewayDown) {
-		return err // The worker asks again.
+	} else if made, err = to.of.Again.Charge(ctx, to, asked, a.Kept); errors.Is(err, sdk.ErrGatewayDown) || err == nil && made.ID == "" {
+		return cmp.Or(err, sdk.ErrGatewayDown) // The worker asks again.
 	}
 	_, refused := errors.AsType[*sdk.GatewayRefusal](err)
 	if err != nil && !refused && allowed { // Only who runs the server can do something about it.

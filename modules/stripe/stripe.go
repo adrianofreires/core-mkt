@@ -472,7 +472,12 @@ func find(ctx context.Context, call sdk.GatewayCall, id string) (sdk.GatewayChar
 }
 
 func cancel(ctx context.Context, call sdk.GatewayCall, id string) error {
-	return call.Do(ctx, "POST", "/payment_intents/"+url.PathEscape(id)+"/cancel", sdk.GatewayForm{}, nil)
+	err := call.Do(ctx, "POST", "/payment_intents/"+url.PathEscape(id)+"/cancel", sdk.GatewayForm{}, nil)
+	if errors.Is(err, sdk.ErrNotFound) {
+		return nil
+	}
+
+	return err
 }
 
 // show returns the secret with which the form of Stripe pays this charge. The number of a card never comes here.

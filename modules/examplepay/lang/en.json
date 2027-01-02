@@ -1,0 +1,10 @@
+{
+    "examplepay.gateway.examplepay_about": "Cards, on the page of Example Pay. It is the example of the guide, and no such service exists.",
+    "examplepay.gateway.examplepay_cost_card": "Card: 3.5% of each payment. The money takes 30 days.",
+    "examplepay.gateway.examplepay_how": "Enter the site of Example Pay.\nIn Developers, create a key that may charge and give money back.",
+    "examplepay.gateway.examplepay_key_wrong": "Example Pay did not accept this key. Check whether you copied all of it.",
+    "examplepay.gateway.examplepay_refund_refused": "Example Pay did not give the money back. See whether the balance there is enough.",
+    "examplepay.gateway.examplepay_stays": "Erase the key on the site of Example Pay too. The balance stays there.",
+    "examplepay.module.description": "The connector of the guide, for a service that does not exist.",
+    "examplepay.module.name": "Example Pay"
+}

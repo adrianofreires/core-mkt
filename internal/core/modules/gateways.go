@@ -35,6 +35,12 @@ func (r *Registry) addGateways(m module) error {
 			return fail("needs an ID of its own")
 		case one.Name == "" || len(one.Ways) == 0 || len(one.Currencies) == 0:
 			return fail("needs a name, a way to pay, and a currency")
+		case !slices.Equal(one.Ways, known(one.Ways)):
+			return fail("has a way to pay that the Core does not know, or the same one twice, or not in the order of the page")
+		case len(one.Whole) > 0 && !waysIn(one.Whole, one.Ways) || one.Again != nil && !waysIn(one.Again.Ways, one.Ways) || one.Inside != nil && !waysIn(one.Inside.Ways, one.Ways):
+			return fail("speaks of a way to pay that it does not have")
+		case one.Again != nil && (one.Again.Last < 0 || one.Again.First < one.Again.Last):
+			return fail("charges again before it may")
 		case !strings.HasPrefix(one.Live, "https://") || !strings.HasPrefix(one.Test, "https://"):
 			return fail("has to have two addresses with https")
 		case slices.ContainsFunc(one.Currencies, func(code string) bool { return !slices.Contains(clients.Currencies, code) }):
@@ -59,6 +65,15 @@ func (r *Registry) addGateways(m module) error {
 	}
 
 	return nil
+}
+
+// known are the ways that the Core draws, out of some, in the order of the page.
+func known(ways []sdk.PayWay) []sdk.PayWay {
+	return slices.DeleteFunc([]sdk.PayWay{sdk.PayPix, sdk.PayBoleto, sdk.PayCard}, func(way sdk.PayWay) bool { return !slices.Contains(ways, way) })
+}
+
+func waysIn(some, all []sdk.PayWay) bool {
+	return !slices.ContainsFunc(some, func(way sdk.PayWay) bool { return !slices.Contains(all, way) })
 }
 
 // Gateway returns one by its ID, or nil.

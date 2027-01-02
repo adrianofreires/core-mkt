@@ -157,10 +157,25 @@ func ConnectGateway(r *web.Request) *web.Response {
 	})
 }
 
-// ChangeGateway changes where the money goes, and how the clients pay.
+// ChangeGateway changes where the money goes.
 func ChangeGateway(r *web.Request) *web.Response {
 	return withGateways(r, "core.gateways.saved", func(p *auth.Principal, res *modules.Resource, store *gateways.Store, c gateways.Choice) error {
 		return store.Change(r.Context(), p, res, r.PathValue("connection"), c, r.IP())
+	})
+}
+
+// ChooseRoutes changes who receives each way to pay in a company (EM-157).
+func ChooseRoutes(r *web.Request) *web.Response {
+	var sent struct {
+		Company string            `json:"company"`
+		Routes  []gateways.Answer `json:"routes"`
+	}
+	if err := r.BindInto(&sent); err != nil {
+		return web.Fail(err)
+	}
+
+	return withGateways(r, "core.gateways.saved", func(p *auth.Principal, res *modules.Resource, store *gateways.Store, _ gateways.Choice) error {
+		return store.Choose(r.Context(), p, res, sent.Company, sent.Routes, r.IP())
 	})
 }
 

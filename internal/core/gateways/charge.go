@@ -115,6 +115,9 @@ type offering struct {
 	link  paylinks.Link
 	page  *sdk.PayPage
 	parts []part
+	// able are all that may charge it, also in no way, and taken the ways that somebody receives, also if not from this client.
+	able  []able
+	taken []string
 	live  *charge
 	payer sdk.GatewayPayer
 	// automatic is the agreement about what the page repeats, or nil.
@@ -150,8 +153,7 @@ func (o *offering) stamp(p *part, way string, keep bool) string {
 }
 
 // offer reads who charges the record of a link. The invoice says which company receives, and only a service whose money goes to the
-// same company, in the same currency, may charge it, or one that exchanges what it receives. When two services have the same way, it
-// is of the one for fewer currencies, such as one of the country of the agency: it costs less, and the other one stays for the rest.
+// same company, in the same currency, may charge it, or one that exchanges what it receives. [taker] says which one has each way.
 func (s *Store) offer(ctx context.Context, tx *sql.Tx, l paylinks.Link, page *sdk.PayPage) (*offering, error) {
 	o := &offering{link: l, page: page}
 	all, err := connectionsOf(ctx, tx, l.Tenant)
@@ -181,31 +183,34 @@ func (s *Store) offer(ctx context.Context, tx *sql.Tx, l paylinks.Link, page *sd
 	if err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(all, func(a, b connection) int { return s.reaches(a) - s.reaches(b) })
-	for _, c := range all {
-		of := s.Reg.Gateway(c.provider)
-		fits := slices.ContainsFunc(places, func(one sdk.PayPlace) bool {
-			return one.ID == c.place && one.CompanyID == page.CompanyID && (one.Currency == page.Currency || of != nil && of.Exchanges)
-		})
-		if of == nil || !fits || !of.Charges(page.Currency) || of.NeedsDocument && sdk.NumberKey(o.payer.Document) == "" {
+	chosen, err := chosenOf(ctx, tx, l.Tenant, l.Key)
+	if err != nil {
+		return nil, err
+	}
+	may := func(one able) bool { return !one.of.NeedsDocument || sdk.NumberKey(o.payer.Document) != "" }
+	fit := s.ables(all, places, l.Key, page.Currency)
+	for _, way := range payWays {
+		if taker(fit, chosen, slot{page.CompanyID, string(way), page.Currency}, anyone) != "" {
+			o.taken = append(o.taken, string(way))
+		}
+	}
+	for _, c := range fit {
+		if c.company != page.CompanyID || !may(c) {
 			continue
 		}
-		own := slices.DeleteFunc(slices.Clone(c.ways), func(way string) bool { return o.forWay(way) != nil })
+		o.able = append(o.able, c)
+		own := []string{}
+		for _, way := range c.of.Ways {
+			if taker(fit, chosen, slot{page.CompanyID, string(way), page.Currency}, may) == c.id {
+				own = append(own, string(way))
+			}
+		}
 		if len(own) > 0 {
-			o.parts = append(o.parts, part{c, of, own})
+			o.parts = append(o.parts, part{c.connection, c.of, own})
 		}
 	}
 
 	return o, nil
-}
-
-// reaches is how many currencies the service of a connection has.
-func (s *Store) reaches(c connection) int {
-	if of := s.Reg.Gateway(c.provider); of != nil {
-		return len(of.Currencies)
-	}
-
-	return 0
 }
 
 // read finds the link of a token, with its page and who charges it.
@@ -398,7 +403,9 @@ func (s *Store) make(ctx context.Context, o *offering, p *part, id string, by sd
 		wanted.Payer, err = s.payer(ctx, to, p.by, o.payer)
 	}
 	if err == nil {
-		made, err = to.of.Charge(ctx, to, wanted)
+		if made, err = to.of.Charge(ctx, to, wanted); err == nil && made.ID == "" { // Nobody could ask about it later.
+			err = sdk.ErrGatewayDown
+		}
 	}
 	if errors.Is(err, sdk.ErrGatewayKeeps) { // The page stops offering it for some days, and the agency reads why in its settings.
 		err = errors.Join(&sdk.Refusal{Key: "core.pay.keep_refused"}, s.system(ctx, o.link.Tenant, false, func(ctx context.Context, tx *sql.Tx) error {

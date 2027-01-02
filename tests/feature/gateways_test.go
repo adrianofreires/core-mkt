@@ -340,7 +340,7 @@ func TestConnectingAsaas(t *testing.T) {
 	service.keyless = false
 	page := a.connects(account, "boleto", "pix", "card").AssertPropCount("errors", 0)
 	desk := a.gateways()
-	if len(desk.Connected) != 1 || !slices.Equal(desk.Connected[0].Ways, []string{"pix", "boleto", "card"}) || !desk.Connected[0].Test || desk.Connected[0].Document != "11222333000181" {
+	if len(desk.Connected) != 1 || a.payRoutes() != "pix BRL asaas, boleto BRL asaas, card BRL asaas" || !desk.Connected[0].Test || desk.Connected[0].Document != "11222333000181" {
 		t.Fatalf("got %+v", desk.Connected)
 	}
 	if strings.Contains(page.Body, asaasKey) || strings.Contains(a.open(a.owner, paymentsPath).Body, asaasKey) {
