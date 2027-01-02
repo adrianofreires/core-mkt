@@ -1,6 +1,10 @@
 package sdk
 
-import "context"
+import (
+	"context"
+	"slices"
+	"strings"
+)
 
 // Paying lets a client read a record that asks for money, such as an invoice, on a page of the agency, by a link and without an
 // account (EM-148). The module says what the page has, and the Core makes the links, sends the e-mails, and draws it. Whoever
@@ -122,6 +126,8 @@ type PayPage struct {
 	Terms     PayTerms `json:"-"`
 	// Again is what the record is one time of, or nil.
 	Again *PayAgain `json:"-"`
+	// Ways is how this record may be paid by a [Gateway], when somebody chose it for this one alone.
+	Ways PayWays `json:"-"`
 	// Number is how people call the record, such as "Invoice 12", Title is what it is for, and To is the name of the client.
 	Number string `json:"number"`
 	Title  string `json:"title"`
@@ -157,4 +163,91 @@ type PayReceipt struct {
 // Asks reports whether the client still has something to pay.
 func (p *PayPage) Asks() bool {
 	return p.Pay > 0 && (p.State == PayOpen || p.State == PayLate || p.State == PayPartly)
+}
+
+// PayWays is how one record may be paid, as a FieldPayWays keeps it (EM-158). Empty is what the settings of the agency say, also when they
+// change later. Otherwise it has each way, with the ID of the service that receives it when that is not the one of the settings, such as
+// "pix,card:<id>". [NoPayWays] is none of them.
+type PayWays string
+
+// NoPayWays is a record that no service charges.
+const NoPayWays PayWays = "none"
+
+// For reports whether the record may be paid in a way, and by which service. An empty one is that of the settings.
+func (w PayWays) For(way PayWay) (service string, ok bool) {
+	if w == "" {
+		return "", true
+	}
+	for one := range strings.SplitSeq(string(w), ",") {
+		if name, by, _ := strings.Cut(one, ":"); name == string(way) {
+			return by, true
+		}
+	}
+
+	return "", false
+}
+
+// PayOffer is a way in which a record may be paid, with its name in the language of who reads. Default is the service that receives it by the settings, or empty for nobody, and
+// Options are all that could.
+type PayOffer struct {
+	Way     PayWay     `json:"way"`
+	Name    string     `json:"name"`
+	Default string     `json:"default"`
+	Options []PayTaker `json:"options"`
+}
+
+// PayTaker is a service that receives, and the place where it leaves the money. New says that the agency never chose
+// it for this way, so nobody checked whether the account there is ready.
+type PayTaker struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Place     string `json:"place"`
+	PlaceName string `json:"placeName"`
+	New       bool   `json:"new"`
+}
+
+// ReadPayWays checks what somebody chose out of some offers, in the order of the offers. What is the same as the settings is empty.
+func ReadPayWays(text string, offers []PayOffer) (PayWays, bool) {
+	if text == "" {
+		return "", true
+	}
+	chosen, kept, usual := strings.Split(text, ","), []string{}, true
+	if text == string(NoPayWays) {
+		chosen = nil
+	}
+	for _, offer := range offers {
+		at := slices.IndexFunc(chosen, func(one string) bool {
+			way, _, _ := strings.Cut(one, ":")
+
+			return way == string(offer.Way)
+		})
+		if at < 0 {
+			usual = usual && offer.Default == ""
+
+			continue
+		}
+		_, by, _ := strings.Cut(chosen[at], ":")
+		chosen = slices.Delete(chosen, at, at+1)
+		if by == offer.Default {
+			by = ""
+		}
+		switch {
+		case by == "" && offer.Default == "", by != "" && !slices.ContainsFunc(offer.Options, func(one PayTaker) bool { return one.ID == by }):
+			return "", false
+		case by == "":
+			kept = append(kept, string(offer.Way))
+		default:
+			kept, usual = append(kept, string(offer.Way)+":"+by), false
+		}
+	}
+	switch {
+	case len(chosen) > 0: // Not an offer, or the same one twice.
+		return "", false
+	case usual:
+		return "", true
+	case len(kept) == 0:
+		return NoPayWays, true
+	}
+
+	return PayWays(strings.Join(kept, ",")), true
 }

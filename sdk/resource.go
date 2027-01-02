@@ -959,6 +959,8 @@ const (
 	FieldIndex FieldKind = "index"
 	// FieldRecord accepts the ID of a record that the person finds at the address Source. Options has the chosen one.
 	FieldRecord FieldKind = "record"
+	// FieldPayWays accepts the [PayWays] of a record, out of what Pays offers. Within names the field of the place where its money goes.
+	FieldPayWays FieldKind = "pay_ways"
 	// FieldCustom is the place of the custom fields: see [CustomFields]. It never reaches the screen.
 	FieldCustom FieldKind = "custom"
 )
@@ -988,6 +990,8 @@ type Field struct {
 	// Options are the choices. A FieldText only suggests them.
 	Options []Option `json:"options,omitempty"`
 	Value   []string `json:"value"`
+	// Pays are the offers of a FieldPayWays: see [Tx.PayOffers].
+	Pays []PayOffer `json:"pays,omitempty"`
 	// Spans are what a FieldIndex searches.
 	Spans []IndexSpan `json:"spans,omitempty"`
 	// Leader names a FieldSelect whose person always belongs to this FieldPeople.
@@ -1177,6 +1181,11 @@ type Tx interface {
 	SendPage(ctx context.Context, kind, id string) error
 	// PageSent reports whether somebody already sent that page, or copied its link, so that the system never sends it again alone.
 	PageSent(ctx context.Context, kind, id string) (bool, error)
+	// PayOffers are the ways in which a [Gateway] may charge a record whose money goes to a place, without any when nobody connected one.
+	// PayChanged says that what a record asks for changed, so that a charge that is not right anymore ends at once, and not only when
+	// the worker looks at it again.
+	PayOffers(ctx context.Context, kind, place string) ([]PayOffer, error)
+	PayChanged(ctx context.Context, kind, id string) error
 	// Publish says what happened, for automations. It leaves together with the change, or not at all.
 	Publish(ctx context.Context, all ...Happening) error
 	// DueChanged moves the reminders that follow the date of a record. Without a date they stay where they

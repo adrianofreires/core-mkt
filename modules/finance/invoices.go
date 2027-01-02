@@ -69,20 +69,21 @@ type invoice struct {
 	paidWork, paidTheirs, paidTax, gotten int64 // What the payments had together. What the agency forgave counts as paid.
 	paidFee, backWork, backTheirs         int64
 	payments, refunds                     int
-	last                                  string // The day of the last payment, or empty.
-	Discount                              int64  // For who pays until the due date, in hundredths of a percent of the work.
-	Source, SourceID                      string // The charge of a contract that it came from, and the contract, or empty.
-	Alone                                 bool   // The system created it, and nobody checked it before.
-	Coming                                string // When the money of a card should arrive, or empty. The client already paid.
-	Disputed                              bool   // The client contested the payment with their bank.
-	Series                                string // Its repetition, or empty: see [invoice.repeats].
+	last                                  string      // The day of the last payment, or empty.
+	Discount                              int64       // For who pays until the due date, in hundredths of a percent of the work.
+	Source, SourceID                      string      // The charge of a contract that it came from, and the contract, or empty.
+	Alone                                 bool        // The system created it, and nobody checked it before.
+	Coming                                string      // When the money of a card should arrive, or empty. The client already paid.
+	Disputed                              bool        // The client contested the payment with their bank.
+	Series                                string      // Its repetition, or empty: see [invoice.repeats].
+	Ways                                  sdk.PayWays // How the client may pay it by a service.
 }
 
 const selectInvoices = `
 	SELECT i.id::text, i.number, i.client_id::text, i.title, i.note, i.account_id::text, i.currency, i.amount, i.credit, i.category_id, i.theirs,
 		COALESCE(i.theirs_category_id, ''), i.belongs_on::text, i.due_on::text, i.fine, i.interest, i.withheld, i.fiscal, COALESCE(i.void_reason, ''),
 		p.work, p.theirs, p.tax, p.fee, p.arrived, p.times, p.last, b.work, b.theirs, b.times,
-		i.discount, COALESCE(i.source, ''), COALESCE(i.source_id::text, ''), i.alone, COALESCE(i.coming_on::text, ''), i.disputed, COALESCE(i.series_id::text, '')` + fromInvoices
+		i.discount, COALESCE(i.source, ''), COALESCE(i.source_id::text, ''), i.alone, COALESCE(i.coming_on::text, ''), i.disputed, COALESCE(i.series_id::text, ''), i.pay_ways` + fromInvoices
 
 // A subquery and not a sum in each row of the list, so that the conditions of a list may use it.
 const fromInvoices = `
@@ -105,7 +106,7 @@ func scanInvoice(row sdk.Scanner, i *invoice) error {
 	return row.Scan(&i.ID, &i.Number, &i.ClientID, &i.Title, &i.Note, &i.AccountID, &i.Currency, &i.Amount, &i.Credit, &i.CategoryID, &i.Theirs,
 		&i.TheirsCategoryID, &i.Belongs, &i.Due, &i.Fine, &i.Interest, &i.Withheld, &i.Fiscal, &i.Void,
 		&i.paidWork, &i.paidTheirs, &i.paidTax, &i.paidFee, &i.gotten, &i.payments, &i.last, &i.backWork, &i.backTheirs, &i.refunds,
-		&i.Discount, &i.Source, &i.SourceID, &i.Alone, &i.Coming, &i.Disputed, &i.Series)
+		&i.Discount, &i.Source, &i.SourceID, &i.Alone, &i.Coming, &i.Disputed, &i.Series, &i.Ways)
 }
 
 func findInvoice(ctx context.Context, tx sdk.Tx, id string) (i invoice, err error) {
@@ -528,6 +529,13 @@ func showInvoice(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 	if len(companies) > 1 {
 		fact("account.company", sdk.TextCell(companyName(companies, account.CompanyID)))
 	}
+	if i.Ways != "" && i.Void == "" {
+		cell, err := i.waysCell(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		fact("invoice.ways", cell)
+	}
 	if i.Fine > 0 {
 		fact("invoice.fine", sdk.TextCell(tx.Percent(i.Fine)))
 	}
@@ -601,6 +609,33 @@ func showInvoice(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 	}
 
 	return record, nil
+}
+
+// waysCell says how the client may pay an invoice for which somebody chose it, with the service only when it is not the usual one.
+func (i invoice) waysCell(ctx context.Context, tx sdk.Tx) (sdk.Cell, error) {
+	offers, err := tx.PayOffers(ctx, invoiceKind, i.AccountID)
+	if err != nil {
+		return sdk.Cell{}, err
+	}
+	names, write := []string{}, &writer{tx: tx}
+	for _, offer := range offers {
+		by, ok := i.Ways.For(offer.Way)
+		if !ok {
+			continue
+		}
+		at := slices.IndexFunc(offer.Options, func(one sdk.PayTaker) bool { return one.ID == by })
+		switch {
+		case at >= 0:
+			names = append(names, write.text("invoice.way_by", map[string]any{"way": offer.Name, "service": offer.Options[at].Name}))
+		case offer.Default != "":
+			names = append(names, offer.Name)
+		}
+	}
+	if len(names) == 0 {
+		return sdk.LabelCell("finance.invoice.ways_none"), write.err
+	}
+
+	return sdk.TextCell(strings.Join(names, ", ")), write.err
 }
 
 // banners say what waits, and how much the client owes today when it is late.
@@ -890,6 +925,19 @@ func invoiceForm(ctx context.Context, tx sdk.Tx, target sdk.Target) ([]sdk.Field
 		)
 		fields = append(fields, again...)
 	}
+	if !edits || i.owes() {
+		offers, err := tx.PayOffers(ctx, invoiceKind, i.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if len(offers) > 0 {
+			ways := sdk.Field{Name: "ways", Kind: sdk.FieldPayWays, Label: "finance.invoice.ways", Hint: "finance.invoice.ways_help", Pays: offers, Value: []string{string(i.Ways)}, Within: "account"}
+			if edits && (i.Series != "" || i.Source != "") {
+				ways.Hint = "finance.invoice.ways_again"
+			}
+			fields = append(fields, ways)
+		}
+	}
 	optional := len(fields)
 	if untouched {
 		theirs := sdk.Field{Name: "theirs", Kind: sdk.FieldDecimal, Label: "finance.invoice.theirs", Hint: "finance.invoice.theirs_help", Unit: now.Currency, Decimals: places, Value: amount(i.Theirs), Half: true}
@@ -1004,6 +1052,9 @@ func saveInvoice(ctx context.Context, tx sdk.Tx, target sdk.Target, values sdk.V
 	}
 	i := before
 	i.Title, i.Note, i.AccountID, i.CategoryID, i.Belongs = values.Get("title"), values.Get("note"), values.Get("account"), values.Get("category"), values.Get("belongs")
+	if values.Has("ways") {
+		i.Ways = sdk.PayWays(values.Get("ways"))
+	}
 	to := accounts.find(i.AccountID)
 	i.Currency = to.Currency
 	for _, one := range []struct {
@@ -1142,9 +1193,9 @@ func short(title string) string {
 func (i invoice) insert(ctx context.Context, tx sdk.Tx) error {
 	who := tx.Person()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.invoices (id, tenant_id, number, client_id, title, note, account_id, currency, amount, category_id, theirs, theirs_category_id, belongs_on, due_on, fine, interest, withheld, created_by, updated_by, discount, source, source_id, alone, series_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $13, $14, $15, $16, $17, $18, $18, $19, NULLIF($20, ''), NULLIF($21, '')::uuid, $22, NULLIF($23, '')::uuid)`,
-		i.ID, who.TenantID, i.Number, i.ClientID, i.Title, i.Note, i.AccountID, i.Currency, i.Amount, i.CategoryID, i.Theirs, i.TheirsCategoryID, i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, who.UserID, i.Discount, i.Source, i.SourceID, i.Alone, i.Series); err != nil {
+		INSERT INTO mod_finance.invoices (id, tenant_id, number, client_id, title, note, account_id, currency, amount, category_id, theirs, theirs_category_id, belongs_on, due_on, fine, interest, withheld, created_by, updated_by, discount, source, source_id, alone, series_id, pay_ways)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $13, $14, $15, $16, $17, $18, $18, $19, NULLIF($20, ''), NULLIF($21, '')::uuid, $22, NULLIF($23, '')::uuid, $24)`,
+		i.ID, who.TenantID, i.Number, i.ClientID, i.Title, i.Note, i.AccountID, i.Currency, i.Amount, i.CategoryID, i.Theirs, i.TheirsCategoryID, i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, who.UserID, i.Discount, i.Source, i.SourceID, i.Alone, i.Series, string(i.Ways)); err != nil {
 		return err
 	}
 	if err := i.post(ctx, tx); err != nil {
@@ -1180,6 +1231,9 @@ func (i invoice) changesTo(to invoice) (all changes) {
 	all.add("void", i.Void, to.Void)
 	all.add("coming", i.Coming, to.Coming)
 	all.add("disputed", yes(i.Disputed), yes(to.Disputed))
+	if i.Ways != to.Ways { // The names of the services are of today, and the ones of before may be gone.
+		all = append(all, change{action: "ways"})
+	}
 	if i.Note != to.Note {
 		all = append(all, change{action: "note"})
 	}
@@ -1211,9 +1265,9 @@ func (i invoice) update(ctx context.Context, tx sdk.Tx, before invoice) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE mod_finance.invoices SET client_id = $2, title = $3, note = $4, account_id = $5, amount = $6, credit = $7, category_id = $8, theirs = $9, theirs_category_id = NULLIF($10, ''),
-			belongs_on = $11, due_on = $12, fine = $13, interest = $14, withheld = $15, fiscal = $16, void_reason = NULLIF($17, ''), updated_at = NOW(), updated_by = $18, discount = $19, coming_on = NULLIF($20, '')::date, disputed = $21
+			belongs_on = $11, due_on = $12, fine = $13, interest = $14, withheld = $15, fiscal = $16, void_reason = NULLIF($17, ''), updated_at = NOW(), updated_by = $18, discount = $19, coming_on = NULLIF($20, '')::date, disputed = $21, pay_ways = $22
 		WHERE id = $1`, i.ID, i.ClientID, i.Title, i.Note, i.AccountID, i.Amount, i.Credit, i.CategoryID, i.Theirs, i.TheirsCategoryID,
-		i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, i.Fiscal, i.Void, tx.Person().UserID, i.Discount, i.Coming, i.Disputed); err != nil {
+		i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, i.Fiscal, i.Void, tx.Person().UserID, i.Discount, i.Coming, i.Disputed, string(i.Ways)); err != nil {
 		return err
 	}
 	if err := i.post(ctx, tx); err != nil {
@@ -1233,7 +1287,17 @@ func (i invoice) update(ctx context.Context, tx sdk.Tx, before invoice) error {
 		}
 	}
 
-	return all.log(ctx, tx, "invoice_id", i.ID)
+	if err := all.log(ctx, tx, "invoice_id", i.ID); err != nil || i.leaves(before) {
+		return err
+	}
+
+	return tx.PayChanged(ctx, invoiceKind, i.ID)
+}
+
+// leaves reports that a service may go on with the charge that it has: what the client pays, where, and how are the same.
+func (i invoice) leaves(before invoice) bool {
+	return i.Ways == before.Ways && i.AccountID == before.AccountID && i.left() == before.left() && i.Due == before.Due && i.held() == before.held() &&
+		i.Fine == before.Fine && i.Interest == before.Interest && i.Discount == before.Discount
 }
 
 // piece is the entry of a part of the invoice.

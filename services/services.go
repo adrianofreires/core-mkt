@@ -126,7 +126,7 @@ func New(env *config.Env, registry *modules.Registry) Services {
 		MigrationURL: env.String("DATABASE_MIGRATION_URL", ""),
 		ControlURL:   env.String("DATABASE_CONTROL_URL", ""),
 		VaultKeys:    keys,
-		Modules:      registry,
+		Modules:      registry.Charging(gateways.Offers),
 		Live:         &live.Hub{},
 		Lookups:      lookup.New(),
 		Fonts:        fonts.New(),

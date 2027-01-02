@@ -77,6 +77,7 @@ const (
 	AutoMore    = "more"    // It asks for more than the client allowed.
 	AutoRefused = "refused" // The bank refused it.
 	AutoLate    = "late"    // There was no time to tell the client before.
+	AutoOther   = "other"   // The agency does not take that way for this one (EM-158).
 	AutoOff     = "off"     // Somebody turned it off after the client heard that it would charge.
 )
 
@@ -136,7 +137,10 @@ func (a *Agreement) PlanOf(ctx context.Context, tx *sql.Tx, record string, page 
 			from = -tolerance
 		}
 	}
+	_, may := page.Ways.For(sdk.PayWay(a.Way))
 	switch {
+	case !may && !goes:
+		p.What = AutoOther
 	case tried:
 		p.What = AutoRefused
 	case goes: // The bank already has it.

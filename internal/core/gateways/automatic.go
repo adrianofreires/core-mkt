@@ -431,6 +431,9 @@ func (s *Store) stands(ctx context.Context, to call, c charge, page *sdk.PayPage
 	if !c.allowed || c.over || !page.Asks() || page.Terms.Stamp != c.stamp || to.of.Again == nil {
 		return false, nil
 	}
+	if _, ok := page.Ways.For(sdk.PayWay(c.way)); !ok {
+		return false, nil
+	}
 	if to.of.Again.Stands == nil {
 		return true, nil
 	}

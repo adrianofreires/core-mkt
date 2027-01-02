@@ -178,6 +178,7 @@ func TestTheInvoicesThatRepeatAlone(t *testing.T) {
 	}
 	a.confirm(a.owner, month, sdk.ReadyMake, only(month, "Social media"), nil).AssertOK().AssertSee(`"made":1`)
 	first := titles()
+	a.run(`UPDATE mod_finance.invoices SET pay_ways = 'none' WHERE tenant_id = $1`, a.tenant())
 
 	// It starts off, and looks only from some days before the month on.
 	a.agenda(moment(sdk.AddDays(next, -5), "12:00"))
@@ -194,6 +195,9 @@ func TestTheInvoicesThatRepeatAlone(t *testing.T) {
 	second := titles()
 	if strings.Count(second, "Social media") != 2 || !strings.HasSuffix(second, next+" t") || strings.Contains(second, "Never checked") {
 		t.Fatalf("got %q", second)
+	}
+	if got := a.ask(`SELECT COUNT(*)::text FROM mod_finance.invoices WHERE pay_ways = 'none'`); got != "2" {
+		t.Errorf("the next one of the contract does not copy how to pay: %s", got)
 	}
 	if len(only(next, "Never checked")) != 1 || len(only(next, "Social media")) != 0 {
 		t.Error("the one that nobody checked does not wait")

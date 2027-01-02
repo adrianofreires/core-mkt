@@ -33,6 +33,7 @@ export function AutomaticPart({ of, due, scheduled, stop }: AutomaticPartProps) 
       )}
       {of.what === 'more' && <p className="font-medium">{t('core.pay.auto_more', { amount })}</p>}
       {of.what === 'refused' && <p className="font-medium">{t(byWay('core.pay.auto_refused', of), { card })}</p>}
+      {of.what === 'other' && <p className="font-medium">{t(byWay('core.pay.auto_other', of))}</p>}
       {of.what === 'late' && <p className="font-medium">{t(byWay('core.pay.auto_late', of))}</p>}
       <p>{t(byWay('core.pay.auto_for', of), { card, amount })}</p>
       {stop && (

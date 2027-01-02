@@ -83,6 +83,7 @@ type charge struct {
 	agreement    string // The system made it on its own, by a yes of the client, or empty.
 	allowed      bool   // That yes is still in force.
 	over         bool   // The day when it was due is over.
+	way          string // That of the yes.
 }
 
 const selectCharges = `
@@ -91,10 +92,11 @@ const selectCharges = `
 
 const ofAgreement = `
 	COALESCE(c.agreement_id::text, ''), EXISTS (SELECT 1 FROM core.gateway_agreements a WHERE a.tenant_id = c.tenant_id AND a.id = c.agreement_id AND a.state = 'on'),
-	c.due_on < (SELECT (NOW() AT TIME ZONE t.default_timezone)::date FROM core.tenants t WHERE t.id = c.tenant_id)`
+	c.due_on < (SELECT (NOW() AT TIME ZONE t.default_timezone)::date FROM core.tenants t WHERE t.id = c.tenant_id),
+	COALESCE((SELECT a.way FROM core.gateway_agreements a WHERE a.tenant_id = c.tenant_id AND a.id = c.agreement_id), '')`
 
 func scanCharge(row sdk.Scanner, c *charge) error {
-	return row.Scan(&c.id, &c.external, &c.gateway, &c.of.Tenant, &c.of.Key, &c.of.ID, &c.client, &c.stamp, &c.state, &c.made, &c.agreement, &c.allowed, &c.over)
+	return row.Scan(&c.id, &c.external, &c.gateway, &c.of.Tenant, &c.of.Key, &c.of.ID, &c.client, &c.stamp, &c.state, &c.made, &c.agreement, &c.allowed, &c.over, &c.way)
 }
 
 // ErrBusy says that another request is charging the same record now, or that it has just changed: the client tries again.
@@ -189,6 +191,7 @@ func (s *Store) offer(ctx context.Context, tx *sql.Tx, l paylinks.Link, page *sd
 	}
 	may := func(one able) bool { return !one.of.NeedsDocument || sdk.NumberKey(o.payer.Document) != "" }
 	fit := s.ables(all, places, l.Key, page.Currency)
+	forRecord(fit, chosen, page)
 	for _, way := range payWays {
 		if taker(fit, chosen, slot{page.CompanyID, string(way), page.Currency}, anyone) != "" {
 			o.taken = append(o.taken, string(way))
