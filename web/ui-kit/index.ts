@@ -99,6 +99,8 @@ export { AppVersion } from './AppVersion';
 export { TabLinks } from './TabLinks';
 export type { TabLink, TabLinksProps } from './TabLinks';
 
+export { Status } from './Status';
+export type { StatusProps, StatusTone } from './Status';
 export { Tag } from './Tag';
 export type { TagProps } from './Tag';
 

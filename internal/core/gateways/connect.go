@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/adrianofreires/core-mkt/internal/core/auth"
 	"github.com/adrianofreires/core-mkt/internal/core/currencies"
@@ -145,8 +146,9 @@ const maxChecks = 50
 func (s *Store) Desk(ctx context.Context, p *auth.Principal, res *modules.Resource) (d Desk, err error) {
 	err = s.system(ctx, p.TenantID, true, func(ctx context.Context, tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT id::text, provider, test, place_id::text, ARRAY_TO_STRING(ways, ','), account_name, account_document, problem, TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), COALESCE(keeps_off_until > NOW(), FALSE)
-			FROM core.gateways WHERE tenant_id = $1 AND closed_at IS NULL AND record_key = $2 ORDER BY created_at, id`, p.TenantID, res.ListKey())
+			SELECT id::text, provider, test, place_id::text, ARRAY_TO_STRING(ways, ','), account_name, account_document,
+				CASE WHEN problem <> 'key' AND answered_at < NOW() - $3 * INTERVAL '1 second' THEN 'quiet' ELSE problem END, TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), COALESCE(keeps_off_until > NOW(), FALSE)
+			FROM core.gateways WHERE tenant_id = $1 AND closed_at IS NULL AND record_key = $2 ORDER BY created_at, id`, p.TenantID, res.ListKey(), int64(quietAfter/time.Second))
 		if d.Connected, err = sdk.Collect(rows, err, func(row sdk.Scanner, c *Connected) error {
 			var ways string
 			err := row.Scan(&c.ID, &c.Provider, &c.Test, &c.Place, &ways, &c.Name, &c.Document, &c.Problem, &c.Since, &c.KeepsOff)
@@ -373,6 +375,10 @@ const (
 	problemSilent = "silent"
 )
 
+// quietAfter is how long a service may leave the worker without an answer before the settings say so. Nothing keeps it as a problem,
+// because a worker that stopped could not write it.
+const quietAfter = 3 * Every
+
 // listen asks the service to warn this server, and returns an empty text when it does not.
 func (s *Store) listen(ctx context.Context, c connection, to call, kept secret, email string) string {
 	root, err := s.Address(ctx, c.tenant)
@@ -498,7 +504,7 @@ func (s *Store) NewKey(ctx context.Context, p *auth.Principal, res *modules.Reso
 
 	return s.system(ctx, p.TenantID, false, func(ctx context.Context, tx *sql.Tx) error {
 		// The worker looks at the warnings again at once.
-		if err := one(tx.ExecContext(ctx, `UPDATE core.gateways SET problem = CASE WHEN hook_id = '' THEN 'silent' ELSE '' END, checked_at = 'epoch' WHERE tenant_id = $1 AND id = $2 AND closed_at IS NULL`, p.TenantID, id)); err != nil {
+		if err := one(tx.ExecContext(ctx, `UPDATE core.gateways SET problem = CASE WHEN hook_id = '' THEN 'silent' ELSE '' END, checked_at = 'epoch', answered_at = NOW() WHERE tenant_id = $1 AND id = $2 AND closed_at IS NULL`, p.TenantID, id)); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE core.gateway_charges SET next_at = NOW() WHERE tenant_id = $1 AND gateway_id = $2 AND next_at IS NOT NULL`, p.TenantID, id); err != nil {
