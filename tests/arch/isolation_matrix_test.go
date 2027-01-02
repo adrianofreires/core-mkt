@@ -720,6 +720,14 @@ var isolationMatrix = map[string]tableRule{
 				[]any{f.fresh(), f.tenant(), f.memberAdmin()}
 		},
 	},
+	"gateway_routes": {
+		rows:   map[string]int{"system": 1},
+		writes: map[string]string{"system": "IUD"},
+		update: `chosen_at = NOW()`,
+		insert: func(f fixture, _ actor, _ sdk.TenantContext) (string, []any) {
+			return `INSERT INTO core.gateway_routes (tenant_id, record_key, way, currency, gateway_id, chosen_by) VALUES ($1, 'finance.invoice', $2::text, 'BRL', $3, $4)`, []any{f.tenant(), f.fresh(), f.id(39), f.memberAdmin()}
+		},
+	},
 	"gateway_payers": {
 		rows:   map[string]int{"system": 1},
 		writes: map[string]string{"system": "IU"},
@@ -1556,6 +1564,7 @@ func seedMatrix(t *testing.T, appDB, controlDB *sql.DB) (a, b fixture) {
 			exec(tx, `INSERT INTO core.pay_tokens (token_hash, tenant_id, link_id) VALUES ($1::text, $2, $3)`, f.id(37), tid, f.id(37))
 			exec(tx, `INSERT INTO core.pay_mails (id, tenant_id, link_id, asked_by) VALUES ($1, $2, $3, $4)`, f.id(38), tid, f.id(37), f.memberAdmin())
 			exec(tx, `INSERT INTO core.gateways (id, tenant_id, provider, test, record_key, place_id, ways, author_id) VALUES ($1, $2, 'asaas', TRUE, 'finance.invoice', $1, '{pix}', $3)`, f.id(39), tid, f.memberAdmin())
+			exec(tx, `INSERT INTO core.gateway_routes (tenant_id, record_key, way, currency, gateway_id, chosen_by) VALUES ($1, 'finance.invoice', 'pix', 'BRL', $2, $3)`, tid, f.id(39), f.memberAdmin())
 			exec(tx, `INSERT INTO core.gateway_payers (tenant_id, gateway_id, client_id, external_id, print) VALUES ($1, $2, $3, 'cus_1', 'x')`, tid, f.id(39), f.party1())
 			exec(tx, `INSERT INTO core.gateway_charges (id, tenant_id, gateway_id, record_key, record_id, client_id, amount, currency, due_on, stamp) VALUES ($1, $2, $3, 'finance.invoice', $4, $5, 100, 'BRL', '2030-01-01', ''), ($6, $2, $3, 'finance.invoice', $6, $5, 100, 'BRL', '2030-01-01', '')`,
 				f.id(40), tid, f.id(39), f.resource(), f.party1(), f.id(53))

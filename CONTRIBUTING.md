@@ -24,7 +24,7 @@ Before your first Pull Request can be merged, you must accept the applicable CLA
 Every PR is checked by automated CI gates (ADR-03, ADR-04, ADR-05):
 
 - **SDK Single Gate:** Domain modules must only import `github.com/adrianofreires/core-mkt/sdk`. Importing `internal/core` directly is prohibited and enforced by Go's `internal/` boundary and CI linters.
-- **Certification Gates:** Every module passes `make certify`. [`docs/modules.md`](./docs/modules.md) explains how to create one.
+- **Certification Gates:** Every module passes `make certify`. [`docs/modules.md`](./docs/modules.md) explains how to create one, and [`docs/gateways.md`](./docs/gateways.md) how to connect a payment service.
 - **Database Isolation & RLS:**
   - Never use `SET LOCAL app.current_tenant_id = $1` with parameterized queries; always use transaction-scoped `SELECT set_config(..., $1, true)` (`EM-34`).
   - Never create tables in `public`; framework tables reside in `framework`, core tables in `core`, and module tables in `mod_<slug>` with `ENABLE` + `FORCE ROW LEVEL SECURITY`.

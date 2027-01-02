@@ -1,0 +1,10 @@
+{
+    "examplepay.gateway.examplepay_about": "Cartão, na página do Example Pay. É o exemplo do guia, e esse serviço não existe.",
+    "examplepay.gateway.examplepay_cost_card": "Cartão: 3,5% de cada pagamento. O dinheiro leva 30 dias.",
+    "examplepay.gateway.examplepay_how": "Entre no site do Example Pay.\nEm Desenvolvedores, crie uma chave que possa cobrar e devolver dinheiro.",
+    "examplepay.gateway.examplepay_key_wrong": "O Example Pay não aceitou esta chave. Confira se você copiou tudo.",
+    "examplepay.gateway.examplepay_refund_refused": "O Example Pay não devolveu o dinheiro. Veja se o saldo lá é suficiente.",
+    "examplepay.gateway.examplepay_stays": "Apague a chave também no site do Example Pay. O saldo fica lá.",
+    "examplepay.module.description": "O conector do guia, para um serviço que não existe.",
+    "examplepay.module.name": "Example Pay"
+}

@@ -346,14 +346,6 @@ func TestACardInsideThePage(t *testing.T) {
 	if len(a.gateways().Checks) > 0 {
 		t.Error("a payment that fits waits for somebody")
 	}
-
-	// A service of the country goes first where the two have the same way.
-	id := a.gateways().Connected[1].ID
-	a.sendFrom(a.owner, paymentsPath, http.MethodPut, paymentsPath+"/"+id, map[string]any{"place": idIn(asks), "ways": []string{"pix", "card"}}).AssertPropCount("errors", 0)
-	_, browser = a.billsBy(sol, reals, "Logo", "500", nil)
-	if got := a.offered(browser); !slices.Equal(got.Ways, []string{"pix", "card"}) || got.Form != nil {
-		t.Errorf("got %+v", got)
-	}
 }
 
 func TestDollarsThatArriveAsReais(t *testing.T) {

@@ -401,6 +401,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 				route.Post(page.PaymentsPath+"/{gateway}/key", settings.TryGateway)
 				route.Post(page.PaymentsPath+"/{gateway}", settings.ConnectGateway)
 				route.Put(page.PaymentsPath+"/{connection}", settings.ChangeGateway)
+				route.Put(page.PaymentsPath+"/routes", settings.ChooseRoutes)
 				route.Put(page.PaymentsPath+"/{connection}/key", settings.RenewGateway)
 				route.Delete(page.PaymentsPath+"/{connection}", settings.DisconnectGateway)
 			})

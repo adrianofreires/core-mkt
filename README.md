@@ -35,6 +35,7 @@ Multi-tenant ERP for marketing agencies with a white-label Client Portal and mod
   - [ADR-08 — Laravel Go Version & Upgrade Policy](./docs/adr/ADR_08.md)
   - [Amendments Log (`EM-01` to `EM-126`)](./docs/adr/amendments-log.md)
 - **How to create a module:** [`docs/modules.md`](./docs/modules.md) ([em português](./docs/modules.pt-BR.md))
+- **How to connect a payment service:** [`docs/gateways.md`](./docs/gateways.md) ([em português](./docs/gateways.pt-BR.md))
 - **Design System (`v1.0`):** [`docs/design-system.md`](./docs/design-system.md)
 
 ## Local Development

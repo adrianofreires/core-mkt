@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Scope:** Secrets Management, Active Media Security, Session Hardening, White-Label Email, Multi-Tenant Operations, Backup & Observability
 - **Related ADRs:** ADR-01, ADR-02, ADR-03, ADR-04, ADR-05, ADR-06
-- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-91`, `EM-92`, `EM-93`, `EM-94`, `EM-95`, `EM-98`, `EM-100`, `EM-102`, `EM-107`, `EM-149`, `EM-150`, `EM-151`, `EM-153`, `EM-154`, `EM-155`, `EM-156`
+- **Incorporated Amendments:** `EM-25`, `EM-26`, `EM-28`, `EM-29`, `EM-30`, `EM-31`, `EM-32`, `EM-34`, `EM-35`, `EM-65`, `EM-67`, `EM-79`, `EM-84`, `EM-85`, `EM-86`, `EM-87`, `EM-88`, `EM-89`, `EM-91`, `EM-92`, `EM-93`, `EM-94`, `EM-95`, `EM-98`, `EM-100`, `EM-102`, `EM-107`, `EM-149`, `EM-150`, `EM-151`, `EM-153`, `EM-154`, `EM-155`, `EM-156`, `EM-157`
 
 ## Context
 
@@ -35,6 +35,7 @@ Credenciais sensíveis (tokens de anúncios, chaves de gateways, senhas SMTP, se
 - **Dinheiro que sai (`EM-150`):** devolver é o único pedido que tira dinheiro da conta da agência, e só para quem pagou. Ele pede `core.secrets.manage`, ver a fatura e a confirmação da identidade, e fica na auditoria. O pedido é gravado antes de o serviço ouvir dele e nunca é repetido, nem quando a resposta se perde. O número do cartão é digitado na página do serviço e nunca passa por este servidor.
 - **Cartão guardado para as próximas cobranças (`EM-154`):** o número nunca passa por este servidor, que guarda só o código que o serviço deu, a bandeira e os quatro últimos dígitos. `core.gateway_agreements` guarda o que o cliente autorizou, com o valor máximo e a data, só o sistema lê e ninguém apaga. Quem abre a página da fatura por um link pode cancelar, e nunca lê o e-mail dos avisos. Quando a autorização acaba, ou a agência desconecta o serviço, o cartão é apagado lá antes de a chave sair daqui.
 - **Autorização de Pix Automático (`EM-155`):** fica no banco do cliente e no Asaas, e aqui só o código dela. Cada autorização tem um cadastro próprio do cliente no Asaas, com nome, documento e e-mail, que é apagado se ele nunca pagar. Desligar aqui cancela a autorização no Asaas, e cancelar no banco desliga aqui. Enquanto o banco tem a ordem de pagar, a página não oferece outra forma, para ninguém pagar duas vezes.
+- **Quem recebe (`EM-157`):** só quem gerencia os meios de pagamento, e acabou de confirmar quem é, muda o serviço que recebe cada forma. A mudança fica na auditoria. Um serviço escolhido que não pode cobrar um cliente não é trocado por outro.
 - **Dados de contato enviados ao Asaas (`EM-153`):** o celular e o e-mail do contato principal só vão para o Asaas quando alguém pede a devolução de um boleto, porque só ela precisa deles, e a tela diz isso antes.
 - **Script de um serviço de cartão (`EM-151`):** só a página de uma fatura (`/g/invoice`), e só quando a agência conectou um serviço com formulário próprio, aceita o script e os quadros dele, nos endereços fixos que o módulo declara. Nenhuma outra página muda. O número do cartão vai do quadro do Stripe para o Stripe: nem a nossa página nem o nosso servidor conseguem ler.
 

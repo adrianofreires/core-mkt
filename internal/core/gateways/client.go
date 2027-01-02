@@ -48,6 +48,9 @@ type call struct {
 	key    string
 }
 
+// With makes the requests of a service with a key. The settings and the worker have their own way to one: this is for the gates.
+func (c *Client) With(of *modules.Gateway, key string) sdk.GatewayCall { return call{c, of, key} }
+
 func (c call) Do(ctx context.Context, method, path string, in, out any) error {
 	base := c.of.Live
 	if c.of.IsTest(c.key) {

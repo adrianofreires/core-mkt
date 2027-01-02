@@ -104,15 +104,14 @@ func (s *Store) reach(ctx context.Context, c connection) (call, secret, error) {
 
 // Connected is a connection as the settings show it. Nothing ever shows its key.
 type Connected struct {
-	ID       string   `json:"id"`
-	Provider string   `json:"provider"`
-	Test     bool     `json:"test"`
-	Place    string   `json:"place"`
-	Ways     []string `json:"ways"`
-	Name     string   `json:"name"`
-	Document string   `json:"document"`
-	Problem  string   `json:"problem"`
-	Since    string   `json:"since"`
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	Test     bool   `json:"test"`
+	Place    string `json:"place"`
+	Name     string `json:"name"`
+	Document string `json:"document"`
+	Problem  string `json:"problem"`
+	Since    string `json:"since"`
 	// KeepsOff says that the service does not let this account charge again what a client allows (EM-155).
 	KeepsOff bool `json:"keepsOff"`
 }
@@ -136,6 +135,8 @@ type Desk struct {
 	Connected []Connected    `json:"connected"`
 	Checks    []Check        `json:"checks"`
 	Places    []sdk.PayPlace `json:"places"`
+	// Routes are who receives each way to pay.
+	Routes []Route `json:"routes"`
 	// Currencies are those of the agency.
 	Currencies []string `json:"-"`
 }
@@ -146,15 +147,11 @@ const maxChecks = 50
 func (s *Store) Desk(ctx context.Context, p *auth.Principal, res *modules.Resource) (d Desk, err error) {
 	err = s.system(ctx, p.TenantID, true, func(ctx context.Context, tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT id::text, provider, test, place_id::text, ARRAY_TO_STRING(ways, ','), account_name, account_document,
+			SELECT id::text, provider, test, place_id::text, account_name, account_document,
 				CASE WHEN problem <> 'key' AND answered_at < NOW() - $3 * INTERVAL '1 second' THEN 'quiet' ELSE problem END, TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), COALESCE(keeps_off_until > NOW(), FALSE)
 			FROM core.gateways WHERE tenant_id = $1 AND closed_at IS NULL AND record_key = $2 ORDER BY created_at, id`, p.TenantID, res.ListKey(), int64(quietAfter/time.Second))
 		if d.Connected, err = sdk.Collect(rows, err, func(row sdk.Scanner, c *Connected) error {
-			var ways string
-			err := row.Scan(&c.ID, &c.Provider, &c.Test, &c.Place, &ways, &c.Name, &c.Document, &c.Problem, &c.Since, &c.KeepsOff)
-			c.Ways = strings.Split(ways, ",")
-
-			return err
+			return row.Scan(&c.ID, &c.Provider, &c.Test, &c.Place, &c.Name, &c.Document, &c.Problem, &c.Since, &c.KeepsOff)
 		}); err != nil {
 			return err
 		}
@@ -172,6 +169,9 @@ func (s *Store) Desk(ctx context.Context, p *auth.Principal, res *modules.Resour
 			d.Checks[i].Href = s.Reg.RecordPath(d.Checks[i].Key, d.Checks[i].Record)
 		}
 		if d.Currencies, err = currencies.Of(ctx, tx, p.TenantID); err != nil {
+			return err
+		}
+		if d.Routes, _, err = s.routesOf(ctx, tx, p, res.ListKey()); err != nil {
 			return err
 		}
 		d.Places, err = s.Reg.PayPlaces(ctx, tx, p.TenantID, p.MembershipID, res.ListKey())
@@ -271,32 +271,24 @@ type Choice struct {
 	Ways   []string
 }
 
-// check returns the place and the ways of a choice, in the order of the service.
-func (s *Store) check(ctx context.Context, p *auth.Principal, of *modules.Gateway, res *modules.Resource, c Choice, except string) (ways []string, err error) {
-	for _, way := range of.Ways {
-		if slices.Contains(c.Ways, string(way)) {
-			ways = append(ways, string(way))
-		}
-	}
-	if len(ways) == 0 {
-		return nil, &sdk.FieldError{Field: "ways", Key: "core.gateways.no_way"}
-	}
-
-	return ways, s.system(ctx, p.TenantID, true, func(ctx context.Context, tx *sql.Tx) error {
+// check returns the place of a choice. Except is the connection that changes, if there is one.
+func (s *Store) check(ctx context.Context, p *auth.Principal, of *modules.Gateway, res *modules.Resource, place, except string) (found sdk.PayPlace, err error) {
+	return found, s.system(ctx, p.TenantID, true, func(ctx context.Context, tx *sql.Tx) error {
 		places, err := s.Reg.PayPlaces(ctx, tx, p.TenantID, p.MembershipID, res.ListKey())
 		if err != nil {
 			return err
 		}
-		at := slices.IndexFunc(places, func(one sdk.PayPlace) bool { return one.ID == c.Place && of.Charges(one.Currency) })
+		at := slices.IndexFunc(places, func(one sdk.PayPlace) bool { return one.ID == place && of.Charges(one.Currency) })
 		if at < 0 {
 			return &sdk.FieldError{Field: "place", Key: "core.gateways.no_place"}
 		}
+		found = places[at]
 		others, err := connectionsOf(ctx, tx, p.TenantID)
 		if err != nil {
 			return err
 		}
-		for _, other := range others { // The client would not know which one of the two to pay.
-			same := slices.ContainsFunc(places, func(one sdk.PayPlace) bool { return one.ID == other.place && one.CompanyID == places[at].CompanyID })
+		for _, other := range others { // Two accounts of one service would be the same answer in the choice of who receives.
+			same := slices.ContainsFunc(places, func(one sdk.PayPlace) bool { return one.ID == other.place && one.CompanyID == found.CompanyID })
 			if same && !other.closed && other.provider == of.ID && other.id != except {
 				return &sdk.FieldError{Field: "place", Key: "core.gateways.twice", Values: map[string]any{"name": of.Name}}
 			}
@@ -332,9 +324,18 @@ func (s *Store) Connect(ctx context.Context, p *auth.Principal, of *modules.Gate
 	if err != nil {
 		return err
 	}
-	ways, err := s.check(ctx, p, of, res, c, "")
+	place, err := s.check(ctx, p, of, res, c.Place, "")
 	if err != nil {
 		return err
+	}
+	ways := []string{}
+	for _, way := range of.Ways {
+		if slices.Contains(c.Ways, string(way)) {
+			ways = append(ways, string(way))
+		}
+	}
+	if len(ways) == 0 {
+		return &sdk.FieldError{Field: "ways", Key: "core.gateways.no_way"}
 	}
 	if err := ready(ctx, call{s.Client, of, c.Key}, ways); err != nil {
 		return err
@@ -362,6 +363,18 @@ func (s *Store) Connect(ctx context.Context, p *auth.Principal, of *modules.Gate
 			INSERT INTO core.gateways (id, tenant_id, provider, test, record_key, place_id, ways, account_name, account_document, hook_id, problem, author_id, public_key)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 			id, p.TenantID, of.ID, test, res.ListKey(), c.Place, ways, account.Name, account.Document, hook, problem, p.MembershipID, c.Public); err != nil {
+			return err
+		}
+		codes, err := currencies.Of(ctx, tx, p.TenantID)
+		if err != nil {
+			return err
+		}
+		codes = slices.DeleteFunc(codes, func(code string) bool { return !of.Charges(code) || code != place.Currency && !of.Exchanges })
+		answers := make([]Answer, len(ways)) // Whoever says that the clients pay here takes these ways from the other services.
+		for i, way := range ways {
+			answers[i] = Answer{way, codes, id}
+		}
+		if err := choose(ctx, tx, p, res.ListKey(), place.CompanyID, answers); err != nil {
 			return err
 		}
 
@@ -432,7 +445,7 @@ func (s *Store) hookSecret(ctx context.Context, c connection, kept secret) (stri
 	return string(sealed.Bytes()), nil
 }
 
-// Change is another place, or other ways. The charges that are open are made again when a client comes.
+// Change is another place. The charges that are open stay as they are: only the money of the next payments goes there.
 func (s *Store) Change(ctx context.Context, p *auth.Principal, res *modules.Resource, id string, c Choice, ip string) error {
 	before, err := s.find(ctx, p, res, id)
 	if err != nil {
@@ -442,20 +455,17 @@ func (s *Store) Change(ctx context.Context, p *auth.Principal, res *modules.Reso
 	if of == nil {
 		return sdk.ErrNotFound
 	}
-	ways, err := s.check(ctx, p, of, res, c, id)
+	place, err := s.check(ctx, p, of, res, c.Place, id)
 	if err != nil {
-		return err
-	}
-	to, _, err := s.reach(ctx, before)
-	if err != nil {
-		return err
-	}
-	if err := ready(ctx, to, ways); err != nil {
 		return err
 	}
 
 	return s.system(ctx, p.TenantID, false, func(ctx context.Context, tx *sql.Tx) error {
-		if err := one(tx.ExecContext(ctx, `UPDATE core.gateways SET place_id = $3, ways = $4 WHERE tenant_id = $1 AND id = $2 AND closed_at IS NULL`, p.TenantID, id, c.Place, ways)); err != nil {
+		if err := one(tx.ExecContext(ctx, `UPDATE core.gateways SET place_id = $3 WHERE tenant_id = $1 AND id = $2 AND closed_at IS NULL`, p.TenantID, id, c.Place)); err != nil {
+			return err
+		}
+		// What it received for another company, somebody chooses again.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM core.gateway_routes WHERE tenant_id = $1 AND gateway_id = $2 AND company_id IS DISTINCT FROM NULLIF($3, '')::uuid`, p.TenantID, id, place.CompanyID); err != nil {
 			return err
 		}
 
@@ -524,6 +534,10 @@ func (s *Store) Disconnect(ctx context.Context, p *auth.Principal, res *modules.
 
 	return s.system(ctx, p.TenantID, false, func(ctx context.Context, tx *sql.Tx) error {
 		if err := one(tx.ExecContext(ctx, `UPDATE core.gateways SET closed_at = NOW() WHERE tenant_id = $1 AND id = $2 AND closed_at IS NULL`, p.TenantID, id)); err != nil {
+			return err
+		}
+		// Another service that started with the same ways receives in them again.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM core.gateway_routes WHERE tenant_id = $1 AND gateway_id = $2`, p.TenantID, id); err != nil {
 			return err
 		}
 

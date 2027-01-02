@@ -15,6 +15,8 @@ import (
 	"github.com/adrianofreires/core-mkt/bootstrap"
 	"github.com/adrianofreires/core-mkt/internal/core/modules"
 	"github.com/adrianofreires/core-mkt/modules/example"
+	"github.com/adrianofreires/core-mkt/modules/examplepay"
+	"github.com/adrianofreires/core-mkt/sdk"
 	"github.com/adrianofreires/core-mkt/tests"
 )
 
@@ -45,14 +47,14 @@ func (p problems) add(g gate, format string, args ...any) {
 
 func TestMain(m *testing.M) { tests.Main(m) }
 
-func exampleEntry() modules.Entry {
-	module := example.New()
+func exampleEntry() modules.Entry { return entryOf(example.New()) }
 
-	return modules.Entry{ID: "example", Version: module.Manifest().Version, Module: module}
+func entryOf(module sdk.Module) modules.Entry {
+	return modules.Entry{ID: module.Manifest().ID, Version: module.Manifest().Version, Module: module}
 }
 
 func TestEveryModulePassesTheGates(t *testing.T) {
-	all := append(bootstrap.Modules(), exampleEntry())
+	all := append(bootstrap.Modules(), exampleEntry(), entryOf(examplepay.New()))
 	wanted, found := os.Getenv("MODULE"), false
 	for _, entry := range all {
 		if wanted != "" && wanted != entry.ID {
@@ -103,6 +105,11 @@ func certify(t *testing.T, entry modules.Entry, needed []modules.Entry, source s
 	readSource(t, found, entry, source)
 	if !readContract(found, entry, needed, source) {
 		return found
+	}
+	if provider, ok := entry.Module.(sdk.GatewayProvider); ok {
+		for _, one := range provider.Gateways() {
+			checkGateway(t, found, &modules.Gateway{Module: entry.ID, Gateway: one})
+		}
 	}
 	lab, ok := newLab(t, found, entry, needed)
 	if !ok {
