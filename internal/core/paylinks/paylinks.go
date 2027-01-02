@@ -157,7 +157,8 @@ func All(ctx context.Context, tx *sql.Tx, of Of) ([]Sent, error) {
 		SELECT l.email, u.full_name, CASE WHEN l.email = '' THEN `+at("k.at")+` ELSE `+at("m.mailed_at")+` END, COALESCE(m.mail_failed, ''), `+at("l.seen_at")+`
 		FROM core.pay_links l JOIN core.memberships a ON a.tenant_id = l.tenant_id AND a.id = l.author_id JOIN core.users u ON u.id = a.user_id
 		LEFT JOIN LATERAL (SELECT MAX(t.created_at) AS at FROM core.pay_tokens t WHERE t.tenant_id = l.tenant_id AND t.link_id = l.id) k ON TRUE
-		LEFT JOIN LATERAL (SELECT e.mailed_at, e.mail_failed FROM core.pay_mails e WHERE e.tenant_id = l.tenant_id AND e.link_id = l.id ORDER BY e.created_at DESC LIMIT 1) m ON TRUE
+		LEFT JOIN LATERAL (SELECT e.mailed_at, e.mail_failed FROM core.pay_mails e WHERE e.tenant_id = l.tenant_id AND e.link_id = l.id
+			AND NOT (e.reminds AND e.mail_at IS NULL AND e.mailed_at IS NULL AND e.mail_failed IS NULL) ORDER BY e.created_at DESC LIMIT 1) m ON TRUE
 		WHERE l.tenant_id = $1 AND l.record_key = $2 AND l.record_id = $3 AND l.stopped_at IS NULL ORDER BY l.created_at DESC`, of.Tenant, of.Key, of.ID)
 
 	return sdk.Collect(rows, err, func(row sdk.Scanner, s *Sent) error { return row.Scan(&s.Email, &s.By, &s.At, &s.Failed, &s.Opened) })
@@ -293,4 +294,60 @@ func Payer(ctx context.Context, tx *sql.Tx, tenant, client string) (name, docume
 		FROM core.parties p WHERE p.tenant_id = $1 AND p.id = $2`, tenant, client).Scan(&name, &document)
 
 	return name, document, err
+}
+
+// quietAfter is for how long after another e-mail about a record nobody reminds the client of it.
+const quietAfter = `INTERVAL '2 days'`
+
+// Reminds finds the link that received the last e-mail about a record, for [Remind], or says why the client hears nothing now.
+func Reminds(ctx context.Context, tx *sql.Tx, door portal.Door, of Of, page *sdk.PayPage) (link string, why sdk.PaySilence, err error) {
+	if why, err = silence(ctx, tx, of, page); err != nil || why != "" {
+		return "", why, err
+	}
+	var email string
+	err = tx.QueryRowContext(ctx, `
+		SELECT l.id::text, l.email FROM core.pay_links l JOIN core.pay_mails m ON m.tenant_id = l.tenant_id AND m.link_id = l.id
+		WHERE l.tenant_id = $1 AND l.record_key = $2 AND l.record_id = $3 AND l.client_id = $4 AND l.stopped_at IS NULL AND m.mailed_at IS NOT NULL
+		ORDER BY m.mailed_at DESC, m.id DESC LIMIT 1`, of.Tenant, of.Key, of.ID, page.ClientID).Scan(&link, &email)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !door.Lets(email) {
+		return "", sdk.PaySilentUnsent, nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	var recent bool
+	// Another reminder does not count, because the agency chose the days of both.
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM core.pay_mails m JOIN core.pay_links l ON l.tenant_id = m.tenant_id AND l.id = m.link_id
+			WHERE l.tenant_id = $1 AND l.record_key = $2 AND l.record_id = $3 AND (m.mail_at IS NOT NULL OR NOT m.reminds AND m.mailed_at > NOW() - `+quietAfter+`))`,
+		of.Tenant, of.Key, of.ID).Scan(&recent); err != nil {
+		return "", "", err
+	}
+	if recent {
+		why = sdk.PaySilentRecent
+	}
+
+	return link, why, nil
+}
+
+// silence is what the record itself says against a reminder. The worker asks it again when the e-mail leaves.
+func silence(ctx context.Context, tx *sql.Tx, of Of, page *sdk.PayPage) (sdk.PaySilence, error) {
+	if !page.Asks() {
+		return sdk.PaySilentNothing, nil
+	}
+	if waits, err := Waits(ctx, tx, of); err != nil || len(waits) > 0 {
+		return sdk.PaySilentWaits, err
+	}
+	if a, err := AutomaticOf(ctx, tx, of, page); err != nil || a != nil && a.What == AutoTakes {
+		return sdk.PaySilentAutomatic, err
+	}
+
+	return "", nil
+}
+
+// Remind leaves a reminder for the worker, in the name of a membership.
+func Remind(ctx context.Context, tx *sql.Tx, of Of, link, by string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO core.pay_mails (id, tenant_id, link_id, asked_by, reminds) VALUES ($1, $2, $3, $4, TRUE)`, sdk.NewID(), of.Tenant, link, by)
+
+	return err
 }

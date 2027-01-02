@@ -209,7 +209,7 @@ type ToPayer struct {
 
 func (m ToPayer) Build(ctx context.Context) mail.Message {
 	one := letter{
-		template: messages.Invoice, locale: m.Locale, agency: m.Agency, own: m.Own, said: m.Said, replyTo: m.ReplyTo, link: m.URL + m.Path,
+		template: m.Template(), locale: m.Locale, agency: m.Agency, own: m.Own, said: m.Said, replyTo: m.ReplyTo, link: m.URL + m.Path,
 		values: map[string]any{"client": m.Client, "invoice": m.Number, "work": m.Title, "amount": m.Amount, "date": m.Due, "agency": m.Agency, "card": m.Card},
 	}
 	if m.Auto != "" { // The agency cannot change it: nobody is charged without reading it (EM-154).

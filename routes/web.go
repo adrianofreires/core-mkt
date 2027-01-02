@@ -392,6 +392,7 @@ func pages(route *routing.Router, registry *modules.Registry) {
 		route.Get(page.InvoicesPath, settings.Invoices)
 		route.Post(page.InvoicesPath+"/creating", settings.TurnCreating)
 		route.Post(page.InvoicesPath+"/sending", settings.TurnSending)
+		route.Post(page.InvoicesPath+"/reminding", settings.SetReminders)
 
 		route.Middleware(middleware.Allow{If: (*auth.Principal).CanConnect}).Group(func(route *routing.Router) {
 			route.Get(page.PaymentsPath, settings.Payments)

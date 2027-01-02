@@ -77,13 +77,16 @@ type invoice struct {
 	Disputed                              bool        // The client contested the payment with their bank.
 	Series                                string      // Its repetition, or empty: see [invoice.repeats].
 	Ways                                  sdk.PayWays // How the client may pay it by a service.
+	Quiet                                 bool        // Nobody reminds the client of it: see [reminding].
+	reminded                              int         // The last reminder that had its turn, when the invoice was due on remindedDue.
+	remindedDue                           string
 }
 
 const selectInvoices = `
 	SELECT i.id::text, i.number, i.client_id::text, i.title, i.note, i.account_id::text, i.currency, i.amount, i.credit, i.category_id, i.theirs,
 		COALESCE(i.theirs_category_id, ''), i.belongs_on::text, i.due_on::text, i.fine, i.interest, i.withheld, i.fiscal, COALESCE(i.void_reason, ''),
 		p.work, p.theirs, p.tax, p.fee, p.arrived, p.times, p.last, b.work, b.theirs, b.times,
-		i.discount, COALESCE(i.source, ''), COALESCE(i.source_id::text, ''), i.alone, COALESCE(i.coming_on::text, ''), i.disputed, COALESCE(i.series_id::text, ''), i.pay_ways` + fromInvoices
+		i.discount, COALESCE(i.source, ''), COALESCE(i.source_id::text, ''), i.alone, COALESCE(i.coming_on::text, ''), i.disputed, COALESCE(i.series_id::text, ''), i.pay_ways, i.quiet, COALESCE(i.reminded_step, 0), COALESCE(i.reminded_due::text, '')` + fromInvoices
 
 // A subquery and not a sum in each row of the list, so that the conditions of a list may use it.
 const fromInvoices = `
@@ -106,7 +109,7 @@ func scanInvoice(row sdk.Scanner, i *invoice) error {
 	return row.Scan(&i.ID, &i.Number, &i.ClientID, &i.Title, &i.Note, &i.AccountID, &i.Currency, &i.Amount, &i.Credit, &i.CategoryID, &i.Theirs,
 		&i.TheirsCategoryID, &i.Belongs, &i.Due, &i.Fine, &i.Interest, &i.Withheld, &i.Fiscal, &i.Void,
 		&i.paidWork, &i.paidTheirs, &i.paidTax, &i.paidFee, &i.gotten, &i.payments, &i.last, &i.backWork, &i.backTheirs, &i.refunds,
-		&i.Discount, &i.Source, &i.SourceID, &i.Alone, &i.Coming, &i.Disputed, &i.Series, &i.Ways)
+		&i.Discount, &i.Source, &i.SourceID, &i.Alone, &i.Coming, &i.Disputed, &i.Series, &i.Ways, &i.Quiet, &i.reminded, &i.remindedDue)
 }
 
 func findInvoice(ctx context.Context, tx sdk.Tx, id string) (i invoice, err error) {
@@ -212,8 +215,8 @@ func invoiceResource() sdk.Resource {
 		Kind: invoiceKind, Path: "finance-invoices", Icon: sdk.IconMoney, Read: read, Write: write, Under: entryKind, OfClient: true,
 		Refills: []string{"account", "client", "charges"},
 		List:    listInvoices, Matching: matchInvoices, Search: searchInvoices, Show: showInvoice, Form: invoiceForm, Save: saveInvoice,
-		Asks: invoiceAsks(), ExportMany: exportInvoices, ForClient: forClient, Ready: ready(),
-		Paying: &sdk.Paying{Page: payPage, Places: payPlaces, Paid: paidBy, Awaits: awaitsBy, Returned: returnedBy, Auto: mailsNow, Turn: turnMails, Next: nextInvoices, Told: toldAuto}, Briefs: invoiceBriefs, Notices: []sdk.NoticeKind{sdk.NoticeStatus}, Bulk: []sdk.Bulk{sendInvoices()},
+		Asks: append(invoiceAsks(), quietAsk()), ExportMany: exportInvoices, ForClient: forClient, Ready: ready(),
+		Paying: &sdk.Paying{Page: payPage, Places: payPlaces, Paid: paidBy, Awaits: awaitsBy, Returned: returnedBy, Auto: mailsNow, Turn: turnMails, Reminds: remindersNow, Remind: setReminders, Next: nextInvoices, Told: toldAuto}, Briefs: invoiceBriefs, Notices: []sdk.NoticeKind{sdk.NoticeStatus}, Bulk: []sdk.Bulk{sendInvoices()},
 	}
 }
 
@@ -565,6 +568,15 @@ func showInvoice(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 		return nil, err
 	}
 	record.Facts = append(record.Facts, again...)
+	reminding, err := remindingOf(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	hears, err := i.remindFacts(ctx, tx, reminding, today)
+	if err != nil {
+		return nil, err
+	}
+	record.Facts = append(record.Facts, hears...)
 	if i.Fiscal != "" {
 		fact("invoice.fiscal", sdk.TextCell(i.Fiscal))
 	} else {
@@ -582,6 +594,9 @@ func showInvoice(ctx context.Context, tx sdk.Tx, id, tab string) (*sdk.Record, e
 	}
 	if tx.Can(write) {
 		record.Turns = i.turns(tx, all)
+		if reminding != nil && i.owes() {
+			record.Turns = slices.Insert(record.Turns, len(record.Turns)-1, i.quietTurn())
+		}
 	}
 	if i.Void == "" {
 		record.ForClient = "finance.invoice.for_client"
@@ -1193,9 +1208,9 @@ func short(title string) string {
 func (i invoice) insert(ctx context.Context, tx sdk.Tx) error {
 	who := tx.Person()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO mod_finance.invoices (id, tenant_id, number, client_id, title, note, account_id, currency, amount, category_id, theirs, theirs_category_id, belongs_on, due_on, fine, interest, withheld, created_by, updated_by, discount, source, source_id, alone, series_id, pay_ways)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $13, $14, $15, $16, $17, $18, $18, $19, NULLIF($20, ''), NULLIF($21, '')::uuid, $22, NULLIF($23, '')::uuid, $24)`,
-		i.ID, who.TenantID, i.Number, i.ClientID, i.Title, i.Note, i.AccountID, i.Currency, i.Amount, i.CategoryID, i.Theirs, i.TheirsCategoryID, i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, who.UserID, i.Discount, i.Source, i.SourceID, i.Alone, i.Series, string(i.Ways)); err != nil {
+		INSERT INTO mod_finance.invoices (id, tenant_id, number, client_id, title, note, account_id, currency, amount, category_id, theirs, theirs_category_id, belongs_on, due_on, fine, interest, withheld, created_by, updated_by, discount, source, source_id, alone, series_id, pay_ways, quiet)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $13, $14, $15, $16, $17, $18, $18, $19, NULLIF($20, ''), NULLIF($21, '')::uuid, $22, NULLIF($23, '')::uuid, $24, $25)`,
+		i.ID, who.TenantID, i.Number, i.ClientID, i.Title, i.Note, i.AccountID, i.Currency, i.Amount, i.CategoryID, i.Theirs, i.TheirsCategoryID, i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, who.UserID, i.Discount, i.Source, i.SourceID, i.Alone, i.Series, string(i.Ways), i.Quiet); err != nil {
 		return err
 	}
 	if err := i.post(ctx, tx); err != nil {
@@ -1234,6 +1249,13 @@ func (i invoice) changesTo(to invoice) (all changes) {
 	if i.Ways != to.Ways { // The names of the services are of today, and the ones of before may be gone.
 		all = append(all, change{action: "ways"})
 	}
+	if i.Quiet != to.Quiet {
+		action := "reminders_on"
+		if to.Quiet {
+			action = "reminders_off"
+		}
+		all = append(all, change{action: action})
+	}
 	if i.Note != to.Note {
 		all = append(all, change{action: "note"})
 	}
@@ -1265,9 +1287,9 @@ func (i invoice) update(ctx context.Context, tx sdk.Tx, before invoice) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE mod_finance.invoices SET client_id = $2, title = $3, note = $4, account_id = $5, amount = $6, credit = $7, category_id = $8, theirs = $9, theirs_category_id = NULLIF($10, ''),
-			belongs_on = $11, due_on = $12, fine = $13, interest = $14, withheld = $15, fiscal = $16, void_reason = NULLIF($17, ''), updated_at = NOW(), updated_by = $18, discount = $19, coming_on = NULLIF($20, '')::date, disputed = $21, pay_ways = $22
+			belongs_on = $11, due_on = $12, fine = $13, interest = $14, withheld = $15, fiscal = $16, void_reason = NULLIF($17, ''), updated_at = NOW(), updated_by = $18, discount = $19, coming_on = NULLIF($20, '')::date, disputed = $21, pay_ways = $22, quiet = $23
 		WHERE id = $1`, i.ID, i.ClientID, i.Title, i.Note, i.AccountID, i.Amount, i.Credit, i.CategoryID, i.Theirs, i.TheirsCategoryID,
-		i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, i.Fiscal, i.Void, tx.Person().UserID, i.Discount, i.Coming, i.Disputed, string(i.Ways)); err != nil {
+		i.Belongs, i.Due, i.Fine, i.Interest, i.Withheld, i.Fiscal, i.Void, tx.Person().UserID, i.Discount, i.Coming, i.Disputed, string(i.Ways), i.Quiet); err != nil {
 		return err
 	}
 	if err := i.post(ctx, tx); err != nil {

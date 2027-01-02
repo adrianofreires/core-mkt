@@ -119,6 +119,9 @@ var repeatInvoices string
 //go:embed migrations/0026_ways_to_pay.sql
 var waysToPay string
 
+//go:embed migrations/0027_reminders.sql
+var remindClients string
+
 type module struct{ manifest sdk.Manifest }
 
 var _ sdk.ChoreRunner = module{}
@@ -163,6 +166,7 @@ func (module) Migrations() []sdk.Migration {
 		{ModuleID: "finance", Version: "0024", Name: "exchanges", UpSQL: addExchanges},
 		{ModuleID: "finance", Version: "0025", Name: "recurring", UpSQL: repeatInvoices},
 		{ModuleID: "finance", Version: "0026", Name: "ways_to_pay", UpSQL: waysToPay},
+		{ModuleID: "finance", Version: "0027", Name: "reminders", UpSQL: remindClients},
 	}
 }
 

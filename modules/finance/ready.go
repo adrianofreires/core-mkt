@@ -107,6 +107,7 @@ type before struct {
 	amount, theirs            int64
 	fine, interest, discount  int64
 	ways                      sdk.PayWays
+	quiet                     bool
 }
 
 func lastKey(contract string, once bool) string { return contract + strconv.FormatBool(once) }
@@ -138,10 +139,10 @@ func prepare(ctx context.Context, tx sdk.Tx, bills []sdk.Bill) (p preparer, err 
 	if p.clients, err = tx.ClientsByID(ctx, clients...); err != nil {
 		return p, err
 	}
-	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (source_id, once) source_id::text, account_id::text, category_id, withheld, source LIKE '%:once:%' AS once, client_id::text, currency, amount, theirs, fine, interest, discount, pay_ways
+	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (source_id, once) source_id::text, account_id::text, category_id, withheld, source LIKE '%:once:%' AS once, client_id::text, currency, amount, theirs, fine, interest, discount, pay_ways, quiet
 		FROM mod_finance.invoices WHERE tenant_id = core.rls_tenant_id() AND source_id = ANY($1::uuid[]) AND void_reason IS NULL ORDER BY source_id, once, number DESC`, contracts)
 	last, err := sdk.Collect(rows, err, func(row sdk.Scanner, b *before) error {
-		return row.Scan(&b.source, &b.account, &b.category, &b.withheld, &b.once, &b.client, &b.currency, &b.amount, &b.theirs, &b.fine, &b.interest, &b.discount, &b.ways)
+		return row.Scan(&b.source, &b.account, &b.category, &b.withheld, &b.once, &b.client, &b.currency, &b.amount, &b.theirs, &b.fine, &b.interest, &b.discount, &b.ways, &b.quiet)
 	})
 	p.last = map[string]before{}
 	for _, one := range last {
@@ -374,7 +375,7 @@ func makeBills(ctx context.Context, tx sdk.Tx, month string, answers []sdk.Ready
 			i := invoice{
 				ID: sdk.NewID(), Number: number, ClientID: b.ClientID, Title: values.Get("title"), AccountID: values.Get("account"), Currency: p.accounts.find(values.Get("account")).Currency,
 				Amount: b.Amount, CategoryID: values.Get("category"), Theirs: b.Theirs, Belongs: p.shut.open(belongs(b)), Due: values.Get("due_on"),
-				Fine: b.Fine, Interest: b.Interest, Discount: b.Discount, Source: b.Key, SourceID: b.Record, Alone: alone, Ways: p.last[lastKey(b.Record, b.Once())].ways,
+				Fine: b.Fine, Interest: b.Interest, Discount: b.Discount, Source: b.Key, SourceID: b.Record, Alone: alone, Ways: p.last[lastKey(b.Record, b.Once())].ways, Quiet: p.last[lastKey(b.Record, b.Once())].quiet,
 			}
 			if i.Currency != b.Currency {
 				return refuse("account", "finance.errors.other_currency")

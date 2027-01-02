@@ -53,6 +53,9 @@ const (
 
 	// Invoice has the link of the page where a client pays (EM-148).
 	Invoice = "invoice"
+	// These remind a client of an invoice, before the day when it is due and after it (EM-159).
+	InvoiceSoon = "invoice_soon"
+	InvoiceLate = "invoice_late"
 )
 
 // Most characters of each part, as the person writes it.
@@ -106,6 +109,8 @@ var Templates = []Template{
 	{ID: SignTalk, Group: "signing", Fixed: true, Fields: []string{"name", "document", "agency"}},
 	{ID: SignCopy, Group: "signing", Fixed: true, Plain: true, Fields: []string{"name", "document", "agency"}},
 	{ID: Invoice, Group: "paying", Fixed: true, Fields: []string{"client", "invoice", "work", "amount", "date", "agency"}},
+	{ID: InvoiceSoon, Group: "paying", Fixed: true, Fields: []string{"client", "invoice", "work", "amount", "date", "agency"}},
+	{ID: InvoiceLate, Group: "paying", Fixed: true, Fields: []string{"client", "invoice", "work", "amount", "date", "agency"}},
 	{ID: Reset, Group: "access", Fixed: true, Fields: []string{"name", "agency"}},
 	{ID: Invitation, Group: "access", Fixed: true, Fields: []string{"person", "agency"}},
 	{ID: PortalInvitation, Group: "access", Fixed: true, Fields: []string{"name", "client", "agency"}},

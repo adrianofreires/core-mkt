@@ -26,12 +26,38 @@ type Paying struct {
 	// agency (EM-152). A [Chore] of the module sends them, with [Tx.SendPage]. A record has both, or none.
 	Auto func(ctx context.Context, tx Tx) (*ReadyAuto, error)
 	Turn func(ctx context.Context, tx Tx, on bool) error
+	// Reminds says on which days the system reminds the clients who already received the page, for whoever may choose them, and Remind
+	// changes it: without any day it is off (EM-159). A [Chore] of the module sends them, with [Tx.RemindPage]. A record has both, or none.
+	Reminds func(ctx context.Context, tx Tx) (*PayReminders, error)
+	Remind  func(ctx context.Context, tx Tx, days []int) error
 	// Next are the records of what repeats, by [PayAgain.ID], that were due after a day and that still ask for money. An ErrNotFound says that it
 	// is over, and then the client is never charged again. Told says what became of an automatic payment, for the history and for who
 	// takes care of it (EM-154). A record has both, or none.
 	Next func(ctx context.Context, tx Tx, again, after string) ([]string, error)
 	Told func(ctx context.Context, tx Tx, id string, what PayAutomatic) error
 }
+
+// PayReminders are the days on which the system reminds a client, counted from the one when the record is due: -3 is three days before it,
+// and 7 is a week after. Offers are all that an agency may choose. While it is off, Days are those that the screen suggests.
+type PayReminders struct {
+	ReadyAuto
+	Days   []int `json:"days"`
+	Offers []int `json:"offers"`
+}
+
+// PaySilence is why a client hears nothing more of a record, or empty when they may.
+type PaySilence string
+
+// The client never received the page by e-mail, or somebody stopped the link; an automatic payment charges them; a payment that came
+// by a service waits for a person; they had an e-mail about it in the last two days; nothing is asked for; or the server has no pages for clients.
+const (
+	PaySilentUnsent    PaySilence = "unsent"
+	PaySilentAutomatic PaySilence = "automatic"
+	PaySilentWaits     PaySilence = "waits"
+	PaySilentRecent    PaySilence = "recent"
+	PaySilentNothing   PaySilence = "nothing"
+	PaySilentClosed    PaySilence = "closed"
+)
 
 // PayAgain is what a record is one time of, such as an invoice of every month. A client may allow all of them at once.
 type PayAgain struct {

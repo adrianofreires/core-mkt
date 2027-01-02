@@ -333,7 +333,12 @@ func (module) Chores(ctx context.Context, tx sdk.Tx, today string) ([]sdk.Chore,
 	}
 	invoices, err := invoiceChores(ctx, tx, today)
 
-	return slices.Concat(all, bills, invoices), err
+	if err != nil {
+		return nil, err
+	}
+	reminders, err := remindChores(ctx, tx, today)
+
+	return slices.Concat(all, bills, invoices, reminders), err
 }
 
 // RunChore creates the next one of a series. It holds the card before the series, as people do, and leaves what somebody holds
@@ -347,6 +352,9 @@ func (module) RunChore(ctx context.Context, tx sdk.Tx, today, id string) error {
 	}
 	if id == mailsChore {
 		return runMails(ctx, tx, today)
+	}
+	if id == remindChore {
+		return runReminders(ctx, tx, today)
 	}
 	var card string
 	err := tx.QueryRow(ctx, `
