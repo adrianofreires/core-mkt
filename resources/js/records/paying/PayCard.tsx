@@ -17,7 +17,7 @@ import type { SharedProps } from '../../layouts/AgencyLayout';
 import { FormDrawer } from '../FormDrawer';
 import { useHold } from '../fresh';
 import { CARD, H2, MUTED } from '../look';
-import type { Automatic, PayDesk, Sent } from './pay';
+import { byWay, type Automatic, type PayDesk, type Sent } from './pay';
 import { Payments } from './Payments';
 
 interface PayCardProps {
@@ -140,17 +140,23 @@ export function PayCard({ desk, address }: PayCardProps) {
       {!!desk.payments?.length && <Payments desk={desk} home={home} />}
       {doing === 'send' && <SendDrawer desk={desk} home={home} onClose={() => setDoing(undefined)} />}
       {doing === 'stop' && <Stop home={home} onClose={() => setDoing(undefined)} />}
-      {doing === 'automatic' && <StopAutomatic home={home} onClose={() => setDoing(undefined)} />}
+      {doing === 'automatic' && desk.automatic && (
+        <StopAutomatic of={desk.automatic} home={home} onClose={() => setDoing(undefined)} />
+      )}
     </section>
   );
 }
 
 /** What the team reads about the payments that the client allowed (EM-154). */
-function auto({ what, label, upTo, currency, since, email }: Automatic, due: string): string[] {
-  const all = [t('core.pay.auto_team', { amount: formatMoney(upTo, currency), card: label, date: formatDate(since) })];
+function auto(of: Automatic, due: string): string[] {
+  const { what, label, upTo, currency, since, email } = of;
+  const all = [
+    t(byWay('core.pay.auto_team', of), { amount: formatMoney(upTo, currency), card: label, date: formatDate(since) }),
+  ];
   if (email) all.push(t('core.pay.auto_team_email', { email }));
-  if (what === 'takes') all.push(t('core.pay.auto_team_takes', { date: formatDate(due) }));
-  else if (what) all.push(t(`core.pay.auto_team_${what}`));
+  if (what === 'takes') all.push(t(byWay('core.pay.auto_team_takes', of), { date: formatDate(due) }));
+  else if (what === 'more') all.push(t('core.pay.auto_team_more'));
+  else if (what) all.push(t(byWay(`core.pay.auto_team_${what}`, of)));
 
   return all;
 }
@@ -240,12 +246,12 @@ function Stop({ home, onClose }: { home: string; onClose: () => void }) {
   );
 }
 
-function StopAutomatic({ home, onClose }: { home: string; onClose: () => void }) {
+function StopAutomatic({ of, home, onClose }: { of: Automatic; home: string; onClose: () => void }) {
   useHold(true);
 
   return (
     <Dialog title={t('core.pay.auto_stop_ask')} onClose={onClose}>
-      <p className="text-sm">{t('core.pay.auto_stop_help')}</p>
+      <p className="text-sm">{t(byWay('core.pay.auto_stop_help', of))}</p>
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>
           {t('core.form.cancel')}

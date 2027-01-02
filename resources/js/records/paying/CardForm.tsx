@@ -1,16 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
-import { Button, CheckboxField, TextField, formatMoney, t } from '../../../../web/ui-kit';
+import { Button, formatMoney, t } from '../../../../web/ui-kit';
 import { MUTED } from '../look';
+import { KeepFields, yesTo, type Yes } from './KeepFields';
 import type { Keep, Offer } from './pay';
 import { loadStripe, type Stripe, type StripeElements } from './stripe';
-
-/** The yes of a client to the next charges, with the amount that they read. */
-export interface Yes {
-  keep: true;
-  upTo: number;
-  email?: string;
-}
 
 interface CardFormProps {
   form: NonNullable<Offer['form']>;
@@ -90,8 +84,7 @@ export function CardForm({ form, amount, currency, keep, agency, charge }: CardF
     const { stripe, elements } = made.current!;
     setStep('paying');
     setWrong('');
-    const yes: Yes | undefined =
-      keep && keeps ? { keep: true, upTo: keep.upTo, email: keep.asks ? email.trim() : undefined } : undefined;
+    const yes = keep && keeps ? yesTo(keep, email) : undefined;
     const stop = (why?: string) => {
       setWrong(why || t('core.pay.way_form_failed'));
       setStep('ready');
@@ -141,26 +134,15 @@ export function CardForm({ form, amount, currency, keep, agency, charge }: CardF
       )}
       <div ref={at} hidden={step === 'done'} />
       {keep && step !== 'done' && (
-        <fieldset disabled={step === 'paying'} className="space-y-3">
-          <CheckboxField
-            label={t('core.pay.keep')}
-            hint={t('core.pay.keep_help', { agency, amount: formatMoney(keep.upTo, currency), name: form.name })}
-            checked={keeps}
-            onChange={(event) => setKeeps(event.target.checked)}
-          />
-          {keeps && keep.asks && (
-            <TextField
-              label={t('core.pay.keep_email')}
-              type="email"
-              dir="ltr"
-              autoComplete="email"
-              required
-              maxLength={254}
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          )}
-        </fieldset>
+        <KeepFields
+          keep={keep}
+          help={t('core.pay.keep_help', { agency, amount: formatMoney(keep.upTo, currency), name: form.name })}
+          disabled={step === 'paying'}
+          keeps={keeps}
+          setKeeps={setKeeps}
+          email={email}
+          setEmail={setEmail}
+        />
       )}
       {wrong && (
         <p role="alert" className="text-[var(--status-danger)]">

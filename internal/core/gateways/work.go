@@ -61,11 +61,12 @@ func (s *Store) Warned(ctx context.Context, tenant, provider, id string, headers
 		_, err := tx.ExecContext(ctx, `
 			WITH ours AS (
 				UPDATE core.gateway_charges SET external_id = COALESCE(external_id, $3), next_at = NOW()
-				WHERE tenant_id = $1 AND gateway_id = $2 AND (external_id = $3 OR external_id IS NULL AND id = NULLIF($4, '')::uuid)
+				WHERE tenant_id = $1 AND gateway_id = $2 AND (external_id = $3 OR external_id IS NULL AND id = NULLIF($4, '')::uuid
+					OR $6 <> '' AND id IN (SELECT a.charge_id FROM core.gateway_agreements a WHERE a.tenant_id = $1 AND a.gateway_id = $2 AND a.payer_id = $6))
 					AND NOT EXISTS (SELECT 1 FROM core.inbound_webhook_events e WHERE e.tenant_id = $1 AND e.gateway_id = $2 AND e.event_id = $5)
 				RETURNING id)
 			INSERT INTO core.inbound_webhook_events (tenant_id, gateway_id, event_id, charge_id) SELECT $1, $2, $5, id FROM ours ON CONFLICT DO NOTHING`,
-			tenant, id, w.Charge, ref, w.ID)
+			tenant, id, w.Charge, ref, w.ID, w.Payer)
 
 		return err
 	})
@@ -141,7 +142,7 @@ func (s *Store) settleOnce(ctx context.Context, c charge, by connection, found s
 				WHEN $3 IN ('open', 'coming') OR $4 OR EXISTS (
 					SELECT 1 FROM core.gateway_refunds r WHERE r.tenant_id = $1 AND r.charge_id = $2 AND r.state = 'asked' AND r.asked_at > NOW() - INTERVAL '30 days') THEN NOW() + LEAST(INTERVAL '1 hour', GREATEST(INTERVAL '2 minutes', (NOW() - created_at) / 4))
 				WHEN $3 = 'paid' AND created_at > NOW() - $5 * INTERVAL '1 second' THEN NOW() + INTERVAL '1 day' END
-			WHERE tenant_id = $1 AND id = $2`, c.of.Tenant, c.id, next, found.State == sdk.GatewayComing || found.Disputed || found.Moving > 0, int64(watches/time.Second), found.Disputed, string(found.Way), found.Gross, found.Fee, found.PaidOn, found.Day, found.Settled.AmountMinor, found.Settled.Currency); err != nil {
+			WHERE tenant_id = $1 AND id = $2`, c.of.Tenant, c.id, next, found.State == sdk.GatewayComing || found.Disputed || found.Moving > 0 || found.Deciding, int64(watches/time.Second), found.Disputed, string(found.Way), found.Gross, found.Fee, found.PaidOn, found.Day, found.Settled.AmountMinor, found.Settled.Currency); err != nil {
 			return err
 		}
 		if found.State == sdk.GatewayPaid {
@@ -261,9 +262,9 @@ func (s *Store) Agency(ctx context.Context, tenant string, now time.Time) error 
 		err := s.system(ctx, tenant, false, func(ctx context.Context, tx *sql.Tx) error {
 			// Another time first, so that a service that does not answer holds nobody.
 			return scanCharge(tx.QueryRowContext(ctx, `
-				UPDATE core.gateway_charges SET next_at = $2::timestamptz + INTERVAL '10 minutes'
+				UPDATE core.gateway_charges c SET next_at = $2::timestamptz + INTERVAL '10 minutes'
 				WHERE id = (SELECT id FROM core.gateway_charges WHERE tenant_id = $1 AND next_at <= $2 ORDER BY next_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-				RETURNING id::text, COALESCE(external_id, ''), gateway_id::text, tenant_id::text, record_key, record_id::text, client_id::text, stamp, state, created_at, COALESCE(agreement_id::text, '')`, tenant, now), &c)
+				RETURNING id::text, COALESCE(external_id, ''), gateway_id::text, tenant_id::text, record_key, record_id::text, client_id::text, stamp, state, created_at, `+ofAgreement, tenant, now), &c)
 		})
 		if errors.Is(err, sql.ErrNoRows) {
 			break
@@ -315,6 +316,7 @@ func (s *Store) ask(ctx context.Context, c charge) error {
 		return s.settle(ctx, c, by, found)
 	}
 	right := false
+	var mine *sdk.PayPage // That of a charge that the system made on its own.
 	if c.state == open && !by.closed {
 		if err := s.system(ctx, c.of.Tenant, true, func(ctx context.Context, tx *sql.Tx) error {
 			l := paylinks.Link{Of: c.of, Client: c.client, Author: by.author}
@@ -325,13 +327,23 @@ func (s *Store) ask(ctx context.Context, c charge) error {
 			if err != nil {
 				return err
 			}
+			if c.agreement != "" {
+				mine = page
+
+				return nil
+			}
 			o, err := s.offer(ctx, tx, l, page)
 			right = err == nil && slices.ContainsFunc(o.parts, func(p part) bool {
-				return p.by.id == c.gateway && o.stamp(&p, strings.HasSuffix(c.stamp, keepMark)) == c.stamp
+				return p.by.id == c.gateway && slices.ContainsFunc(p.ways, func(way string) bool { return o.stamp(&p, way, strings.HasSuffix(c.stamp, keepMark)) == c.stamp })
 			})
 
 			return err
 		}); err != nil {
+			return err
+		}
+	}
+	if mine != nil {
+		if right, err = s.stands(ctx, to, c, mine); err != nil {
 			return err
 		}
 	}

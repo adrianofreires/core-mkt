@@ -44,9 +44,13 @@ type asaas struct {
 	payers   int
 	reached  map[string]any // How to reach a client, for the refund of a boleto.
 	hooks    map[string]map[string]any
-	refusing bool // It has no balance to give back.
-	keyless  bool // The account has no Pix key.
-	stuck    bool // It gives back, and its answer gets lost.
+	refusing bool                      // It has no balance to give back.
+	keyless  bool                      // The account has no Pix key.
+	stuck    bool                      // It gives back, and its answer gets lost.
+	allowed  map[string]map[string]any // The authorizations of the automatic Pix (EM-155).
+	young    bool                      // The account may not have them.
+	says     map[string]string         // What the bank of the client says about a payment, by its ID.
+	gone     []string                  // The customers that nobody needs anymore.
 	asked    []string
 	events   int
 }
@@ -79,13 +83,30 @@ func (s *asaas) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch what {
 	case "GET myAccount", "GET of myAccount":
 		return say(http.StatusOK, map[string]any{"companyName": "Aurora Ltda", "cpfCnpj": s.document})
-	case "GET of pix":
+	case "POST of pix", "GET of pix", "DELETE of pix":
+		if parts[1] == "automatic" {
+			return s.automatic(r, parts, sent, say)
+		}
 		keys := 1
 		if s.keyless {
 			keys = 0
 		}
 
 		return say(http.StatusOK, map[string]any{"totalCount": keys})
+	case "DELETE of customers":
+		s.gone = append(s.gone, parts[1])
+
+		return say(http.StatusOK, nil)
+	case "GET payments":
+		found := []map[string]any{}
+		for _, id := range slices.Backward(s.order) {
+			one, q := s.payments[id], r.URL.Query()
+			if (q.Get("customer") == "" || one["customer"] == q.Get("customer")) && (q.Get("externalReference") == "" || one["externalReference"] == q.Get("externalReference")) {
+				found = append(found, one)
+			}
+		}
+
+		return say(http.StatusOK, map[string]any{"data": found})
 	case "PUT of customers":
 		s.reached = sent
 
@@ -113,6 +134,9 @@ func (s *asaas) RoundTrip(r *http.Request) (*http.Response, error) {
 		if sent["dueDate"].(string) < inDays(-1) {
 			return say(http.StatusBadRequest, nil)
 		}
+		if by, ok := sent["pixAutomaticAuthorizationId"]; ok && s.allowed[by.(string)]["status"] != "ACTIVE" {
+			return say(http.StatusBadRequest, nil)
+		}
 		id := "pay_" + sdk.NewID()
 		sent["id"], sent["status"], sent["netValue"], sent["invoiceUrl"] = id, "PENDING", sent["value"], "https://pays.example/"+id
 		s.payments[id], s.order = sent, append(s.order, id)
@@ -125,7 +149,7 @@ func (s *asaas) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	switch {
 	case r.Method == http.MethodDelete:
-		if one["status"] != "PENDING" {
+		if one["status"] != "PENDING" && one["status"] != "OVERDUE" {
 			s.t.Errorf("the Core deletes a charge that is %v", one["status"])
 		}
 		one["deleted"] = true
@@ -189,7 +213,7 @@ func (s *asaas) pays(one map[string]any, status, kind string, value float64) {
 // newAsaas is an agency with a company, an account of Asaas, and the module of the finances.
 func newAsaas(t *testing.T, with ...laraveltest.Option) (a *agencyTeam, service *asaas, account string) {
 	t.Helper()
-	service = &asaas{t: t, key: asaasKey, document: "11222333000181", payments: map[string]map[string]any{}, hooks: map[string]map[string]any{}}
+	service = &asaas{t: t, key: asaasKey, document: "11222333000181", payments: map[string]map[string]any{}, hooks: map[string]map[string]any{}, allowed: map[string]map[string]any{}, says: map[string]string{}}
 	options := bootstrap.Options()
 	build := options.Services
 	var all *services.Services
@@ -241,7 +265,11 @@ func (s *asaas) warns(a *agencyTeam, one map[string]any, token string) int {
 			token = hook["authToken"].(string)
 		}
 	}
-	body, _ := json.Marshal(map[string]any{"id": fmt.Sprintf("evt_%d", s.events), "payment": one})
+	about := map[string]any{"id": fmt.Sprintf("evt_%d", s.events), "payment": one}
+	if _, ok := one["contractId"]; ok {
+		about = map[string]any{"id": about["id"], "authorization": one}
+	}
+	body, _ := json.Marshal(about)
 	request := httptest.NewRequest(http.MethodPost, a.url(path), strings.NewReader(string(body)))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("asaas-access-token", token)

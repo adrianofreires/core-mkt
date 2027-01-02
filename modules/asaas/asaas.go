@@ -56,6 +56,7 @@ func (module) Gateways() []sdk.Gateway {
 		Account: account, Listen: listen, Hears: hears, Deafen: deafen, Warned: warned,
 		Payer: payer, Charge: charge, Find: find, Cancel: cancel, Show: show,
 		Refund: refund, Ready: ready, Whole: []sdk.PayWay{sdk.PayBoleto},
+		Again: &sdk.GatewayAgain{Ways: []sdk.PayWay{sdk.PayPix}, First: first, Last: last, Charge: again, Stands: stands, Forget: forget},
 	}}
 }
 
@@ -83,10 +84,15 @@ func listen(ctx context.Context, call sdk.GatewayCall, hook sdk.GatewayHook) (sd
 	var made struct {
 		ID string `json:"id"`
 	}
-	err := call.Do(ctx, "POST", "/webhooks", map[string]any{
+	body := map[string]any{
 		"name": "Core MKT", "url": hook.URL, "email": hook.Email, "enabled": true, "interrupted": false, "apiVersion": 3,
-		"authToken": hook.Secret, "sendType": "NON_SEQUENTIALLY", "events": events,
-	}, &made)
+		"authToken": hook.Secret, "sendType": "NON_SEQUENTIALLY", "events": slices.Concat(events, automaticEvents),
+	}
+	err := call.Do(ctx, "POST", "/webhooks", body, &made)
+	if _, refused := errors.AsType[*sdk.GatewayRefusal](err); refused { // An account without the automatic Pix may not hear of it.
+		body["events"] = events
+		err = call.Do(ctx, "POST", "/webhooks", body, &made)
+	}
 
 	return sdk.GatewayListening{ID: made.ID}, err
 }
@@ -130,15 +136,27 @@ func warned(headers map[string][]string, body []byte, secret string) (w sdk.Gate
 	var event struct {
 		ID      string `json:"id"`
 		Payment struct {
-			ID  string `json:"id"`
-			Ref string `json:"externalReference"`
+			ID    string `json:"id"`
+			Ref   string `json:"externalReference"`
+			Payer string `json:"customer"`
 		} `json:"payment"`
+		Instruction struct {
+			Payment string `json:"paymentId"`
+		} `json:"paymentInstruction"`
+		Authorization struct {
+			ID string `json:"id"`
+		} `json:"authorization"`
 	}
 	if err := json.Unmarshal(body, &event); err != nil || event.ID == "" {
 		return w, sdk.ErrGatewayForeign
 	}
 
-	return sdk.GatewayWarning{ID: event.ID, Charge: event.Payment.ID, Ref: event.Payment.Ref}, nil
+	w = sdk.GatewayWarning{ID: event.ID, Charge: cmp.Or(event.Payment.ID, event.Instruction.Payment, event.Authorization.ID), Ref: event.Payment.Ref}
+	if w.Ref == "" { // The code of an authorization makes one without a reference.
+		w.Payer = event.Payment.Payer
+	}
+
+	return w, nil
 }
 
 // payer keeps Asaas from writing to the client: the agency does it, and Asaas charges for each message.
@@ -167,6 +185,9 @@ func percent(hundredths int64) map[string]any {
 }
 
 func charge(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharge) (sdk.GatewayCharged, error) {
+	if c.Keeps != nil {
+		return allow(ctx, call, c)
+	}
 	kind := "UNDEFINED" // The client chooses among them, in one charge, so nobody pays twice.
 	if len(c.Ways) == 1 {
 		kind = map[sdk.PayWay]string{sdk.PayPix: "PIX", sdk.PayBoleto: "BOLETO", sdk.PayCard: "CREDIT_CARD"}[c.Ways[0]]
@@ -254,6 +275,9 @@ func minor(n json.Number) int64 {
 }
 
 func find(ctx context.Context, call sdk.GatewayCall, id string) (sdk.GatewayCharged, error) {
+	if sdk.IsID(id) {
+		return findAllowed(ctx, call, id)
+	}
 	var found payment
 	err := call.Do(ctx, "GET", "/payments/"+url.PathEscape(id), nil, &found)
 
@@ -261,10 +285,17 @@ func find(ctx context.Context, call sdk.GatewayCall, id string) (sdk.GatewayChar
 }
 
 func cancel(ctx context.Context, call sdk.GatewayCall, id string) error {
+	if sdk.IsID(id) {
+		return forget(ctx, call, sdk.GatewayKept{ID: id})
+	}
+
 	return gone(call.Do(ctx, "DELETE", "/payments/"+url.PathEscape(id), nil, nil))
 }
 
 func show(ctx context.Context, call sdk.GatewayCall, c sdk.GatewayCharged, way sdk.PayWay) (shown sdk.GatewayShown, err error) {
+	if sdk.IsID(c.ID) {
+		return showAllowed(ctx, call, c.ID)
+	}
 	at := "/payments/" + url.PathEscape(c.ID)
 	if way == sdk.PayPix {
 		var code struct {

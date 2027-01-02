@@ -61,15 +61,16 @@ type connection struct {
 	public                           string // The key that the browser of a client has, or empty.
 	ways                             []string
 	closed, test                     bool
+	keepsOff                         bool // The service did not let this account charge again, some days ago.
 }
 
 const selectConnections = `
-	SELECT g.id::text, g.tenant_id::text, g.provider, g.record_key, g.place_id::text, g.author_id::text, g.hook_id, ARRAY_TO_STRING(g.ways, ','), g.closed_at IS NOT NULL, g.test, g.public_key
+	SELECT g.id::text, g.tenant_id::text, g.provider, g.record_key, g.place_id::text, g.author_id::text, g.hook_id, ARRAY_TO_STRING(g.ways, ','), g.closed_at IS NOT NULL, g.test, g.public_key, COALESCE(g.keeps_off_until > NOW(), FALSE)
 	FROM core.gateways g WHERE g.tenant_id = $1 AND g.erased_at IS NULL`
 
 func scanConnection(row sdk.Scanner, c *connection) error {
 	var ways string
-	err := row.Scan(&c.id, &c.tenant, &c.provider, &c.key, &c.place, &c.author, &c.hook, &ways, &c.closed, &c.test, &c.public)
+	err := row.Scan(&c.id, &c.tenant, &c.provider, &c.key, &c.place, &c.author, &c.hook, &ways, &c.closed, &c.test, &c.public, &c.keepsOff)
 	c.ways = strings.Split(ways, ",")
 
 	return err
@@ -111,6 +112,8 @@ type Connected struct {
 	Document string   `json:"document"`
 	Problem  string   `json:"problem"`
 	Since    string   `json:"since"`
+	// KeepsOff says that the service does not let this account charge again what a client allows (EM-155).
+	KeepsOff bool `json:"keepsOff"`
 }
 
 // Check is a payment that waits for a person.
@@ -144,11 +147,11 @@ const maxChecks = 50
 func (s *Store) Desk(ctx context.Context, p *auth.Principal, res *modules.Resource) (d Desk, err error) {
 	err = s.system(ctx, p.TenantID, true, func(ctx context.Context, tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT id::text, provider, test, place_id::text, ARRAY_TO_STRING(ways, ','), account_name, account_document, problem, TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+			SELECT id::text, provider, test, place_id::text, ARRAY_TO_STRING(ways, ','), account_name, account_document, problem, TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), COALESCE(keeps_off_until > NOW(), FALSE)
 			FROM core.gateways WHERE tenant_id = $1 AND closed_at IS NULL AND record_key = $2 ORDER BY created_at, id`, p.TenantID, res.ListKey())
 		if d.Connected, err = sdk.Collect(rows, err, func(row sdk.Scanner, c *Connected) error {
 			var ways string
-			err := row.Scan(&c.ID, &c.Provider, &c.Test, &c.Place, &ways, &c.Name, &c.Document, &c.Problem, &c.Since)
+			err := row.Scan(&c.ID, &c.Provider, &c.Test, &c.Place, &ways, &c.Name, &c.Document, &c.Problem, &c.Since, &c.KeepsOff)
 			c.Ways = strings.Split(ways, ",")
 
 			return err

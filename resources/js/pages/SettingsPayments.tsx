@@ -46,6 +46,8 @@ interface Connected {
   name: string;
   document: string;
   problem: '' | 'key' | 'silent';
+  /** The service does not let this account charge again what a client allows (EM-155). */
+  keepsOff: boolean;
 }
 
 interface Check {
@@ -269,6 +271,7 @@ function Connection({ one, gateway, place, onDo }: ConnectionProps) {
           <span>{t(`core.gateways.problem_${one.problem}`, { name: gateway.name })}</span>
         </p>
       )}
+      {one.keepsOff && <p className={MUTED}>{textOf(gateway, 'keeps_off')}</p>}
       <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[12rem_minmax(0,1fr)]">
         {facts.map(([name, value]) => (
           <div key={name} className="contents">

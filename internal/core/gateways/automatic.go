@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,7 +53,7 @@ func (o *offering) keeps() *Keep {
 	k := &Keep{Ways: []string{}, UpTo: o.page.Again.Amount, Asks: o.link.Email == ""}
 	for _, p := range o.parts {
 		for _, way := range p.ways {
-			if p.of.Keeps(sdk.PayWay(way)) {
+			if p.of.Keeps(sdk.PayWay(way)) && !p.by.keepsOff {
 				k.Ways = append(k.Ways, way)
 			}
 		}
@@ -67,7 +68,7 @@ func (o *offering) keeps() *Keep {
 // agreed checks a yes, and returns the e-mail that hears before each charge.
 func (o *offering) agreed(door portal.Door, p *part, way sdk.PayWay, c Consent) (string, error) {
 	k := o.keeps()
-	if k == nil || !p.of.Keeps(way) {
+	if k == nil || !slices.Contains(k.Ways, string(way)) {
 		return "", ErrNotOffered
 	}
 	if k.UpTo != c.UpTo { // The amount changed after they read it.
@@ -87,15 +88,28 @@ func (o *offering) agreed(door portal.Door, p *part, way sdk.PayWay, c Consent) 
 // promise keeps the yes of a client until they pay.
 func (o *offering) promise(ctx context.Context, tx *sql.Tx, p *part, charge string, way sdk.PayWay, email string) error {
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO core.gateway_agreements (id, tenant_id, gateway_id, client_id, record_key, series_id, charge_id, way, amount, currency, yearly, email, locale, author_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-		sdk.NewID(), o.link.Tenant, p.by.id, o.link.Client, o.link.Key, o.page.Again.ID, charge, string(way), o.page.Again.Amount, o.page.Currency, o.page.Again.Yearly, email, o.link.Locale, o.link.Author)
+		INSERT INTO core.gateway_agreements (id, tenant_id, gateway_id, client_id, record_key, series_id, charge_id, way, amount, currency, yearly, email, locale, author_id, first_day, last_day)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+		sdk.NewID(), o.link.Tenant, p.by.id, o.link.Client, o.link.Key, o.page.Again.ID, charge, string(way), o.page.Again.Amount, o.page.Currency, o.page.Again.Yearly, email, o.link.Locale, o.link.Author, p.of.Again.First, p.of.Again.Last)
 
 	return err
 }
 
-// agree puts a yes in force, once the client paid with it. The one of before stops.
+// agree puts a yes in force, once the client paid with it. The one of before stops. A bank may also say no later, and the client may end
+// the yes there.
 func (s *Store) agree(ctx context.Context, tx *sql.Tx, c charge, by connection, found sdk.GatewayCharged) error {
+	if found.NotKept {
+		ended, err := tx.ExecContext(ctx, `
+			UPDATE core.gateway_agreements SET state = 'off', ended_at = NOW(), ended_by = 'service', next_at = NOW() WHERE tenant_id = $1 AND charge_id = $2 AND state <> 'off'`, c.of.Tenant, c.id)
+		if err != nil {
+			return err
+		}
+		if n, err := ended.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+
+		return s.told(ctx, tx, c.of, by.author, sdk.PayAutoOff)
+	}
 	if found.Kept.ID == "" || found.Kept.Payer == "" || found.State != sdk.GatewayPaid && found.State != sdk.GatewayComing {
 		return nil
 	}
@@ -205,7 +219,7 @@ func (s *Store) automatic(ctx context.Context, tenant string, now time.Time) (fa
 // follow writes to the client about what is due, and charges what they already heard of.
 func (s *Store) follow(ctx context.Context, tenant, id string, now time.Time) error {
 	var due []string
-	var a *paylinks.Agreement
+	var a *paylinks.Agreement // Each charge goes some days before it is due, when the bank has to know it.
 	by, by8 := connection{}, false
 	if err := s.system(ctx, tenant, false, func(ctx context.Context, tx *sql.Tx) (err error) {
 		if a, err = paylinks.HoldAgreement(ctx, tx, tenant, id); err != nil || a == nil {
@@ -244,7 +258,7 @@ func (s *Store) follow(ctx context.Context, tenant, id string, now time.Time) er
 				return err
 			}
 			if told, err := a.Told(ctx, tx, record, p, page); err != nil || told {
-				takes = p.What == paylinks.AutoTakes && p.Left <= 0 && !p.Warned.IsZero() && !p.Warned.After(now.Add(-heard))
+				takes = p.What == paylinks.AutoTakes && p.Left <= a.First && !p.Warned.IsZero() && !p.Warned.After(now.Add(-heard))
 
 				return err
 			}
@@ -287,7 +301,7 @@ func (s *Store) take(ctx context.Context, a *paylinks.Agreement, by connection, 
 				return err
 			}
 			plan, err := a.PlanOf(ctx, tx, record, page)
-			if err != nil || plan.What != paylinks.AutoTakes || plan.Left > 0 || plan.Warned.IsZero() {
+			if err != nil || plan.What != paylinks.AutoTakes || plan.Left > a.First || plan.Warned.IsZero() {
 				return err
 			}
 			if o, err = s.offer(ctx, tx, link, page); err != nil || o.live != nil {
@@ -384,10 +398,8 @@ func (s *Store) finish(ctx context.Context, tenant, id string) error {
 			if _, err := tx.ExecContext(ctx, `UPDATE core.gateway_charges SET state = 'ended', next_at = NULL WHERE tenant_id = $1 AND id = $2 AND state = 'making'`, tenant, id); err != nil {
 				return err
 			}
-			// The client hears of it now, and not in an hour.
-			_, err := tx.ExecContext(ctx, `UPDATE core.gateway_agreements SET next_at = NOW() WHERE tenant_id = $1 AND id = $2 AND state = 'on'`, tenant, c.agreement)
 
-			return err
+			return c.missed(ctx, tx)
 		}
 		_, err := tx.ExecContext(ctx, `
 			UPDATE core.gateway_charges SET state = CASE WHEN state = 'making' THEN 'open' ELSE state END, external_id = $3, next_at = NOW() + INTERVAL '2 minutes'
@@ -404,6 +416,26 @@ func (s *Store) finish(ctx context.Context, tenant, id string) error {
 	c.external, c.state = made.ID, open
 
 	return s.settle(ctx, c, by, found)
+}
+
+// missed makes the worker tell the client now, and not in an hour, that a charge of their agreement did not go.
+func (c charge) missed(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `UPDATE core.gateway_agreements SET next_at = NOW() WHERE tenant_id = $1 AND id = NULLIF($2, '')::uuid AND state = 'on'`, c.of.Tenant, c.agreement)
+
+	return err
+}
+
+// stands reports whether a charge that waits for the bank is still right: the client still allows it, the record still asks for the
+// same, its day is not over, and the bank did not refuse it.
+func (s *Store) stands(ctx context.Context, to call, c charge, page *sdk.PayPage) (bool, error) {
+	if !c.allowed || c.over || !page.Asks() || page.Terms.Stamp != c.stamp || to.of.Again == nil {
+		return false, nil
+	}
+	if to.of.Again.Stands == nil {
+		return true, nil
+	}
+
+	return to.of.Again.Stands(ctx, to, c.external)
 }
 
 // forget tells the client about a charge that they heard of and that will not come, and makes the service erase the card.
@@ -450,7 +482,7 @@ func (s *Store) warnOff(ctx context.Context, tx *sql.Tx, tenant, id string) erro
 		SELECT DISTINCT l.record_key, l.record_id::text, l.client_id::text, l.email, l.locale, l.author_id::text FROM core.pay_mails m JOIN core.pay_links l ON l.tenant_id = m.tenant_id AND l.id = m.link_id
 		WHERE m.tenant_id = $1 AND m.agreement_id = $2 AND m.auto = 'takes' AND l.stopped_at IS NULL AND l.email <> ''
 			AND NOT EXISTS (SELECT 1 FROM core.pay_mails o WHERE o.tenant_id = m.tenant_id AND o.link_id = l.id AND o.agreement_id = m.agreement_id AND o.auto <> 'takes')
-			AND NOT EXISTS (SELECT 1 FROM core.gateway_charges c WHERE c.tenant_id = m.tenant_id AND c.agreement_id = m.agreement_id AND c.record_id = l.record_id)`, tenant, id)
+			AND NOT EXISTS (SELECT 1 FROM core.gateway_charges c WHERE c.tenant_id = m.tenant_id AND c.agreement_id = m.agreement_id AND c.record_id = l.record_id AND c.state IN ('making', 'coming', 'paid'))`, tenant, id)
 	links, err := sdk.Collect(rows, err, func(row sdk.Scanner, l *paylinks.Link) error {
 		l.Tenant = tenant
 

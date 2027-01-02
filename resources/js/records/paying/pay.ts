@@ -9,6 +9,7 @@ export type PayWay = 'pix' | 'boleto' | 'card';
 export interface Automatic {
   /** Empty when nothing happens with this one. */
   what: '' | 'takes' | 'more' | 'refused' | 'late';
+  way: PayWay;
   /** The card, such as "Visa 4242". */
   label: string;
   /** The most that each charge may be. */
@@ -18,6 +19,10 @@ export interface Automatic {
   /** Who hears before each charge. Only the team reads it. */
   email?: string;
 }
+
+/** The text about an automatic payment: with Pix it is the bank that pays, and there is no card (EM-155). */
+export const byWay = <K extends string>(key: K, { way }: Pick<Automatic, 'way'>): K | `${K}_pix` =>
+  way === 'pix' ? `${key}_pix` : key;
 
 /** What a client may allow while they pay. */
 export interface Keep {
@@ -32,6 +37,8 @@ export interface Offer {
   ways: PayWay[];
   /** The client paid, and the money is on its way. */
   coming: boolean;
+  /** The bank of the client already has to pay it, by what they allowed (EM-155). */
+  scheduled: boolean;
   /** No money is real. */
   test: boolean;
   automatic?: Automatic;

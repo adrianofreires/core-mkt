@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
-import { Button, t } from '../../../../web/ui-kit';
+import { Button, formatMoney, t } from '../../../../web/ui-kit';
 import { MUTED } from '../look';
-import { CardForm, type Yes } from './CardForm';
+import { CardForm } from './CardForm';
+import { KeepFields, yesTo, type Yes } from './KeepFields';
 import type { Offer, PayWay } from './pay';
 
 /** What the service gave to pay a charge. */
@@ -38,6 +39,10 @@ export function Ways({ offer: { ways, form, keep }, amount, currency, path, how,
   const [got, setGot] = useState<Shown>();
   const [wrong, setWrong] = useState('');
   const [said, setSaid] = useState('');
+  const [keeps, setKeeps] = useState(false);
+  const [email, setEmail] = useState('');
+  /** The code on the screen also allows the next ones. */
+  const [allows, setAllows] = useState(false);
   const asked = useRef(0);
 
   const ask = async (chosen: PayWay, yes?: Yes) => {
@@ -52,15 +57,20 @@ export function Ways({ offer: { ways, form, keep }, amount, currency, path, how,
   };
 
   const inside = !!way && !!path && !!form?.ways.includes(way);
-  const choose = async (next: PayWay) => {
+  const asksKeep = !!way && !!path && !inside && !!keep?.ways.includes(way);
+  // A client who wants to allow the next ones does not pay, by mistake, the code that only pays this one.
+  const old = asksKeep && keeps && !allows;
+  const choose = async (next: PayWay, yes?: Yes) => {
     const mine = ++asked.current;
     setWay(next);
     setGot(undefined);
     setWrong('');
     setSaid('');
+    setAllows(!!yes);
+    if (!yes) setKeeps(false);
     if (!path || form?.ways.includes(next)) return; // A form charges only when the client sends it.
     try {
-      const { ok, answer } = await ask(next);
+      const { ok, answer } = await ask(next, yes);
       if (mine !== asked.current) return; // They chose another one by now.
       if (ok && (answer.code || answer.link)) setGot(answer);
       else setWrong(answer.error ?? t('core.pay.way_failed'));
@@ -127,7 +137,8 @@ export function Ways({ offer: { ways, form, keep }, amount, currency, path, how,
           charge={async (yes) => (await ask(way, yes)).answer}
         />
       )}
-      {got && (
+      {got && allows && <p className="font-medium">{t('core.pay.keep_ready')}</p>}
+      {got && !old && (
         <>
           {got.image && (
             // A camera needs a light square in both themes, which the PNG has.
@@ -153,7 +164,7 @@ export function Ways({ offer: { ways, form, keep }, amount, currency, path, how,
           )}
         </>
       )}
-      {got && way !== 'card' && (
+      {got && !old && way !== 'card' && (
         <>
           <p>{t(way === 'pix' ? 'core.pay.way_pix_help' : 'core.pay.way_boleto_help')}</p>
           <p
@@ -185,6 +196,28 @@ export function Ways({ offer: { ways, form, keep }, amount, currency, path, how,
             {t(way === 'pix' ? 'core.pay.way_pix_after' : 'core.pay.way_boleto_after')}
           </p>
         </>
+      )}
+      {asksKeep && (got || wrong) && (
+        <form
+          className="space-y-3 border-t border-[var(--border-subtle)] pt-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void choose(way!, yesTo(keep!, email));
+          }}
+        >
+          <KeepFields
+            keep={{ ...keep!, asks: keep!.asks && !allows }}
+            help={t('core.pay.keep_help_pix', { agency, amount: formatMoney(keep!.upTo, currency) })}
+            keeps={keeps}
+            setKeeps={(next) => {
+              setKeeps(next);
+              if (!next && allows) void choose(way!); // Back to the code that only pays.
+            }}
+            email={email}
+            setEmail={setEmail}
+          />
+          {keeps && !allows && <Button type="submit">{t('core.pay.keep_new_code')}</Button>}
+        </form>
       )}
     </div>
   );
